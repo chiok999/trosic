@@ -78,7 +78,9 @@ jobs:
           for f in /tmp/build-apk.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log /tmp/analyze.log /tmp/doctor.log; do
             [ -f "$f" ] || continue
             name=$(basename "$f")
-            lines=$(tail -n 25 "$f" | tr -d '\r' | tr '\n' '\t')
+            # errors and their causes, not just the tail of a 3000-line gradle log
+            lines=$(grep -nE 'Caused by|What went wrong|error:|Error:|FAILURE|Exception|fatal|not found|failed to complete' "$f" | tail -n 25 | tr -d '\r' | tr '\n' '\t')
+            [ -n "$lines" ] || lines=$(tail -n 25 "$f" | tr -d '\r' | tr '\n' '\t')
             echo "::error title=$name::$(echo "$lines" | cut -c1-6000)"
           done
 

@@ -26,7 +26,6 @@ import 'package:url_launcher/url_launcher_string.dart';
 
 import '../api/cache.dart';
 import '../api/deezer.dart';
-import '../fonts/trosic_icons.dart';
 import '../main.dart';
 import '../utils/env.dart';
 import '../utils/navigator_keys.dart';
