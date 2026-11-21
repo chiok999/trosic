@@ -28,39 +28,42 @@ class _LyricsScreenState extends State<LyricsScreen> {
   Lyrics? lyrics;
   bool _loading = true;
   bool _error = false;
-  int _currentIndex = 0;
-  int _prevIndex = 0;
+  int _currentIndex = -1;
+  int _prevIndex = -2;
   Timer? _timer;
   final ScrollController _controller = ScrollController();
+  final List<GlobalKey> _lineKeys = [];
   StreamSubscription? _mediaItemSub;
-  final double height = 90;
 
   @override
   void initState() {
     super.initState();
     _load();
 
-    //Enable visualizer
+    // Enable visualizer.
     if (settings.lyricsVisualizer) {
       GetIt.I<AudioPlayerHandler>().startVisualizer();
     }
 
-    //Track change = exit lyrics
+    // Track change = exit lyrics.
     _mediaItemSub = GetIt.I<AudioPlayerHandler>().mediaItem.listen((event) {
-      if (event?.id != widget.trackId) Navigator.of(context).pop();
+      if (mounted && event != null && event.id != widget.trackId) {
+        Navigator.of(context).pop();
+      }
     });
   }
 
-  Future _load() async {
+  Future<void> _load() async {
     if (widget.lyrics?.isLoaded() == true) {
       _updateLyricsState(widget.lyrics!);
       return;
     }
 
     try {
-      Lyrics l = await deezerAPI.lyrics(widget.trackId);
-      _updateLyricsState(l);
+      final loadedLyrics = await deezerAPI.lyrics(widget.trackId);
+      if (mounted) _updateLyricsState(loadedLyrics);
     } catch (e) {
+      if (!mounted) return;
       _timer?.cancel();
       setState(() {
         _error = true;
@@ -69,46 +72,58 @@ class _LyricsScreenState extends State<LyricsScreen> {
     }
   }
 
-  void _updateLyricsState(Lyrics lyrics) {
-    String screenTitle = 'Lyrics'.i18n;
+  void _updateLyricsState(Lyrics loadedLyrics) {
+    final screenTitle = loadedLyrics.isUnsynced()
+        ? 'Unsynchronized lyrics'.i18n
+        : 'Lyrics'.i18n;
 
-    if (lyrics.isSynced()) {
-      _startSyncTimer();
-    } else if ((lyrics.isUnsynced())) {
-      screenTitle = 'Unsynchronized lyrics'.i18n;
-      _timer?.cancel();
+    if (loadedLyrics.errorMessage != null) {
+      Logger.root.warning(
+        'Error loading lyrics for track id ${widget.trackId}: ${loadedLyrics.errorMessage}',
+      );
     }
 
-    if (lyrics.errorMessage != null) {
-      Logger.root.warning('Error loading lyrics for track id ${widget.trackId}: ${lyrics.errorMessage}');
-    }
+    _timer?.cancel();
+    _lineKeys
+      ..clear()
+      ..addAll(List.generate(loadedLyrics.syncedLyrics?.length ?? 0, (_) => GlobalKey()));
 
     setState(() {
       appBarTitle = screenTitle;
-      this.lyrics = lyrics;
+      lyrics = loadedLyrics;
       _loading = false;
       _error = false;
+      _currentIndex = -1;
+      _prevIndex = -2;
     });
+
+    if (loadedLyrics.isSynced()) _startSyncTimer();
   }
 
   void _startSyncTimer() {
-    Timer.periodic(const Duration(milliseconds: 350), (timer) {
-      _timer = timer;
-      if (_loading) return;
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(milliseconds: 350), (_) {
+      if (!mounted || lyrics?.syncedLyrics?.isNotEmpty != true) return;
 
-      //Update current lyric index
-      setState(() => _currentIndex = lyrics!.syncedLyrics!.lastIndexWhere((lyric) =>
-          (lyric.offset ?? const Duration(seconds: 0)) <= GetIt.I<AudioPlayerHandler>().playbackState.value.position));
+      final position = GetIt.I<AudioPlayerHandler>()
+          .playbackState.value.position;
+      final nextIndex = lyrics!.syncedLyrics!.lastIndexWhere(
+        (lyric) => (lyric.offset ?? Duration.zero) <= position,
+      );
+      if (nextIndex == _currentIndex) return;
 
-      //Scroll to current lyric
-      if (_currentIndex <= 0) return;
-      if (_prevIndex == _currentIndex) return;
-      _prevIndex = _currentIndex;
-      _controller.animateTo(
-          //Lyric height, screen height, appbar height
-          (height * _currentIndex) - (MediaQuery.of(context).size.height / 2) + (height / 2) + 56,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.ease);
+      setState(() => _currentIndex = nextIndex);
+      if (nextIndex < 0 || nextIndex == _prevIndex) return;
+      _prevIndex = nextIndex;
+
+      final lineContext = _lineKeys[nextIndex].currentContext;
+      if (lineContext == null) return;
+      unawaited(Scrollable.ensureVisible(
+        lineContext,
+        alignment: 0.43,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      ));
     });
   }
 
@@ -117,11 +132,9 @@ class _LyricsScreenState extends State<LyricsScreen> {
     _timer?.cancel();
     _mediaItemSub?.cancel();
     _controller.dispose();
-    //Stop visualizer
     if (settings.lyricsVisualizer) {
       GetIt.I<AudioPlayerHandler>().stopVisualizer();
     }
-    //Fix bottom buttons
     SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
       systemNavigationBarColor: settings.themeData.scaffoldBackgroundColor,
     ));
@@ -130,107 +143,124 @@ class _LyricsScreenState extends State<LyricsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final lyricFontSize = (screenWidth * 0.065).clamp(21.0, 30.0).toDouble();
+
     return Scaffold(
-        appBar: FreezerAppBar(appBarTitle),
-        body: Stack(
-          children: [
-            //Visualizer
-            if (settings.lyricsVisualizer)
-              Align(
-                alignment: Alignment.bottomCenter,
-                child: StreamBuilder(
-                    stream: GetIt.I<AudioPlayerHandler>().visualizerStream,
-                    builder: (BuildContext context, AsyncSnapshot snapshot) {
-                      List<double> data = snapshot.data ?? [];
-                      double width = MediaQuery.of(context).size.width / data.length - 0.25;
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: List.generate(
-                            data.length,
-                            (i) => AnimatedContainer(
-                                  duration: const Duration(milliseconds: 130),
-                                  color: Theme.of(context).primaryColor,
-                                  height: data[i] * 100,
-                                  width: width,
-                                )),
-                      );
-                    }),
-              ),
-
-            //Lyrics
-            Padding(
-              padding: EdgeInsets.fromLTRB(0, 0, 0, settings.lyricsVisualizer ? 100 : 0),
-              child: ListView(
-                controller: _controller,
-                children: [
-                  //Shouldn't really happen, empty lyrics have own text
-                  if (_error) const ErrorScreen(),
-
-                  //Loading
-                  if (_loading)
-                    const Padding(
-                      padding: EdgeInsets.all(8.0),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [CircularProgressIndicator()],
+      appBar: FreezerAppBar(appBarTitle),
+      body: Stack(
+        children: [
+          if (settings.lyricsVisualizer)
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: StreamBuilder(
+                stream: GetIt.I<AudioPlayerHandler>().visualizerStream,
+                builder: (BuildContext context, AsyncSnapshot snapshot) {
+                  final List<double> data = snapshot.data ?? [];
+                  if (data.isEmpty) return const SizedBox.shrink();
+                  final width = (MediaQuery.sizeOf(context).width / data.length) - 0.25;
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: List.generate(
+                      data.length,
+                      (i) => AnimatedContainer(
+                        duration: const Duration(milliseconds: 130),
+                        color: Theme.of(context).primaryColor,
+                        height: data[i] * 100,
+                        width: width,
                       ),
                     ),
-
-                  // Synced Lyrics
-                  if (lyrics != null && lyrics!.syncedLyrics?.isNotEmpty == true)
-                    ...List.generate(lyrics!.syncedLyrics!.length, (i) {
-                      return Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                          child: Container(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(8.0),
-                                color: (_currentIndex == i) ? Colors.grey.withOpacity(0.25) : Colors.transparent,
-                              ),
-                              height: height,
-                              child: Center(
-                                child: GestureDetector(
-                                  onTap: () {
-                                    final offset = lyrics!.syncedLyrics![i].offset;
-                                    if (offset != null) {
-                                      GetIt.I<AudioPlayerHandler>().seek(offset);
-                                    }
-                                  },
-                                  child: Text(
-                                    lyrics!.syncedLyrics![i].text ?? '',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 26.0,
-                                      fontWeight: (_currentIndex == i) ? FontWeight.bold : FontWeight.normal,
+                  );
+                },
+              ),
+            ),
+          Padding(
+            padding: EdgeInsets.only(bottom: settings.lyricsVisualizer ? 100 : 0),
+            child: ListView(
+              controller: _controller,
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
+              children: [
+                if (_error) const ErrorScreen(),
+                if (_loading)
+                  const Padding(
+                    padding: EdgeInsets.all(8.0),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [CircularProgressIndicator()],
+                    ),
+                  ),
+                if (lyrics != null && lyrics!.syncedLyrics?.isNotEmpty == true)
+                  ...List.generate(lyrics!.syncedLyrics!.length, (i) {
+                    final isCurrent = _currentIndex == i;
+                    final lyric = lyrics!.syncedLyrics![i];
+                    return Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 680),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Material(
+                            color: isCurrent
+                                ? Theme.of(context).colorScheme.primary.withOpacity(0.14)
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(14),
+                            child: InkWell(
+                              key: _lineKeys[i],
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: lyric.offset == null
+                                  ? null
+                                  : () => GetIt.I<AudioPlayerHandler>().seek(lyric.offset!),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(minHeight: 72),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 14,
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      lyric.text ?? '',
+                                      textAlign: TextAlign.center,
+                                      softWrap: true,
+                                      style: TextStyle(
+                                        fontSize: lyricFontSize,
+                                        height: 1.22,
+                                        fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
+                                        color: isCurrent
+                                            ? Theme.of(context).colorScheme.primary
+                                            : Theme.of(context).colorScheme.onSurface.withOpacity(0.78),
+                                      ),
                                     ),
                                   ),
                                 ),
-                              )));
-                    }),
-
-                  // Unsynced Lyrics
-                  if (lyrics != null && (lyrics!.syncedLyrics?.isEmpty ?? true) && lyrics!.unsyncedLyrics != null)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(8.0),
-                        ),
-                        child: Center(
-                          child: Text(
-                            lyrics!.unsyncedLyrics!,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 26.0,
+                              ),
                             ),
                           ),
                         ),
                       ),
+                    );
+                  }),
+                if (lyrics != null &&
+                    (lyrics!.syncedLyrics?.isEmpty ?? true) &&
+                    lyrics!.unsyncedLyrics != null)
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 680),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                        child: SelectableText(
+                          lyrics!.unsyncedLyrics!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: lyricFontSize, height: 1.55),
+                        ),
+                      ),
                     ),
-                ],
-              ),
-            )
-          ],
-        ));
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
