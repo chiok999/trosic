@@ -156,7 +156,7 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar(
+      appBar: TrosicAppBar(
         'Search'.i18n,
         actions: <Widget>[
           IconButton(
@@ -278,7 +278,7 @@ class _SearchScreenState extends State<SearchScreen> {
               ),
             ),
             if (_loading) const LinearProgressIndicator(),
-            const FreezerDivider(),
+            const TrosicDivider(),
 
             //"Browse" Cards
             if (_showCards) ...[
@@ -308,7 +308,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     icon: const Icon(FontAwesome5.podcast),
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(
                       builder: (context) => Scaffold(
-                        appBar: FreezerAppBar('Shows'.i18n),
+                        appBar: TrosicAppBar('Shows'.i18n),
                         body: SingleChildScrollView(
                             child: HomePageScreen(
                                 channel: DeezerChannel(target: 'shows'))),
@@ -327,7 +327,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     text: 'Charts'.i18n,
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(
                       builder: (context) => Scaffold(
-                        appBar: FreezerAppBar('Charts'.i18n),
+                        appBar: TrosicAppBar('Charts'.i18n),
                         body: SingleChildScrollView(
                             child: HomePageScreen(
                                 channel:
@@ -341,7 +341,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     icon: Image.asset('assets/browse_icon.png', width: 26.0),
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(
                       builder: (context) => Scaffold(
-                        appBar: FreezerAppBar('Browse'.i18n),
+                        appBar: TrosicAppBar('Browse'.i18n),
                         body: SingleChildScrollView(
                             child: HomePageScreen(
                                 channel:
@@ -519,7 +519,7 @@ class SearchResultsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-        appBar: FreezerAppBar('Search Results'.i18n),
+        appBar: TrosicAppBar('Search Results'.i18n),
         body: FutureBuilder(
           future: _search(),
           builder: (BuildContext context, AsyncSnapshot snapshot) {
@@ -599,7 +599,7 @@ class SearchResultsScreen extends StatelessWidget {
                                 text: 'Search'.i18n))));
                   },
                 ),
-                const FreezerDivider()
+                const TrosicDivider()
               ];
             }
 
@@ -646,7 +646,7 @@ class SearchResultsScreen extends StatelessWidget {
                             AlbumListScreen(results.albums!)));
                   },
                 ),
-                const FreezerDivider()
+                const TrosicDivider()
               ];
             }
 
@@ -684,7 +684,7 @@ class SearchResultsScreen extends StatelessWidget {
                         );
                       }),
                     )),
-                const FreezerDivider()
+                const TrosicDivider()
               ];
             }
 
@@ -731,7 +731,7 @@ class SearchResultsScreen extends StatelessWidget {
                             SearchResultPlaylists(results.playlists!)));
                   },
                 ),
-                const FreezerDivider()
+                const TrosicDivider()
               ];
             }
 
@@ -772,7 +772,7 @@ class SearchResultsScreen extends StatelessWidget {
                         builder: (context) => ShowListScreen(results.shows!)));
                   },
                 ),
-                const FreezerDivider()
+                const TrosicDivider()
               ];
             }
 
@@ -873,7 +873,7 @@ class TrackListScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar('Tracks'.i18n),
+      appBar: TrosicAppBar('Tracks'.i18n),
       body: ListView.builder(
         itemCount: tracks.length,
         itemBuilder: (BuildContext context, int i) {
@@ -903,7 +903,7 @@ class AlbumListScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar('Albums'.i18n),
+      appBar: TrosicAppBar('Albums'.i18n),
       body: ListView.builder(
         itemCount: albums.length,
         itemBuilder: (context, i) {
@@ -932,7 +932,7 @@ class SearchResultPlaylists extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar('Playlists'.i18n),
+      appBar: TrosicAppBar('Playlists'.i18n),
       body: ListView.builder(
         itemCount: playlists.length,
         itemBuilder: (context, i) {
@@ -961,7 +961,7 @@ class ShowListScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar('Shows'.i18n),
+      appBar: TrosicAppBar('Shows'.i18n),
       body: ListView.builder(
         itemCount: shows.length,
         itemBuilder: (context, i) {
@@ -986,7 +986,7 @@ class EpisodeListScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-        appBar: FreezerAppBar('Episodes'.i18n),
+        appBar: TrosicAppBar('Episodes'.i18n),
         body: ListView.builder(
           itemCount: episodes.length,
           itemBuilder: (context, i) {

@@ -147,7 +147,7 @@ class _LyricsScreenState extends State<LyricsScreen> {
     final lyricFontSize = (screenWidth * 0.065).clamp(21.0, 30.0).toDouble();
 
     return Scaffold(
-      appBar: FreezerAppBar(appBarTitle),
+      appBar: TrosicAppBar(appBarTitle),
       body: Stack(
         children: [
           if (settings.lyricsVisualizer)

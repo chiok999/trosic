@@ -12,7 +12,7 @@ import 'package:logging/logging.dart';
 import 'package:move_to_background/move_to_background.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:quick_actions/quick_actions.dart';
-import 'package:refreezer/ui/restartable.dart';
+import 'package:trosic/ui/restartable.dart';
 //import 'package:restart_app/restart_app.dart';
 
 import 'api/cache.dart';
@@ -46,24 +46,24 @@ void main() async {
 
   await prepareRun();
 
-  runApp(const Restartable(child: ReFreezerApp()));
+  runApp(const Restartable(child: TrosicApp()));
 }
 
 Future<void> prepareRun() async {
   await initializeLogging();
-  Logger.root.info('Starting ReFreezer App...');
+  Logger.root.info('Starting Trosic App...');
   settings = await Settings().loadSettings();
   cache = await Cache.load();
 }
 
-class ReFreezerApp extends StatefulWidget {
-  const ReFreezerApp({super.key});
+class TrosicApp extends StatefulWidget {
+  const TrosicApp({super.key});
 
   @override
-  _ReFreezerAppState createState() => _ReFreezerAppState();
+  _TrosicAppState createState() => _TrosicAppState();
 }
 
-class _ReFreezerAppState extends State<ReFreezerApp> {
+class _TrosicAppState extends State<TrosicApp> {
   @override
   void initState() {
     //Make update theme global
@@ -97,7 +97,7 @@ class _ReFreezerAppState extends State<ReFreezerApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'ReFreezer',
+      title: 'Trosic',
       shortcuts: <ShortcutActivator, Intent>{
         ...WidgetsApp.defaultShortcuts,
         LogicalKeySet(LogicalKeyboardKey.select):
@@ -244,7 +244,7 @@ class _MainScreenState extends State<MainScreen>
 
     //Check for updates on background
     Future.delayed(const Duration(seconds: 5), () {
-      ReFreezerLatest.checkUpdate();
+      TrosicLatest.checkUpdate();
     });
 
     //Restore saved queue

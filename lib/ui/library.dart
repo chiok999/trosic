@@ -32,7 +32,7 @@ class LibraryAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
-    return FreezerAppBar(
+    return TrosicAppBar(
       'Library'.i18n,
       actions: <Widget>[
         IconButton(
@@ -100,7 +100,7 @@ class LibraryScreen extends StatelessWidget {
                       text: 'Library shuffle'.i18n));
             },
           ),
-          const FreezerDivider(),
+          const TrosicDivider(),
           ListTile(
             title: Text('Tracks'.i18n),
             leading:
@@ -136,7 +136,7 @@ class LibraryScreen extends StatelessWidget {
                   builder: (context) => const LibraryPlaylists()));
             },
           ),
-          const FreezerDivider(),
+          const TrosicDivider(),
           ListTile(
             title: Text('History'.i18n),
             leading: const LeadingIcon(Icons.history, color: Color(0xff009a85)),
@@ -145,7 +145,7 @@ class LibraryScreen extends StatelessWidget {
                   builder: (context) => const HistoryScreen()));
             },
           ),
-          const FreezerDivider(),
+          const TrosicDivider(),
           ListTile(
             title: Text('Import'.i18n),
             leading: const LeadingIcon(Icons.import_export,
@@ -460,7 +460,7 @@ class _LibraryTracksState extends State<LibraryTracks> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-        appBar: FreezerAppBar(
+        appBar: TrosicAppBar(
           'Tracks'.i18n,
           actions: [
             IconButton(
@@ -548,7 +548,7 @@ class _LibraryTracksState extends State<LibraryTracks> {
                     )
                   ],
                 ),
-                const FreezerDivider(),
+                const TrosicDivider(),
                 //Loved tracks
                 ...List.generate(tracks.length, (i) {
                   Track t = (tracks.length == (trackCount ?? 0))
@@ -587,7 +587,7 @@ class _LibraryTracksState extends State<LibraryTracks> {
                       )
                     ],
                   ),
-                const FreezerDivider(),
+                const TrosicDivider(),
                 Text(
                   'All offline tracks'.i18n,
                   textAlign: TextAlign.center,
@@ -666,7 +666,7 @@ class _LibraryAlbumsState extends State<LibraryAlbums> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-        appBar: FreezerAppBar(
+        appBar: TrosicAppBar(
           'Albums'.i18n,
           actions: [
             IconButton(
@@ -836,7 +836,7 @@ class _AlbumListState extends State<AlbumList> {
     return Column(
       children: [
         if (widget.offline && _albums.isNotEmpty) ...[
-          const FreezerDivider(),
+          const TrosicDivider(),
           Text(
             'Offline albums'.i18n,
             textAlign: TextAlign.center,
@@ -960,7 +960,7 @@ class _LibraryArtistsState extends State<LibraryArtists> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-        appBar: FreezerAppBar(
+        appBar: TrosicAppBar(
           'Artists'.i18n,
           actions: [
             IconButton(
@@ -1131,7 +1131,7 @@ class _LibraryPlaylistsState extends State<LibraryPlaylists> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-        appBar: FreezerAppBar(
+        appBar: TrosicAppBar(
           'Playlists'.i18n,
           actions: [
             IconButton(
@@ -1219,7 +1219,7 @@ class _LibraryPlaylistsState extends State<LibraryPlaylists> {
                   await _load();
                 },
               ),
-              const FreezerDivider(),
+              const TrosicDivider(),
 
               if (!settings.offlineMode && _playlists == null)
                 const Row(
@@ -1281,7 +1281,7 @@ class _LibraryPlaylistsState extends State<LibraryPlaylists> {
                   List<Playlist> playlists = snapshot.data!;
                   return Column(
                     children: <Widget>[
-                      const FreezerDivider(),
+                      const TrosicDivider(),
                       Text(
                         'Offline playlists'.i18n,
                         textAlign: TextAlign.center,
@@ -1329,7 +1329,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar(
+      appBar: TrosicAppBar(
         'History'.i18n,
         actions: [
           IconButton(

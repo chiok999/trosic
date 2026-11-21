@@ -187,8 +187,8 @@ const language_el_gr = {
     'Go up': 'Πήγαινε πάνω',
     'Permission denied': 'Η άδεια απορρίφθηκε',
     'Language': 'Γλώσσα',
-    'Language changed, please restart ReFreezer to apply!':
-        'Η γλώσσα άλλαξε, κάντε επανεκκίνηση του ReFreezer για εφαρμογή!',
+    'Language changed, please restart Trosic to apply!':
+        'Η γλώσσα άλλαξε, κάντε επανεκκίνηση του Trosic για εφαρμογή!',
     'Importing...': 'Εισαγωγή...',
     'Radio': 'Ραδιόφωνο',
     'Flow': 'Flow',

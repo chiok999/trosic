@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Fallback for the Aurora variant; the adaptive icon uses the gradient drawable. -->
+    <color name="ic_launcher_aurora_background">#7B5CFF</color>
+</resources>

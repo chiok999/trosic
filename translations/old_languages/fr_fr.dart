@@ -186,8 +186,8 @@ const language_fr_fr = {
     'Go up': 'Remonter',
     'Permission denied': 'Autorisation refusée',
     'Language': 'Langue',
-    'Language changed, please restart ReFreezer to apply!':
-        'Langue modifiée, veuillez redémarrer ReFreezer pour que les changements prennent effet!',
+    'Language changed, please restart Trosic to apply!':
+        'Langue modifiée, veuillez redémarrer Trosic pour que les changements prennent effet!',
     'Importing...': 'Importation...',
     'Radio': 'Radio',
     'Flow': 'Flow',

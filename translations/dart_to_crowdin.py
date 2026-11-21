@@ -18,18 +18,18 @@ def process_dart_file(input_file):
     for locale, translations in crowdin_dict.items():
         json_content = json.dumps(translations, ensure_ascii=False, indent=2)
 
-        output_dir = os.path.join("./refreezer", locale)
+        output_dir = os.path.join("./trosic", locale)
         os.makedirs(output_dir, exist_ok=True)
-        output_file = os.path.join(output_dir, "refreezer.json")
+        output_file = os.path.join(output_dir, "trosic.json")
 
         with open(output_file, "w", encoding="utf-8") as file:
             file.write(json_content)
 
-    # Zip the refreezer folder
-    shutil.make_archive("refreezer", "zip", "./refreezer")
+    # Zip the trosic folder
+    shutil.make_archive("trosic", "zip", "./trosic")
 
-    # Remove the refreezer folder
-    shutil.rmtree("./refreezer")
+    # Remove the trosic folder
+    shutil.rmtree("./trosic")
 
 
 # Usage

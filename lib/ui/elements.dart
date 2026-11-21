@@ -33,14 +33,14 @@ class EmptyLeading extends StatelessWidget {
   }
 }
 
-class FreezerAppBar extends StatelessWidget implements PreferredSizeWidget {
+class TrosicAppBar extends StatelessWidget implements PreferredSizeWidget {
   final String title;
   final List<Widget> actions;
   final Widget? bottom;
   //Should be specified if bottom is specified
   final double height;
 
-  const FreezerAppBar(this.title, {super.key, this.actions = const [], this.bottom, this.height = 56.0});
+  const TrosicAppBar(this.title, {super.key, this.actions = const [], this.bottom, this.height = 56.0});
 
   @override
   Size get preferredSize => Size.fromHeight(height);
@@ -67,8 +67,8 @@ class FreezerAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
-class FreezerDivider extends StatelessWidget {
-  const FreezerDivider({super.key});
+class TrosicDivider extends StatelessWidget {
+  const TrosicDivider({super.key});
 
   @override
   Widget build(BuildContext context) {

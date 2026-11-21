@@ -23,9 +23,9 @@ DownloadManager downloadManager = DownloadManager();
 
 class DownloadManager {
   //Platform channels
-  static const MethodChannel platform = MethodChannel('r.r.refreezer/native');
+  static const MethodChannel platform = MethodChannel('app.trosic/native');
   static const EventChannel eventChannel =
-      EventChannel('r.r.refreezer/downloads');
+      EventChannel('app.trosic/downloads');
 
   bool running = false;
   int queueSize = 0;
@@ -172,7 +172,7 @@ class DownloadManager {
         return AlertDialog(
           title: Text('Storage Permission Required'.i18n),
           content: Text(
-              'Storage permission is required to download content.\nPlease open system settings and grant storage permission to ReFreezer.'
+              'Storage permission is required to download content.\nPlease open system settings and grant storage permission to Trosic.'
                   .i18n),
           actions: <Widget>[
             TextButton(

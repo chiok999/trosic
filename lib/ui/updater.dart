@@ -31,7 +31,7 @@ class UpdaterScreen extends StatefulWidget {
 class _UpdaterScreenState extends State<UpdaterScreen> {
   bool _loading = true;
   bool _error = false;
-  ReFreezerLatest? _latestRelease;
+  TrosicLatest? _latestRelease;
   Version _currentVersion = Version.parse('0.0.0');
   String? _arch;
   double _progress = 0.0;
@@ -65,7 +65,7 @@ class _UpdaterScreenState extends State<UpdaterScreen> {
 
     //Load from website
     try {
-      ReFreezerLatest latestRelease = await ReFreezerLatest.fetch();
+      TrosicLatest latestRelease = await TrosicLatest.fetch();
       setState(() {
         _latestRelease = latestRelease;
         _loading = false;
@@ -77,7 +77,7 @@ class _UpdaterScreenState extends State<UpdaterScreen> {
     }
   }
 
-  ReFreezerDownload? get _versionDownload {
+  TrosicDownload? get _versionDownload {
     return _latestRelease?.downloads.firstWhereOrNull(
       (d) => d.architectures
           .any((arch) => arch.toLowerCase() == _arch?.toLowerCase()),
@@ -149,7 +149,7 @@ class _UpdaterScreenState extends State<UpdaterScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-        appBar: FreezerAppBar('Updates'.i18n),
+        appBar: TrosicAppBar('Updates'.i18n),
         body: ListView(
           children: [
             if (_error) const ErrorScreen(),
@@ -194,7 +194,7 @@ class _UpdaterScreenState extends State<UpdaterScreen> {
                         fontSize: 14.0, fontStyle: FontStyle.italic),
                   ),
                   Container(height: 8.0),
-                  const FreezerDivider(),
+                  const TrosicDivider(),
                   Container(height: 8.0),
                   const Text(
                     'Changelog',
@@ -202,7 +202,7 @@ class _UpdaterScreenState extends State<UpdaterScreen> {
                         TextStyle(fontSize: 20.0, fontWeight: FontWeight.bold),
                   ),
                   Container(height: 8.0),
-                  const FreezerDivider(),
+                  const TrosicDivider(),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                     child: Container(
@@ -215,7 +215,7 @@ class _UpdaterScreenState extends State<UpdaterScreen> {
                       ),
                     ),
                   ),
-                  const FreezerDivider(),
+                  const TrosicDivider(),
                   Container(height: 8.0),
                   //Available download
                   if (_versionDownload != null)
@@ -254,11 +254,11 @@ class _UpdaterScreenState extends State<UpdaterScreen> {
   }
 }
 
-class ReFreezerLatest {
+class TrosicLatest {
   final String versionString;
   final Version version;
   final String changelog;
-  final List<ReFreezerDownload> downloads;
+  final List<TrosicDownload> downloads;
 
   static const Map<String, List<String>> abiMap = {
     'arm64-v8a': ['arm64', 'aarch64'],
@@ -266,16 +266,16 @@ class ReFreezerLatest {
     'x86_64': ['x86_64'],
   };
 
-  ReFreezerLatest({
+  TrosicLatest({
     required this.versionString,
     required this.changelog,
     required this.downloads,
   }) : version = Version.tryParse(versionString) ?? Version.parse('0.0.0');
 
-  static Future<ReFreezerLatest> fetch() async {
+  static Future<TrosicLatest> fetch() async {
     http.Response res = await http.get(
       Uri.parse(
-          'https://api.github.com/repos/DJDoubleD/refreezer/releases/latest'),
+          'https://api.github.com/repos/chiok999/trosic/releases/latest'),
       headers: {'Accept': 'application/vnd.github.v3+json'},
     );
 
@@ -286,13 +286,13 @@ class ReFreezerLatest {
 
     Map<String, dynamic> data = jsonDecode(res.body);
 
-    List<ReFreezerDownload> downloads = (data['assets'] as List)
+    List<TrosicDownload> downloads = (data['assets'] as List)
         .map((asset) {
           String abi = abiMap.keys.firstWhere(
             (key) => asset['name'].contains(key),
             orElse: () => 'unknown',
           );
-          return ReFreezerDownload(
+          return TrosicDownload(
             abi: abi,
             directUrl: asset['browser_download_url'],
           );
@@ -300,7 +300,7 @@ class ReFreezerLatest {
         .where((download) => download.abi != 'unknown')
         .toList();
 
-    return ReFreezerLatest(
+    return TrosicLatest(
       versionString: data['tag_name'],
       changelog: data['body'],
       downloads: downloads,
@@ -352,9 +352,9 @@ class ReFreezerLatest {
 
       AndroidNotificationDetails androidNotificationDetails =
           AndroidNotificationDetails(
-        'refreezerupdates',
-        'ReFreezer Updates'.i18n,
-        channelDescription: 'ReFreezer Updates'.i18n,
+        'trosicupdates',
+        'Trosic Updates'.i18n,
+        channelDescription: 'Trosic Updates'.i18n,
         importance: Importance.high,
         priority: Priority.high,
       );
@@ -373,11 +373,11 @@ class ReFreezerLatest {
   }
 }
 
-class ReFreezerDownload {
+class TrosicDownload {
   final String abi;
   final String directUrl;
   final List<String> architectures;
 
-  ReFreezerDownload({required this.abi, required this.directUrl})
-      : architectures = ReFreezerLatest.abiMap[abi] ?? [abi];
+  TrosicDownload({required this.abi, required this.directUrl})
+      : architectures = TrosicLatest.abiMap[abi] ?? [abi];
 }

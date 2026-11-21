@@ -67,7 +67,7 @@ class _SpotifyImporterV1State extends State<SpotifyImporterV1> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar('Importer'.i18n),
+      appBar: TrosicAppBar('Importer'.i18n),
       body: ListView(
         children: <Widget>[
           ListTile(
@@ -80,7 +80,7 @@ class _SpotifyImporterV1State extends State<SpotifyImporterV1> {
               color: Colors.deepOrangeAccent,
             ),
           ),
-          const FreezerDivider(),
+          const TrosicDivider(),
           Container(
             height: 16.0,
           ),
@@ -133,7 +133,7 @@ class _SpotifyImporterV1State extends State<SpotifyImporterV1> {
             ),
           //Playlist
           if (_data != null) ...[
-            const FreezerDivider(),
+            const TrosicDivider(),
             ListTile(
                 title: Text(_data!.name!),
                 subtitle: Text((_data!.description ?? '') == ''
@@ -230,7 +230,7 @@ class _ImporterStatusScreenState extends State<ImporterStatusScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar('Importing...'.i18n),
+      appBar: TrosicAppBar('Importing...'.i18n),
       body: ListView(
         children: [
           // Spinner
@@ -309,7 +309,7 @@ class _ImporterStatusScreenState extends State<ImporterStatusScreen> {
             ],
           ),
           Container(height: 8.0),
-          const FreezerDivider(),
+          const TrosicDivider(),
 
           //Tracks
           ...List.generate(importer.tracks.length, (i) {
@@ -389,7 +389,7 @@ class _SpotifyImporterV2State extends State<SpotifyImporterV2> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar('Spotify Importer v2'.i18n),
+      appBar: TrosicAppBar('Spotify Importer v2'.i18n),
       body: ListView(
         children: [
           Padding(
@@ -597,7 +597,7 @@ class _SpotifyImporterV2MainState extends State<SpotifyImporterV2Main> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-        appBar: FreezerAppBar('Spotify Importer v2'.i18n),
+        appBar: TrosicAppBar('Spotify Importer v2'.i18n),
         body: ListView(
           children: [
             Padding(
@@ -610,7 +610,7 @@ class _SpotifyImporterV2MainState extends State<SpotifyImporterV2Main> {
                   style: const TextStyle(
                       fontSize: 18.0, fontWeight: FontWeight.bold)),
             ),
-            const FreezerDivider(),
+            const TrosicDivider(),
             Container(height: 4.0),
             Text(
               'Options'.i18n,
@@ -619,7 +619,7 @@ class _SpotifyImporterV2MainState extends State<SpotifyImporterV2Main> {
                   const TextStyle(fontSize: 18.0, fontWeight: FontWeight.bold),
             ),
             const ImporterSettings(),
-            const FreezerDivider(),
+            const TrosicDivider(),
             Container(height: 4.0),
             Text(
               'Import playlists by URL'.i18n,
@@ -670,7 +670,7 @@ class _SpotifyImporterV2MainState extends State<SpotifyImporterV2Main> {
                       })),
 
             // Playlists
-            const FreezerDivider(),
+            const TrosicDivider(),
             Container(height: 4.0),
             Text('Playlists'.i18n,
                 textAlign: TextAlign.center,

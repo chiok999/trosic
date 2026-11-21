@@ -1,31 +1,59 @@
-# trosic
+# Trosic
 
-A self-contained checkout of **[ReFreezer](https://github.com/DJDoubleD/refreezer)** — an alternative
-Deezer music streaming & downloading client for Android, written in Flutter/Dart, based on Freezer.
+<p align="center">
+  <img src="./assets/banner.png" alt="Trosic" width="100%">
+</p>
 
-The upstream sources are vendored into this repository so the project builds without fetching any
-extra repositories (the upstream `git submodule` dependencies are included as plain directories here).
+**Trosic** is an independent, open-source music streaming & downloading client for Android —
+a Deezer client you run yourself, built in Flutter/Dart.
+
+It descends from [ReFreezer](https://github.com/DJDoubleD/refreezer), which in turn descends from
+Freezer. The full lineage, licenses and per-file provenance are recorded in
+[`VENDORING.md`](./VENDORING.md) and [`NOTICE`](./NOTICE); the original upstream README is kept
+verbatim at [`docs/upstream-README.md`](./docs/upstream-README.md).
 
 | | |
 |---|---|
-| **Upstream** | [`DJDoubleD/refreezer`](https://github.com/DJDoubleD/refreezer) (`master`) |
-| **Vendored commit** | [`2bb8009`](https://github.com/DJDoubleD/refreezer/commit/2bb8009) — *"Implement App Icon selection…"* |
-| **Upstream snapshot date** | 2025-06-11 |
-| **License** | GPL-3.0 ([`LICENSE`](./LICENSE)) — see [`VENDORING.md`](./VENDORING.md) for bundled third-party licenses |
-| **Platform** | Android (Flutter 3.32.2 / Dart 3.8.1, target API 34) |
+| **App name** | Trosic (`music, unfrozen`) |
+| **Package** | `app.trosic` (debug: `app.trosic.debug`) |
+| **Platform** | Android — Flutter 3.32.2 / Dart 3.8.1, target SDK 35 |
+| **License** | GPL-3.0 ([`LICENSE`](./LICENSE)) — derivative of ReFreezer, © the ReFreezer & Freezer contributors |
+
+## What's ours
+
+- **Logo & brand assets** — the mark (a *T* whose stem is a stack of equalizer bars), the indigo /
+  coral / violet palette, launcher icons and banner. Source mark:
+  [`assets/brand/trosic_mark_source.png`](./assets/brand/trosic_mark_source.png); every derived asset
+  is generated from it by [`tools/brand/build_icons.py`](./tools/brand/build_icons.py):
+
+  ```bash
+  python3 -m pip install pillow
+  python3 tools/brand/build_icons.py     # rewrites all icons, in-app logos, banner
+  ```
+
+- **Three launcher-icon styles**, switchable in *Settings → App icon*:
+  `Default` (gradient mark on indigo), `Aurora` (white mark on the brand gradient),
+  `Ink` (dark mark on paper). Each ships as a legacy PNG per density, an adaptive icon
+  (background + 108dp foreground + monochrome layer) and a picker preview.
+- **Rebranded internals** — Dart package `trosic`, Java package `app.trosic`, method channels
+  `app.trosic/native` & `app.trosic/downloads`, notification channels `app.trosic.audio`,
+  `trosicdownloads`, `trosicupdates`, log file `trosic.log`, and the in-app updater pointing at this
+  repository's releases instead of upstream's.
 
 ## Layout
 
 ```
-android/               Android host app (Gradle, Kotlin/Java audio + decryptor services)
+android/               Android host app (Gradle, Java audio + decryptor services)
 lib/                   Flutter application code
   api/                 Deezer / Last.fm API clients
   service/             Audio, download & scrobbling services
   ui/                  Screens
   languages/           Generated i18n strings
-assets/                Fonts, images, screenshots
-translations/           Crowdin translation sources
-custom_navigator/      Local Flutter packages (previously git submodules)
+assets/                Fonts, icons, logo, banner, screenshots
+  brand/               Source artwork the icon pipeline starts from
+translations/          Crowdin translation sources
+tools/brand/           Icon/banner generator
+custom_navigator/      Bundled Flutter packages (previously git submodules)
 equalizer_flutter/
 external_path/
 move_to_background/
@@ -40,36 +68,36 @@ docs/upstream-README.md  The original upstream README, verbatim
 
 # 2. Provide credentials — lib/.env is required for code generation and is NOT committed
 cp lib/.env.example lib/.env
-$EDITOR lib/.env   # fill in your own Deezer client id/secret + Last.fm keys
+$EDITOR lib/.env   # your own Deezer client id/secret + Last.fm keys
 
-# 3. Generate code (settings.g.dart, env.g.dart, i18n, and local packages)
+# 3. Generate code (settings/env/i18n + bundled packages)
 ./run_build_runner.sh        # Linux/macOS
 # .\run_build_runner.ps1     # Windows PowerShell
 
 # 4. Build
-flutter build apk --split-per-abi --release
+flutter build apk --split-per-abi --release    # needs a keystore, see docs/upstream-README.md
+flutter build apk --debug                      # no keystore needed
 ```
 
-For release builds you also need a keystore; see
-[the upstream instructions](./docs/upstream-README.md#generate-your-own-keys). Debug builds work
-without one: `flutter build apk --debug`.
+## Syncing with upstream
 
-Full upstream feature list, screenshots and legal notes are preserved in
-[`docs/upstream-README.md`](./docs/upstream-README.md).
-
-## Updating from upstream
+Upstream ReFreezer still gets fixes worth having. Re-import and then re-apply the rebrand:
 
 ```bash
-# fetch the latest upstream state into a temp clone, then re-sync the tree
+cp -r . /tmp/trosic-backup            # cheap safety net
 git clone --recurse-submodules https://github.com/DJDoubleD/refreezer.git /tmp/refreezer
-rsync -a --delete --exclude '.git*' --exclude 'doc/api' /tmp/refreezer/ ./
-# re-apply local tweaks (README, VENDORING.md, lib/.env.example, run_build_runner.sh)
-git diff
+rsync -a --exclude '.git*' --exclude 'doc/api' /tmp/refreezer/ ./
+git diff                              # then re-apply the renames in VENDORING.md#rebrand
 ```
 
-## Disclaimer
+## Legal
 
-ReFreezer was not developed for piracy, but for educational and private usage. It may be illegal to
-use in your country. ReFreezer uses Deezer's public and internal APIs but is not endorsed, certified
-or otherwise approved by Deezer; the Deezer brand and name are trademarks of their respective owner.
-See [`docs/upstream-README.md`](./docs/upstream-README.md#disclaimer--legal) for the full disclaimer.
+Trosic is **not** affiliated with, endorsed by, or approved by Deezer. The Deezer name and brand are
+trademarks of their respective owner. This project exists for educational and private use, it may be
+illegal to use it in your country, and it is not intended for piracy. Deezer's terms apply to any
+use of their service: <https://www.deezer.com/legal/cgu>.
+
+Trosic is free software under the GPL-3.0. It is a derivative work of ReFreezer by
+[DJDoubleD](https://github.com/DJDoubleD) and the Freezer project by
+[exttex](https://github.com/exttex); those copyrights and the original licenses remain in force —
+see [`NOTICE`](./NOTICE) and [`docs/upstream-README.md`](./docs/upstream-README.md#disclaimer--legal).

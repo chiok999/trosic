@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:i18n_extension/i18n_extension.dart';
 
-import '../languages/crowdin.dart';
-import '../languages/en_us.dart';
+import 'languages/crowdin.dart';
+import 'languages/en_us.dart';
 
 List<Language> languages = [
   Language('en', 'US', 'English'),

@@ -1,5 +1,5 @@
-name: refreezer
-description: ReFreezer
+name: trosic
+description: Trosic
 
 # The following line prevents the package from being accidentally published to
 # pub.dev using `pub publish`. This is preferred for private packages.
@@ -15,7 +15,7 @@ publish_to: "none" # Remove this line if you wish to publish to pub.dev
 # In iOS, build-name is used as CFBundleShortVersionString while build-number used as CFBundleVersion.
 # Read more about iOS versioning at
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
-version: 0.7.15
+version: 1.0.0+1
 
 environment:
   sdk: ">=3.0.0 <4.0.0"
@@ -155,8 +155,8 @@ flutter:
     - assets/favorites_thumb.jpg
     - assets/browse_icon.png
     - assets/icons/DefaultIcon.png
-    - assets/icons/CatIcon.png
-    - assets/icons/DeezerBlueIcon.png
+    - assets/icons/AuroraIcon.png
+    - assets/icons/InkIcon.png
 
   fonts:
     #    - family: Montserrat
@@ -175,9 +175,9 @@ flutter:
           weight: 700
         - asset: assets/fonts/MabryProBlack.otf
           weight: 900
-    - family: ReFreezerIcons
+    - family: TrosicIcons
       fonts:
-        - asset: assets/fonts/ReFreezerIcons.ttf
+        - asset: assets/fonts/TrosicIcons.ttf
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/assets-and-images/#resolution-aware.

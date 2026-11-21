@@ -13,7 +13,7 @@ import 'package:get_it/get_it.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:marquee/marquee.dart';
 import 'package:palette_generator/palette_generator.dart';
-import 'package:refreezer/utils/navigator_keys.dart';
+import 'package:trosic/utils/navigator_keys.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
@@ -21,7 +21,7 @@ import '../api/cache.dart';
 import '../api/deezer.dart';
 import '../api/definitions.dart';
 import '../api/download.dart';
-import '../fonts/refreezer_icons.dart';
+import '../fonts/trosic_icons.dart';
 import '../service/audio_service.dart';
 import '../settings.dart';
 import '../translations.i18n.dart';
@@ -551,7 +551,7 @@ class LyricsIconButton extends StatelessWidget {
       child: IconButton(
         icon: Icon(
           //Icons.lyrics,
-          ReFreezerIcons.lyrics_mic,
+          TrosicIcons.lyrics_mic,
           size: ScreenUtil().setWidth(width),
           semanticLabel: 'Lyrics'.i18n,
         ),
@@ -1104,7 +1104,7 @@ class _QueueScreenState extends State<QueueScreen> with WidgetsBindingObserver {
         queueState.shuffleMode == AudioServiceShuffleMode.all;
 
     return Scaffold(
-      appBar: FreezerAppBar(
+      appBar: TrosicAppBar(
         'Queue'.i18n,
         actions: <Widget>[
           Padding(
@@ -1112,7 +1112,7 @@ class _QueueScreenState extends State<QueueScreen> with WidgetsBindingObserver {
             child: IconButton(
               icon: Icon(
                 //cons.shuffle,
-                ReFreezerIcons.shuffle,
+                TrosicIcons.shuffle,
                 semanticLabel: 'Shuffle'.i18n,
                 color:
                     shuffleModeEnabled ? Theme.of(context).primaryColor : null,

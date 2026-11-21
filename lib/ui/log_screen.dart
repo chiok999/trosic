@@ -19,7 +19,7 @@ class _ApplicationLogViewerState extends State<ApplicationLogViewer> {
 
   //Load log from file
   Future _load() async {
-    String path = p.join((await getExternalStorageDirectory())!.path, 'refreezer.log');
+    String path = p.join((await getExternalStorageDirectory())!.path, 'trosic.log');
     File file = File(path);
     if (await file.exists()) {
       String d = await file.readAsString();
@@ -45,7 +45,7 @@ class _ApplicationLogViewerState extends State<ApplicationLogViewer> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-        appBar: FreezerAppBar('Application Log'.i18n),
+        appBar: TrosicAppBar('Application Log'.i18n),
         body: ListView.builder(
           itemCount: data.length,
           itemBuilder: (context, i) {

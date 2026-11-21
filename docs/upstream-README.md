@@ -1,4 +1,4 @@
-![ReFreezer](./assets/banner.png?raw=true)
+![ReFreezer](../assets/banner.png?raw=true)
 
 [![Latest Version](https://img.shields.io/github/v/release/DJDoubleD/ReFreezer?color=blue)](../../releases/latest)
 [![Release date](https://img.shields.io/github/release-date/DJDoubleD/ReFreezer)](../../releases/latest)
@@ -7,7 +7,7 @@
 [![Flutter Version](https://shields.io/badge/Flutter-v3.32.2-darkgreen.svg)](https://docs.flutter.dev/tools/sdk)
 [![Dart Version](https://shields.io/badge/Dart-v3.8.1-darkgreen.svg)](https://dart.dev/get-dart)
 [![Crowdin](https://badges.crowdin.net/refreezer/localized.svg)](https://crowdin.com/project/refreezer)
-[![License](https://img.shields.io/github/license/DJDoubleD/ReFreezer?flat)](./LICENSE)
+[![License](https://img.shields.io/github/license/DJDoubleD/ReFreezer?flat)](../LICENSE)
 
 [![Dart](https://img.shields.io/badge/Dart-0175C2?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev/)
 [![Flutter](https://img.shields.io/badge/Flutter-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev/)
@@ -21,29 +21,29 @@ The entire codebase has been updated/rewritten to be compatible with the latest 
 ## Screenshots
 
 <p align="center">
-    <img src="./assets/screenshots/Login.jpg" width=200>
-    <img src="./assets/screenshots/Home.jpg" width=200>
-    <img src="./assets/screenshots/Player.jpg" width=200>
-    <img src="./assets/screenshots/Lyrics.jpg" width=200>
+    <img src="../assets/screenshots/Login.jpg" width=200>
+    <img src="../assets/screenshots/Home.jpg" width=200>
+    <img src="../assets/screenshots/Player.jpg" width=200>
+    <img src="../assets/screenshots/Lyrics.jpg" width=200>
 </p>
 
 <details><summary><b>More Android Phone</b></summary>
 <p align="center">
-    <img src="./assets/screenshots/Search.jpg" width=200>
-    <img src="./assets/screenshots/SearchResults.jpg" width=200>
-    <img src="./assets/screenshots/Library.jpg" width=200>
-    <img src="./assets/screenshots/DownloadRunning.jpg" width=200>
-    <!---<img src="./assets/screenshots/DownloadFinished.jpg" width=200>--->
-    <img src="./assets/screenshots/PlayerHorizontal.jpg" height=200>
+    <img src="../assets/screenshots/Search.jpg" width=200>
+    <img src="../assets/screenshots/SearchResults.jpg" width=200>
+    <img src="../assets/screenshots/Library.jpg" width=200>
+    <img src="../assets/screenshots/DownloadRunning.jpg" width=200>
+    <!---<img src="../assets/screenshots/DownloadFinished.jpg" width=200>--->
+    <img src="../assets/screenshots/PlayerHorizontal.jpg" height=200>
 </p>
 </details>
 </br>
 <details><summary><b>Android Auto</b></summary>
   <p align="center">
-    <img src="./assets/screenshots/Android_Auto-Head_Unit-home.png" max-height=400>
-    <img src="./assets/screenshots/Android_Auto-Head_Unit-more.png" max-height=400>
-    <img src="./assets/screenshots/Android_Auto-Head_Unit-play.png" max-height=400>
-    <img src="./assets/screenshots/Android_Auto-Head_Unit-wide-playing.png" max-height=400>
+    <img src="../assets/screenshots/Android_Auto-Head_Unit-home.png" max-height=400>
+    <img src="../assets/screenshots/Android_Auto-Head_Unit-more.png" max-height=400>
+    <img src="../assets/screenshots/Android_Auto-Head_Unit-play.png" max-height=400>
+    <img src="../assets/screenshots/Android_Auto-Head_Unit-wide-playing.png" max-height=400>
   </p>
 </details>
 

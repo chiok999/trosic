@@ -185,8 +185,8 @@ const language_pt_br = {
     'Go up': 'Subir',
     'Permission denied': 'Permissão negada',
     'Language': 'Linguagem',
-    'Language changed, please restart ReFreezer to apply!':
-        'Idioma alterado, reinicie o ReFreezer para aplicar!',
+    'Language changed, please restart Trosic to apply!':
+        'Idioma alterado, reinicie o Trosic para aplicar!',
     'Importing...': 'Importando...'
   }
 };

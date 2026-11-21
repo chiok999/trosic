@@ -20,13 +20,13 @@ import 'package:logging/logging.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:refreezer/ui/log_screen.dart';
+import 'package:trosic/ui/log_screen.dart';
 import 'package:scrobblenaut/scrobblenaut.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
 import '../api/cache.dart';
 import '../api/deezer.dart';
-import '../fonts/refreezer_icons.dart';
+import '../fonts/trosic_icons.dart';
 import '../main.dart';
 import '../utils/env.dart';
 import '../utils/navigator_keys.dart';
@@ -51,7 +51,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar('Settings'.i18n),
+      appBar: TrosicAppBar('Settings'.i18n),
       body: ListView(
         children: <Widget>[
           ListTile(
@@ -154,7 +154,7 @@ class _AppearanceSettingsState extends State<AppearanceSettings> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar('Appearance'.i18n),
+      appBar: TrosicAppBar('Appearance'.i18n),
       body: ListView(
         children: <Widget>[
           ListTile(
@@ -226,7 +226,7 @@ class _AppearanceSettingsState extends State<AppearanceSettings> {
           ListTile(
             title: Text('App icon'.i18n),
             leading: const Icon(Icons.app_settings_alt),
-            subtitle: Text(settings.appIcon ?? 'DefaultIcon'),
+            subtitle: Text((settings.appIcon ?? 'DefaultIcon').replaceAll('Icon', '')),
             onTap: () {
               showDialog(
                 context: context,
@@ -425,7 +425,7 @@ class _IconSelectorState extends State<IconSelector> {
                 width: 32,
                 height: 32,
               ),
-              title: Text(iconKey),
+              title: Text(iconKey.replaceAll('Icon', '')),
               trailing:
                   selectedIcon == iconKey ? const Icon(Icons.check) : null,
             ),
@@ -519,7 +519,7 @@ class _QualitySettingsState extends State<QualitySettings> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar('Quality'.i18n),
+      appBar: TrosicAppBar('Quality'.i18n),
       body: ListView(
         children: <Widget>[
           ListTile(
@@ -528,21 +528,21 @@ class _QualitySettingsState extends State<QualitySettings> {
                 const LeadingIcon(Icons.network_cell, color: Color(0xff384697)),
           ),
           const QualityPicker('mobile'),
-          const FreezerDivider(),
+          const TrosicDivider(),
           ListTile(
             title: Text('Wifi streaming'.i18n),
             leading:
                 const LeadingIcon(Icons.network_wifi, color: Color(0xff0880b5)),
           ),
           const QualityPicker('wifi'),
-          const FreezerDivider(),
+          const TrosicDivider(),
           ListTile(
             title: Text('Offline'.i18n),
             leading:
                 const LeadingIcon(Icons.offline_pin, color: Color(0xff009a85)),
           ),
           const QualityPicker('offline'),
-          const FreezerDivider(),
+          const TrosicDivider(),
           ListTile(
             title: Text('External downloads'.i18n),
             leading: const LeadingIcon(Icons.file_download,
@@ -710,7 +710,7 @@ class _DeezerSettingsState extends State<DeezerSettings> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar('Deezer'.i18n),
+      appBar: TrosicAppBar('Deezer'.i18n),
       body: ListView(
         children: <Widget>[
           ListTile(
@@ -929,7 +929,7 @@ class _DownloadsSettingsState extends State<DownloadsSettings> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar('Download Settings'.i18n),
+      appBar: TrosicAppBar('Download Settings'.i18n),
       body: ListView(
         children: [
           ListTile(
@@ -1041,7 +1041,7 @@ class _DownloadsSettingsState extends State<DownloadsSettings> {
                   await cache.save();
                 }
               }),
-          const FreezerDivider(),
+          const TrosicDivider(),
           ListTile(
             title: Text('Tags'.i18n),
             leading: const Icon(Icons.label),
@@ -1079,7 +1079,7 @@ class _DownloadsSettingsState extends State<DownloadsSettings> {
                 },
               ),
               leading: const Icon(Icons.folder)),
-          const FreezerDivider(),
+          const TrosicDivider(),
           ListTile(
               title: Text('Separate albums by discs'.i18n),
               trailing: Switch(
@@ -1110,7 +1110,7 @@ class _DownloadsSettingsState extends State<DownloadsSettings> {
                 },
               ),
               leading: const Icon(Icons.subtitles)),
-          const FreezerDivider(),
+          const TrosicDivider(),
           ListTile(
               title: Text('Save cover file for every track'.i18n),
               trailing: Switch(
@@ -1181,7 +1181,7 @@ class _DownloadsSettingsState extends State<DownloadsSettings> {
               ),
             ),
           ),
-          const FreezerDivider(),
+          const TrosicDivider(),
           ListTile(
             title: Text('Download Log'.i18n),
             leading: const Icon(Icons.sticky_note_2),
@@ -1230,7 +1230,7 @@ class _TagSelectionScreenState extends State<TagSelectionScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar('Tags'.i18n),
+      appBar: TrosicAppBar('Tags'.i18n),
       body: ListView(
         children: List.generate(
             tags.length,
@@ -1266,7 +1266,7 @@ class _GeneralSettingsState extends State<GeneralSettings> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar('General'.i18n),
+      appBar: TrosicAppBar('General'.i18n),
       body: ListView(
         children: <Widget>[
           ListTile(
@@ -1322,7 +1322,7 @@ class _GeneralSettingsState extends State<GeneralSettings> {
           ListTile(
             title: Text('Enable equalizer'.i18n),
             subtitle: Text(
-                'Might enable some equalizer apps to work. Requires restart of ReFreezer'
+                'Might enable some equalizer apps to work. Requires restart of Trosic'
                     .i18n),
             leading: const Icon(Icons.equalizer),
             trailing: Switch(
@@ -1379,7 +1379,7 @@ class _GeneralSettingsState extends State<GeneralSettings> {
             onTap: () => Navigator.of(context).push(MaterialPageRoute(
                 builder: (context) => const ApplicationLogViewer())),
           ),
-          const FreezerDivider(),
+          const TrosicDivider(),
           ListTile(
               title: Text(
                 'Log out'.i18n,
@@ -1572,7 +1572,7 @@ class _DirectoryPickerState extends State<DirectoryPicker> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar(
+      appBar: TrosicAppBar(
         'Pick-a-Path'.i18n,
         actions: <Widget>[
           IconButton(
@@ -1757,23 +1757,29 @@ class _CreditsScreenState extends State<CreditsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar('About'.i18n),
+      appBar: TrosicAppBar('About'.i18n),
       body: ListView(
         children: [
-          const FreezerTitle(),
+          const TrosicTitle(),
           Text(
             _version,
             textAlign: TextAlign.center,
             style: const TextStyle(fontStyle: FontStyle.italic),
           ),
-          const FreezerDivider(),
+          const TrosicDivider(),
+          const ListTile(
+            title: Text('Trosic',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text(
+                'Independent continuation of the ReFreezer project (GPL-3.0)'),
+          ),
           const ListTile(
             title: Text('DJDoubleD',
                 style: TextStyle(fontWeight: FontWeight.bold)),
             subtitle: Text(
-                'Developer, tester, new icon & logo, some translations, ...'),
+                'ReFreezer developer: features, tester, icon & logo, translations, ...'),
           ),
-          const FreezerDivider(),
+          const TrosicDivider(),
           /*ListTile(
             title: Text('Telegram Channel'.i18n),
             subtitle: Text('To get latest releases'.i18n),
@@ -1803,16 +1809,7 @@ class _CreditsScreenState extends State<CreditsScreen> {
             subtitle: Text('Source code, report issues there.'.i18n),
             leading: const Icon(Icons.code, color: Colors.green, size: 36.0),
             onTap: () {
-              launchUrlString('https://github.com/DJDoubleD/ReFreezer');
-            },
-          ),
-          ListTile(
-            title: Text('Crowdin'.i18n),
-            subtitle: Text('Help translating this app on Crowdin!'.i18n),
-            leading: const Icon(ReFreezerIcons.crowdin,
-                color: Color(0xffbdc1c6), size: 36.0),
-            onTap: () {
-              launchUrlString('https://crowdin.com/project/refreezer');
+              launchUrlString('https://github.com/chiok999/trosic');
             },
           ),
           ListTile(
@@ -1845,7 +1842,7 @@ class _CreditsScreenState extends State<CreditsScreen> {
               // launchUrlString('https://paypal.me/exttex');
             },
           ),
-          const FreezerDivider(),
+          const TrosicDivider(),
           ...List.generate(
               translators.length,
               (i) => ListTile(
@@ -1853,7 +1850,7 @@ class _CreditsScreenState extends State<CreditsScreen> {
                     subtitle: Text(translators[i][1]),
                   )),
           const Padding(padding: EdgeInsets.all(8.0)),
-          const FreezerDivider(),
+          const TrosicDivider(),
           ExpansionTile(
             title: LayoutBuilder(
               builder: (context, constraints) {
@@ -1893,7 +1890,7 @@ class _CreditsScreenState extends State<CreditsScreen> {
             tilePadding: const EdgeInsets.symmetric(horizontal: 16.0),
             shape: const Border(),
             children: [
-              const FreezerDivider(),
+              const TrosicDivider(),
               const ListTile(
                 title: Text('exttex'),
                 subtitle: Text('Developer'),
@@ -1930,7 +1927,7 @@ class _CreditsScreenState extends State<CreditsScreen> {
                 title: Text('Annexhack'),
                 subtitle: Text('Android Auto help'),
               ),
-              const FreezerDivider(),
+              const TrosicDivider(),
               ...List.generate(
                   freezerTranslators.length,
                   (i) => ListTile(
@@ -1939,7 +1936,7 @@ class _CreditsScreenState extends State<CreditsScreen> {
                       )),
             ],
           ),
-          const FreezerDivider(),
+          const TrosicDivider(),
           Padding(
             padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
             child: Text(
@@ -1948,7 +1945,7 @@ class _CreditsScreenState extends State<CreditsScreen> {
               style: const TextStyle(fontSize: 16.0),
             ),
           ),
-          const FreezerDivider(),
+          const TrosicDivider(),
         ],
       ),
     );

@@ -115,7 +115,7 @@ class _AlbumDetailsState extends State<AlbumDetails> {
                           ],
                         ),
                       ),
-                      const FreezerDivider(),
+                      const TrosicDivider(),
                       //Details
                       Row(
                         mainAxisSize: MainAxisSize.max,
@@ -168,7 +168,7 @@ class _AlbumDetailsState extends State<AlbumDetails> {
                           ),
                         ],
                       ),
-                      const FreezerDivider(),
+                      const TrosicDivider(),
                       //Options (offline, download...)
                       Row(
                         mainAxisSize: MainAxisSize.max,
@@ -226,7 +226,7 @@ class _AlbumDetailsState extends State<AlbumDetails> {
                           )
                         ],
                       ),
-                      const FreezerDivider(),
+                      const TrosicDivider(),
                       ...List.generate(cdCount, (cdi) {
                         List<Track> tracks = [];
                         if (album.tracks != null) {
@@ -426,7 +426,7 @@ class _ArtistDetailsState extends State<ArtistDetails> {
                         ],
                       ),
                       Container(height: 4.0),
-                      const FreezerDivider(),
+                      const TrosicDivider(),
                       Row(
                         mainAxisSize: MainAxisSize.max,
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -473,7 +473,7 @@ class _ArtistDetailsState extends State<ArtistDetails> {
                             )
                         ],
                       ),
-                      const FreezerDivider(),
+                      const TrosicDivider(),
                       Container(
                         height: 12.0,
                       ),
@@ -539,7 +539,7 @@ class _ArtistDetailsState extends State<ArtistDetails> {
                                     QueueSource(
                                         id: artist.id, text: 'Top'.i18n + '${artist.name}', source: 'topTracks'))));
                           }),
-                      const FreezerDivider(),
+                      const TrosicDivider(),
                       //Albums
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
@@ -676,7 +676,7 @@ class _DiscographyScreenState extends State<DiscographyScreen> {
           });
 
           return Scaffold(
-            appBar: FreezerAppBar(
+            appBar: TrosicAppBar(
               'Discography'.i18n,
               bottom: TabBar(
                 tabs: [
@@ -961,7 +961,7 @@ class _PlaylistDetailsState extends State<PlaylistDetails> {
               ],
             ),
           ),
-          if (playlist.description != null && playlist.description!.isNotEmpty) const FreezerDivider(),
+          if (playlist.description != null && playlist.description!.isNotEmpty) const TrosicDivider(),
           if (playlist.description != null && playlist.description!.isNotEmpty)
             Padding(
               padding: const EdgeInsets.all(6.0),
@@ -973,7 +973,7 @@ class _PlaylistDetailsState extends State<PlaylistDetails> {
                 style: const TextStyle(fontSize: 16.0),
               ),
             ),
-          const FreezerDivider(),
+          const TrosicDivider(),
           Row(
             mainAxisSize: MainAxisSize.max,
             mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -1068,7 +1068,7 @@ class _PlaylistDetailsState extends State<PlaylistDetails> {
               Container(width: 4.0)
             ],
           ),
-          const FreezerDivider(),
+          const TrosicDivider(),
           ...List.generate(playlist.tracks!.length, (i) {
             Track t = sorted[i];
             return TrackTile(t, onTap: () {
@@ -1206,7 +1206,7 @@ class _ShowScreenState extends State<ShowScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: FreezerAppBar(_show.name!),
+      appBar: TrosicAppBar(_show.name!),
       body: ListView(
         children: [
           Padding(
@@ -1245,7 +1245,7 @@ class _ShowScreenState extends State<ShowScreen> {
             ),
           ),
           Container(height: 4.0),
-          const FreezerDivider(),
+          const TrosicDivider(),
 
           //Error
           if (_error) const ErrorScreen(),
