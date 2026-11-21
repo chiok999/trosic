@@ -79,6 +79,20 @@ flutter build apk --split-per-abi --release    # needs a keystore, see docs/upst
 flutter build apk --debug                      # no keystore needed
 ```
 
+## APK size
+
+Release APKs are per-ABI and compress their native libraries
+(`android/app/build.gradle` → `packaging.jniLibs.useLegacyPackaging = true`), which is what keeps
+the arm64 download at ~19 MB instead of ~39 MB. The trade-off is that Android extracts the `.so`
+files at install time instead of mmapping them straight out of the APK, so first launch is a
+touch slower. For store distribution prefer an app bundle (`flutter build appbundle`), where Play
+delivers optimized, uncompressed-per-device APKs and the user only downloads what they need.
+
+Bulk is `libapp.so` (AOT snapshot, ~19.5 MB uncompressed), `libflutter.so` (~11 MB) and ~16 MB of
+dex — the dex is unminified because `minifyEnabled` is off. Turning R8 on (`minifyEnabled true`,
+`shrinkResources true`) would cut a few MB more, but it needs keep-rules for the Java download
+service and jaudiotagger, so it is deliberately left off.
+
 ## Syncing with upstream
 
 Upstream ReFreezer still gets fixes worth having. Re-import and then re-apply the rebrand:

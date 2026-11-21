@@ -87,6 +87,15 @@ android {
             path file('src/main/jni/Android.mk')
         }
     }*/
+    // Compress the native libraries inside the APK. AGP stores them uncompressed by
+    // default (faster startup, ~39 MB APK); compressing costs a little install-time
+    // extraction and brings the arm64 APK down to ~19 MB, matching what upstream shipped.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     lint {
         disable 'InvalidPackage'
     }

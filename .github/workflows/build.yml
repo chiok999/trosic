@@ -61,6 +61,12 @@ jobs:
       - name: Build debug APK
         run: set -o pipefail; flutter build apk --debug 2>&1 | tee /tmp/build-apk.log
 
+      - name: Report APK size
+        run: |
+          cd build/app/outputs/flutter-apk
+          ls -l *.apk
+          echo "::notice title=debug apk::$(stat -c '%n %s bytes' app-debug.apk)"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -139,6 +145,13 @@ jobs:
       # APKs are installable. Provide android/key.properties to sign with your own key.
       - name: Build split-per-abi release APKs
         run: set -o pipefail; flutter build apk --split-per-abi --release 2>&1 | tee /tmp/build-release.log
+
+      - name: Report release APK sizes
+        if: success()
+        run: |
+          cd build/app/outputs/flutter-apk
+          ls -l *-release.apk
+          echo "::notice title=release apks::$(stat -c '%n=%s' *-release.apk | tr '\n' ' ')"
 
       - name: Surface failing logs
         if: failure()
