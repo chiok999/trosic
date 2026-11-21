@@ -1,0 +1,88 @@
+name: APK size report
+
+# Temporary diagnostic: builds the arm64 release APK twice — as-is, then with
+# compressed native libraries — and reports where the bytes actually are.
+# Results are printed as run annotations (workflow logs are not reachable from
+# the dev sandbox, annotations are).
+
+on:
+  push:
+    paths:
+      - '.github/workflows/size-report.yml'
+  workflow_dispatch:
+
+jobs:
+  size:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.2'
+          channel: stable
+          cache: true
+
+      - run: cp lib/.env.example lib/.env
+
+      - name: Pub get
+        run: |
+          flutter pub get
+          for p in custom_navigator equalizer_flutter external_path move_to_background scrobblenaut; do
+            (cd "$p" && flutter pub get)
+          done
+
+      - name: Code generation
+        run: |
+          (cd scrobblenaut && dart run build_runner build --delete-conflicting-outputs)
+          dart run build_runner build --delete-conflicting-outputs
+
+      - name: Build baseline
+        run: set -o pipefail; flutter build apk --split-per-abi --release 2>&1 | tee /tmp/base-build.log
+
+      - name: Report baseline
+        run: |
+          set +e
+          cd build/app/outputs/flutter-apk
+          ls -l *.apk
+          cp app-arm64-v8a-release.apk /tmp/base.apk
+          base=$(stat -c %s app-arm64-v8a-release.apk)
+
+          top=$(unzip -v app-arm64-v8a-release.apk | awk 'NF>7 && $1 ~ /^[0-9]+$/ {printf "%s:%s ", $8, $1}' | tr ' ' '\n' | sort -t: -k2 -nr | head -12 | tr '\n' ' ')
+          libs=$(unzip -v app-arm64-v8a-release.apk | awk '$8 ~ /^lib\// {printf "%s size=%s csize=%s\n", $8, $1, $2}' | tr '\n' ';' )
+          methods=$(unzip -v app-arm64-v8a-release.apk | awk '$8 ~ /^lib\/.*\.so$/ {print $8, $3}' | head -5 | tr '\n' ';')
+          defaultmeth=$(unzip -v app-arm64-v8a-release.apk | awk 'NF>7 {print $3}' | sort | uniq -c | tr '\n' ' ')
+
+          strip=$(grep -ci "strip" /tmp/base-build.log)
+          echo "::notice title=baseline arm64 bytes::$base"
+          echo "::notice title=largest entries (name:uncompressed)::$(echo "$top" | cut -c1-3500)"
+          echo "::notice title=lib entries (name size csize)::$(echo "$libs" | cut -c1-3500)"
+          echo "::notice title=compression method of .so::$(echo "$methods" | cut -c1-1500)"
+          echo "::notice title=compression methods in apk::$(echo "$defaultmeth" | cut -c1-500)"
+          echo "::notice title='strip' mentions in build log::$strip"
+
+      - name: Rebuild with compressed native libs
+        run: |
+          set -eux
+          sed -i 's/android:usesCleartextTraffic="true">/android:usesCleartextTraffic="true"\n        android:extractNativeLibs="true">/' android/app/src/main/AndroidManifest.xml
+          grep -n "extractNativeLibs" android/app/src/main/AndroidManifest.xml
+          set -o pipefail
+          flutter build apk --split-per-abi --release 2>&1 | tee /tmp/compressed-build.log
+
+      - name: Report comparison
+        run: |
+          set +e
+          cd build/app/outputs/flutter-apk
+          compressed=$(stat -c %s app-arm64-v8a-release.apk)
+          base=$(stat -c %s /tmp/base.apk)
+          libs=$(unzip -v app-arm64-v8a-release.apk | awk '$8 ~ /^lib\/.*\.so$/ {printf "%s size=%s csize=%s\n", $8, $1, $2}' | tr '\n' ';')
+          echo "::notice title=comparison arm64 (baseline -> extractNativeLibs=true)::$base -> $compressed"
+          echo "::notice title=compressed lib entries::$(echo "$libs" | cut -c1-3000)"
+          ls -l *.apk
