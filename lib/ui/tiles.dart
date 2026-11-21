@@ -637,7 +637,7 @@ class ShowEpisodeTile extends StatelessWidget {
                       .textTheme
                       .titleMedium
                       ?.color
-                      ?.withOpacity(0.9)),
+                      ?.withValues(alpha: 0.9)),
             ),
           ),
           Padding(
@@ -655,7 +655,7 @@ class ShowEpisodeTile extends StatelessWidget {
                           .textTheme
                           .titleMedium
                           ?.color
-                          ?.withOpacity(0.6)),
+                          ?.withValues(alpha: 0.6)),
                 ),
               ],
             ),

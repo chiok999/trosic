@@ -114,7 +114,7 @@ class _PlayerBarState extends State<PlayerBar> {
                 SizedBox(
                   height: 3.0,
                   child: LinearProgressIndicator(
-                    backgroundColor: Theme.of(context).primaryColor.withOpacity(0.1),
+                    backgroundColor: Theme.of(context).primaryColor.withValues(alpha: 0.1),
                     color: Theme.of(context).primaryColor,
                     value: _progress,
                   ),

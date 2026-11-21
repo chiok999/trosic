@@ -219,7 +219,7 @@ class Settings {
   SliderThemeData get _sliderTheme => SliderThemeData(
       thumbColor: primaryColor,
       activeTrackColor: primaryColor,
-      inactiveTrackColor: primaryColor.withOpacity(0.2));
+      inactiveTrackColor: primaryColor.withValues(alpha: 0.2));
 
   //Load settings/init
   Future<Settings> loadSettings() async {

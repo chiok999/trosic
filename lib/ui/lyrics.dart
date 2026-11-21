@@ -179,6 +179,9 @@ class _LyricsScreenState extends State<LyricsScreen> {
             padding: EdgeInsets.only(bottom: settings.lyricsVisualizer ? 100 : 0),
             child: ListView(
               controller: _controller,
+              // Build every line, not just the visible window: auto-scroll relies on each
+              // line's GlobalKey having a live context, which only exists once mounted.
+              cacheExtent: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
               children: [
                 if (_error) const ErrorScreen(),
@@ -201,7 +204,7 @@ class _LyricsScreenState extends State<LyricsScreen> {
                           padding: const EdgeInsets.symmetric(vertical: 4),
                           child: Material(
                             color: isCurrent
-                                ? Theme.of(context).colorScheme.primary.withOpacity(0.14)
+                                ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.14)
                                 : Colors.transparent,
                             borderRadius: BorderRadius.circular(14),
                             child: InkWell(
@@ -228,7 +231,7 @@ class _LyricsScreenState extends State<LyricsScreen> {
                                         fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
                                         color: isCurrent
                                             ? Theme.of(context).colorScheme.primary
-                                            : Theme.of(context).colorScheme.onSurface.withOpacity(0.78),
+                                            : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.78),
                                       ),
                                     ),
                                   ),

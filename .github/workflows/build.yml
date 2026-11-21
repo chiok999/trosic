@@ -1,0 +1,166 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: Analyze & build debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.2'
+          channel: stable
+          cache: true
+
+      # `envied` generates lib/utils/env.g.dart from lib/.env; the real file holds
+      # Deezer/Last.fm credentials and is never committed, so CI uses placeholders.
+      - name: Create placeholder credentials
+        run: cp lib/.env.example lib/.env
+
+      - name: Pub get
+        run: |
+          set -eux
+          flutter pub get
+          for p in custom_navigator equalizer_flutter external_path move_to_background scrobblenaut; do
+            (cd "$p" && flutter pub get)
+          done
+
+      - name: Code generation
+        run: |
+          set -euxo pipefail
+          (cd scrobblenaut && dart run build_runner build --delete-conflicting-outputs) 2>&1 | tee /tmp/codegen-scrobblenaut.log
+          dart run build_runner build --delete-conflicting-outputs 2>&1 | tee /tmp/codegen-app.log
+
+      # Analyzer findings are reported but don't gate the build yet: this tree inherits
+      # a lot of upstream lints. Dart compile errors still fail `flutter build` below.
+      - name: Analyze (informational)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee /tmp/analyze.log || true
+
+      - name: Flutter doctor (informational)
+        run: flutter doctor -v 2>&1 | tee /tmp/doctor.log || true
+
+      - name: Build debug APK
+        run: set -o pipefail; flutter build apk --debug 2>&1 | tee /tmp/build-apk.log
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: trosic-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+
+      # Workflow logs are not always reachable from outside (the signed log URL lives on
+      # results-receiver.actions.githubusercontent.com), so failing steps also report into
+      # annotations, which `gh run view` does show.
+      - name: Surface failing logs
+        if: failure()
+        run: |
+          set +e
+          for f in /tmp/build-apk.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log /tmp/analyze.log /tmp/doctor.log; do
+            [ -f "$f" ] || continue
+            name=$(basename "$f")
+            # gradle puts the real cause just after "What went wrong:"; dump that window
+            lines=$(sed -n '/What went wrong/,+30p' "$f" | tr -d '\r' | tr '\n' '\t')
+            if [ -z "$lines" ]; then
+              lines=$(grep -nE 'Caused by|error:|Error:|FAILURE|Exception|not found' "$f" | tail -n 30 | tr -d '\r' | tr '\n' '\t')
+            fi
+            [ -n "$lines" ] || lines=$(tail -n 30 "$f" | tr -d '\r' | tr '\n' '\t')
+            echo "::error title=$name::$(echo "$lines" | cut -c1-20000)"
+          done
+
+      - name: Upload workflow logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-logs
+          path: /tmp/*.log
+          if-no-files-found: ignore
+
+  release:
+    name: Release APKs (tag push)
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.2'
+          channel: stable
+          cache: true
+
+      - name: Create placeholder credentials
+        run: cp lib/.env.example lib/.env
+
+      - name: Pub get
+        run: |
+          set -eux
+          flutter pub get
+          for p in custom_navigator equalizer_flutter external_path move_to_background scrobblenaut; do
+            (cd "$p" && flutter pub get)
+          done
+
+      - name: Code generation
+        run: |
+          set -euxo pipefail
+          (cd scrobblenaut && dart run build_runner build --delete-conflicting-outputs) 2>&1 | tee /tmp/codegen-scrobblenaut.log
+          dart run build_runner build --delete-conflicting-outputs 2>&1 | tee /tmp/codegen-app.log
+
+      # No keystore in CI: android/app/build.gradle falls back to the debug key so the
+      # APKs are installable. Provide android/key.properties to sign with your own key.
+      - name: Build split-per-abi release APKs
+        run: set -o pipefail; flutter build apk --split-per-abi --release 2>&1 | tee /tmp/build-release.log
+
+      - name: Surface failing logs
+        if: failure()
+        run: |
+          set +e
+          for f in /tmp/build-release.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log; do
+            [ -f "$f" ] || continue
+            lines=$(sed -n '/What went wrong/,+30p' "$f" | tr -d '\r' | tr '\n' '\t')
+            [ -n "$lines" ] || lines=$(tail -n 30 "$f" | tr -d '\r' | tr '\n' '\t')
+            echo "::error title=$(basename "$f")::$(echo "$lines" | cut -c1-20000)"
+          done
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/app/outputs/flutter-apk/*-release.apk
+          generate_release_notes: true
+          body: |
+            Automated build of Trosic ${{ github.ref_name }}.
+
+            These APKs are signed with the CI debug key, so they install fine but are not
+            store-ready. Rebuild locally with `android/key.properties` for a properly signed
+            release.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

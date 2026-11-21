@@ -2,7 +2,8 @@
 # (Re)generate build_runner outputs for the app and its bundled local packages.
 #
 # Upstream did this with a PowerShell script that read .gitmodules. The submodules are
-# vendored as plain directories here, so the package list is explicit.
+# vendored as plain directories here, so the package list is explicit. Only packages
+# that actually declare `build_runner` are run through it (the platform plugins don't).
 #
 # Usage: ./run_build_runner.sh [--skip-clean]
 
@@ -17,32 +18,35 @@ if [[ ! -f "$ROOT/lib/.env" ]]; then
   exit 1
 fi
 
-build_runner() {
+has_build_runner() { grep -q '^[[:space:]]*build_runner:' "$1/pubspec.yaml"; }
+
+generate() {
   local dir="$1" name="$2"
   echo "==> $name ($dir)"
-  (
-    cd "$dir"
-    flutter pub get
-    if [[ "$SKIP_CLEAN" != "--skip-clean" ]]; then
-      dart run build_runner clean
-    fi
-    dart run build_runner build --delete-conflicting-outputs
-  )
+  if has_build_runner "$dir"; then
+    ( cd "$dir" && dart run build_runner build --delete-conflicting-outputs )
+  else
+    echo "    no code generation in $name, skipped"
+  fi
 }
 
 for pkg in "${PACKAGES[@]}"; do
-  if [[ -d "$ROOT/$pkg" ]]; then
-    build_runner "$ROOT/$pkg" "package $pkg"
-  else
+  if [[ ! -d "$ROOT/$pkg" ]]; then
     echo "warning: $pkg not found, skipping" >&2
+    continue
   fi
+  echo "==> pub get: $pkg"
+  ( cd "$ROOT/$pkg" && flutter pub get )
+  generate "$ROOT/$pkg" "package $pkg"
 done
 
 echo "==> main project"
 cd "$ROOT"
-flutter clean
-flutter pub get
 if [[ "$SKIP_CLEAN" != "--skip-clean" ]]; then
-  dart run build_runner clean
+  flutter clean
 fi
-dart run build_runner build --delete-conflicting-outputs
+flutter pub get
+if has_build_runner "$ROOT"; then
+  dart run build_runner build --delete-conflicting-outputs
+fi
+echo "done"
