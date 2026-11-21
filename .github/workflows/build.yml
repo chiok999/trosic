@@ -23,6 +23,8 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - uses: gradle/actions/setup-gradle@v4
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.32.2'
@@ -53,6 +55,19 @@ jobs:
       - name: Analyze (informational)
         run: flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee /tmp/analyze.log || true
 
+      - name: Flutter doctor (informational)
+        run: flutter doctor -v 2>&1 | tee /tmp/doctor.log || true
+
+      - name: Build debug APK
+        run: set -o pipefail; flutter build apk --debug 2>&1 | tee /tmp/build-apk.log
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: trosic-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+
       # Workflow logs are not always reachable from outside (the signed log URL lives on
       # results-receiver.actions.githubusercontent.com), so failing steps also report into
       # annotations, which `gh run view` does show.
@@ -60,10 +75,10 @@ jobs:
         if: failure()
         run: |
           set +e
-          for f in /tmp/build-apk.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log /tmp/analyze.log; do
+          for f in /tmp/build-apk.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log /tmp/analyze.log /tmp/doctor.log; do
             [ -f "$f" ] || continue
             name=$(basename "$f")
-            lines=$(tail -n 30 "$f" | tr -d '\r' | tr '\n' '\t')
+            lines=$(tail -n 25 "$f" | tr -d '\r' | tr '\n' '\t')
             echo "::error title=$name::$(echo "$lines" | cut -c1-6000)"
           done
 
@@ -74,18 +89,6 @@ jobs:
           name: ci-logs
           path: /tmp/*.log
           if-no-files-found: ignore
-
-      - name: Flutter doctor (informational)
-        run: flutter doctor -v 2>&1 | tee /tmp/doctor.log || true
-
-      - name: Build debug APK
-        run: set -o pipefail; flutter build apk --debug 2>&1 | tee /tmp/build-apk.log
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: trosic-debug-apk
-          path: build/app/outputs/flutter-apk/app-debug.apk
-          if-no-files-found: error
 
   release:
     name: Release APKs (tag push)
@@ -101,6 +104,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
 
       - uses: subosito/flutter-action@v2
         with:
@@ -128,7 +133,17 @@ jobs:
       # No keystore in CI: android/app/build.gradle falls back to the debug key so the
       # APKs are installable. Provide android/key.properties to sign with your own key.
       - name: Build split-per-abi release APKs
-        run: flutter build apk --split-per-abi --release
+        run: set -o pipefail; flutter build apk --split-per-abi --release 2>&1 | tee /tmp/build-release.log
+
+      - name: Surface failing logs
+        if: failure()
+        run: |
+          set +e
+          for f in /tmp/build-release.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log; do
+            [ -f "$f" ] || continue
+            lines=$(tail -n 25 "$f" | tr -d '\r' | tr '\n' '\t')
+            echo "::error title=$(basename "$f")::$(echo "$lines" | cut -c1-6000)"
+          done
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
