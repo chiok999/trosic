@@ -28,7 +28,11 @@ build outputs or credentials.
 5. **`lib/.env.example` added** — upstream's `lib/.env` (Deezer/Last.fm keys) is gitignored and was
    never published.
 6. **`equalizer_flutter` SDK bound** widened from `<3.0.0` to `<4.0.0` so `pub` resolves on Dart 3.
-7. **`lib/translations.i18n.dart` imports fixed** — upstream had `import '../languages/…'` from a file
+7. **Language version raised to 3.8** (`environment: sdk: ">=3.8.0 <4.0.0"`) in the app and in
+   `scrobblenaut`. Current `json_serializable` emits *null-aware elements* (`'k': ?value`), a
+   Dart 3.8 feature, into the packages' generated files — with the upstream `>=3.0.0` bound those
+   generated files fail to compile. The repo already targets Dart 3.8.1 (Flutter 3.32.2).
+8. **`lib/translations.i18n.dart` imports fixed** — upstream had `import '../languages/…'` from a file
    already inside `lib/`, i.e. a path that resolves outside the package. Changed to
    `import 'languages/…'` so a clean checkout resolves.
 
