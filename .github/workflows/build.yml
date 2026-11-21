@@ -127,6 +127,33 @@ jobs:
       - name: Create placeholder credentials
         run: cp lib/.env.example lib/.env
 
+      # Release signing. The keystore lives in repository secrets, never in git:
+      #   KEYSTORE_BASE64   base64 of the .p12/.jks
+      #   KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
+      # Without them a tag build stops here rather than publishing debug-signed APKs
+      # that nobody can update over later.
+      - name: Configure release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "::error title=missing signing secrets::KEYSTORE_BASE64 is not set. Add KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD under Settings -> Secrets and variables -> Actions so releases are signed with the project key."
+            exit 1
+          fi
+          mkdir -p android/keystore
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/keystore/trosic-release.p12
+          {
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyPassword=$KEY_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "storeFile=$(pwd)/android/keystore/trosic-release.p12"
+          } > android/key.properties
+          echo "keystore written: $(stat -c %s android/keystore/trosic-release.p12) bytes, alias $KEY_ALIAS"
+
       - name: Pub get
         run: |
           set -eux
@@ -141,10 +168,21 @@ jobs:
           (cd scrobblenaut && dart run build_runner build --delete-conflicting-outputs) 2>&1 | tee /tmp/codegen-scrobblenaut.log
           dart run build_runner build --delete-conflicting-outputs 2>&1 | tee /tmp/codegen-app.log
 
-      # No keystore in CI: android/app/build.gradle falls back to the debug key so the
-      # APKs are installable. Provide android/key.properties to sign with your own key.
       - name: Build split-per-abi release APKs
         run: set -o pipefail; flutter build apk --split-per-abi --release 2>&1 | tee /tmp/build-release.log
+
+      # Proves which key actually signed the APKs: the SHA-256 of the signing cert is
+      # printed for every artifact so a release can be checked against the keystore.
+      - name: Verify APK signatures
+        if: success()
+        run: |
+          set -eu
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | tail -1 || true)
+          [ -n "$apksigner" ] || { echo "apksigner not found"; exit 1; }
+          for f in build/app/outputs/flutter-apk/*-release.apk; do
+            certs=$("$apksigner" verify --print-certs "$f" | grep -E '^Signer #1 certificate (DN|SHA-256)' | tr '\n' ' ')
+            echo "::notice title=$(basename "$f")::$certs"
+          done
 
       - name: Report release APK sizes
         if: success()

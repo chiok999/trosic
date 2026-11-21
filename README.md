@@ -79,6 +79,30 @@ flutter build apk --split-per-abi --release    # needs a keystore, see docs/upst
 flutter build apk --debug                      # no keystore needed
 ```
 
+## Release signing
+
+Tag builds are signed with the project's own key, supplied to CI as repository secrets
+(Settings → Secrets and variables → Actions) — the keystore is never committed:
+
+| Secret | Contents |
+|---|---|
+| `KEYSTORE_BASE64` | base64 of the `.p12` keystore (`base64 -w0 trosic-release.p12`) |
+| `KEYSTORE_PASSWORD` | keystore password |
+| `KEY_ALIAS` | key alias inside the keystore |
+| `KEY_PASSWORD` | key password |
+
+CI writes `android/key.properties` from them and `android/app/build.gradle` signs with that key;
+locally, drop your own `android/key.properties` + keystore and the same config applies. Without any
+keystore the build falls back to the debug key, which is only good for testing — APKs signed with
+different keys cannot be installed over each other.
+
+Every release job prints the signing certificate's SHA-256 via `apksigner verify --print-certs`, so
+a published APK can be checked against the keystore (`openssl pkcs12 … | openssl x509 -outform der |
+sha256sum`).
+
+> The first two releases (1.0.0, 1.0.1) predate this and are **debug-signed**: uninstall once before
+> installing a properly signed build.
+
 ## APK size
 
 Release APKs are per-ABI and compress their native libraries

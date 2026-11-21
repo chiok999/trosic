@@ -74,3 +74,7 @@ lib/utils/env.g.dart
 # Possible translations remnants
 translations/trosic.zip
 translations/Trosic (translations).zip
+
+# Release signing material (keystores live in CI secrets, never in git)
+android/keystore/
+**/*.p12
