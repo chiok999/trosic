@@ -57,7 +57,7 @@ class _LoginWidgetState extends State<LoginWidget> {
           builder: (context) => AlertDialog(
                 title: Text('Deezer is unavailable'.i18n),
                 content: Text(
-                    'Deezer is unavailable in your country, ReFreezer might not work properly. Please use a VPN'
+                    'Deezer is unavailable in your country, Trosic might not work properly. Please use a VPN'
                         .i18n),
                 actions: [
                   TextButton(
@@ -180,7 +180,7 @@ class _LoginWidgetState extends State<LoginWidget> {
           padding: const EdgeInsets.symmetric(horizontal: 8.0),
           child: ListView(
             children: <Widget>[
-              const FreezerTitle(),
+              const TrosicTitle(),
               Container(
                 height: 8.0,
               ),

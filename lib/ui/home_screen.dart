@@ -44,7 +44,7 @@ class HomeAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
-    return FreezerAppBar(
+    return TrosicAppBar(
       'Home'.i18n,
       actions: <Widget>[
         IconButton(
@@ -72,8 +72,8 @@ class HomeAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
-class FreezerTitle extends StatelessWidget {
-  const FreezerTitle({super.key});
+class TrosicTitle extends StatelessWidget {
+  const TrosicTitle({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -88,7 +88,7 @@ class FreezerTitle extends StatelessWidget {
             children: <Widget>[
               Image.asset('assets/icon.png', width: 64, height: 64),
               const Text(
-                'ReFreezer',
+                'Trosic',
                 style: TextStyle(fontSize: 56, fontWeight: FontWeight.w900),
               )
             ],
@@ -249,7 +249,7 @@ class HomepageRowSection extends StatelessWidget {
                     onPressed: () =>
                         Navigator.of(context).push(MaterialPageRoute(
                       builder: (context) => Scaffold(
-                        appBar: FreezerAppBar(section.title ?? ''),
+                        appBar: TrosicAppBar(section.title ?? ''),
                         body: SingleChildScrollView(
                             child: HomePageScreen(
                                 channel:
@@ -365,7 +365,7 @@ class HomePageItemWidget extends StatelessWidget {
           onTap: () {
             Navigator.of(context).push(MaterialPageRoute(
                 builder: (context) => Scaffold(
-                      appBar: FreezerAppBar(item.value.title.toString()),
+                      appBar: TrosicAppBar(item.value.title.toString()),
                       body: SingleChildScrollView(
                           child: HomePageScreen(
                         channel: item.value,

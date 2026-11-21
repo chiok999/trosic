@@ -43,7 +43,7 @@
         android:banner="@mipmap/ic_launcher"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="ReFreezer"
+        android:label="Trosic"
         android:requestLegacyExternalStorage="true"
         android:usesCleartextTraffic="true">
 
@@ -54,7 +54,7 @@
             android:enabled="true"
             android:exported="false"
             android:stopWithTask="false"
-            android:process=":ReFreezerDownloadService" />
+            android:process=":TrosicDownloadService" />
 
         <activity
             android:name=".MainActivity"
@@ -136,11 +136,11 @@
         </activity>
 
         <activity-alias
-            android:name="r.r.refreezer.DefaultIconActivity"
+            android:name="app.trosic.DefaultIconActivity"
             android:enabled="true"
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher_round"
-            android:targetActivity="r.r.refreezer.MainActivity"
+            android:targetActivity="app.trosic.MainActivity"
             android:exported="true">
 
             <intent-filter>
@@ -151,12 +151,12 @@
         </activity-alias>
 
         <activity-alias
-            android:name="r.r.refreezer.CatIconActivity"
+            android:name="app.trosic.AuroraIconActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_cat"
-            android:roundIcon="@mipmap/ic_launcher_cat_round"
-            android:targetActivity="r.r.refreezer.MainActivity">
+            android:icon="@mipmap/ic_launcher_aurora"
+            android:roundIcon="@mipmap/ic_launcher_aurora_round"
+            android:targetActivity="app.trosic.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -166,12 +166,12 @@
         </activity-alias>
 
         <activity-alias
-            android:name="r.r.refreezer.DeezerBlueIconActivity"
+            android:name="app.trosic.InkIconActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_deezer_blue"
-            android:roundIcon="@mipmap/ic_launcher_deezer_blue_round"
-            android:targetActivity="r.r.refreezer.MainActivity">
+            android:icon="@mipmap/ic_launcher_ink"
+            android:roundIcon="@mipmap/ic_launcher_ink_round"
+            android:targetActivity="app.trosic.MainActivity">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

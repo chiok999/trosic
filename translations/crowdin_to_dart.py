@@ -64,13 +64,13 @@ def convert_to_single_quotes(json_str):
     return single_quote_json
 
 
-# Run `dart fix --apply --code=prefer_single_quotes` in `refreezer\lib\languages\` afterwards
+# Run `dart fix --apply --code=prefer_single_quotes` in `trosic\lib\languages\` afterwards
 def generate_dart():
     out = {}
-    with zipfile.ZipFile("ReFreezer (translations).zip") as zip:
+    with zipfile.ZipFile("Trosic (translations).zip") as zip:
         files = sorted(zip.namelist())
         for file in files:
-            if "refreezer.json" in file:
+            if "trosic.json" in file:
                 data = zip.open(file).read().decode("utf-8")
                 lang = file.split("/")[0]
                 if lang in lang_crowdin:

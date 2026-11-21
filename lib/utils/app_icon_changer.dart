@@ -17,8 +17,8 @@ class AppIconChanger {
 
 enum LauncherIcon {
   defaultIcon('DefaultIcon'),
-  catIcon('CatIcon'),
-  deezerIcon('DeezerBlueIcon');
+  auroraIcon('AuroraIcon'),
+  inkIcon('InkIcon');
 
   final String key;
   const LauncherIcon(this.key);

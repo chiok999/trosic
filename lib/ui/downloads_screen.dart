@@ -71,7 +71,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-        appBar: FreezerAppBar(
+        appBar: TrosicAppBar(
           'Downloads'.i18n,
           actions: [
             IconButton(
@@ -349,7 +349,7 @@ class _DownloadLogViewerState extends State<DownloadLogViewer> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-        appBar: FreezerAppBar('Download Log'.i18n),
+        appBar: TrosicAppBar('Download Log'.i18n),
         body: ListView.builder(
           itemCount: data.length,
           itemBuilder: (context, i) {
