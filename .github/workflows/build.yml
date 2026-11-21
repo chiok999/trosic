@@ -44,14 +44,36 @@ jobs:
 
       - name: Code generation
         run: |
-          set -eux
-          (cd scrobblenaut && dart run build_runner build --delete-conflicting-outputs)
-          dart run build_runner build --delete-conflicting-outputs
+          set -euxo pipefail
+          (cd scrobblenaut && dart run build_runner build --delete-conflicting-outputs) 2>&1 | tee /tmp/codegen-scrobblenaut.log
+          dart run build_runner build --delete-conflicting-outputs 2>&1 | tee /tmp/codegen-app.log
 
       # Analyzer findings are reported but don't gate the build yet: this tree inherits
       # a lot of upstream lints. Dart compile errors still fail `flutter build` below.
       - name: Analyze (informational)
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee /tmp/analyze.log || true
+
+      # Workflow logs are not always reachable from outside (the signed log URL lives on
+      # results-receiver.actions.githubusercontent.com), so failing steps also report into
+      # annotations, which `gh run view` does show.
+      - name: Surface failing logs
+        if: failure()
+        run: |
+          set +e
+          for f in /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log /tmp/analyze.log; do
+            [ -f "$f" ] || continue
+            name=$(basename "$f")
+            lines=$(tail -n 30 "$f" | tr -d '\r' | tr '\n' '\t')
+            echo "::error title=$name::$(echo "$lines" | cut -c1-6000)"
+          done
+
+      - name: Upload workflow logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-logs
+          path: /tmp/*.log
+          if-no-files-found: ignore
 
       - name: Build debug APK
         run: flutter build apk --debug
@@ -96,9 +118,9 @@ jobs:
 
       - name: Code generation
         run: |
-          set -eux
-          (cd scrobblenaut && dart run build_runner build --delete-conflicting-outputs)
-          dart run build_runner build --delete-conflicting-outputs
+          set -euxo pipefail
+          (cd scrobblenaut && dart run build_runner build --delete-conflicting-outputs) 2>&1 | tee /tmp/codegen-scrobblenaut.log
+          dart run build_runner build --delete-conflicting-outputs 2>&1 | tee /tmp/codegen-app.log
 
       # No keystore in CI: android/app/build.gradle falls back to the debug key so the
       # APKs are installable. Provide android/key.properties to sign with your own key.
