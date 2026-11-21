@@ -60,7 +60,7 @@ jobs:
         if: failure()
         run: |
           set +e
-          for f in /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log /tmp/analyze.log; do
+          for f in /tmp/build-apk.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log /tmp/analyze.log; do
             [ -f "$f" ] || continue
             name=$(basename "$f")
             lines=$(tail -n 30 "$f" | tr -d '\r' | tr '\n' '\t')
@@ -75,8 +75,11 @@ jobs:
           path: /tmp/*.log
           if-no-files-found: ignore
 
+      - name: Flutter doctor (informational)
+        run: flutter doctor -v 2>&1 | tee /tmp/doctor.log || true
+
       - name: Build debug APK
-        run: flutter build apk --debug
+        run: set -o pipefail; flutter build apk --debug 2>&1 | tee /tmp/build-apk.log
 
       - uses: actions/upload-artifact@v4
         with:
