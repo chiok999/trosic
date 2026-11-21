@@ -77,22 +77,22 @@ class _PlayerScreenState extends State<PlayerScreen> {
     //Update notification
     if (settings.blurPlayerBackground) {
       SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
-          statusBarColor: palette.dominantColor!.color.withOpacity(0.25),
+          statusBarColor: palette.dominantColor!.color.withValues(alpha: 0.25),
           systemNavigationBarColor: Color.alphaBlend(
-              palette.dominantColor!.color.withOpacity(0.25),
+              palette.dominantColor!.color.withValues(alpha: 0.25),
               scaffoldBackgroundColor)));
     }
 
     //Color gradient
     if (!settings.blurPlayerBackground) {
       SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
-        statusBarColor: palette.dominantColor!.color.withOpacity(0.7),
+        statusBarColor: palette.dominantColor!.color.withValues(alpha: 0.7),
       ));
       setState(() => _bgGradient = LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               colors: [
-                palette.dominantColor!.color.withOpacity(0.7),
+                palette.dominantColor!.color.withValues(alpha: 0.7),
                 const Color.fromARGB(0, 0, 0, 0)
               ],
               stops: const [
@@ -144,7 +144,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                   image: _blurImage ?? const NetworkImage(''),
                                   fit: BoxFit.fill,
                                   colorFilter: ColorFilter.mode(
-                                      Colors.black.withOpacity(0.25),
+                                      Colors.black.withValues(alpha: 0.25),
                                       BlendMode.dstATop))),
                           child: BackdropFilter(
                             filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
