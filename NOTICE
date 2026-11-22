@@ -14,8 +14,9 @@ Upstream copyright holders
   - Sonora — © the Sonora contributors, GPL-3.0-or-later
     https://github.com/sonorahq/sonora
       `lib/lyrics/` is a Dart port of Sonora's lyrics subsystem: the provider set
-      (LRCLIB, NetEase, KuGou, plus the app's own Deezer catalogue), the LRC/KRC/YRC
-      parsers and the matching/ranking rules. Endpoints, parameters and limits follow
+      (LRCLIB, NetEase, KuGou and Apple Music via the Binimum catalogue, plus the app's
+      own Deezer catalogue), the LRC/KRC/YRC/TTML parsers and the matching/ranking
+      rules. Endpoints, parameters and limits follow
       `crates/music/src/*` from commit 8f01fd7; the code itself was rewritten for Dart
       and for a phone-sized surface (no Subsonic/Jellyfin/Spotify/YouTube/local-file
       providers yet, since Trosic plays from Deezer).

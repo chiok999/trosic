@@ -26,11 +26,16 @@ class LyricsService {
       : providers = providers ??
             <LyricsProvider>[
               DeezerProvider(),
+              // Apple's sheets carry syllable timing and win most ties on quality.
+              BinimumProvider(),
               LrclibProvider(),
               NeteaseProvider(),
               KugouProvider(),
             ],
-        cache = cache ?? LyricsCache();
+        cache = cache ?? LyricsCache() {
+    // Default tie-break order: the same order the providers are listed in.
+    priority = this.providers.map((provider) => provider.name).toList();
+  }
 
   final List<LyricsProvider> providers;
   final LyricsCache cache;

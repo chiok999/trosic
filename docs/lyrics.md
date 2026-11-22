@@ -15,7 +15,7 @@ LyricsService.lookup(trackId)          lib/lyrics/service.dart
         │  file + memory cache hit? ──► show it
         ▼
 every enabled provider is searched in parallel (lib/lyrics/providers.dart)
-        │   Deezer (trust 100) · LRCLIB · NetEase · KuGou
+        │   Deezer (100) · Apple Music (180) · LRCLIB · NetEase · KuGou
         ▼
 rank(hits)                             lib/lyrics/rank.dart
         │   wrong song → dropped · synced > plain · truncated → demoted
@@ -28,6 +28,7 @@ winner → LyricsCache → converted to the app's own `Lyrics` model → screen
 | Provider | Endpoint | Word timing | Notes |
 |---|---|---|---|
 | `Deezer` | the app's existing `lyrics()` call | no | trust 100, the catalogue we actually play |
+| `Apple Music` | `lyrics-api.binimum.org` → TTML sheet | **syllables** | trust **180**, the highest: Apple's own sheets, retried without the album when the catalogue has no album match |
 | `LRCLIB` | `GET lrclib.net/api/search` | enhanced LRC only | free, no key, best coverage for Western tracks |
 | `NetEase` | `music.163.com/api/search/get` + `/api/song/lyric/v1` | YRC | keeps the 3 songs closest in length |
 | `KuGou` | `mobiles.kugou.com` search → `lyrics.kugou.com` | KRC | base64 → 4-byte header → XOR → zlib; keeps 4 songs, 2 sheets |
@@ -63,14 +64,20 @@ the disk. Deleting the file simply forces a fresh lookup; nothing else depends o
 3. Add it to the list in `LyricsService`'s constructor.
 4. Add a parser test in `test/lyrics_test.dart` if it brings a new sheet format.
 
+The Apple path is: search the catalogue with title/artist/album/duration → retry without the
+album if nothing came back → sort so `timing_type` `word`/`syllable` come first → fetch the
+first `https://` sheet → `lib/lyrics/ttml.dart` parses it (`<p>` = line, timed `<span>` =
+syllable, `ttm:role="x-bg"` background vocals kept out of the line text, `ttm:songwriter` =
+writers) → one hit with trust 180.
+
 Provider order is exposed as `LyricsService.priority` and providers can be switched off via
 `LyricsService.disabled`; the settings screen does not show these yet.
 
 ## Not ported yet
 
-Sonora's Subsonic, Jellyfin, Spotify, YouTube Music, Apple Music (Binimum/TTML), Musixmatch
-and local-file providers are specific to a desktop player that owns the files and the
-accounts. The parts that make sense for a phone — Musixmatch richsync, Apple's syllable
-sheet via Binimum, romanisation for CJK titles, and word-level highlighting on the lyrics
-screen — are the next steps; the data model (`LyricsWord`) and the parsers already carry
-word timing, so only the rendering is missing.
+Sonora's Subsonic, Jellyfin, Spotify, YouTube Music and local-file providers are specific to
+a desktop player that owns the files and the accounts.
+
+Still to come: Musixmatch richsync, CJK romanisation, and word-level highlighting on the
+lyrics screen. Background-vocal lanes from Apple's sheets are parsed but not rendered —
+they are deliberately kept out of the line text until there is somewhere to show them.

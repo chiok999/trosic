@@ -7,6 +7,7 @@ import 'package:trosic/lyrics/lrc.dart';
 import 'package:trosic/lyrics/models.dart';
 import 'package:trosic/lyrics/rank.dart';
 import 'package:trosic/lyrics/text.dart';
+import 'package:trosic/lyrics/ttml.dart';
 
 LyricsLine line(int startSeconds, int endSeconds, String text) => LyricsLine(
       start: Duration(seconds: startSeconds),
@@ -247,4 +248,76 @@ void main() {
       expect(ranked.map((h) => h.source), <String>['Plain']);
     });
   });
+
+  group('TTML (Apple Music)', () {
+    const String sample = '''<?xml version="1.0" encoding="UTF-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xml:lang="en">
+  <head><metadata>
+    <ttm:agent xml:id="v1" type="person"/>
+    <ttm:agent xml:id="v2" type="person"/>
+    <ttm:songwriter>Writer One</ttm:songwriter>
+    <ttm:songwriter>Writer Two</ttm:songwriter>
+  </metadata></head>
+  <body><div>
+    <p begin="00:12.000" end="00:15.000" ttm:agent="v1"><span begin="00:12.000" end="00:12.400">Hel</span><span begin="00:12.400" end="00:12.900">lo</span><span ttm:role="x-bg"><span begin="00:13.000" end="00:13.400">(ooh)</span></span></p>
+    <p begin="00:15.000" end="00:17.000" ttm:agent="v2">Backing</p>
+  </div></body>
+</tt>''';
+
+    test('reads syllable timing and keeps background vocals out of the text', () {
+      final sheet = parseTtml(sample);
+      expect(sheet, isNotNull);
+      expect(sheet!.timed, isTrue);
+      expect(sheet.lines.length, 2);
+      expect(sheet.lines.first.text, 'Hello');
+      expect(sheet.lines.first.words.length, 2);
+      expect(sheet.lines.first.words.last.start,
+          const Duration(milliseconds: 12400));
+      expect(sheet.lines.first.start, const Duration(seconds: 12));
+      expect(sheet.lines.first.end, const Duration(seconds: 15));
+      expect(sheet.writers, <String>['Writer One', 'Writer Two']);
+    });
+
+    test('a sheet without timings is plain text', () {
+      final sheet = parseTtml(
+        '<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p>Just words</p></div></body></tt>',
+      );
+      expect(sheet!.timed, isFalse);
+      expect(sheet.plain, 'Just words');
+    });
+
+    test('malformed documents are refused', () {
+      expect(parseTtml('<not xml'), isNull);
+    });
+  });
+
+  group('source trust', () {
+    final query = LyricsQuery(
+      title: 'Song',
+      artist: 'Artist',
+      duration: const Duration(seconds: 200),
+    );
+
+    test('the Apple sheet outranks a synced sheet from a free source', () {
+      final apple = LyricsHit(
+        source: 'Apple Music',
+        trust: 180,
+        title: 'Song',
+        artist: 'Artist',
+        duration: const Duration(seconds: 200),
+        lines: sheet(200),
+      );
+      final lrclib = LyricsHit(
+        source: 'LRCLIB',
+        trust: 0,
+        title: 'Song',
+        artist: 'Artist',
+        duration: const Duration(seconds: 200),
+        lines: sheet(180),
+      );
+      expect(rank(<LyricsHit>[lrclib, apple], query: query).first.source,
+          'Apple Music');
+    });
+  });
+
 }

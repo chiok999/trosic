@@ -121,6 +121,7 @@ dependencies:
   #version: ^3.0.2 Added contents in source directly for compatibility
   visibility_detector: ^0.4.0+2
   wakelock_plus: ^1.2.10
+  xml: ^6.5.0
 
 dev_dependencies:
   flutter_test:
