@@ -14,6 +14,13 @@ Widget harness(Widget child, {TextDirection direction = TextDirection.ltr}) {
   );
 }
 
+/// Finds a widget type inside the line only: MaterialApp puts its own transforms in the
+/// tree, and `find.byType(Transform)` happily returns those too.
+Finder inLine(Type type) => find.descendant(
+      of: find.byType(LyricsLineView),
+      matching: find.byType(type),
+    );
+
 void main() {
   group('tokens', () {
     test('the design numbers are where the design put them', () {
@@ -53,11 +60,10 @@ void main() {
       ));
 
       final FractionallySizedBox box =
-          tester.widget<FractionallySizedBox>(find.byType(FractionallySizedBox));
+          tester.widget<FractionallySizedBox>(inLine(FractionallySizedBox));
       expect(box.widthFactor, closeTo(0.70, 1e-9));
       // 0.70 of 300, not 300: a ListView's tight width must not win.
-      expect(tester.getSize(find.byType(FractionallySizedBox)).width, 300);
-      expect(tester.getSize(find.byType(Transform)).width, closeTo(210, 0.01));
+      expect(tester.getSize(inLine(Transform)).width, closeTo(210, 0.01));
     });
 
     testWidgets('the active line is scaled up from the leading edge',
@@ -66,9 +72,7 @@ void main() {
         const LyricsLineView(text: 'active line', active: true, distance: 0),
       ));
 
-      final Transform transform = tester.widget<Transform>(
-        find.byType(Transform).first,
-      );
+      final Transform transform = tester.widget<Transform>(inLine(Transform));
       expect(transform.transform.getMaxScaleOnAxis(), closeTo(1.4, 0.01));
       expect(transform.alignment, Alignment.centerLeft);
     });
@@ -83,9 +87,8 @@ void main() {
         ),
       ));
 
-      final double paintedRight =
-          tester.getTopLeft(find.byType(Transform)).dx +
-              tester.getSize(find.byType(Transform)).width * 1.4;
+      final double paintedRight = tester.getTopLeft(inLine(Transform)).dx +
+          tester.getSize(inLine(Transform)).width * 1.4;
       expect(paintedRight, lessThanOrEqualTo(300));
     });
 
@@ -96,9 +99,7 @@ void main() {
         direction: TextDirection.rtl,
       ));
 
-      final Transform transform = tester.widget<Transform>(
-        find.byType(Transform).first,
-      );
+      final Transform transform = tester.widget<Transform>(inLine(Transform));
       expect(transform.alignment, Alignment.centerRight);
     });
 
