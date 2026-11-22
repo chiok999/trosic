@@ -279,6 +279,21 @@ void main() {
       expect(sheet.lines.first.start, const Duration(seconds: 12));
       expect(sheet.lines.first.end, const Duration(seconds: 15));
       expect(sheet.writers, <String>['Writer One', 'Writer Two']);
+      // The background span is out of the sung text but not lost: the screen draws it as a
+      // lane of its own.
+      expect(sheet.lines.first.hasBackground, isTrue);
+      expect(sheet.lines.first.background, '(ooh)');
+      expect(sheet.lines.last.background, '');
+    });
+
+    test('background lanes survive the cache round trip', () {
+      final LyricsLine line = LyricsLine(
+        start: const Duration(seconds: 1),
+        text: 'sung',
+        background: 'ooh ooh',
+      );
+      expect(LyricsLine.fromJson(line.toJson()).background, 'ooh ooh');
+      expect(LyricsLine.fromJson(line.toJson()).text, 'sung');
     });
 
     test('a sheet without timings is plain text', () {

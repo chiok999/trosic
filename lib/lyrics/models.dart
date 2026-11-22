@@ -36,6 +36,7 @@ class LyricsLine {
     this.end,
     required this.text,
     List<LyricsWord>? words,
+    this.background = '',
   }) : words = words ?? const [];
 
   final Duration start;
@@ -43,13 +44,20 @@ class LyricsLine {
   final String text;
   final List<LyricsWord> words;
 
+  /// What a second voice sings *under* this line: Apple's `ttm:role="x-bg"` spans. It is
+  /// kept out of [text] so the sung line still reads cleanly, and drawn as a smaller lane
+  /// above it when the screen has room for one.
+  final String background;
+
   bool get wordTimed => words.isNotEmpty;
+  bool get hasBackground => background.trim().isNotEmpty;
 
   LyricsLine copyWith({Duration? start, Duration? end, String? text}) => LyricsLine(
         start: start ?? this.start,
         end: end ?? this.end,
         text: text ?? this.text,
         words: words,
+        background: background,
       );
 
   Map<String, dynamic> toJson() => {
@@ -57,6 +65,7 @@ class LyricsLine {
         if (end != null) 'e': end!.inMilliseconds,
         't': text,
         if (words.isNotEmpty) 'w': words.map((w) => w.toJson()).toList(),
+        if (hasBackground) 'bg': background,
       };
 
   static LyricsLine fromJson(Map<String, dynamic> json) => LyricsLine(
@@ -69,6 +78,7 @@ class LyricsLine {
             ?.whereType<Map>()
             .map((e) => LyricsWord.fromJson(e.cast<String, dynamic>()))
             .toList(),
+        background: (json['bg'] as String?) ?? '',
       );
 }
 

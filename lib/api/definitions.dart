@@ -798,12 +798,18 @@ class SynchronizedLyric {
   @JsonKey(includeFromJson: false, includeToJson: false)
   final List<LyricsWord>? words;
 
+  /// What a second voice sings under this line (`ttm:role="x-bg"`), drawn as a small lane
+  /// above it. Out of the JSON for the same reason as [words].
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  final String background;
+
   SynchronizedLyric({
     this.offset,
     this.duration,
     this.text,
     this.lrcTimestamp,
     this.words,
+    this.background = '',
   });
 
   //JSON

@@ -18,6 +18,7 @@ import '../api/definitions.dart';
 import '../service/audio_service.dart';
 import 'cache.dart';
 import 'models.dart';
+import 'musixmatch.dart';
 import 'providers.dart';
 import 'rank.dart';
 
@@ -31,6 +32,8 @@ class LyricsService {
               DeezerProvider(),
               // Apple's sheets carry syllable timing and win most ties on quality.
               BinimumProvider(),
+              // Richsync: syllable timing too, but unofficial endpoints that throttle.
+              MusixmatchProvider(),
               LrclibProvider(),
               NeteaseProvider(),
               KugouProvider(),
@@ -159,6 +162,7 @@ class LyricsService {
                   // The timing is the whole point of the karaoke view: carry it through
                   // instead of throwing it away at the model boundary.
                   words: line.words.isEmpty ? null : line.words,
+                  background: line.background,
                 ))
             .toList(),
       );
