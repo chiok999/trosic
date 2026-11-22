@@ -11,7 +11,7 @@ import 'package:get_it/get_it.dart';
 import 'package:logging/logging.dart';
 
 import '../api/definitions.dart';
-import '../lyrics/cover_palette.dart';
+import '../lyrics/palette.dart';
 import '../lyrics/karaoke.dart';
 import '../lyrics/models.dart';
 import '../lyrics/selection.dart';
@@ -54,16 +54,12 @@ class _LyricsScreenState extends State<LyricsScreen>
 
   Duration _offset = Duration.zero;
   List<Duration> _starts = const <Duration>[];
-  List<Duration?> _ends = const <Duration?>[];
-  Set<int> _gapDots = const <int>{};
 
   String? _art;
   String? _title;
   String? _artist;
 
-  LyricsPreset _preset = kSlate;
-  final Map<String, LyricsPreset> _presetBySong = <String, LyricsPreset>{};
-  int _presetRequest = 0;
+  LyricsPreset _preset = kLyricsPresets.first;
 
   final LyricsSelection _selection = LyricsSelection();
   final SmoothPosition _smooth = SmoothPosition();
@@ -125,22 +121,8 @@ class _LyricsScreenState extends State<LyricsScreen>
     _title = item?.title;
     _artist = item?.artist;
 
-    final LyricsPreset? cached =
-        _presetBySong[widget.trackId] ?? coverPaletteService.cached(_art);
-    if (cached != null) {
-      _preset = cached;
-      return;
-    }
-    // Slate while the extraction runs: the screen never waits for a colour, and it never
-    // shows the artwork as a stand-in.
-    _preset = kSlate;
-    final int request = ++_presetRequest;
-    unawaited(coverPaletteService.forCover(_art).then((LyricsPreset preset) {
-      // A stale extraction (the user skipped on) must not repaint the screen.
-      if (!mounted || request != _presetRequest) return;
-      _presetBySong[widget.trackId] = preset;
-      setState(() => _preset = preset);
-    }));
+    // Six presets, one per song, in rotation: the colour changes with the track.
+    _preset = lyricsPalette.forSong(widget.trackId);
   }
 
   Future<void> _load() async {
@@ -172,10 +154,6 @@ class _LyricsScreenState extends State<LyricsScreen>
     _starts = <Duration>[
       for (final SynchronizedLyric lyric in lines) lyric.offset ?? Duration.zero,
     ];
-    _ends = <Duration?>[
-      for (final SynchronizedLyric lyric in lines) lyric.duration,
-    ];
-    _gapDots = instrumentalBreaks(_starts, _ends);
 
     setState(() {
       lyrics = loadedLyrics;
@@ -344,7 +322,7 @@ class _LyricsScreenState extends State<LyricsScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       // The preset owns the background; this is only what shows for a frame before it.
-      backgroundColor: kSlate.top,
+      backgroundColor: kLyricsPresets.first.top,
       body: Stack(
         children: <Widget>[
           Positioned.fill(child: _background(context)),
@@ -496,8 +474,6 @@ class _LyricsScreenState extends State<LyricsScreen>
   // ---------------------------------------------------------------------------
 
   Widget _sheetArea(BuildContext context) {
-    final double width = MediaQuery.sizeOf(context).width;
-    final double available = width - LyricsTokens.padH * 2;
     final List<SynchronizedLyric> lines =
         lyrics?.syncedLyrics ?? const <SynchronizedLyric>[];
     final String? caption = _sourceCaption();
@@ -524,10 +500,8 @@ class _LyricsScreenState extends State<LyricsScreen>
                       child: Center(child: CircularProgressIndicator()),
                     ),
                   if (lines.isNotEmpty)
-                    for (var i = 0; i < lines.length; i++) ...<Widget>[
-                      _line(context, i, lines[i], available),
-                      if (_gapDots.contains(i)) const LyricsGapDots(),
-                    ],
+                    for (var i = 0; i < lines.length; i++)
+                      _line(context, i, lines[i]),
                   if (!_loading && !_error && lines.isEmpty)
                     _plain(context),
                   if (lines.isNotEmpty)
@@ -574,12 +548,7 @@ class _LyricsScreenState extends State<LyricsScreen>
     );
   }
 
-  Widget _line(
-    BuildContext context,
-    int index,
-    SynchronizedLyric lyric,
-    double available,
-  ) {
+  Widget _line(BuildContext context, int index, SynchronizedLyric lyric) {
     final Duration? start = lyric.offset;
     final Duration? end = (start != null && lyric.duration != null)
         ? start + lyric.duration!
@@ -589,7 +558,6 @@ class _LyricsScreenState extends State<LyricsScreen>
       key: _lineKeys[index],
       child: LyricsLineView(
         text: lyric.text ?? '',
-        availableWidth: available,
         active: index == _currentIndex,
         distance: _currentIndex < 0 ? -1 : (index - _currentIndex).abs(),
         words: lyric.words ?? const <LyricsWord>[],

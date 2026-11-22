@@ -170,29 +170,6 @@ double lineBlurSigma(int distance, {bool enabled = true}) {
   }
 }
 
-/// A pause this long or longer gets the three dots. Fixed by the design: five seconds.
-const double kGapDotsMinSeconds = 5.0;
-
-/// Line indexes followed by a long instrumental break.
-///
-/// The sheet draws three dots where the vocal drops out and does not come back for a
-/// while, instead of leaving a hole that reads like missing lyrics. A line whose end the
-/// provider did not stamp (LRCLIB and friends only stamp starts) is measured from its
-/// start, which is the only information there is.
-Set<int> instrumentalBreaks(
-  List<Duration> starts,
-  List<Duration?> ends, {
-  Duration minGap = const Duration(milliseconds: 5000),
-}) {
-  final Set<int> breaks = <int>{};
-  for (var i = 0; i + 1 < starts.length; i++) {
-    final Duration? end = i < ends.length ? ends[i] : null;
-    final Duration gap = starts[i + 1] - (end ?? starts[i]);
-    if (gap >= minGap) breaks.add(i);
-  }
-  return breaks;
-}
-
 /// Playback position interpolated between the player's reports.
 ///
 /// `playbackState.position` only changes a few times a second, so a word wipe driven by

@@ -2,14 +2,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trosic/ui/lyrics_style.dart';
 
+/// Puts the line in a fixed 300 dp viewport, the way the lyrics list does.
 Widget harness(Widget child, {TextDirection direction = TextDirection.ltr}) {
   return MaterialApp(
     home: Directionality(
       textDirection: direction,
-      child: Scaffold(body: Center(child: child)),
+      child: Scaffold(
+        body: Center(child: SizedBox(width: 300, child: child)),
+      ),
     ),
   );
 }
+
+/// Finds a widget type inside the line only: MaterialApp puts its own transforms in the
+/// tree, and `find.byType(Transform)` happily returns those too.
+Finder inLine(Type type) => find.descendant(
+      of: find.byType(LyricsLineView),
+      matching: find.byType(type),
+    );
 
 void main() {
   group('tokens', () {
@@ -18,7 +28,7 @@ void main() {
       expect(LyricsTokens.headerHeight, 44);
       expect(LyricsTokens.baseFontSize, 22);
       expect(LyricsTokens.lineHeight, 1.30);
-      expect(LyricsTokens.activeScale, closeTo(1.409, 1e-9));
+      expect(LyricsTokens.activeScale, 1.4);
       expect(LyricsTokens.activeMargin, 28);
       expect(LyricsTokens.scrollAnchor, 0.38);
       expect(LyricsTokens.pauseTimeout, const Duration(seconds: 4));
@@ -27,69 +37,72 @@ void main() {
       expect(LyricsTokens.curve, const Cubic(0.22, 1, 0.36, 1));
     });
 
-    test('a line at full scale exactly fills the width it was laid out for', () {
-      // This is the point of the 70.9% factor: wrapping never changes when the line
-      // becomes active, and the right edge never clips.
-      expect(
-        LyricsTokens.lineWidthFactor * LyricsTokens.activeScale,
-        lessThanOrEqualTo(1.0),
-      );
-      expect(
-        LyricsTokens.lineWidthFactor * LyricsTokens.activeScale,
-        greaterThan(0.99),
-      );
+    test('the scaled line always fits the viewport it was laid out in', () {
+      // This is the bug that shipped in 1.4.0: the line wrapped at full width and was
+      // then scaled, so the active line ran off the screen. The factor has to leave real
+      // slack for subpixel rounding, not half a pixel.
+      final double used =
+          LyricsTokens.lineWidthFactor * LyricsTokens.activeScale;
+      expect(used, lessThanOrEqualTo(0.98));
+      expect(used, greaterThan(0.95));
     });
   });
 
   group('LyricsLineView', () {
-    testWidgets('lays the text out at 70.9% of the viewport', (WidgetTester tester) async {
+    testWidgets('the text is laid out at 70% of the viewport',
+        (WidgetTester tester) async {
       await tester.pumpWidget(harness(
         const LyricsLineView(
           text: 'a line of lyrics',
-          availableWidth: 300,
           active: false,
           distance: 3,
         ),
       ));
 
-      final Iterable<double?> widths = tester
-          .widgetList<SizedBox>(find.byType(SizedBox))
-          .map((SizedBox box) => box.width);
-      expect(widths, contains(closeTo(300 * 0.709, 0.01)));
+      final FractionallySizedBox box =
+          tester.widget<FractionallySizedBox>(inLine(FractionallySizedBox));
+      expect(box.widthFactor, closeTo(0.70, 1e-9));
+      // 0.70 of 300, not 300: a ListView's tight width must not win. The text itself may
+      // be narrower than the box it was given.
+      expect(tester.getSize(inLine(Transform)).width, lessThanOrEqualTo(210.01));
     });
 
     testWidgets('the active line is scaled up from the leading edge',
         (WidgetTester tester) async {
       await tester.pumpWidget(harness(
-        const LyricsLineView(
-          text: 'active line',
-          availableWidth: 300,
-          active: true,
-          distance: 0,
-        ),
+        const LyricsLineView(text: 'active line', active: true, distance: 0),
       ));
 
-      final Transform transform = tester.widget<Transform>(
-        find.byType(Transform).first,
-      );
-      expect(transform.transform.getMaxScaleOnAxis(), closeTo(1.409, 0.01));
+      final Transform transform = tester.widget<Transform>(inLine(Transform));
+      expect(transform.transform.getMaxScaleOnAxis(), closeTo(1.4, 0.01));
       expect(transform.alignment, Alignment.centerLeft);
     });
 
-    testWidgets('in RTL the line grows from the right', (WidgetTester tester) async {
+    testWidgets('the active line stays inside the viewport',
+        (WidgetTester tester) async {
       await tester.pumpWidget(harness(
         const LyricsLineView(
-          text: 'שורה',
-          availableWidth: 300,
+          text: 'a fairly long active line that has to wrap somewhere',
           active: true,
           distance: 0,
         ),
+      ));
+
+      // Screen coordinates: compare against the viewport's own right edge, not 300.
+      final Rect viewport = tester.getRect(inLine(FractionallySizedBox));
+      final double paintedRight =
+          viewport.left + tester.getSize(inLine(Transform)).width * 1.4;
+      expect(paintedRight, lessThanOrEqualTo(viewport.right));
+    });
+
+    testWidgets('in RTL the line grows from the right',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(harness(
+        const LyricsLineView(text: 'שורה', active: true, distance: 0),
         direction: TextDirection.rtl,
       ));
 
-      final Transform transform = tester.widget<Transform>(
-        find.byType(Transform).first,
-      );
+      final Transform transform = tester.widget<Transform>(inLine(Transform));
       expect(transform.alignment, Alignment.centerRight);
     });
 
@@ -98,7 +111,6 @@ void main() {
       await tester.pumpWidget(harness(
         const LyricsLineView(
           text: 'picked',
-          availableWidth: 300,
           active: false,
           distance: 1,
           selected: true,
@@ -118,7 +130,6 @@ void main() {
         const LyricsLineView(
           text: 'main',
           backing: '(ooh)',
-          availableWidth: 300,
           active: false,
           distance: 2,
         ),
@@ -133,18 +144,16 @@ void main() {
       var taps = 0;
       var presses = 0;
 
-      Widget build() => harness(
-            LyricsLineView(
-              text: 'tap me',
-              availableWidth: 300,
-              active: false,
-              distance: 0,
-              onTap: () => taps++,
-              onLongPress: () => presses++,
-            ),
-          );
+      await tester.pumpWidget(harness(
+        LyricsLineView(
+          text: 'tap me',
+          active: false,
+          distance: 0,
+          onTap: () => taps++,
+          onLongPress: () => presses++,
+        ),
+      ));
 
-      await tester.pumpWidget(build());
       await tester.tap(find.text('tap me'));
       await tester.pumpAndSettle();
       expect(taps, 1);
@@ -153,44 +162,6 @@ void main() {
       await tester.longPress(find.text('tap me'));
       await tester.pumpAndSettle();
       expect(presses, 1);
-    });
-  });
-
-  group('LyricsGapDots', () {
-    testWidgets('draws three dots and keeps breathing', (WidgetTester tester) async {
-      await tester.pumpWidget(harness(const LyricsGapDots()));
-      final Finder dots = find.descendant(
-        of: find.byType(LyricsGapDots),
-        matching: find.byType(Transform),
-      );
-      expect(dots, findsNWidgets(3));
-
-      // Let it run for two full cycles: a repeating controller must not throw.
-      await tester.pump(const Duration(milliseconds: 800));
-      await tester.pump(const Duration(milliseconds: 800));
-      expect(dots, findsNWidgets(3));
-
-      // Dispose it so no ticker is left running.
-      await tester.pumpWidget(harness(const SizedBox.shrink()));
-    });
-
-    testWidgets('the dots sit still when animations are off',
-        (WidgetTester tester) async {
-      await tester.pumpWidget(MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(disableAnimations: true),
-          child: const Scaffold(body: Center(child: LyricsGapDots())),
-        ),
-      ));
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(
-        find.descendant(
-          of: find.byType(LyricsGapDots),
-          matching: find.byType(Transform),
-        ),
-        findsNWidgets(3),
-      );
-      await tester.pumpWidget(const SizedBox.shrink());
     });
   });
 }

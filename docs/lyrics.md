@@ -19,25 +19,24 @@ missing, null or corrupt payload as "no lyrics".
 
 ## The screen (`lib/ui/lyrics.dart`)
 
-Full-screen, on one flat preset colour — **the artwork is never drawn**. It is sampled once,
-48 x 48, and turned into a single hue which picks one of nine fixed gradients. That is the
-whole background story: no blurred sleeve, no mesh, no edge to see, and the same scrim for
-every song, so contrast is a constant rather than a hope.
+Full-screen, on **one of six preset gradients**. The artwork is never drawn and it does not
+pick the colour: six fixed gradients are handed out one per song, in rotation
+(`lib/lyrics/palette.dart`), so the colour always changes with the track, never turns into a
+muddy mid-brown because a sleeve was beige, and never recolours a song you come back to.
 
 * **Header** — one row: down chevron, 44 px rounded thumbnail, title (w600 white) over artist
   (w500, 55% white), both ellipsised; on the right, the timing menu and **Share**. There is no
   provider label here: the source sits at 32% white at the bottom of the sheet. No translate
   button either — the app has no translation data to translate, so the icon would be a lie.
-* **Sheet** — each line is laid out at **70.9%** of the width and the active one is *scaled*
-  by **1.409** from its leading edge, so wrapping never reflows and nothing ever clips. Active
-  lines are white, w800, with a soft white glow and 28 dp of breathing room above and below.
-  Neighbours: 38% and 24%, then 14% for everything else (`lineOpacity`), with a 0.3 / 0.8 /
-  1.4 σ blur (`lineBlurSigma`) — only three lines are ever blurred, because a blur layer per
-  line is the one cost this screen cannot pay while scrolling. The active line fills word by
-  word: sung white, upcoming 44%, a 180 ms ease-out per word. Backing vocals sit 4 dp above
-  the line at 13 sp italic, 62%.
-* **Instrumental breaks** — three 7 dp dots, 7 dp apart, 1.6 s cycle with a 0.24 s stagger,
-  wherever the vocal pauses for **5 seconds or more**; they sit still under reduced motion.
+* **Sheet** — each line is laid out at **70%** of the width and the active one is *scaled* by
+  **1.4** from its leading edge: 0.70 x 1.40 = 0.98 of the viewport, so the active line can
+  never run off the screen and its wrapping never reflows. Active lines are white, w800, with
+  a soft white glow and 28 dp of breathing room above and below. Neighbours: 38% and 24%, then
+  14% for everything else (`lineOpacity`), with a 0.3 / 0.8 / 1.4 σ blur (`lineBlurSigma`) —
+  only three lines are ever blurred, because a blur layer per line is the one cost this screen
+  cannot pay while scrolling. The active line fills word by word: sung white, upcoming 44%, a
+  180 ms ease-out per word. Backing vocals sit 4 dp above the line at 13 sp italic, 62%.
+* **No instrumental dots.** There is no filler between lines: the sheet is the lyric sheet.
 * **Masks and motion** — the sheet dissolves at the top (10%) and bottom (84%), the active line
   is scrolled to **38%** of the viewport in 420 ms, size/opacity/margins animate together over
   320/280 ms on `Cubic(0.22, 1, 0.36, 1)`. A manual scroll pauses following, shows a *Back to
@@ -48,17 +47,26 @@ every song, so contrast is a constant rather than a hope.
   skip songs, as they do everywhere else in the app.
 
 Everything numeric lives in `lib/ui/lyrics_style.dart` (`LyricsTokens`), with the
-`LyricsLineView` and `LyricsGapDots` widgets beside it.
+`LyricsLineView` widget beside it.
 
-### Every song gets one colour (`lib/lyrics/cover_palette.dart`)
+> **Why `FractionallySizedBox` and not `SizedBox`.** A `ListView` hands its children a *tight*
+> width, so a `SizedBox(width: 70%)` inside one is clamped straight back to 100%. That is what
+> made 1.4.0 wrap the active line at full width and then draw it at 1.4x, off the screen.
 
-The cover is downsampled to 48 x 48 and read back. Pixels that are near-black (V < 0.16),
-near-white (S < 0.16 and V > 0.88) or gray (S < 0.20) are skipped; of the rest the one with
-the highest `s * (0.65 + 0.35 * v)` wins, and its hue is snapped to the nearest of eight fixed
-hues — crimson 350, ember 18, gold 42, forest 153, teal 185, ocean 218, violet 264, rose 320.
-No usable hue (black-and-white sleeve, no artwork, a failed load) means **slate**, the ninth
-preset. The chosen preset is cached per cover and cross-faded in 700 ms; a stale extraction
-from a track the user has already skipped past is dropped.
+### Six colours, one per song (`lib/lyrics/palette.dart`)
+
+| Preset | Top | Bottom |
+|---|---|---|
+| crimson | `#5A1420` | `#320B12` |
+| violet | `#3B1F66` | `#201138` |
+| ocean | `#14305F` | `#0B1A34` |
+| forest | `#14402C` | `#0B2318` |
+| ember | `#552512` | `#2E150A` |
+| slate | `#2A2D33` | `#17191C` |
+
+`LyricsPalette.forSong(trackId)` gives each song the next colour in the rotation and remembers
+it for the session, so consecutive songs never repeat and returning to a song keeps its
+colour. All six are dark enough for white type at 14% opacity to read on them.
 
 ### Share Lyrics
 
@@ -67,19 +75,28 @@ haptic tick — up to four lines, after which the fifth says *Select up to 4 lin
 button opens a sheet with the selected lines, a live preview of the card, **Copy** and
 **Export**.
 
-The card is 1080 x 1920, drawn at 360 x 640 and captured at 3x: the preset gradient, a 7%
-white glow from the top left, `LYRICS` at 28 px with 3 px tracking, the chosen lyrics in w800
-starting at 78 px and stepping down 4 px (never below 38 px) until the block fits 1120 px,
-vertically centred from 340 px, and a 64 px thumbnail with *Title · Artist* at the bottom.
-Export writes a PNG to the temporary directory and hands it to the system share sheet.
+The card is 1080 x 1920, laid out at 360 x 640 and captured at 3x. It is built like a poster,
+not a screenshot of the sheet:
+
+* the preset gradient, plus one 10% white light from the top left and one 10% accent light
+  low from the bottom right;
+* a header: 132 px sleeve (rounded 24) with the title at 44 px w700 over the artist at 34 px
+  70% white;
+* a 96 x 8 px accent rule, then the lyrics in w800, auto-fitted from **128 px down to 56 px**
+  until they fit the 1188 x 1160 block, so one line fills the card and four still fit;
+* a hairline rule above the footer: the `trosic` wordmark left, `LYRICS` right.
+
+The paragraph direction follows the lyrics (first strong character), so RTL sheets are
+right-aligned. Export writes a PNG to the temporary directory and hands it to the system
+share sheet.
 
 The selection is never remembered: it is cleared when the sheet closes, after a successful
 copy or export, on a song change, and when a tap seeks — four explicit entry points
 (`clearForClosedSheet`, `clearForShared`, `clearForSongChange`, `clearForSeek`) so a missing
 clear is visible in review.
 
-Unsynced sheets render as static selectable text at 88% with no highlight, no scale, no dots
-and no auto-scroll; a sheet with nothing in it, or a provider error, says so in place.
+Unsynced sheets render as static selectable text at 88% with no highlight, no scale and no
+auto-scroll; a sheet with nothing in it, or a provider error, says so in place.
 
 **There is no Lyrics Appearance screen.** Blur, text size and alignment are fixed by the
 design, so the screen and its three settings (`lyricsBlurInactive`, `lyricsTextScale`,
