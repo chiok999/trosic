@@ -55,7 +55,7 @@ jobs:
       - name: Unit tests (lyrics pipeline)
         run: |
           set -o pipefail
-          if flutter test test/lyrics_test.dart 2>&1 | tee /tmp/test.log; then
+          if flutter test test/ 2>&1 | tee /tmp/test.log; then
             exit 0
           fi
           # Step logs are not reachable from outside the run, annotations are.
