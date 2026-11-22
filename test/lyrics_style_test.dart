@@ -88,9 +88,11 @@ void main() {
         ),
       ));
 
-      final double paintedRight = tester.getTopLeft(inLine(Transform)).dx +
-          tester.getSize(inLine(Transform)).width * 1.4;
-      expect(paintedRight, lessThanOrEqualTo(300));
+      // Screen coordinates: compare against the viewport's own right edge, not 300.
+      final Rect viewport = tester.getRect(inLine(FractionallySizedBox));
+      final double paintedRight =
+          viewport.left + tester.getSize(inLine(Transform)).width * 1.4;
+      expect(paintedRight, lessThanOrEqualTo(viewport.right));
     });
 
     testWidgets('in RTL the line grows from the right',
