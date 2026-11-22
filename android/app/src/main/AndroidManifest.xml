@@ -13,10 +13,14 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Declared ahead of the DownloadService foreground fix; unused until then. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!--<uses-permission android:name="android.permission.RECORD_AUDIO" /> Required for just_audio visualizer-->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!--<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>-->
+    <!-- Android 13+. main.dart already asks for it at launch; without this line the
+         request is auto-denied and download notifications silently never appear. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" 
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
@@ -54,6 +58,7 @@
             android:enabled="true"
             android:exported="false"
             android:stopWithTask="false"
+            android:foregroundServiceType="dataSync"
             android:process=":TrosicDownloadService" />
 
         <activity
