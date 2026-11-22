@@ -193,13 +193,14 @@ class LyricsLineView extends StatelessWidget {
         ),
         LongPressGestureRecognizer:
             GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
-          () => LongPressGestureRecognizer(duration: LyricsTokens.longPress),
-          (LongPressGestureRecognizer instance) {
+          () => LongPressGestureRecognizer(
+            duration: LyricsTokens.longPress,
             // 12 dp of movement cancels the selection.
-            instance.preAcceptSlopTolerance = LyricsTokens.longPressSlop;
-            instance.postAcceptSlopTolerance = LyricsTokens.longPressSlop;
-            instance.onLongPress = onLongPress;
-          },
+            preAcceptSlopTolerance: LyricsTokens.longPressSlop,
+            postAcceptSlopTolerance: LyricsTokens.longPressSlop,
+          ),
+          (LongPressGestureRecognizer instance) =>
+              instance.onLongPress = onLongPress,
         ),
       },
       child: Semantics(
