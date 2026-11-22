@@ -1,0 +1,142 @@
+// The lookup pipeline: cache → fan-out to every enabled provider → rank → best sheet.
+//
+// Follows Sonora's `state/src/lyrics.rs` + `logic/src/lyrics.rs` (GPL-3.0-or-later):
+//   * providers are asked concurrently and a provider that fails is just an empty answer;
+//   * hits for another recording are dropped before ranking;
+//   * the winner is cached so the next open of the screen is instant.
+
+import 'dart:async';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:get_it/get_it.dart';
+import 'package:logging/logging.dart';
+
+import '../api/definitions.dart';
+import '../service/audio_service.dart';
+import 'cache.dart';
+import 'models.dart';
+import 'providers.dart';
+import 'rank.dart';
+
+/// Global instance, in the same style as `deezerAPI`.
+final LyricsService lyricsService = LyricsService();
+
+class LyricsService {
+  LyricsService({List<LyricsProvider>? providers, LyricsCache? cache})
+      : providers = providers ??
+            <LyricsProvider>[
+              DeezerProvider(),
+              LrclibProvider(),
+              NeteaseProvider(),
+              KugouProvider(),
+            ],
+        cache = cache ?? LyricsCache();
+
+  final List<LyricsProvider> providers;
+  final LyricsCache cache;
+
+  /// Provider order used to break ties between equally good sheets.
+  List<String> priority = <String>[];
+
+  /// Providers the user switched off.
+  final Set<String> disabled = <String>{};
+
+  /// Word-timed sheets win ties when this is on. The screen is line-based for now, so it
+  /// defaults to off; the timing is still cached for the highlighting work.
+  bool preferWordSynced = false;
+
+  Future<Lyrics> lookup(String trackId, {Lyrics? hint}) async {
+    final LyricsQuery query = queryFor(trackId);
+
+    final String key = '$trackId:lyrics';
+    final LyricsHit? cached = await cache.get(key);
+    if (cached != null) return toApp(cached);
+
+    final List<LyricsProvider> asked = providers
+        .where((provider) => !disabled.contains(provider.name))
+        // Without a title there is nothing to search for; only the catalogue provider
+        // can still answer, and it answers by id.
+        .where((provider) => query.title.trim().isNotEmpty || provider is DeezerProvider)
+        .toList();
+
+    final List<List<LyricsHit>> answers = await Future.wait(asked.map(
+      (provider) => provider.search(query).catchError((Object error) {
+        Logger.root.fine('lyrics: ${provider.name} failed: $error');
+        return const <LyricsHit>[];
+      }),
+    ));
+
+    final List<LyricsHit> hits = answers.expand((answer) => answer).toList();
+    final List<LyricsHit> ranked = rank(
+      hits,
+      query: query,
+      priority: priority,
+      preferWordSynced: preferWordSynced,
+    );
+
+    if (ranked.isEmpty) {
+      // Nothing matched: surface whatever the screen already had, error message included.
+      if (hint != null && hint.isLoaded()) return hint;
+      return Lyrics.error('No lyrics found for this track');
+    }
+
+    final LyricsHit winner = ranked.first;
+    Logger.root.fine(
+      'lyrics: ${winner.source} won for "$trackId" (${ranked.length} candidates)',
+    );
+
+    await cache.put(key, winner);
+    return toApp(winner);
+  }
+
+  /// Title/artist/album/duration for the track that is currently playing.
+  LyricsQuery queryFor(String trackId) {
+    String title = '';
+    String artist = '';
+    String? album;
+    Duration? duration;
+
+    try {
+      final MediaItem? item = GetIt.I<AudioPlayerHandler>().mediaItem.value;
+      if (item != null && (item.id == trackId || trackId.isEmpty)) {
+        title = item.title;
+        artist = item.artist ?? '';
+        album = item.album;
+        duration = item.duration;
+      }
+    } catch (error) {
+      Logger.root.fine('lyrics: no player state for $trackId: $error');
+    }
+
+    return LyricsQuery(
+      title: title,
+      artist: artist,
+      album: album,
+      duration: duration,
+      trackId: trackId,
+    );
+  }
+
+  /// Converts the winning hit into the app's own lyrics model, which is what every screen
+  /// and the notification already understand.
+  Lyrics toApp(LyricsHit hit) {
+    final String? writers =
+        hit.writers.isEmpty ? null : hit.writers.join(', ');
+
+    if (hit.synced) {
+      return Lyrics(
+        writers: writers,
+        syncedLyrics: hit.lines
+            .map((line) => SynchronizedLyric(
+                  offset: line.start,
+                  duration:
+                      line.end == null ? null : line.end! - line.start,
+                  text: line.text,
+                ))
+            .toList(),
+      );
+    }
+
+    return Lyrics(writers: writers, unsyncedLyrics: hit.plain);
+  }
+}

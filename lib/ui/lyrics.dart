@@ -5,8 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:get_it/get_it.dart';
 import 'package:logging/logging.dart';
 
-import '../api/deezer.dart';
 import '../api/definitions.dart';
+import '../lyrics/service.dart';
 import '../service/audio_service.dart';
 import '../settings.dart';
 import '../translations.i18n.dart';
@@ -54,13 +54,13 @@ class _LyricsScreenState extends State<LyricsScreen> {
   }
 
   Future<void> _load() async {
-    if (widget.lyrics?.isLoaded() == true) {
-      _updateLyricsState(widget.lyrics!);
-      return;
-    }
-
     try {
-      final loadedLyrics = await deezerAPI.lyrics(widget.trackId);
+      // Deezer is one provider among several now: the service consults every enabled
+      // source in parallel, ranks the sheets (synced beats plain, wrong recordings are
+      // dropped) and caches the winner. `widget.lyrics` is only a fallback for the error
+      // message when nothing at all turns up.
+      final loadedLyrics =
+          await lyricsService.lookup(widget.trackId, hint: widget.lyrics);
       if (mounted) _updateLyricsState(loadedLyrics);
     } catch (e) {
       if (!mounted) return;
