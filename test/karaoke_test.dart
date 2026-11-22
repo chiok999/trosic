@@ -205,13 +205,40 @@ void main() {
       for (var i = 1; i < steps.length; i++) {
         expect(steps[i], lessThanOrEqualTo(steps[i - 1]));
       }
-      expect(steps.last, greaterThanOrEqualTo(0.16));
-      expect(steps.first, lessThan(1));
+      expect(steps.first, 0.40);
+      expect(steps.last, greaterThanOrEqualTo(0.08));
     });
 
     test('during the intro the sheet is dimmed but readable', () {
-      expect(lineOpacity(-1), greaterThan(0.16));
-      expect(lineOpacity(-1), lessThan(0.66));
+      expect(lineOpacity(-1), greaterThan(0.08));
+      expect(lineOpacity(-1), lessThan(0.40));
+    });
+  });
+
+  group('lineBlurSigma', () {
+    test('the active line is never blurred', () {
+      expect(lineBlurSigma(0, enabled: true), 0);
+      expect(lineBlurSigma(0, enabled: false), 0);
+    });
+
+    test('neighbours blur harder with distance', () {
+      final double near = lineBlurSigma(1, enabled: true);
+      final double mid = lineBlurSigma(2, enabled: true);
+      final double far = lineBlurSigma(3, enabled: true);
+      expect(near, greaterThan(0));
+      expect(mid, greaterThan(near));
+      expect(far, greaterThan(mid));
+    });
+
+    test('nothing beyond three lines pays for a blur layer', () {
+      expect(lineBlurSigma(4, enabled: true), 0);
+      expect(lineBlurSigma(12, enabled: true), 0);
+    });
+
+    test('the toggle turns every blur off', () {
+      for (var d = 0; d <= 6; d++) {
+        expect(lineBlurSigma(d, enabled: false), 0);
+      }
     });
   });
 
