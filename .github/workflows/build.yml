@@ -93,6 +93,22 @@ jobs:
           ls -l *.apk
           echo "::notice title=debug apk::$(stat -c '%n %s bytes' app-debug.apk)"
 
+      # Android 15 introduced 16 KB page devices and Play requires 16 KB support for apps
+      # targeting 15+. Two independent things must hold: ELF PT_LOAD alignment inside each
+      # 64-bit .so, and 16 KB-aligned uncompressed storage in the zip. Checking both here
+      # means a regression is caught on a PR rather than at a store review.
+      - name: 16 KB page alignment
+        run: |
+          set +e
+          python3 tools/check_16kb.py build/app/outputs/flutter-apk/app-debug.apk > /tmp/page16.log 2>&1
+          rc=$?
+          cat /tmp/page16.log
+          echo "::notice title=16 KB page alignment::$(tail -n 12 /tmp/page16.log | tr '\n' '|')"
+          if [ $rc -ne 0 ]; then
+            echo "::error title=16 KB page alignment failed::$(grep -E '^ +- ' /tmp/page16.log | head -c 1200 | tr '\n' '|')"
+          fi
+          exit $rc
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -107,7 +123,7 @@ jobs:
         if: failure()
         run: |
           set +e
-          for f in /tmp/build-apk.log /tmp/test.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log /tmp/analyze.log /tmp/doctor.log; do
+          for f in /tmp/build-apk.log /tmp/test.log /tmp/page16.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log /tmp/analyze.log /tmp/doctor.log; do
             [ -f "$f" ] || continue
             name=$(basename "$f")
             # gradle puts the real cause just after "What went wrong:"; dump that window
@@ -322,11 +338,24 @@ jobs:
           ls -l *-release.apk
           echo "::notice title=release apks::$(stat -c '%n=%s' *-release.apk | tr '\n' ' ')"
 
+      - name: 16 KB page alignment
+        if: success()
+        run: |
+          set +e
+          python3 tools/check_16kb.py build/app/outputs/flutter-apk/*-release.apk > /tmp/page16-release.log 2>&1
+          rc=$?
+          cat /tmp/page16-release.log
+          echo "::notice title=16 KB page alignment::$(tail -n 12 /tmp/page16-release.log | tr '\n' '|')"
+          if [ $rc -ne 0 ]; then
+            echo "::error title=16 KB page alignment failed::$(grep -E '^ +- ' /tmp/page16-release.log | head -c 1200 | tr '\n' '|')"
+          fi
+          exit $rc
+
       - name: Surface failing logs
         if: failure()
         run: |
           set +e
-          for f in /tmp/build-release.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log; do
+          for f in /tmp/build-release.log /tmp/page16-release.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log; do
             [ -f "$f" ] || continue
             lines=$(sed -n '/What went wrong/,+30p' "$f" | tr -d '\r' | tr '\n' '\t')
             [ -n "$lines" ] || lines=$(tail -n 30 "$f" | tr -d '\r' | tr '\n' '\t')
