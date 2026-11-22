@@ -53,8 +53,9 @@ void main() {
       expect(track.lyrics!.id, '1');
       expect(track.lyrics!.writers, 'Someone');
       expect(track.lyrics!.isSynced(), isTrue);
-      expect(track.lyrics!.syncedLyrics!.single.offset,
-          const Duration(seconds: 1));
+      expect(track.lyrics!.syncedLyrics!.length, 2);
+      expect(track.lyrics!.syncedLyrics!.first.offset, const Duration(seconds: 1));
+      expect(track.lyrics!.syncedLyrics!.last.text, 'next');
     });
 
     test('a corrupt extras payload does not throw', () {
