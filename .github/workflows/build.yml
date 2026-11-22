@@ -266,8 +266,11 @@ jobs:
           for f in build/app/outputs/flutter-apk/*-release.apk; do
             name=$(basename "$f")
             out=$("$apksigner" verify --print-certs "$f" 2>&1 || true)
-            dn=$(printf '%s\n' "$out" | grep -i 'certificate DN' | head -1 | sed 's/^[^:]*: *//')
-            sha=$(printf '%s\n' "$out" | grep -i 'SHA-256 digest' | head -1 | sed 's/^[^:]*: *//' | tr -d ': ' | tr 'A-F' 'a-f')
+            # Pull the values out by shape rather than by prefix: apksigner's wording has
+            # changed between build-tools releases and the prefix parsing silently kept the
+            # label, which made every APK look unsigned by the wrong key.
+            dn=$(printf '%s\n' "$out" | grep -o 'CN=[^,]*\(, [A-Za-z]*=[^,]*\)*' | head -1)
+            sha=$(printf '%s\n' "$out" | grep -oE '([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
             echo "::notice title=signed: $name::DN ${dn:-<missing>} | cert SHA-256 ${sha:-<missing>}"
             printf '%s\n' "$out"
             {
