@@ -67,7 +67,6 @@ jobs:
       # to fail a build, but the summary has to land in an annotation because step logs are
       # not reachable from the outside.
       - name: Live lyrics check (informational)
-        if: github.event_name == 'push'
         continue-on-error: true
         run: |
           set +e
