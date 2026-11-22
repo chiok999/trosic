@@ -12,7 +12,11 @@ to work on them. Two separate things have to be true, and they fail independentl
 Only 64-bit ABIs are checked: 32-bit devices run 4 KB pages, so `armeabi-v7a` and `x86` are
 informational only.
 
-Usage:  tools/check_16kb.py path/to/app.apk [more.apk ...]
+Usage:  tools/check_16kb.py [--elf-only] path/to/app.apk [more.apk ...]
+
+`--elf-only` skips the zip checks. Debug APKs compress their native libraries on purpose
+(they are extracted at install), so packaging checks only make sense on a release APK.
+
 Exit:   0 all good, 1 something needs fixing, 2 the file could not be read.
 """
 
@@ -80,7 +84,7 @@ def abi_of(name: str) -> str | None:
     return None
 
 
-def check(apk: str) -> list[str]:
+def check(apk: str, elf_only: bool = False) -> list[str]:
     """Returns the list of problems; empty means this APK is 16 KB clean."""
     problems: list[str] = []
     rows: list[str] = []
@@ -98,8 +102,8 @@ def check(apk: str) -> list[str]:
             abi = abi_of(info.filename) or "?"
             bit64 = abi in BITS_64
             stored = info.compress_type == zipfile.ZIP_STORED
-            offset = data_offset(zf, info) if stored else -1
-            zip_ok = (not bit64) or (stored and offset % PAGE == 0)
+            offset = data_offset(zf, info) if (stored and not elf_only) else -1
+            zip_ok = (not bit64) or elf_only or (stored and offset % PAGE == 0)
             blob = zf.read(info.filename)
             align = elf_min_load_align(blob)
             elf_ok = (not bit64) or (align is not None and align >= PAGE)
@@ -110,7 +114,7 @@ def check(apk: str) -> list[str]:
                     abi,
                     info.file_size,
                     "-" if align is None else align,
-                    "-" if offset < 0 else offset % PAGE,
+                    "skip" if (offset < 0 and elf_only) else ("-" if offset < 0 else offset % PAGE),
                     "OK" if (zip_ok and elf_ok) else "FAIL",
                     "" if bit64 else " (32-bit, informational)",
                 )
@@ -125,6 +129,8 @@ def check(apk: str) -> list[str]:
                     f"{info.filename}: PT_LOAD aligned to {align} B, needs >= {PAGE} B "
                     "(set ndkVersion to r27+ and AGP 8.5.1+)"
                 )
+            if elf_only:
+                continue
             if not stored:
                 problems.append(
                     f"{info.filename}: compressed in the APK; native libraries must be "
@@ -144,18 +150,21 @@ def check(apk: str) -> list[str]:
         for p in problems:
             print(f"    - {p}")
     else:
-        print("  16 KB page compatible (64-bit ABIs)")
+        print("  16 KB page compatible (64-bit ABIs)" + (" — ELF only" if elf_only else ""))
     return problems
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) < 2:
+    args = argv[1:]
+    elf_only = "--elf-only" in args
+    args = [a for a in args if a != "--elf-only"]
+    if not args:
         print(__doc__)
         return 2
     rc = 0
-    for apk in argv[1:]:
+    for apk in args:
         try:
-            if check(apk):
+            if check(apk, elf_only=elf_only):
                 rc = 1
         except (OSError, zipfile.BadZipFile) as error:
             print(f"{apk}: could not read: {error}")
