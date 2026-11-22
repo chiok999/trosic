@@ -14,9 +14,11 @@ final RegExp _creditLabel = RegExp(
   r'歌|演唱|制作|製作)\s*[:：]',
   caseSensitive: false,
 );
+// Only bracketed labels count: `[Chorus]`, `(Verse 2)`. A lyric line that happens to read
+// "Chorus" is a lyric line.
 final RegExp _sectionLabel = RegExp(
-  r'^[\s\[\(]*(chorus|verse|pre[\s-]?chorus|bridge|intro|outro|hook|refrain|'
-  r'instrumental|interlude|solo|repeat|chorus\s*\d|verse\s*\d)[\s\]\):\d]*$',
+  r'^\s*[\[\(]\s*(chorus|verse|pre[\s-]?chorus|bridge|intro|outro|hook|refrain|'
+  r'instrumental|interlude|solo|repeat|chorus\s*\d+|verse\s*\d+)[\s\]\):\d]*$',
   caseSensitive: false,
 );
 
