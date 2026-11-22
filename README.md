@@ -100,6 +100,16 @@ Every release job prints the signing certificate's SHA-256 via `apksigner verify
 a published APK can be checked against the keystore (`openssl pkcs12 … | openssl x509 -outform der |
 sha256sum`).
 
+The current signing certificate (created 2026-11-21, RSA 2048, `CN=Trosic`, valid to 2053) has the
+SHA-256 fingerprint:
+
+```
+8B:13:D9:F5:66:94:D2:99:6B:69:46:DC:CD:85:09:0B:5B:53:1F:89:D3:14:CA:51:3F:8E:72:03:48:63:8D:5A
+```
+
+Keep a backup of the `.p12` and its password somewhere durable: **losing it means no future build
+can update an installed app** — Android refuses an update signed by a different key.
+
 > The first two releases (1.0.0, 1.0.1) predate this and are **debug-signed**: uninstall once before
 > installing a properly signed build.
 
