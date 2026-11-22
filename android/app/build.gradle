@@ -106,7 +106,12 @@ android {
 }
 
 dependencies {
-    implementation files('libs/extension-flac.aar') // Required for older Android versions (< android 10?)
+    // libs/extension-flac.aar used to live here. It is the *ExoPlayer 2* FLAC extension
+    // (com.google.android.exoplayer2.ext.flac), and just_audio 0.10 runs on media3, which
+    // only looks for androidx.media3.decoder.flac.* — so it has been dead weight since that
+    // upgrade. It was also the only library in the APK whose PT_LOAD segments were 4 KB
+    // aligned, i.e. the one thing that could not load on a 16 KB page device. FLAC decodes
+    // through the platform MediaCodec decoder, which every device since Android 6 has.
     implementation("androidx.activity:activity-ktx:1.10.1")
     //implementation group: 'net.jthink', name: 'jaudiotagger', version: '3.0.1' // requires java 8 so no android 6
     implementation group: 'net.jthink', name: 'jaudiotagger', version: '2.2.5'
