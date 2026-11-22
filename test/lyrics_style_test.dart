@@ -159,12 +159,16 @@ void main() {
   group('LyricsGapDots', () {
     testWidgets('draws three dots and keeps breathing', (WidgetTester tester) async {
       await tester.pumpWidget(harness(const LyricsGapDots()));
-      expect(find.byType(Transform), findsNWidgets(3));
+      final Finder dots = find.descendant(
+        of: find.byType(LyricsGapDots),
+        matching: find.byType(Transform),
+      );
+      expect(dots, findsNWidgets(3));
 
       // Let it run for two full cycles: a repeating controller must not throw.
       await tester.pump(const Duration(milliseconds: 800));
       await tester.pump(const Duration(milliseconds: 800));
-      expect(find.byType(Transform), findsNWidgets(3));
+      expect(dots, findsNWidgets(3));
 
       // Dispose it so no ticker is left running.
       await tester.pumpWidget(harness(const SizedBox.shrink()));
@@ -179,7 +183,13 @@ void main() {
         ),
       ));
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.byType(Transform), findsNWidgets(3));
+      expect(
+        find.descendant(
+          of: find.byType(LyricsGapDots),
+          matching: find.byType(Transform),
+        ),
+        findsNWidgets(3),
+      );
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });
