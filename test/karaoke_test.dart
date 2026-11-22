@@ -177,57 +177,6 @@ void main() {
     });
   });
 
-  group('instrumentalBreaks', () {
-    test('tightly packed lines have no break', () {
-      expect(
-        instrumentalBreaks(
-          <Duration>[ms(1000), ms(4000), ms(7000)],
-          <Duration?>[ms(3500), ms(6500), ms(9000)],
-        ),
-        isEmpty,
-      );
-    });
-
-    test('a long gap between sung lines is a break', () {
-      expect(
-        instrumentalBreaks(
-          <Duration>[ms(1000), ms(20000)],
-          <Duration?>[ms(3000), ms(24000)],
-        ),
-        <int>{0},
-      );
-    });
-
-    test('the threshold is fixed at five seconds, end stamp or not', () {
-      expect(kGapDotsMinSeconds, 5);
-      // 4 s apart: no dots.
-      expect(
-        instrumentalBreaks(<Duration>[ms(1000), ms(5000)], <Duration?>[null, null]),
-        isEmpty,
-      );
-      // 5 s apart: dots, even though the end was never stamped.
-      expect(
-        instrumentalBreaks(<Duration>[ms(1000), ms(6000)], <Duration?>[null, null]),
-        <int>{0},
-      );
-      // A stamped end is used when there is one.
-      expect(
-        instrumentalBreaks(
-          <Duration>[ms(1000), ms(20000)],
-          <Duration?>[ms(18000), null],
-        ),
-        isEmpty,
-      );
-    });
-
-    test('a missing ends list is handled', () {
-      expect(
-        instrumentalBreaks(<Duration>[ms(1000), ms(20000)], const <Duration?>[]),
-        <int>{0},
-      );
-    });
-  });
-
   group('activeLineIndex', () {
     final List<Duration> starts = <Duration>[ms(5000), ms(9000), ms(14000)];
 

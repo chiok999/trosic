@@ -29,12 +29,15 @@ class LyricsTokens {
 
   /// -0.025em of 22px.
   static const double letterSpacing = -0.55;
-  static const double activeScale = 1.409;
+  static const double activeScale = 1.4;
   static const double activeMargin = 28;
 
   /// Each line is laid out at this share of the width and then scaled up when active, so
-  /// wrapping never reflows and the right edge can never clip: 0.709 x 1.409 = 0.999.
-  static const double lineWidthFactor = 0.709;
+  /// wrapping never reflows and the right edge can never clip: 0.70 x 1.40 = 0.98.
+  ///
+  /// The reference's 0.709 x 1.409 leaves half a pixel of slack at the right edge, which
+  /// rounding eats on a 411 dp phone; 0.98 leaves 7 dp and looks the same.
+  static const double lineWidthFactor = 0.70;
 
   static const double backingFontSize = 13;
   static const double backingGap = 4;
@@ -61,12 +64,6 @@ class LyricsTokens {
 
   /// Long-press to select a line.
   static const Duration longPress = Duration(milliseconds: 450);
-
-  // Gap dots
-  static const double dotSize = 7;
-  static const double dotGap = 7;
-  static const Duration dotsCycle = Duration(milliseconds: 1600);
-  static const Duration dotsStagger = Duration(milliseconds: 240);
 
   /// Lines in the pool never show the artwork: this is the only place it appears.
   static const double thumbSize = 44;
@@ -98,14 +95,13 @@ Widget lyricsFadeMask({required Widget child}) {
 
 /// One lyric line.
 ///
-/// [availableWidth] is the width of the lyric viewport (already minus the horizontal
-/// padding); the text is laid out at 70.9% of it and the active line is *scaled* to 1.409
-/// from the leading edge, which is what keeps its wrapping identical to the inactive state.
+/// The text is laid out at 70% of whatever width it is given and the active line is
+/// *scaled* to 1.4 from the leading edge, which is what keeps its wrapping identical to the
+/// inactive state.
 class LyricsLineView extends StatelessWidget {
   const LyricsLineView({
     super.key,
     required this.text,
-    required this.availableWidth,
     required this.active,
     required this.distance,
     this.words = const <LyricsWord>[],
@@ -119,7 +115,6 @@ class LyricsLineView extends StatelessWidget {
   });
 
   final String text;
-  final double availableWidth;
   final bool active;
   final int distance;
   final List<LyricsWord> words;
@@ -149,18 +144,22 @@ class LyricsLineView extends StatelessWidget {
           builder: (BuildContext context, double ink, Widget? _) {
             final double scale =
                 1 + (LyricsTokens.activeScale - 1) * grown;
-            final double inset = availableWidth * LyricsTokens.lineWidthFactor -
-                (selected ? 20 : 0);
 
             return Padding(
               padding: EdgeInsets.symmetric(
                 vertical: LyricsTokens.activeMargin * grown,
               ),
-              child: SizedBox(
-                width: inset,
+              // FractionallySizedBox, not SizedBox: a ListView hands its children a
+              // *tight* width, and a SizedBox inside tight constraints is clamped back to
+              // full width — which is exactly what made the active line wrap at 100% and
+              // then overflow the screen at 1.4x.
+              child: FractionallySizedBox(
+                widthFactor: LyricsTokens.lineWidthFactor,
+                alignment:
+                    rtl ? Alignment.centerRight : Alignment.centerLeft,
                 child: Transform(
                   // Scale from the leading edge, so the line grows towards the trailing
-                  // edge instead of drifting off the left.
+                  // edge instead of drifting off the leading one.
                   alignment:
                       rtl ? Alignment.centerRight : Alignment.centerLeft,
                   transform: Matrix4.identity()..scale(scale),
@@ -322,85 +321,6 @@ class LyricsLineView extends StatelessWidget {
           softWrap: true,
         );
       },
-    );
-  }
-}
-
-/// Three dots for an instrumental break: 1.6 s cycle, staggered 0.24 s, opacity
-/// 0.25 → 1 → 0.25 and scale 0.85 → 1.15 → 0.85.
-class LyricsGapDots extends StatefulWidget {
-  const LyricsGapDots({super.key});
-
-  @override
-  State<LyricsGapDots> createState() => _LyricsGapDotsState();
-}
-
-class _LyricsGapDotsState extends State<LyricsGapDots>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: LyricsTokens.dotsCycle,
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // Reduced motion: the dots sit still instead of pulsing.
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _controller.stop();
-      _controller.value = 0.5;
-    } else if (!_controller.isAnimating) {
-      _controller.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (BuildContext context, Widget? _) {
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              for (var i = 0; i < 3; i++) ...<Widget>[
-                if (i > 0) const SizedBox(width: LyricsTokens.dotGap),
-                _dot(i),
-              ],
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _dot(int index) {
-    final double stagger =
-        LyricsTokens.dotsStagger.inMilliseconds /
-            LyricsTokens.dotsCycle.inMilliseconds;
-    final double at = (_controller.value + index * stagger) % 1.0;
-    // Triangle wave: 0 at both ends, 1 in the middle.
-    final double wave = 1 - (2 * at - 1).abs();
-    final double opacity = 0.25 + 0.75 * wave;
-    final double scale = 0.85 + 0.30 * wave;
-
-    return Transform.scale(
-      scale: scale,
-      child: Container(
-        width: LyricsTokens.dotSize,
-        height: LyricsTokens.dotSize,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: Colors.white.withValues(alpha: opacity),
-        ),
-      ),
     );
   }
 }

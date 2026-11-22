@@ -1,11 +1,10 @@
 // Share Lyrics: the sheet, and the card it exports.
 //
-// The card is its own fixed design — it has nothing to do with the player screen. It is laid
-// out at 360 x 640 logical pixels and captured at pixel ratio 3, which is exactly the
-// 1080 x 1920 PNG the design asks for. Every number below is the canvas number divided by
-// three; keeping them as expressions makes that relationship visible.
+// The card is its own design, laid out at 360 x 640 logical pixels and captured at pixel
+// ratio 3 — exactly the 1080 x 1920 PNG that goes out. Everything below is expressed in
+// *canvas* pixels and divided by [kCardPixelRatio] on the way into the widget tree, so the
+// numbers in this file are the numbers in the design.
 
-import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -17,20 +16,18 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../lyrics/cover_palette.dart';
+import '../lyrics/palette.dart';
 import '../lyrics/selection.dart';
 import '../translations.i18n.dart';
-import 'lyrics_style.dart';
 
-/// Logical size of the card; x3 gives the 1080 x 1920 export.
 const double kCardWidth = 360;
 const double kCardHeight = 640;
 const double kCardPixelRatio = 3;
 
-/// How the sheet finished, so the screen knows what to clear.
-enum ShareOutcome { copied, exported }
+/// Canonical pixel of the 1080 x 1920 export.
+double _px(double canvas) => canvas / kCardPixelRatio;
 
-/// The exported card. Fixed design, no options.
+/// The exported card.
 class LyricsExportCard extends StatelessWidget {
   const LyricsExportCard({
     super.key,
@@ -47,51 +44,66 @@ class LyricsExportCard extends StatelessWidget {
   final LyricsPreset preset;
   final String? coverUrl;
 
-  /// 96 px of the canvas.
-  static const double _padX = 32;
+  // Canvas geometry.
+  static const double _pad = 96;
+  static const double _cover = 132;
+  static const double _headerTop = 132;
+  static const double _ruleTop = 372;
+  static const double _blockTop = 452;
+  static const double _blockBottom = 1640;
+  static const double _footerRule = 1728;
+  static const double _maxSize = 128;
+  static const double _minSize = 56;
+  static const double _step = 4;
 
-  /// Text block never taller than 1120 px of the canvas.
-  static const double _maxBlock = 373;
-
-  /// 78 px start, 38 px floor, 4 px steps.
-  static const double _startSize = 26;
-  static const double _minSize = 12.67;
-  static const double _step = 1.333;
-
-  /// The block starts at 340 px at the earliest.
-  static const double _minTop = 113;
-
-  double _fittedSize(String text) {
-    double size = _startSize;
-    while (size > _minSize) {
+  /// The largest size at which [text] still fits the block, wrapping as it must.
+  static double _fitSize(String text, TextDirection direction) {
+    final double width = kCardWidth - _px(_pad) * 2;
+    final double height = _px(_blockBottom - _blockTop);
+    for (double size = _maxSize; size >= _minSize; size -= _step) {
       final TextPainter painter = TextPainter(
-        text: TextSpan(
-          text: text,
-          style: TextStyle(fontSize: size, height: 1.24, fontWeight: FontWeight.w800),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout(maxWidth: kCardWidth - _padX * 2);
-      if (painter.height <= _maxBlock) return size;
-      size -= _step;
+        text: TextSpan(text: text, style: _style(size)),
+        textDirection: direction,
+      )..layout(maxWidth: width);
+      if (painter.height <= height) return size;
     }
     return _minSize;
+  }
+
+  static TextStyle _style(double size) => TextStyle(
+        fontSize: _px(size),
+        height: 1.22,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -_px(size) * 0.02,
+        color: Colors.white,
+      );
+
+  /// First strong character decides the paragraph direction, so RTL lyrics are not
+  /// left-aligned with their punctuation in the wrong place.
+  static TextDirection _directionOf(String text) {
+    for (final int rune in text.runes) {
+      if (rune >= 0x0590 && rune <= 0x08FF) return TextDirection.rtl;
+      if ((rune >= 0x41 && rune <= 0x5A) || (rune >= 0x61 && rune <= 0x7A)) {
+        return TextDirection.ltr;
+      }
+    }
+    return TextDirection.ltr;
   }
 
   @override
   Widget build(BuildContext context) {
     final String text = lines.join('\n');
-    final double size = _fittedSize(text);
+    final TextDirection direction = _directionOf(text);
+    final double size = _fitSize(text, direction);
+
     final TextPainter measure = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: TextStyle(fontSize: size, height: 1.24, fontWeight: FontWeight.w800),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout(maxWidth: kCardWidth - _padX * 2);
+      text: TextSpan(text: text, style: _style(size)),
+      textDirection: direction,
+    )..layout(maxWidth: kCardWidth - _px(_pad) * 2);
     final double blockHeight = measure.height;
-    final double top =
-        blockHeight >= _maxBlock ? _minTop : (kCardHeight - blockHeight) / 2;
-    final double textTop = top < _minTop ? _minTop : top;
+    final double blockY =
+        _px(_blockTop) + ((_px(_blockBottom - _blockTop) - blockHeight) / 2)
+            .clamp(0.0, double.infinity).toDouble();
 
     return SizedBox(
       width: kCardWidth,
@@ -101,85 +113,155 @@ class LyricsExportCard extends StatelessWidget {
           Positioned.fill(
             child: DecoratedBox(decoration: BoxDecoration(gradient: preset.gradient)),
           ),
-          // Subtle top-left glow, 7% white: the only ornament the card has.
+          // Two soft lights: one from the top left, one low from the bottom right. Enough
+          // to keep a flat gradient from looking like a flat colour.
           Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: RadialGradient(
-                  center: const Alignment(-0.55, -0.7),
-                  radius: 0.85,
+                  center: const Alignment(-0.7, -0.9),
+                  radius: 1.1,
                   colors: <Color>[
-                    Colors.white.withValues(alpha: 0.07),
+                    Colors.white.withValues(alpha: 0.10),
                     Colors.transparent,
                   ],
+                  stops: const <double>[0.0, 0.55],
                 ),
               ),
             ),
           ),
-          // "LYRICS" — 28 px, 3 px tracking, 72% white.
-          const Positioned(
-            left: _padX,
-            top: 44,
-            child: Text(
-              'LYRICS',
-              style: TextStyle(
-                fontSize: 9.33,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1.0,
-                color: Color(0xB8FFFFFF),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: const Alignment(0.9, 1.1),
+                  radius: 0.9,
+                  colors: <Color>[
+                    kLyricsAccent.withValues(alpha: 0.10),
+                    Colors.transparent,
+                  ],
+                  stops: const <double>[0.0, 0.5],
+                ),
               ),
             ),
           ),
+          // Header: the sleeve, then title over artist.
           Positioned(
-            left: _padX,
-            right: _padX,
-            top: textTop,
-            child: Text(
-              text,
-              textAlign: TextAlign.start,
-              style: TextStyle(
-                fontSize: size,
-                height: 1.24,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-                letterSpacing: -0.3,
-              ),
-            ),
-          ),
-          // Footer: 64 px thumbnail, radius 14, then "Title · Artist" at 30 px.
-          Positioned(
-            left: _padX,
-            top: 581,
-            right: _padX,
+            left: _px(_pad),
+            top: _px(_headerTop),
+            right: _px(_pad),
             child: Row(
               children: <Widget>[
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(4.67),
+                  borderRadius: BorderRadius.circular(_px(24)),
                   child: SizedBox(
-                    width: 21.33,
-                    height: 21.33,
+                    width: _px(_cover),
+                    height: _px(_cover),
                     child: (coverUrl ?? '').isEmpty
-                        ? ColoredBox(color: kSlate.top)
+                        ? ColoredBox(color: preset.top)
                         : Image(
                             image: CachedNetworkImageProvider(coverUrl!),
                             fit: BoxFit.cover,
                             errorBuilder: (BuildContext context, Object error,
                                     StackTrace? stack) =>
-                                ColoredBox(color: kSlate.top),
+                                ColoredBox(color: preset.top),
                           ),
                   ),
                 ),
-                const SizedBox(width: 7.33),
+                SizedBox(width: _px(36)),
                 Expanded(
-                  child: Text(
-                    '$title · $artist',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xD9FFFFFF),
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: _px(44),
+                          height: 1.15,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                      SizedBox(height: _px(10)),
+                      Text(
+                        artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: _px(34),
+                          height: 1.2,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.white.withValues(alpha: 0.70),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // Accent rule: the one piece of colour in the type block.
+          Positioned(
+            left: _px(_pad),
+            top: _px(_ruleTop),
+            child: Container(
+              width: _px(96),
+              height: _px(8),
+              decoration: BoxDecoration(
+                color: kLyricsAccent,
+                borderRadius: BorderRadius.circular(_px(4)),
+              ),
+            ),
+          ),
+          Positioned(
+            left: _px(_pad),
+            right: _px(_pad),
+            top: blockY,
+            child: Text(
+              text,
+              textAlign: TextAlign.start,
+              textDirection: direction,
+              style: _style(size),
+            ),
+          ),
+          // Footer rule and wordmark.
+          Positioned(
+            left: _px(_pad),
+            right: _px(_pad),
+            top: _px(_footerRule),
+            child: Container(
+              height: 1,
+              color: Colors.white.withValues(alpha: 0.14),
+            ),
+          ),
+          Positioned(
+            left: _px(_pad),
+            right: _px(_pad),
+            top: _px(_footerRule + 46),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: <Widget>[
+                Text(
+                  'trosic',
+                  style: TextStyle(
+                    fontSize: _px(34),
+                    height: 1.2,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: _px(8),
+                    color: Colors.white.withValues(alpha: 0.55),
+                  ),
+                ),
+                Text(
+                  'LYRICS',
+                  style: TextStyle(
+                    fontSize: _px(26),
+                    height: 1.2,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: _px(9),
+                    color: Colors.white.withValues(alpha: 0.38),
                   ),
                 ),
               ],
@@ -191,7 +273,10 @@ class LyricsExportCard extends StatelessWidget {
   }
 }
 
-/// The bottom sheet: selected lines, a live preview of the card, Copy and Export.
+/// How the sheet finished, so the screen knows what to clear.
+enum ShareOutcome { copied, exported }
+
+/// The bottom sheet: the selected lines, a live preview of the card, Copy and Export.
 class LyricsShareSheet extends StatefulWidget {
   const LyricsShareSheet({
     super.key,
@@ -234,6 +319,7 @@ class _LyricsShareSheetState extends State<LyricsShareSheet> {
           _cardKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
       if (boundary == null) throw StateError('no card');
 
+      // 360 x 640 at 3x is the 1080 x 1920 the design asks for.
       final ui.Image image = await boundary.toImage(pixelRatio: kCardPixelRatio);
       final ByteData? data = await image.toByteData(format: ui.ImageByteFormat.png);
       image.dispose();
@@ -266,138 +352,161 @@ class _LyricsShareSheetState extends State<LyricsShareSheet> {
   @override
   Widget build(BuildContext context) {
     final List<SelectedLine> lines = widget.selection.lines;
-    final double previewScale = 0.62;
+    final double previewScale = 0.52;
+    final ThemeData theme = Theme.of(context);
 
     return SafeArea(
       top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          'Share lyrics'.i18n,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Long-press up to 4 lyric lines to build a card.'.i18n,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: theme.colorScheme.onSurface
+                                .withValues(alpha: 0.6),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close'.i18n,
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Flexible(
+                child: SingleChildScrollView(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text(
-                        'Share lyrics'.i18n,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
+                      for (var i = 0; i < lines.length; i++)
+                        ListTile(
+                          dense: true,
+                          visualDensity: VisualDensity.compact,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            lines[i].text,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                          trailing: IconButton(
+                            tooltip: 'Remove'.i18n,
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () {
+                              setState(() => widget.selection.removeAt(i));
+                            },
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Long-press up to 4 lyric lines to build a card.'.i18n,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Theme.of(context)
-                              .colorScheme
-                              .onSurface
-                              .withValues(alpha: 0.6),
+                      if (lines.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 18),
+                          child: Text(
+                            'No lines selected yet. Close this and long-press a lyric.'
+                                .i18n,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        )
+                      else
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8, bottom: 4),
+                          child: Center(
+                            child: Container(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(10),
+                                boxShadow: <BoxShadow>[
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.45),
+                                    blurRadius: 18,
+                                    offset: const Offset(0, 6),
+                                  ),
+                                ],
+                              ),
+                              child: SizedBox(
+                                width: kCardWidth * previewScale,
+                                height: kCardHeight * previewScale,
+                                child: FittedBox(
+                                  fit: BoxFit.contain,
+                                  child: RepaintBoundary(
+                                    key: _cardKey,
+                                    child: LyricsExportCard(
+                                      lines: <String>[
+                                        for (final SelectedLine line in lines)
+                                          line.text,
+                                      ],
+                                      title: widget.title,
+                                      artist: widget.artist,
+                                      preset: widget.preset,
+                                      coverUrl: widget.coverUrl,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Close'.i18n,
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            if (lines.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 18),
-                child: Text(
-                  'No lines selected yet. Close this and long-press a lyric.'.i18n,
-                  style: const TextStyle(fontSize: 13),
-                ),
-              )
-            else
-              Column(
+              ),
+              const SizedBox(height: 10),
+              Row(
                 children: <Widget>[
-                  for (var i = 0; i < lines.length; i++)
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        lines[i].text,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                      trailing: IconButton(
-                        tooltip: 'Remove'.i18n,
-                        icon: const Icon(Icons.close, size: 18),
-                        onPressed: () {
-                          setState(() => widget.selection.removeAt(i));
-                        },
-                      ),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: lines.isEmpty || _busy ? null : _copy,
+                      icon: const Icon(Icons.copy_rounded, size: 18),
+                      label: Text('Copy'.i18n),
                     ),
-                  const SizedBox(height: 6),
-                  // Live preview, scaled down. The RepaintBoundary inside it is what gets
-                  // exported, at its own 360 x 640 layout size.
-                  SizedBox(
-                    height: kCardHeight * previewScale,
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: Transform.scale(
-                        scale: previewScale,
-                        alignment: Alignment.topCenter,
-                        child: RepaintBoundary(
-                          key: _cardKey,
-                          child: LyricsExportCard(
-                            lines: lines
-                                .map((SelectedLine line) => line.text)
-                                .toList(),
-                            title: widget.title,
-                            artist: widget.artist,
-                            preset: widget.preset,
-                            coverUrl: widget.coverUrl,
-                          ),
-                        ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: kLyricsAccent,
+                        foregroundColor: Colors.white,
                       ),
+                      onPressed: lines.isEmpty || _busy ? null : _export,
+                      icon: _busy
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.file_download_outlined, size: 18),
+                      label: Text('Export'.i18n),
                     ),
                   ),
                 ],
               ),
-            const SizedBox(height: 10),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: lines.isEmpty || _busy ? null : _copy,
-                    icon: const Icon(Icons.copy_rounded, size: 18),
-                    label: Text('Copy'.i18n),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: kLyricsAccent,
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: lines.isEmpty || _busy ? null : _export,
-                    icon: _busy
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.file_download_outlined, size: 18),
-                    label: Text('Export'.i18n),
-                  ),
-                ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
