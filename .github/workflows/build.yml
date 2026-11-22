@@ -72,7 +72,7 @@ jobs:
           set +e
           LIVE_SUMMARY=/tmp/live_lyrics_summary.txt \
             flutter test test/live_lyrics_test.dart --dart-define=LIVE=true 2>&1 | tee /tmp/live.log
-          detail=$(grep -E '^(RESULT|WINNER)' /tmp/live_lyrics_summary.txt 2>/dev/null | head -c 3500 | tr '\n' '|')
+          detail=$(grep -E '^(RESULT|WINNER|MXM)' /tmp/live_lyrics_summary.txt 2>/dev/null | head -c 3500 | tr '\n' '|')
           [ -n "$detail" ] || detail=$(tail -c 1200 /tmp/live.log | tr '\n' '|')
           echo "::notice title=live lyrics::$detail"
 
