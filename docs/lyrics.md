@@ -19,37 +19,73 @@ missing, null or corrupt payload as "no lyrics".
 
 ## The screen (`lib/ui/lyrics.dart`)
 
-Full-screen, on a bed of the track's own artwork, laid out like the reference:
+Full-screen, on one flat preset colour — **the artwork is never drawn**. It is sampled once,
+48 x 48, and turned into a single hue which picks one of nine fixed gradients. That is the
+whole background story: no blurred sleeve, no mesh, no edge to see, and the same scrim for
+every song, so contrast is a constant rather than a hope.
 
-* **Header** — close chevron, 44 px rounded artwork, title/artist (single line each), then
-  the timing menu and a visualizer toggle. The provider name is *not* here: it sits small and
-  quiet under the sheet.
-* **Bed** — the artwork blurred once (sigma 40) inside a `RepaintBoundary`, under a slow
-  mesh of two or three `PaletteGenerator` colours drifting on a 26 s cycle, then a flat 62%
-  scrim and a vertical falloff. Both artwork and mesh cross-fade in 700 ms on a song change.
-  No artwork → a deep crimson/violet gradient, the same default mood.
-* **Sheet** — the active line is 1.4x, white, w800, with a soft white glow; neighbours sit
-  at 40% and 25% opacity, then 15% and 8% (`lineOpacity`). With *Blur inactive lines* on,
-  the three nearest lines are blurred at sigma 1.4 / 2.2 / 3.0 (`lineBlurSigma`) — beyond
-  that the blur is skipped entirely, because at 8% opacity it is invisible and every blurred
-  line is its own GPU layer. The active line fills word by word (sung white, upcoming 50%).
-  Top and bottom edges dissolve under a gradient mask.
-* **Instrumental breaks** — three dim dots breathing on a 2.6 s cycle.
-* **Player** — thin progress bar (accent over 25% white, tap or drag to seek), elapsed and
-  total times, previous / play-pause / next. No box, no divider: it floats on the bed.
-* **Motion** — auto-scroll keeps the active line at 38% of the area, 420 ms `easeOutCubic`;
-  size, colour and opacity animate over 350 ms. A manual scroll pauses following, shows a
-  *Back to the song* chip, and resumes after four seconds.
+* **Header** — one row: down chevron, 44 px rounded thumbnail, title (w600 white) over artist
+  (w500, 55% white), both ellipsised; on the right, the timing menu and **Share**. There is no
+  provider label here: the source sits at 32% white at the bottom of the sheet. No translate
+  button either — the app has no translation data to translate, so the icon would be a lie.
+* **Sheet** — each line is laid out at **70.9%** of the width and the active one is *scaled*
+  by **1.409** from its leading edge, so wrapping never reflows and nothing ever clips. Active
+  lines are white, w800, with a soft white glow and 28 dp of breathing room above and below.
+  Neighbours: 38% and 24%, then 14% for everything else (`lineOpacity`), with a 0.3 / 0.8 /
+  1.4 σ blur (`lineBlurSigma`) — only three lines are ever blurred, because a blur layer per
+  line is the one cost this screen cannot pay while scrolling. The active line fills word by
+  word: sung white, upcoming 44%, a 180 ms ease-out per word. Backing vocals sit 4 dp above
+  the line at 13 sp italic, 62%.
+* **Instrumental breaks** — three 7 dp dots, 7 dp apart, 1.6 s cycle with a 0.24 s stagger,
+  wherever the vocal pauses for **5 seconds or more**; they sit still under reduced motion.
+* **Masks and motion** — the sheet dissolves at the top (10%) and bottom (84%), the active line
+  is scrolled to **38%** of the viewport in 420 ms, size/opacity/margins animate together over
+  320/280 ms on `Cubic(0.22, 1, 0.36, 1)`. A manual scroll pauses following, shows a *Back to
+  the song* chip 14 dp under the header, and resumes four seconds after the last touch.
+* **Player** — floating, no box: 3 dp track at 25% white with an accent fill and a 12 dp thumb
+  on a 44 dp target (tap or drag to seek), elapsed and total at 11 sp tabular 60% white, and
+  previous / play-pause (largest) / next in `kLyricsAccent` (`#F9683A`). Previous and next
+  skip songs, as they do everywhere else in the app.
 
-Layout numbers, colours and durations live in `lib/ui/lyrics_style.dart` (`LyricsTokens`)
-together with the `LyricsLineView` widget, so the sheet and the live preview in **Settings →
-Lyrics appearance** cannot drift apart. The blur is deliberately *not* animated: a 350 ms
-blur transition on six layers is exactly the per-frame recomputation this screen cannot
-afford, and the change is only visible at the moment the active line moves.
+Everything numeric lives in `lib/ui/lyrics_style.dart` (`LyricsTokens`), with the
+`LyricsLineView` and `LyricsGapDots` widgets beside it.
 
-Long lines wrap at a 760 px measure; unsynced sheets render as selectable text; a sheet
-with nothing in it says so; system font scale is honoured and capped at 1.3x so a line can
-never grow off screen.
+### Every song gets one colour (`lib/lyrics/cover_palette.dart`)
+
+The cover is downsampled to 48 x 48 and read back. Pixels that are near-black (V < 0.16),
+near-white (S < 0.16 and V > 0.88) or gray (S < 0.20) are skipped; of the rest the one with
+the highest `s * (0.65 + 0.35 * v)` wins, and its hue is snapped to the nearest of eight fixed
+hues — crimson 350, ember 18, gold 42, forest 153, teal 185, ocean 218, violet 264, rose 320.
+No usable hue (black-and-white sleeve, no artwork, a failed load) means **slate**, the ninth
+preset. The chosen preset is cached per cover and cross-faded in 700 ms; a stale extraction
+from a track the user has already skipped past is dropped.
+
+### Share Lyrics
+
+Long-pressing a line for 450 ms selects it — faint white highlight, a *Selected* caption, one
+haptic tick — up to four lines, after which the fifth says *Select up to 4 lines.* The share
+button opens a sheet with the selected lines, a live preview of the card, **Copy** and
+**Export**.
+
+The card is 1080 x 1920, drawn at 360 x 640 and captured at 3x: the preset gradient, a 7%
+white glow from the top left, `LYRICS` at 28 px with 3 px tracking, the chosen lyrics in w800
+starting at 78 px and stepping down 4 px (never below 38 px) until the block fits 1120 px,
+vertically centred from 340 px, and a 64 px thumbnail with *Title · Artist* at the bottom.
+Export writes a PNG to the temporary directory and hands it to the system share sheet.
+
+The selection is never remembered: it is cleared when the sheet closes, after a successful
+copy or export, on a song change, and when a tap seeks — four explicit entry points
+(`clearForClosedSheet`, `clearForShared`, `clearForSongChange`, `clearForSeek`) so a missing
+clear is visible in review.
+
+Unsynced sheets render as static selectable text at 88% with no highlight, no scale, no dots
+and no auto-scroll; a sheet with nothing in it, or a provider error, says so in place.
+
+**There is no Lyrics Appearance screen.** Blur, text size and alignment are fixed by the
+design, so the screen and its three settings (`lyricsBlurInactive`, `lyricsTextScale`,
+`lyricsAlign`) are gone. The word-by-word fill is part of the sheet, and the timing nudge in
+the header is still there because it fixes something the design cannot: a sheet timed to a
+different master recording.
 
 ## Flow
 

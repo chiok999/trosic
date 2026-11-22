@@ -1,32 +1,37 @@
 import 'dart:async';
-import 'dart:math' as math;
-import 'dart:ui' show FontFeature, ImageFilter;
+import 'dart:ui' show FontFeature;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:get_it/get_it.dart';
 import 'package:logging/logging.dart';
-import 'package:palette_generator/palette_generator.dart';
 
 import '../api/definitions.dart';
+import '../lyrics/cover_palette.dart';
 import '../lyrics/karaoke.dart';
 import '../lyrics/models.dart';
+import '../lyrics/selection.dart';
 import '../lyrics/service.dart';
 import '../service/audio_service.dart';
 import '../settings.dart';
 import '../translations.i18n.dart';
 import 'error.dart';
+import 'lyrics_share.dart';
 import 'lyrics_style.dart';
 
 /// The full-screen lyrics view.
 ///
-/// Header with the artwork and the track, the sheet in the middle, a floating player at the
-/// bottom, all on a slow mesh gradient pulled from the artwork. The sheet is the part that
-/// matters: the active line is 1.4x, white and glowing, its neighbours dim (and blurred, if
-/// the user wants that), and each syllable brightens as it is sung.
+/// The artwork is never shown: it is sampled for one colour, which picks one of nine fixed
+/// gradients. On that, the sheet does the work — the active line is scaled, white and
+/// glowing, its neighbours dim and slightly blurred, syllables brighten as they are sung —
+/// and the player floats at the bottom without a box around it.
+///
+/// Long-pressing lyric lines selects up to four of them for a share card; the selection is
+/// temporary and is cleared on every exit from that flow.
 class LyricsScreen extends StatefulWidget {
   final Lyrics? lyrics;
   final String trackId;
@@ -39,17 +44,6 @@ class LyricsScreen extends StatefulWidget {
 
 class _LyricsScreenState extends State<LyricsScreen>
     with TickerProviderStateMixin {
-  /// The default mood when a track has no artwork to pull colours from: deep crimson into
-  /// violet, never a bright hotspot behind the sheet.
-  static const List<Color> _defaultMood = <Color>[
-    Color(0xFF7A1030),
-    Color(0xFF3A1358),
-    Color(0xFF140A16),
-  ];
-
-  /// How long the sheet stays put after the user scrolls before it snaps back.
-  static const Duration _followGrace = Duration(seconds: 4);
-
   Lyrics? lyrics;
   bool _loading = true;
   bool _error = false;
@@ -61,27 +55,23 @@ class _LyricsScreenState extends State<LyricsScreen>
   Duration _offset = Duration.zero;
   List<Duration> _starts = const <Duration>[];
   List<Duration?> _ends = const <Duration?>[];
-  Set<int> _breaks = const <int>{};
+  Set<int> _gapDots = const <int>{};
 
   String? _art;
-  String? _coverArt;
   String? _title;
   String? _artist;
-  List<Color> _mood = _defaultMood;
 
+  LyricsPreset _preset = kSlate;
+  final Map<String, LyricsPreset> _presetBySong = <String, LyricsPreset>{};
+  int _presetRequest = 0;
+
+  final LyricsSelection _selection = LyricsSelection();
   final SmoothPosition _smooth = SmoothPosition();
   final ValueNotifier<Duration> _clock = ValueNotifier<Duration>(Duration.zero);
   Ticker? _ticker;
-
-  /// Drives nothing but the mesh gradient: slow enough that it reads as ambience, not as
-  /// motion.
-  late final AnimationController _mesh = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 26),
-  );
-
   final ScrollController _controller = ScrollController();
   final List<GlobalKey> _lineKeys = [];
+
   StreamSubscription? _mediaItemSub;
   StreamSubscription? _playbackSub;
 
@@ -91,7 +81,7 @@ class _LyricsScreenState extends State<LyricsScreen>
     _offset = Duration(milliseconds: settings.lyricsOffset);
     _readTrack();
     _ticker = createTicker(_onFrame);
-    _mesh.repeat();
+    _selection.addListener(_onSelectionChanged);
     _load();
 
     if (settings.lyricsVisualizer) {
@@ -113,6 +103,8 @@ class _LyricsScreenState extends State<LyricsScreen>
     _mediaItemSub = GetIt.I<AudioPlayerHandler>().mediaItem.listen((event) {
       if (!mounted || event == null) return;
       if (event.id != widget.trackId) {
+        // (c) the song changed: whatever was selected belongs to the old one.
+        _selection.clearForSongChange();
         Navigator.of(context).pop();
       } else {
         setState(_readTrack);
@@ -120,37 +112,35 @@ class _LyricsScreenState extends State<LyricsScreen>
     });
   }
 
-  /// Cover, title and artist for the header and the bed, plus the colours they imply.
+  void _onSelectionChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Cover, title and artist come from the playing media item: no request, no delay.
   void _readTrack() {
     final MediaItem? item = GetIt.I<AudioPlayerHandler>().mediaItem.value;
     final String full = item?.artUri?.toString() ?? '';
     final String thumb = item?.extras?['thumb']?.toString() ?? '';
-    final String? art = thumb.isNotEmpty ? thumb : (full.isNotEmpty ? full : null);
-
-    _art = art;
-    _coverArt = full.isNotEmpty ? full : art;
+    _art = full.isNotEmpty ? full : (thumb.isNotEmpty ? thumb : null);
     _title = item?.title;
     _artist = item?.artist;
-    if (art != null) unawaited(_readMood(art));
-  }
 
-  /// Pulls two or three colours out of the artwork. Failure is fine: the default mood is
-  /// already a good-looking dark gradient.
-  Future<void> _readMood(String art) async {
-    try {
-      final PaletteGenerator palette = await PaletteGenerator.fromImageProvider(
-        CachedNetworkImageProvider(art),
-        size: const Size(80, 80),
-      );
-      final List<Color> colors = <Color?>[
-        palette.dominantColor?.color,
-        palette.vibrantColor?.color ?? palette.mutedColor?.color,
-        palette.darkMutedColor?.color ?? palette.darkVibrantColor?.color,
-      ].whereType<Color>().toList();
-      if (mounted && colors.length >= 2) setState(() => _mood = colors);
-    } catch (error) {
-      Logger.root.fine('lyrics: no palette for $art: $error');
+    final LyricsPreset? cached =
+        _presetBySong[widget.trackId] ?? coverPaletteService.cached(_art);
+    if (cached != null) {
+      _preset = cached;
+      return;
     }
+    // Slate while the extraction runs: the screen never waits for a colour, and it never
+    // shows the artwork as a stand-in.
+    _preset = kSlate;
+    final int request = ++_presetRequest;
+    unawaited(coverPaletteService.forCover(_art).then((LyricsPreset preset) {
+      // A stale extraction (the user skipped on) must not repaint the screen.
+      if (!mounted || request != _presetRequest) return;
+      _presetBySong[widget.trackId] = preset;
+      setState(() => _preset = preset);
+    }));
   }
 
   Future<void> _load() async {
@@ -185,7 +175,7 @@ class _LyricsScreenState extends State<LyricsScreen>
     _ends = <Duration?>[
       for (final SynchronizedLyric lyric in lines) lyric.duration,
     ];
-    _breaks = instrumentalBreaks(_starts, _ends);
+    _gapDots = instrumentalBreaks(_starts, _ends);
 
     setState(() {
       lyrics = loadedLyrics;
@@ -225,8 +215,10 @@ class _LyricsScreenState extends State<LyricsScreen>
     unawaited(Scrollable.ensureVisible(
       lineContext,
       alignment: LyricsTokens.scrollAnchor,
-      duration: animate ? LyricsTokens.scrollMotion : Duration.zero,
-      curve: LyricsTokens.scrollCurve,
+      duration: animate
+          ? motionOf(context, LyricsTokens.scrollMotion)
+          : Duration.zero,
+      curve: LyricsTokens.curve,
     ));
   }
 
@@ -244,8 +236,9 @@ class _LyricsScreenState extends State<LyricsScreen>
       _resumeTimer?.cancel();
       if (!_followPaused) setState(() => _followPaused = true);
     } else if (notification is ScrollEndNotification && _followPaused) {
+      // The four seconds run from the last touch, not from the start of the gesture.
       _resumeTimer?.cancel();
-      _resumeTimer = Timer(_followGrace, _resumeFollow);
+      _resumeTimer = Timer(LyricsTokens.pauseTimeout, _resumeFollow);
     }
     return false;
   }
@@ -260,14 +253,51 @@ class _LyricsScreenState extends State<LyricsScreen>
     if (!_followPaused) _scrollToCurrent();
   }
 
-  void _toggleVisualizer() {
-    final bool on = !settings.lyricsVisualizer;
-    setState(() => settings.lyricsVisualizer = on);
-    unawaited(settings.save());
-    if (on) {
-      GetIt.I<AudioPlayerHandler>().startVisualizer();
-    } else {
-      GetIt.I<AudioPlayerHandler>().stopVisualizer();
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 2),
+      ));
+  }
+
+  void _onLineTap(SynchronizedLyric lyric) {
+    final Duration? start = lyric.offset;
+    if (start == null) return;
+    // (d) a tap seeks: it also ends the selection.
+    _selection.clearForSeek();
+    unawaited(HapticFeedback.selectionClick());
+    unawaited(GetIt.I<AudioPlayerHandler>().seek(start + _offset));
+  }
+
+  void _onLineLongPress(int index) {
+    if (!_selection.contains(index) && _selection.isFull) {
+      _toast('Select up to 4 lines.');
+      return;
+    }
+    unawaited(HapticFeedback.lightImpact());
+    _selection.toggle(index, lyrics?.syncedLyrics?[index].text ?? '');
+  }
+
+  Future<void> _openShare() async {
+    unawaited(HapticFeedback.selectionClick());
+    final ShareOutcome? outcome = await showLyricsShareSheet(
+      context,
+      selection: _selection,
+      preset: _preset,
+      title: _title ?? '',
+      artist: _artist ?? '',
+      onToast: _toast,
+      coverUrl: _art,
+    );
+    if (!mounted) return;
+    // (a) the sheet closed, however it closed.
+    _selection.clearForClosedSheet();
+    if (outcome != null) {
+      // (b) it was copied or exported.
+      _selection.clearForShared();
     }
   }
 
@@ -276,8 +306,7 @@ class _LyricsScreenState extends State<LyricsScreen>
     return '$sign${(milliseconds.abs() / 1000).toStringAsFixed(2)}s';
   }
 
-  /// Provider and timing quality, small and quiet at the bottom of the sheet — where the
-  /// reference puts the clutter, out of the header.
+  /// Provider and timing quality, small and quiet under the sheet.
   String? _sourceCaption() {
     final Lyrics? current = lyrics;
     if (current == null || current.errorMessage != null) return null;
@@ -296,8 +325,9 @@ class _LyricsScreenState extends State<LyricsScreen>
     _resumeTimer?.cancel();
     _ticker?.stop();
     _ticker?.dispose();
-    _mesh.dispose();
     _clock.dispose();
+    _selection.removeListener(_onSelectionChanged);
+    _selection.dispose();
     _mediaItemSub?.cancel();
     _playbackSub?.cancel();
     _controller.dispose();
@@ -313,11 +343,14 @@ class _LyricsScreenState extends State<LyricsScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF0A0609),
+      // The preset owns the background; this is only what shows for a frame before it.
+      backgroundColor: kSlate.top,
       body: Stack(
         children: <Widget>[
-          Positioned.fill(child: _bed(context)),
+          Positioned.fill(child: _background(context)),
           SafeArea(
+            // max(14, status inset) at the top, max(22, nav inset) at the bottom.
+            minimum: const EdgeInsets.only(top: 14, bottom: 22),
             child: Column(
               children: <Widget>[
                 _header(context),
@@ -333,71 +366,43 @@ class _LyricsScreenState extends State<LyricsScreen>
   }
 
   // ---------------------------------------------------------------------------
-  // Background
+  // Background: one flat preset, one scrim, one vignette. No artwork, no edges.
   // ---------------------------------------------------------------------------
 
-  /// Blurred artwork under a slow mesh gradient. Both cross-fade on a song change; neither
-  /// is recomputed per frame — the artwork is blurred once inside a RepaintBoundary and the
-  /// mesh only moves its gradient centres.
-  Widget _bed(BuildContext context) {
-    final String? art = _art;
-
-    return Stack(
-      fit: StackFit.expand,
-      children: <Widget>[
-        AnimatedSwitcher(
-          duration: LyricsTokens.backgroundCrossFade,
-          child: RepaintBoundary(
-            key: ValueKey<String?>(art),
-            child: art == null
-                ? const ColoredBox(color: Color(0xFF0A0609))
-                : ImageFiltered(
-                    imageFilter: ImageFilter.blur(
-                      sigmaX: 40,
-                      sigmaY: 40,
-                      tileMode: TileMode.clamp,
-                    ),
-                    child: Image(
-                      image: CachedNetworkImageProvider(art),
-                      fit: BoxFit.cover,
-                      errorBuilder: (BuildContext context, Object error,
-                              StackTrace? stack) =>
-                          const ColoredBox(color: Color(0xFF0A0609)),
-                    ),
-                  ),
-          ),
-        ),
-        AnimatedSwitcher(
-          duration: LyricsTokens.backgroundCrossFade,
-          child: _MeshGradient(
-            key: ValueKey<String>(widget.trackId),
-            colors: _mood,
-            animation: _mesh,
-          ),
-        ),
-        // Flat scrim: guarantees contrast on any sleeve, bright or black.
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: LyricsTokens.scrimOpacity),
-          ),
-        ),
-        // A little more darkness at the very top and bottom, where chrome sits.
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: <Color>[
-                Color(0xCC000000),
-                Color(0x22000000),
-                Color(0x33000000),
-                Color(0xE6000000),
-              ],
-              stops: <double>[0.0, 0.22, 0.72, 1.0],
+  Widget _background(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: motionOf(context, LyricsTokens.backgroundCrossFade),
+      switchInCurve: Curves.easeInOut,
+      switchOutCurve: Curves.easeInOut,
+      child: SizedBox.expand(
+        key: ValueKey<String>(_preset.key),
+        child: DecoratedBox(
+          decoration: BoxDecoration(gradient: _preset.gradient),
+          child: const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: <Color>[
+                  Color(0x47000000),
+                  Color(0x73000000),
+                  Color(0xAD000000),
+                ],
+                stops: <double>[0.0, 0.5, 1.0],
+              ),
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  radius: 1.0,
+                  colors: <Color>[Colors.transparent, Color(0x6B000000)],
+                  stops: <double>[0.45, 1.0],
+                ),
+              ),
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 
@@ -406,76 +411,81 @@ class _LyricsScreenState extends State<LyricsScreen>
   // ---------------------------------------------------------------------------
 
   Widget _header(BuildContext context) {
-    const Color ink = Colors.white;
-    final String? art = _coverArt;
+    final String? art = _art;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 2, 6, 2),
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
       child: Row(
-        children: <Widget>[
-          IconButton(
-            icon: const Icon(Icons.keyboard_arrow_down, size: 28),
-            color: ink,
-            tooltip: 'Close'.i18n,
-            onPressed: () => Navigator.of(context).maybePop(),
-          ),
-          if (art != null)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: SizedBox(
-                width: 44,
-                height: 44,
-                child: Image(
-                  image: CachedNetworkImageProvider(art),
-                  fit: BoxFit.cover,
-                  errorBuilder:
-                      (BuildContext context, Object error, StackTrace? stack) =>
-                          const ColoredBox(color: Color(0xFF2A2230)),
+          children: <Widget>[
+            IconButton(
+              icon: const Icon(Icons.keyboard_arrow_down, size: 26),
+              color: Colors.white,
+              padding: EdgeInsets.zero,
+              constraints:
+                  const BoxConstraints.tightFor(width: 44, height: 44),
+              tooltip: 'Close'.i18n,
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+            if (art != null) ...<Widget>[
+              ClipRRect(
+                borderRadius:
+                    BorderRadius.circular(LyricsTokens.coverRadius),
+                child: SizedBox(
+                  width: LyricsTokens.thumbSize,
+                  height: LyricsTokens.thumbSize,
+                  child: Image(
+                    image: CachedNetworkImageProvider(art),
+                    fit: BoxFit.cover,
+                    errorBuilder: (BuildContext context, Object error,
+                            StackTrace? stack) =>
+                        ColoredBox(color: _preset.top),
+                  ),
                 ),
               ),
-            ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  _title ?? '',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: ink,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                    height: 1.2,
-                  ),
-                ),
-                if ((_artist ?? '').isNotEmpty)
+              const SizedBox(width: 12),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
                   Text(
-                    _artist!,
+                    _title ?? '',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: ink.withValues(alpha: 0.6),
-                      fontSize: 13,
-                      height: 1.3,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      height: 1.2,
                     ),
                   ),
-              ],
+                  if ((_artist ?? '').isNotEmpty)
+                    Text(
+                      _artist!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.55),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        height: 1.3,
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-          // Timing nudge. The reference's translate slot: translation is not ported yet, so
-          // this holds the control that exists and does something.
-          _syncMenu(context),
-          IconButton(
-            icon: const Icon(Icons.graphic_eq, size: 24),
-            color: settings.lyricsVisualizer
-                ? Theme.of(context).colorScheme.primary
-                : ink,
-            tooltip: 'Visualizer'.i18n,
-            onPressed: _toggleVisualizer,
-          ),
+            // Timing nudge: the one feature the demo does not show that must survive.
+            _syncMenu(context),
+            IconButton(
+              icon: const Icon(Icons.ios_share, size: 22),
+              color: Colors.white,
+              padding: EdgeInsets.zero,
+              constraints:
+                  const BoxConstraints.tightFor(width: 44, height: 44),
+              tooltip: 'Share lyrics'.i18n,
+              onPressed: _openShare,
+            ),
         ],
       ),
     );
@@ -486,7 +496,8 @@ class _LyricsScreenState extends State<LyricsScreen>
   // ---------------------------------------------------------------------------
 
   Widget _sheetArea(BuildContext context) {
-    final double base = _fontSize(context);
+    final double width = MediaQuery.sizeOf(context).width;
+    final double available = width - LyricsTokens.padH * 2;
     final List<SynchronizedLyric> lines =
         lyrics?.syncedLyrics ?? const <SynchronizedLyric>[];
     final String? caption = _sourceCaption();
@@ -502,8 +513,8 @@ class _LyricsScreenState extends State<LyricsScreen>
                 // Every line is built: auto-scroll needs each key to have a live context.
                 cacheExtent: double.infinity,
                 padding: const EdgeInsets.symmetric(
-                  horizontal: LyricsTokens.padding,
-                  vertical: 8,
+                  horizontal: LyricsTokens.padH,
+                  vertical: 4,
                 ),
                 children: <Widget>[
                   if (_error) const ErrorScreen(),
@@ -514,13 +525,13 @@ class _LyricsScreenState extends State<LyricsScreen>
                     ),
                   if (lines.isNotEmpty)
                     for (var i = 0; i < lines.length; i++) ...<Widget>[
-                      _line(context, i, lines[i], base),
-                      if (_breaks.contains(i)) _dots(i),
+                      _line(context, i, lines[i], available),
+                      if (_gapDots.contains(i)) const LyricsGapDots(),
                     ],
                   if (!_loading && !_error && lines.isEmpty)
-                    _plain(context, base),
+                    _plain(context),
                   if (lines.isNotEmpty)
-                    SizedBox(height: MediaQuery.sizeOf(context).height * 0.3),
+                    SizedBox(height: MediaQuery.sizeOf(context).height * 0.32),
                 ],
               ),
             ),
@@ -528,7 +539,8 @@ class _LyricsScreenState extends State<LyricsScreen>
         ),
         if (_followPaused && _currentIndex >= 0)
           Positioned(
-            top: 4,
+            // 14 dp below the header.
+            top: 14,
             left: 0,
             right: 0,
             child: Center(
@@ -544,14 +556,14 @@ class _LyricsScreenState extends State<LyricsScreen>
           Positioned(
             left: 0,
             right: 0,
-            bottom: 2,
+            bottom: 0,
             child: IgnorePointer(
               child: Center(
                 child: Text(
                   caption,
                   style: TextStyle(
                     fontSize: 11,
-                    color: Colors.white.withValues(alpha: 0.35),
+                    color: Colors.white.withValues(alpha: 0.32),
                     letterSpacing: 0.3,
                   ),
                 ),
@@ -562,75 +574,48 @@ class _LyricsScreenState extends State<LyricsScreen>
     );
   }
 
-  /// Base size for the sheet, before the active line's 1.4x. Respects the user's text size
-  /// setting and the system scale, with a ceiling so a long line cannot push itself off
-  /// screen.
-  double _fontSize(BuildContext context) {
-    final double width = MediaQuery.sizeOf(context).width;
-    final double system =
-        MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.3).toDouble();
-    final double base = (width * 0.052).clamp(17.0, 24.0).toDouble();
-    return base * system * settings.lyricsTextScale.clamp(0.8, 1.3).toDouble();
-  }
-
   Widget _line(
     BuildContext context,
     int index,
     SynchronizedLyric lyric,
-    double base,
+    double available,
   ) {
-    final bool active = index == _currentIndex;
-    final int distance = _currentIndex < 0 ? -1 : (index - _currentIndex).abs();
     final Duration? start = lyric.offset;
     final Duration? end = (start != null && lyric.duration != null)
         ? start + lyric.duration!
         : null;
 
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: ConstrainedBox(
-        // A generous measure, but not a full-width one: long lines wrap at a readable
-        // length on tablets and in landscape.
-        constraints: const BoxConstraints(maxWidth: 760),
-        child: KeyedSubtree(
-          key: _lineKeys[index],
-          child: LyricsLineView(
-            text: lyric.text ?? '',
-            words: lyric.words ?? const <LyricsWord>[],
-            background: lyric.background,
-            active: active,
-            distance: distance,
-            fontSize: base,
-            align: settings.lyricsAlign,
-            blurInactive: settings.lyricsBlurInactive,
-            clock: _clock,
-            lineStart: start,
-            lineEnd: end,
-            onTap: start == null
-                ? null
-                : () {
-                    unawaited(HapticFeedback.selectionClick());
-                    unawaited(GetIt.I<AudioPlayerHandler>().seek(start + _offset));
-                  },
-          ),
-        ),
+    return KeyedSubtree(
+      key: _lineKeys[index],
+      child: LyricsLineView(
+        text: lyric.text ?? '',
+        availableWidth: available,
+        active: index == _currentIndex,
+        distance: _currentIndex < 0 ? -1 : (index - _currentIndex).abs(),
+        words: lyric.words ?? const <LyricsWord>[],
+        backing: lyric.background,
+        selected: _selection.contains(index),
+        clock: _clock,
+        lineStart: start,
+        lineEnd: end,
+        onTap: () => _onLineTap(lyric),
+        onLongPress: () => _onLineLongPress(index),
       ),
     );
   }
 
-  /// Unsynced sheet, or the "nothing here" message.
-  Widget _plain(BuildContext context, double base) {
+  /// Unsynced lyrics — or the "nothing here" message. Static, no highlight, no scrolling.
+  Widget _plain(BuildContext context) {
     final String? plain = lyrics?.unsyncedLyrics;
     if (plain == null || plain.trim().isEmpty) {
       return Padding(
-        padding: const EdgeInsets.only(top: 48),
+        padding: const EdgeInsets.only(top: 40),
         child: Text(
           'No lyrics for this track'.i18n,
-          textAlign: TextAlign.start,
           style: TextStyle(
-            fontSize: base,
+            fontSize: 20,
             height: 1.4,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
             color: Colors.white.withValues(alpha: 0.7),
           ),
         ),
@@ -639,28 +624,19 @@ class _LyricsScreenState extends State<LyricsScreen>
 
     return SelectableText(
       plain,
-      textAlign: settings.lyricsAlign == 'center'
-          ? TextAlign.center
-          : TextAlign.start,
+      textAlign: TextAlign.start,
       style: TextStyle(
-        fontSize: base,
-        height: 1.6,
+        fontSize: LyricsTokens.baseFontSize,
+        height: 1.55,
         fontWeight: FontWeight.w600,
-        color: Colors.white.withValues(alpha: 0.92),
+        color: Colors.white.withValues(alpha: 0.88),
       ),
     );
   }
 
-  /// Three dots for an instrumental break, gently breathing.
-  Widget _dots(int afterIndex) {
-    final int distance =
-        _currentIndex < 0 ? -1 : (afterIndex - _currentIndex).abs();
-    return _BreathingDots(opacity: lineOpacity(distance));
-  }
-
   Widget _visualizer(BuildContext context) {
     return SizedBox(
-      height: 44,
+      height: 40,
       child: StreamBuilder(
         stream: GetIt.I<AudioPlayerHandler>().visualizerStream,
         builder: (BuildContext context, AsyncSnapshot snapshot) {
@@ -675,11 +651,8 @@ class _LyricsScreenState extends State<LyricsScreen>
               data.length,
               (i) => AnimatedContainer(
                 duration: const Duration(milliseconds: 130),
-                color: Theme.of(context)
-                    .colorScheme
-                    .primary
-                    .withValues(alpha: 0.55),
-                height: (data[i] * 44).clamp(1.0, 44.0).toDouble(),
+                color: kLyricsAccent.withValues(alpha: 0.5),
+                height: (data[i] * 40).clamp(1.0, 40.0).toDouble(),
                 width: width,
               ),
             ),
@@ -690,12 +663,11 @@ class _LyricsScreenState extends State<LyricsScreen>
   }
 
   // ---------------------------------------------------------------------------
-  // Floating player
+  // Player: floating, no box
   // ---------------------------------------------------------------------------
 
   Widget _player(BuildContext context) {
     final AudioPlayerHandler handler = GetIt.I<AudioPlayerHandler>();
-    final Color accent = Theme.of(context).colorScheme.primary;
 
     return StreamBuilder<PlaybackState>(
       stream: handler.playbackState,
@@ -713,50 +685,69 @@ class _LyricsScreenState extends State<LyricsScreen>
 
         return Padding(
           padding: const EdgeInsets.fromLTRB(
-            LyricsTokens.padding,
+            LyricsTokens.padH,
             4,
-            LyricsTokens.padding,
-            10,
+            LyricsTokens.padH,
+            0,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              _progress(context, fraction, total, accent),
-              const SizedBox(height: 2),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: <Widget>[
-                  _time(position),
-                  _time(total),
-                ],
+              _scrubber(context, fraction, total),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: <Widget>[
+                    _time(position),
+                    _time(total),
+                  ],
+                ),
               ),
+              const SizedBox(height: 4),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: <Widget>[
-                  IconButton(
-                    iconSize: 30,
-                    color: accent,
-                    tooltip: 'Previous'.i18n,
-                    icon: const Icon(Icons.skip_previous_rounded),
-                    onPressed: () => unawaited(handler.skipToPrevious()),
-                  ),
-                  const SizedBox(width: 18),
-                  IconButton(
-                    iconSize: 48,
-                    color: accent,
-                    tooltip: playing ? 'Pause'.i18n : 'Play'.i18n,
-                    icon: Icon(
-                      playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: IconButton(
+                      iconSize: 26,
+                      color: kLyricsAccent,
+                      tooltip: 'Previous'.i18n,
+                      icon: const Icon(Icons.skip_previous_rounded),
+                      // Skips songs, per the app's own behaviour: restarts the current
+                      // track if it has played for more than a few seconds, otherwise goes
+                      // back one.
+                      onPressed: () => unawaited(handler.skipToPrevious()),
                     ),
-                    onPressed: () => unawaited(playing ? handler.pause() : handler.play()),
                   ),
-                  const SizedBox(width: 18),
-                  IconButton(
-                    iconSize: 30,
-                    color: accent,
-                    tooltip: 'Next'.i18n,
-                    icon: const Icon(Icons.skip_next_rounded),
-                    onPressed: () => unawaited(handler.skipToNext()),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: 60,
+                    height: 60,
+                    child: IconButton(
+                      iconSize: 40,
+                      color: kLyricsAccent,
+                      tooltip: playing ? 'Pause'.i18n : 'Play'.i18n,
+                      icon: Icon(
+                        playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      ),
+                      onPressed: () =>
+                          unawaited(playing ? handler.pause() : handler.play()),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: IconButton(
+                      iconSize: 26,
+                      color: kLyricsAccent,
+                      tooltip: 'Next'.i18n,
+                      icon: const Icon(Icons.skip_next_rounded),
+                      onPressed: () => unawaited(handler.skipToNext()),
+                    ),
                   ),
                 ],
               ),
@@ -767,19 +758,15 @@ class _LyricsScreenState extends State<LyricsScreen>
     );
   }
 
-  /// Thin progress bar, tap anywhere on it to seek.
-  Widget _progress(
-    BuildContext context,
-    double fraction,
-    Duration total,
-    Color accent,
-  ) {
+  /// 3 dp track, accent fill, 12 dp thumb, 44 dp touch target, tap and drag to seek.
+  Widget _scrubber(BuildContext context, double fraction, Duration total) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
+        final double width = constraints.maxWidth;
+
         void seekTo(double dx) {
-          if (total.inMilliseconds <= 0 || constraints.maxWidth <= 0) return;
-          final double ratio =
-              (dx / constraints.maxWidth).clamp(0.0, 1.0).toDouble();
+          if (total.inMilliseconds <= 0 || width <= 0) return;
+          final double ratio = (dx / width).clamp(0.0, 1.0).toDouble();
           unawaited(GetIt.I<AudioPlayerHandler>().seek(Duration(
             milliseconds: (total.inMilliseconds * ratio).round(),
           )));
@@ -787,22 +774,50 @@ class _LyricsScreenState extends State<LyricsScreen>
 
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapDown: (TapDownDetails details) =>
-              seekTo(details.localPosition.dx),
-          onHorizontalDragUpdate: (DragUpdateDetails details) =>
-              seekTo(details.localPosition.dx),
+          onTapDown: (TapDownDetails d) => seekTo(d.localPosition.dx),
+          onHorizontalDragUpdate: (DragUpdateDetails d) =>
+              seekTo(d.localPosition.dx),
           child: SizedBox(
-            height: 24,
-            child: Center(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(2),
-                child: LinearProgressIndicator(
-                  value: fraction,
-                  minHeight: 2.5,
-                  backgroundColor: Colors.white.withValues(alpha: 0.25),
-                  valueColor: AlwaysStoppedAnimation<Color>(accent),
+            height: LyricsTokens.minTouch,
+            child: Stack(
+              children: <Widget>[
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 20.5,
+                  child: Container(
+                    height: 3,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.25),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
                 ),
-              ),
+                Positioned(
+                  left: 0,
+                  top: 20.5,
+                  width: width * fraction,
+                  child: Container(
+                    height: 3,
+                    decoration: BoxDecoration(
+                      color: kLyricsAccent,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: (width * fraction - 6).clamp(0.0, width - 12).toDouble(),
+                  top: 16,
+                  child: Container(
+                    width: 12,
+                    height: 12,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: kLyricsAccent,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         );
@@ -826,13 +841,13 @@ class _LyricsScreenState extends State<LyricsScreen>
   }
 
   // ---------------------------------------------------------------------------
-  // Timing menu
+  // Timing menu (kept: the demo does not show it, but it is a working feature)
   // ---------------------------------------------------------------------------
 
   Widget _syncMenu(BuildContext context) {
     return PopupMenuButton<int>(
-      icon: const Icon(Icons.sync, size: 24),
-      color: const Color(0xFF1B1520),
+      icon: const Icon(Icons.sync, size: 22),
+      color: const Color(0xFF1B1D22),
       tooltip: 'Lyric timing'.i18n,
       initialValue: settings.lyricsOffset,
       onSelected: _setOffset,
@@ -855,143 +870,6 @@ class _LyricsScreenState extends State<LyricsScreen>
             ),
           ),
       ],
-    );
-  }
-}
-
-/// Three dim dots for an instrumental break, breathing on a long slow cycle.
-class _BreathingDots extends StatefulWidget {
-  const _BreathingDots({required this.opacity});
-
-  final double opacity;
-
-  @override
-  _BreathingDotsState createState() => _BreathingDotsState();
-}
-
-class _BreathingDotsState extends State<_BreathingDots>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 2600),
-  )..repeat(reverse: true);
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (BuildContext context, Widget? _) {
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              for (var i = 0; i < 3; i++) ...<Widget>[
-                if (i > 0) const SizedBox(width: 8),
-                Opacity(
-                  opacity: widget.opacity,
-                  child: Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white.withValues(
-                        // Each dot lags the one before it by a third of the cycle.
-                        alpha: 0.35 +
-                            0.35 *
-                                math.sin(
-                                  (_controller.value * 2 * math.pi) -
-                                      i * 0.9,
-                                ).abs(),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// A very slow mesh: three radial washes drifting against each other. The centres stay in
-/// the upper two thirds, so nothing bright ever sits behind the sheet or the controls.
-class _MeshGradient extends AnimatedWidget {
-  const _MeshGradient({
-    super.key,
-    required this.colors,
-    required Animation<double> animation,
-  }) : super(listenable: animation);
-
-  final List<Color> colors;
-
-  @override
-  Widget build(BuildContext context) {
-    final double t = (listenable as Animation<double>).value;
-    final double angle = t * 2 * math.pi;
-
-    Color at(int index) =>
-        colors[index % colors.length];
-
-    return RepaintBoundary(
-      child: Stack(
-        fit: StackFit.expand,
-        children: <Widget>[
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: Alignment(
-                  math.sin(angle) * 0.55,
-                  -0.75 + math.cos(angle) * 0.2,
-                ),
-                radius: 1.2,
-                colors: <Color>[
-                  at(0).withValues(alpha: 0.55),
-                  Colors.transparent,
-                ],
-              ),
-            ),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: Alignment(
-                  math.cos(angle) * 0.7,
-                  -0.35 + math.sin(angle * 0.7) * 0.15,
-                ),
-                radius: 1.0,
-                colors: <Color>[
-                  at(1).withValues(alpha: 0.42),
-                  Colors.transparent,
-                ],
-              ),
-            ),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: Alignment(
-                  math.sin(angle * 0.5 + 2) * 0.8,
-                  -0.1 + math.cos(angle * 0.5) * 0.1,
-                ),
-                radius: 0.9,
-                colors: <Color>[
-                  at(2).withValues(alpha: 0.30),
-                  Colors.transparent,
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

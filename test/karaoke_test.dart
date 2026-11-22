@@ -130,6 +130,53 @@ void main() {
     });
   });
 
+  group('karaokeTokens word fade', () {
+    final List<LyricsWord> words = <LyricsWord>[
+      LyricsWord(start: ms(1000), end: ms(1500), text: 'one'),
+      LyricsWord(start: ms(1500), end: ms(2000), text: 'two'),
+    ];
+
+    test('a word is not lit before it starts', () {
+      final List<KaraokeToken> tokens = karaokeTokens(
+        text: 'one two',
+        words: words,
+        lineStart: ms(1000),
+        lineEnd: ms(2000),
+        position: ms(900),
+        fade: const Duration(milliseconds: 180),
+      );
+      expect(tokens.every((KaraokeToken t) => t.lit == 0), isTrue);
+    });
+
+    test('the flip takes the whole fade window and is quick off the mark', () {
+      final List<KaraokeToken> tokens = karaokeTokens(
+        text: 'one two',
+        words: words,
+        lineStart: ms(1000),
+        lineEnd: ms(2000),
+        position: ms(1090),
+        fade: const Duration(milliseconds: 180),
+      );
+      // Half way through the 180 ms window, an ease-out is well past half lit.
+      expect(tokens.first.lit, greaterThan(0.5));
+      expect(tokens.first.lit, lessThan(1));
+      expect(tokens.last.lit, 0);
+    });
+
+    test('after the window the word is fully lit', () {
+      final List<KaraokeToken> tokens = karaokeTokens(
+        text: 'one two',
+        words: words,
+        lineStart: ms(1000),
+        lineEnd: ms(2000),
+        position: ms(1600),
+        fade: const Duration(milliseconds: 180),
+      );
+      expect(tokens.first.lit, 1);
+      expect(tokens[1].lit, greaterThan(0));
+    });
+  });
+
   group('instrumentalBreaks', () {
     test('tightly packed lines have no break', () {
       expect(
@@ -151,14 +198,25 @@ void main() {
       );
     });
 
-    test('a line with no end needs a much bigger gap to count', () {
-      final List<Duration> starts = <Duration>[ms(1000), ms(11000)];
-      // 10 s apart, but the end is unknown: not a break.
-      expect(instrumentalBreaks(starts, <Duration?>[null, null]), isEmpty);
-      // 14 s apart: a break even without an end stamp.
+    test('the threshold is fixed at five seconds, end stamp or not', () {
+      expect(kGapDotsMinSeconds, 5);
+      // 4 s apart: no dots.
       expect(
-        instrumentalBreaks(<Duration>[ms(1000), ms(15000)], <Duration?>[null, null]),
+        instrumentalBreaks(<Duration>[ms(1000), ms(5000)], <Duration?>[null, null]),
+        isEmpty,
+      );
+      // 5 s apart: dots, even though the end was never stamped.
+      expect(
+        instrumentalBreaks(<Duration>[ms(1000), ms(6000)], <Duration?>[null, null]),
         <int>{0},
+      );
+      // A stamped end is used when there is one.
+      expect(
+        instrumentalBreaks(
+          <Duration>[ms(1000), ms(20000)],
+          <Duration?>[ms(18000), null],
+        ),
+        isEmpty,
       );
     });
 
@@ -205,13 +263,16 @@ void main() {
       for (var i = 1; i < steps.length; i++) {
         expect(steps[i], lessThanOrEqualTo(steps[i - 1]));
       }
-      expect(steps.first, 0.40);
-      expect(steps.last, greaterThanOrEqualTo(0.08));
+      expect(steps.first, closeTo(0.38, 1e-9));
+      expect(steps.last, greaterThanOrEqualTo(0.14));
+      // The table is 1.00 / 0.38 / 0.24 / 0.14, then flat.
+      expect(lineOpacity(2), closeTo(0.24, 1e-9));
+      expect(lineOpacity(3), closeTo(0.14, 1e-9));
+      expect(lineOpacity(9), closeTo(0.14, 1e-9));
     });
 
     test('during the intro the sheet is dimmed but readable', () {
-      expect(lineOpacity(-1), greaterThan(0.08));
-      expect(lineOpacity(-1), lessThan(0.40));
+      expect(lineOpacity(-1), closeTo(0.24, 1e-9));
     });
   });
 
@@ -221,13 +282,15 @@ void main() {
       expect(lineBlurSigma(0, enabled: false), 0);
     });
 
-    test('neighbours blur harder with distance', () {
-      final double near = lineBlurSigma(1, enabled: true);
-      final double mid = lineBlurSigma(2, enabled: true);
-      final double far = lineBlurSigma(3, enabled: true);
-      expect(near, greaterThan(0));
-      expect(mid, greaterThan(near));
-      expect(far, greaterThan(mid));
+    test('neighbours blur harder with distance: 0.3 / 0.8 / 1.4', () {
+      expect(lineBlurSigma(1, enabled: true), closeTo(0.3, 1e-9));
+      expect(lineBlurSigma(2, enabled: true), closeTo(0.8, 1e-9));
+      expect(lineBlurSigma(3, enabled: true), closeTo(1.4, 1e-9));
+    });
+
+    test('the intro and every line beyond three are sharp', () {
+      expect(lineBlurSigma(-1), 0);
+      expect(lineBlurSigma(4), 0);
     });
 
     test('nothing beyond three lines pays for a blur layer', () {
@@ -235,7 +298,7 @@ void main() {
       expect(lineBlurSigma(12, enabled: true), 0);
     });
 
-    test('the toggle turns every blur off', () {
+    test('the switch turns every blur off', () {
       for (var d = 0; d <= 6; d++) {
         expect(lineBlurSigma(d, enabled: false), 0);
       }

@@ -118,15 +118,6 @@ class Settings {
   //Sheets are timed to the master recording, so a different master drifts.
   @JsonKey(defaultValue: 0)
   int lyricsOffset = 0;
-  //Blur the lines that are not being sung, by distance from the active one.
-  @JsonKey(defaultValue: true)
-  bool lyricsBlurInactive = true;
-  //Multiplier on the lyric font size, 0.8 - 1.3.
-  @JsonKey(defaultValue: 1.0)
-  double lyricsTextScale = 1.0;
-  //'start' (left, right in RTL) or 'center'.
-  @JsonKey(defaultValue: 'start')
-  String lyricsAlign = 'start';
   @JsonKey(defaultValue: null)
   int? displayMode;
 
