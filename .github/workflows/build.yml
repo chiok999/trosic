@@ -139,45 +139,70 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           if [ -z "${KEYSTORE_BASE64:-}" ]; then
             echo "::error title=missing signing secrets::KEYSTORE_BASE64 is not set. Add KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD under Settings -> Secrets and variables -> Actions so releases are signed with the project key."
             exit 1
           fi
 
-          # Hand-pasted secret values routinely carry a trailing newline or CRLF, and the
-          # password comparison notices it -> Gradle reports the very misleading
-          # "keystore password was incorrect". Try the sanitised value first, then the
-          # raw one, so either way of storing the secret works.
-          B64_RAW="$KEYSTORE_BASE64"
-          SP_RAW="$KEYSTORE_PASSWORD"
-          KP_RAW="$KEY_PASSWORD"
-          ALIAS_RAW="$KEY_ALIAS"
+          # Secret values are pasted by hand, so they pick up stray whitespace or quotes, and
+          # the PKCS#12 password check is byte exact -> Gradle reports the very misleading
+          # "keystore password was incorrect" for a single trailing newline. Try the tidy
+          # form first and fall back to the raw value, so any way of storing the secret works.
+          transform() {
+            case "$1" in
+              crlf)     printf '%s' "$2" | tr -d '\r\n' ;;
+              trim)     printf '%s' "$2" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' ;;
+              stripall) printf '%s' "$2" | tr -d '[:space:]"'"'"'`' ;;
+              raw)      printf '%s' "$2" ;;
+            esac
+          }
 
-          B64=$(printf '%s' "$B64_RAW" | tr -d '[:space:]')
-          ALIAS=$(printf '%s' "$ALIAS_RAW" | tr -d '\r\n')
-          SP=$(printf '%s' "$SP_RAW" | tr -d '\r\n')
-          KP=$(printf '%s' "$KP_RAW" | tr -d '\r\n')
-
+          B64=$(printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]')
           mkdir -p android/keystore
           KS="$(pwd)/android/keystore/trosic-release.p12"
           printf '%s' "$B64" | base64 -d > "$KS"
-          echo "keystore decoded: $(stat -c %s "$KS") bytes; secret lengths: b64=${#B64} storepass=${#SP_RAW}/${#SP} keypass=${#KP_RAW}/${#KP} alias=${#ALIAS_RAW}/${#ALIAS}"
+          KSIZE=$(stat -c %s "$KS")
+          echo "keystore decoded: $KSIZE bytes (base64 length ${#B64})"
 
-          opens_with() {
-            keytool -list -keystore "$KS" -storetype PKCS12 -storepass "$1" -alias "$2" > /tmp/keytool.log 2>&1
-          }
+          # 1. which store-password variant opens the keystore?
+          STORE_T=""
+          for t in crlf trim stripall raw; do
+            cand_alias=$(transform "$t" "$KEY_ALIAS")
+            cand_store=$(transform "$t" "$KEYSTORE_PASSWORD")
+            if keytool -list -keystore "$KS" -storetype PKCS12 \
+                   -storepass "$cand_store" -alias "$cand_alias" > /tmp/keytool-store.log 2>&1; then
+              STORE_T="$t"; STORE_PW="$cand_store"; ALIAS="$cand_alias"
+              break
+            fi
+          done
 
-          # Pick the store/key password variant that actually opens the keystore.
-          if opens_with "$SP" "$ALIAS"; then
-            STORE_PW="$SP"; KEY_PW="$KP"; PWVARIANT="sanitised"
-          elif opens_with "$SP_RAW" "$ALIAS"; then
-            STORE_PW="$SP_RAW"; KEY_PW="$KP_RAW"; PWVARIANT="raw"
-          else
-            echo "::error title=keystore check failed::$(tr -d '\r\n' < /tmp/keytool.log | cut -c1-1500)"
+          if [ -z "$STORE_T" ]; then
+            msg=$(tr -d '\r\n' < /tmp/keytool-store.log | cut -c1-600)
+            echo "::error title=KEYSTORE_PASSWORD rejected by the keystore::size=${KSIZE}B b64_len=${#B64} storepass_len=${#KEYSTORE_PASSWORD} keypass_len=${#KEY_PASSWORD} alias_len=${#KEY_ALIAS} (tried crlf/trim/stripall/raw) | $msg"
             exit 1
           fi
-          echo "keystore opens ($PWVARIANT secret value), alias '$ALIAS' present"
+          echo "store password opens the keystore (variant '$STORE_T'), alias '$ALIAS' present"
+
+          # 2. which key-password variant unlocks the private key? `keytool -list` does not
+          #    check this, but packaging the APK does, and it reports the same unhelpful error.
+          KEY_T=""
+          for t in crlf trim stripall raw; do
+            cand_key=$(transform "$t" "$KEY_PASSWORD")
+            if keytool -certreq -alias "$ALIAS" -keystore "$KS" -storetype PKCS12 \
+                   -storepass "$STORE_PW" -keypass "$cand_key" -file /tmp/keytool.csr \
+                   > /tmp/keytool-key.log 2>&1; then
+              KEY_T="$t"; KEY_PW="$cand_key"
+              break
+            fi
+          done
+
+          if [ -z "$KEY_T" ]; then
+            msg=$(tr -d '\r\n' < /tmp/keytool-key.log | cut -c1-600)
+            echo "::error title=KEY_PASSWORD rejected by the keystore::store password OK (variant '$STORE_T') but the private key would not open: size=${KSIZE}B keypass_len=${#KEY_PASSWORD} keypass_same_as_store=$([ "$KEYSTORE_PASSWORD" = "$KEY_PASSWORD" ] && echo yes || echo no) (tried crlf/trim/stripall/raw) | $msg"
+            exit 1
+          fi
+          echo "keystore verified: store variant '$STORE_T', key variant '$KEY_T'"
 
           {
             echo "storePassword=$STORE_PW"
