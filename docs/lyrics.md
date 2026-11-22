@@ -19,50 +19,37 @@ missing, null or corrupt payload as "no lyrics".
 
 ## The screen (`lib/ui/lyrics.dart`)
 
-The screen is karaoke-shaped, after Sonora's lyrics view:
+Full-screen, on a bed of the track's own artwork, laid out like the reference:
 
-* **Word wipe.** When the winning sheet carries word/syllable timing — Apple TTML, KuGou
-  KRC, NetEase YRC, enhanced LRC — the line being sung is drawn word by word: sung words in
-  the accent colour, the word currently being sung interpolating from dim to accent, the
-  rest dim. Line-timed sheets light the whole line at once. The arithmetic lives in
-  `lib/lyrics/karaoke.dart` and is unit-tested (`test/karaoke_test.dart`) rather than tuned
-  by eye on a phone: word endings, words a provider timed without an end stamp, sheets that
-  time only part of a line, and the intro before the first line all have cases there.
-* **Frame-rate clock.** `playbackState.position` only changes a few times a second, so a
-  wipe driven straight off it steps visibly. `SmoothPosition` projects the position forward
-  from the last report and re-anchors on every new one, so the highlight moves at frame rate
-  without drifting from the audio.
-* **Auto-scroll.** The sheet follows the song with the numbers the screen has always used:
-  alignment `0.43`, 300 ms, `easeOutCubic`, 72 px lines, 680 px max width, 21–30 px text.
-  A trailing spacer lets the last line reach the reading position. If the user scrolls, the
-  sheet stops chasing the song, shows a *Back to the song* chip, and only resumes by itself
-  after four seconds of quiet.
-* **The bed.** The track's own sleeve, blurred past recognition (`ImageFilter.blur`, sigma
-  42, in a `RepaintBoundary`), darkened twice and washed with the accent colour, sits behind
-  everything; the app bar floats over it. White type on that bed is what Sonora looks like,
-  and it is legible over any artwork — hence lyrics are drawn from *brightness*, not colour:
-  sung white, upcoming at 38%, the word being sung interpolating between the two, with the
-  accent kept for the active line's glow.
-* **Two panes on wide screens.** Landscape phones and tablets get the arrangement from
-  Sonora's desktop view — sleeve, title and artist on the left, the sheet scrolling on the
-  right. Portrait keeps one column, which is what a phone wants.
-* **Background vocals.** Apple's `ttm:role="x-bg"` spans are kept out of the sung line but
-  no longer thrown away: they ride on `LyricsLine.background`, survive the cache round trip
-  (`bg`), and are drawn as a smaller italic lane above the line, the way Sonora stacks them.
-* **Instrumental breaks.** A gap of eight seconds or more between sung lines (twelve when
-  the provider gives no line ends) is drawn as three notes, so a long solo reads as a break
-  rather than as lyrics that failed to load. See `instrumentalBreaks` in
-  `lib/lyrics/karaoke.dart`.
-* **Depth.** The active line is fully opaque and bold with a faint accent glow; neighbours
-  fade with distance (`lineOpacity`), and the top and bottom edges dissolve under a gradient
-  mask instead of being cut off.
-* **Timing nudge.** Sync offset (±0.5 s, persisted as `settings.lyricsOffset`) shifts both
-  the highlight and tap-to-seek, for sheets timed to a different master than the audio.
-* **Caption.** The provider and the timing quality (`Apple Music · word-synced`) sit under
-  the sheet, so a line-only song is visibly line-only rather than looking broken.
+* **Header** — close chevron, 44 px rounded artwork, title/artist (single line each), then
+  the timing menu and a visualizer toggle. The provider name is *not* here: it sits small and
+  quiet under the sheet.
+* **Bed** — the artwork blurred once (sigma 40) inside a `RepaintBoundary`, under a slow
+  mesh of two or three `PaletteGenerator` colours drifting on a 26 s cycle, then a flat 62%
+  scrim and a vertical falloff. Both artwork and mesh cross-fade in 700 ms on a song change.
+  No artwork → a deep crimson/violet gradient, the same default mood.
+* **Sheet** — the active line is 1.4x, white, w800, with a soft white glow; neighbours sit
+  at 40% and 25% opacity, then 15% and 8% (`lineOpacity`). With *Blur inactive lines* on,
+  the three nearest lines are blurred at sigma 1.4 / 2.2 / 3.0 (`lineBlurSigma`) — beyond
+  that the blur is skipped entirely, because at 8% opacity it is invisible and every blurred
+  line is its own GPU layer. The active line fills word by word (sung white, upcoming 50%).
+  Top and bottom edges dissolve under a gradient mask.
+* **Instrumental breaks** — three dim dots breathing on a 2.6 s cycle.
+* **Player** — thin progress bar (accent over 25% white, tap or drag to seek), elapsed and
+  total times, previous / play-pause / next. No box, no divider: it floats on the bed.
+* **Motion** — auto-scroll keeps the active line at 38% of the area, 420 ms `easeOutCubic`;
+  size, colour and opacity animate over 350 ms. A manual scroll pauses following, shows a
+  *Back to the song* chip, and resumes after four seconds.
 
-`LyricsService.preferWordSynced` now defaults to **on**: a word-timed sheet is never worse
-than a line-timed one, and the screen can actually use the timing.
+Layout numbers, colours and durations live in `lib/ui/lyrics_style.dart` (`LyricsTokens`)
+together with the `LyricsLineView` widget, so the sheet and the live preview in **Settings →
+Lyrics appearance** cannot drift apart. The blur is deliberately *not* animated: a 350 ms
+blur transition on six layers is exactly the per-frame recomputation this screen cannot
+afford, and the change is only visible at the moment the active line moves.
+
+Long lines wrap at a 760 px measure; unsynced sheets render as selectable text; a sheet
+with nothing in it says so; system font scale is honoured and capped at 1.3x so a line can
+never grow off screen.
 
 ## Flow
 

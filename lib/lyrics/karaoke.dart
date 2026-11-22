@@ -115,12 +115,45 @@ int activeLineIndex(List<Duration> starts, Duration position) {
 
 /// Opacity for a line [distance] lines away from the one being sung.
 ///
-/// The active line is fully opaque; its neighbours fade over the next few lines, which is
-/// what makes the current line read as "the one you are on" without any pill or box.
+/// The ramp the reference uses: the active line is solid, its two neighbours sit at 40%
+/// and 25%, and everything beyond fades out of the way. It is a table rather than a curve
+/// because the steps are what make the active line read as "the one you are on" — a linear
+/// falloff looks like a gradient, not like focus.
 double lineOpacity(int distance) {
-  if (distance < 0) return 0.42; // intro: the sheet is readable but clearly idle
-  if (distance == 0) return 1;
-  return (0.66 - 0.11 * (distance - 1)).clamp(0.16, 0.66).toDouble();
+  if (distance < 0) return 0.25; // intro: the sheet is readable but clearly idle
+  switch (distance) {
+    case 0:
+      return 1;
+    case 1:
+      return 0.40;
+    case 2:
+      return 0.25;
+    case 3:
+      return 0.15;
+    default:
+      return 0.08;
+  }
+}
+
+/// Blur sigma for a line [distance] away, when blurred inactive lines are switched on.
+///
+/// Beyond three lines there is no blur at all: at 8% opacity nobody can see it, and every
+/// blurred line is a separate GPU layer. Only the handful of lines around the active one
+/// ever pay for it.
+double lineBlurSigma(int distance, {required bool enabled}) {
+  if (!enabled || distance < 0) return 0;
+  switch (distance) {
+    case 0:
+      return 0;
+    case 1:
+      return 1.4;
+    case 2:
+      return 2.2;
+    case 3:
+      return 3.0;
+    default:
+      return 0;
+  }
 }
 
 /// Line indexes followed by a long instrumental break.
