@@ -18,6 +18,7 @@ import 'krc.dart';
 import 'lrc.dart';
 import 'models.dart';
 import 'text.dart';
+import 'ttml.dart';
 
 const String kLyricsUserAgent = 'trosic (https://github.com/chiok999/trosic)';
 
@@ -461,5 +462,115 @@ class DeezerProvider implements LyricsProvider {
       Logger.root.fine('lyrics: deezer did not hand over $trackId: $error');
       return const [];
     }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Apple Music sheets via the Binimum catalogue — the most trusted online source
+// ---------------------------------------------------------------------------
+
+/// Apple's own sheets: syllable timing, background-vocal lanes and songwriters. Sonora
+/// gives this source a trust of 180 (higher than anything else online), so it wins most
+/// disputes about the same song.
+class BinimumProvider implements LyricsProvider {
+  @override
+  String get name => 'Apple Music';
+
+  @override
+  int get trust => 180;
+
+  @override
+  Future<List<LyricsHit>> search(LyricsQuery query) async {
+    final String? album =
+        (query.album != null && query.album!.trim().isNotEmpty) ? query.album : null;
+
+    List<Map<String, dynamic>> found = await _find(query, album);
+    if (found.isEmpty && album != null) {
+      // An album edition may be named differently in the catalogue; ask again without it.
+      found = await _find(query, null);
+    }
+    // Word/syllable-timed sheets first — they are why this source is trusted.
+    found.sort((a, b) {
+      final int left = _worded(a) ? 0 : 1;
+      final int right = _worded(b) ? 0 : 1;
+      return left.compareTo(right);
+    });
+
+    Map<String, dynamic>? best;
+    String? sheetUrl;
+    for (final candidate in found) {
+      final dynamic url = candidate['lyricsUrl'];
+      if (url is! String || url.isEmpty) continue;
+      best = candidate;
+      sheetUrl = url;
+      break;
+    }
+    if (best == null || sheetUrl == null) return const [];
+    // Never fetch a sheet over plain http, whatever the catalogue says.
+    if (!sheetUrl.startsWith('https://')) return const [];
+
+    final http.Response response = await http
+        .get(Uri.parse(sheetUrl),
+            headers: <String, String>{'User-Agent': kLyricsUserAgent})
+        .timeout(_timeout);
+    if (response.statusCode != 200) return const [];
+
+    final TtmlSheet? sheet = parseTtml(response.body);
+    if (sheet == null || sheet.isEmpty) return const [];
+
+    final int seconds = (best['duration'] as num?)?.toInt() ?? 0;
+    final String albumName = (best['album_name'] as String?) ?? '';
+
+    return <LyricsHit>[
+      LyricsHit(
+        source: name,
+        trust: trust,
+        title: ((best['track_name'] as String?) ?? '').isEmpty
+            ? query.title
+            : best['track_name'] as String,
+        artist: ((best['artist_name'] as String?) ?? '').isEmpty
+            ? query.artist
+            : best['artist_name'] as String,
+        album: albumName.isEmpty ? null : albumName,
+        duration: seconds > 0 ? Duration(seconds: seconds) : null,
+        lines: sheet.timed ? sheet.lines : const [],
+        plain: sheet.timed ? '' : sheet.plain,
+        writers: sheet.writers,
+      ),
+    ];
+  }
+
+  bool _worded(Map<String, dynamic> match) {
+    final String timing = (match['timing_type'] as String?) ?? '';
+    return timing == 'word' || timing == 'syllable';
+  }
+
+  Future<List<Map<String, dynamic>>> _find(
+    LyricsQuery query,
+    String? album,
+  ) async {
+    final Uri uri = Uri.https('lyrics-api.binimum.org', '/', <String, String>{
+      'track': query.title,
+      'artist': query.artist,
+      if (album != null) 'album': album,
+      if (query.duration != null && query.duration! > Duration.zero)
+        'duration': '${query.duration!.inSeconds}',
+    });
+
+    final http.Response response = await http
+        .get(uri, headers: <String, String>{'User-Agent': kLyricsUserAgent})
+        .timeout(_timeout);
+    // 404 simply means "nothing in the catalogue".
+    if (response.statusCode == 404) return <Map<String, dynamic>>[];
+    if (response.statusCode != 200) return <Map<String, dynamic>>[];
+
+    final dynamic decoded = jsonDecode(response.body);
+    if (decoded is! Map) return <Map<String, dynamic>>[];
+    final dynamic results = decoded['results'];
+    if (results is! List) return <Map<String, dynamic>>[];
+    return results
+        .whereType<Map>()
+        .map((e) => e.cast<String, dynamic>())
+        .toList();
   }
 }
