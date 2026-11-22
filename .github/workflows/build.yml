@@ -144,15 +144,187 @@ jobs:
             echo "::error title=missing signing secrets::KEYSTORE_BASE64 is not set. Add KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD under Settings -> Secrets and variables -> Actions so releases are signed with the project key."
             exit 1
           fi
+
+          # Hand-pasted secret values routinely carry a trailing newline or CRLF, and the
+          # password comparison notices it -> Gradle reports the very misleading
+          # "keystore password was incorrect". Try the sanitised value first, then the
+          # raw one, so either way of storing the secret works.
+          B64_RAW="$KEYSTORE_BASE64"
+          SP_RAW="$KEYSTORE_PASSWORD"
+          KP_RAW="$KEY_PASSWORD"
+          ALIAS_RAW="$KEY_ALIAS"
+
+          B64=$(printf '%s' "$B64_RAW" | tr -d '[:space:]')
+          ALIAS=$(printf '%s' "$ALIAS_RAW" | tr -d '\r\n')
+          SP=$(printf '%s' "$SP_RAW" | tr -d '\r\n')
+          KP=$(printf '%s' "$KP_RAW" | tr -d '\r\n')
+
+          mkdir -p android/keystore
+          KS="$(pwd)/android/keystore/trosic-release.p12"
+          printf '%s' "$B64" | base64 -d > "$KS"
+          echo "keystore decoded: $(stat -c %s "$KS") bytes; secret lengths: b64=${#B64} storepass=${#SP_RAW}/${#SP} keypass=${#KP_RAW}/${#KP} alias=${#ALIAS_RAW}/${#ALIAS}"
+
+          opens_with() {
+            keytool -list -keystore "$KS" -storetype PKCS12 -storepass "$1" -alias "$2" > /tmp/keytool.log 2>&1
+          }
+
+          # Pick the store/key password variant that actually opens the keystore.
+          if opens_with "$SP" "$ALIAS"; then
+            STORE_PW="$SP"; KEY_PW="$KP"; PWVARIANT="sanitised"
+          elif opens_with "$SP_RAW" "$ALIAS"; then
+            STORE_PW="$SP_RAW"; KEY_PW="$KP_RAW"; PWVARIANT="raw"
+          else
+            echo "::error title=keystore check failed::$(tr -d '\r\n' < /tmp/keytool.log | cut -c1-1500)"
+            exit 1
+          fi
+          echo "keystore opens ($PWVARIANT secret value), alias '$ALIAS' present"
+
+          {
+            echo "storePassword=$STORE_PW"
+            echo "keyPassword=$KEY_PW"
+            echo "keyAlias=$ALIAS"
+            echo "storeFile=$KS"
+          } > android/key.properties
+          echo "android/key.properties written"
+
+      - name: Pub get
+        run: |
+          set -eux
+          flutter pub get
+          for p in custom_navigator equalizer_flutter external_path move_to_background scrobblenaut; do
+            (cd "$p" && flutter pub get)
+          done
+
+      - name: Code generation
+        run: |
+          set -euxo pipefail
+          (cd scrobblenaut && dart run build_runner build --delete-conflicting-outputs) 2>&1 | tee /tmp/codegen-scrobblenaut.log
+          dart run build_runner build --delete-conflicting-outputs 2>&1 | tee /tmp/codegen-app.log
+
+      # Analyzer findings are reported but don't gate the build yet: this tree inherits
+      # a lot of upstream lints. Dart compile errors still fail `flutter build` below.
+      - name: Analyze (informational)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee /tmp/analyze.log || true
+
+      - name: Flutter doctor (informational)
+        run: flutter doctor -v 2>&1 | tee /tmp/doctor.log || true
+
+      - name: Build debug APK
+        run: set -o pipefail; flutter build apk --debug 2>&1 | tee /tmp/build-apk.log
+
+      - name: Report APK size
+        run: |
+          cd build/app/outputs/flutter-apk
+          ls -l *.apk
+          echo "::notice title=debug apk::$(stat -c '%n %s bytes' app-debug.apk)"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: trosic-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+
+      # Workflow logs are not always reachable from outside (the signed log URL lives on
+      # results-receiver.actions.githubusercontent.com), so failing steps also report into
+      # annotations, which `gh run view` does show.
+      - name: Surface failing logs
+        if: failure()
+        run: |
+          set +e
+          for f in /tmp/build-apk.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log /tmp/analyze.log /tmp/doctor.log; do
+            [ -f "$f" ] || continue
+            name=$(basename "$f")
+            # gradle puts the real cause just after "What went wrong:"; dump that window
+            lines=$(sed -n '/What went wrong/,+30p' "$f" | tr -d '\r' | tr '\n' '\t')
+            if [ -z "$lines" ]; then
+              lines=$(grep -nE 'Caused by|error:|Error:|FAILURE|Exception|not found' "$f" | tail -n 30 | tr -d '\r' | tr '\n' '\t')
+            fi
+            [ -n "$lines" ] || lines=$(tail -n 30 "$f" | tr -d '\r' | tr '\n' '\t')
+            echo "::error title=$name::$(echo "$lines" | cut -c1-20000)"
+          done
+
+      - name: Upload workflow logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-logs
+          path: /tmp/*.log
+          if-no-files-found: ignore
+
+  release:
+    name: Release APKs (tag push)
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.2'
+          channel: stable
+          cache: true
+
+      - name: Create placeholder credentials
+        run: cp lib/.env.example lib/.env
+
+      # Release signing. The keystore lives in repository secrets, never in git:
+      #   KEYSTORE_BASE64   base64 of the .p12/.jks
+      #   KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
+      # Without them a tag build stops here rather than publishing debug-signed APKs
+      # that nobody can update over later.
+      - name: Configure release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "::error title=missing signing secrets::KEYSTORE_BASE64 is not set. Add KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD under Settings -> Secrets and variables -> Actions so releases are signed with the project key."
+            exit 1
+          fi
+
+          # Secret values are pasted by hand, so they routinely carry a trailing newline
+          # or CRLF. base64 ignores newlines but the password comparison does not, which
+          # surfaces as the very misleading "keystore password was incorrect".
+          KEYSTORE_BASE64=$(printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]')
+          KEYSTORE_PASSWORD=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')
+          KEY_PASSWORD=$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n')
+          KEY_ALIAS=$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n')
+
+          echo "secret shapes (lengths only): base64=${#KEYSTORE_BASE64} storepass=${#KEYSTORE_PASSWORD} keypass=${#KEY_PASSWORD} alias=${#KEY_ALIAS}"
+
           mkdir -p android/keystore
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/keystore/trosic-release.p12
+          echo "keystore: $(stat -c %s android/keystore/trosic-release.p12) bytes"
+
+          # Fail here, with a precise reason, instead of inside Gradle's packager.
+          if ! keytool -list -keystore android/keystore/trosic-release.p12 \
+                 -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > /tmp/keytool.log 2>&1; then
+            echo "::error title=keystore check failed::$(tr -d '\r\n' < /tmp/keytool.log | cut -c1-1500)"
+            exit 1
+          fi
+          echo "keystore opens with the supplied password, alias '$KEY_ALIAS' present"
+
           {
             echo "storePassword=$KEYSTORE_PASSWORD"
             echo "keyPassword=$KEY_PASSWORD"
             echo "keyAlias=$KEY_ALIAS"
             echo "storeFile=$(pwd)/android/keystore/trosic-release.p12"
           } > android/key.properties
-          echo "keystore written: $(stat -c %s android/keystore/trosic-release.p12) bytes, alias $KEY_ALIAS"
+          echo "android/key.properties written"
 
       - name: Pub get
         run: |
