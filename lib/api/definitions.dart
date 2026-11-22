@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:logging/logging.dart';
 import 'package:json_annotation/json_annotation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -659,7 +660,10 @@ class Lyrics {
   /// shape: a cached sheet is re-converted on every open, so it is always filled in.
   String? source;
 
-  /// The provider says this recording has no vocals.
+  /// The provider says this recording has no vocals. The default matters: the generated
+  /// `fromJson` casts non-nullable fields, and every extras payload written before this
+  /// field existed has no such key — without a default, decoding one throws.
+  @JsonKey(defaultValue: false)
   bool instrumental;
 
   Lyrics({
@@ -750,8 +754,11 @@ class LyricsFull extends Lyrics {
       final dynamic decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) return LyricsFull.fromJson(decoded);
       if (decoded is Map) return LyricsFull.fromJson(decoded.cast<String, dynamic>());
-    } catch (_) {
-      // A corrupted entry is not worth crashing the player screen over.
+    } catch (error) {
+      // A corrupted entry is not worth crashing the player screen over, but a silent catch
+      // hides real bugs (a field the generated decoder cannot handle looks exactly like an
+      // old queue entry), so say what happened.
+      Logger.root.warning('lyrics: could not decode extras: $error');
     }
     return LyricsFull();
   }

@@ -79,8 +79,13 @@ List<KaraokeToken> karaokeTokens({
   final List<KaraokeToken> tokens = <KaraokeToken>[];
   for (var i = 0; i < words.length; i++) {
     final LyricsWord word = words[i];
-    final Duration? end =
-        word.end ?? (i + 1 < words.length ? words[i + 1].start : lineEnd);
+    // Some providers emit an end stamp equal to the start when they have no end at all
+    // (Apple's TTML parser fills it in that way), so "no usable end" means "runs until the
+    // next word starts" — not "lasts zero milliseconds".
+    Duration? end = word.end;
+    if (end == null || end <= word.start) {
+      end = i + 1 < words.length ? words[i + 1].start : lineEnd;
+    }
     tokens.add(KaraokeToken(
       text: _normalise(word.text),
       lit: litFraction(word.start, end, position),

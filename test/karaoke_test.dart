@@ -37,9 +37,10 @@ void main() {
       expect(litFraction(start, null, start + fallbackWordLength), 1);
     });
 
-    test('a zero-length end stamp lights the word instead of sticking at zero', () {
+    test('an end stamp at or before the start counts as missing', () {
       expect(litFraction(ms(1000), ms(1000), ms(1000)), 0);
-      expect(litFraction(ms(1000), ms(1000), ms(1001)), 1);
+      expect(litFraction(ms(1000), ms(1000), ms(1001)), closeTo(0.0025, 1e-9));
+      expect(litFraction(ms(1000), ms(1000), ms(1400)), 1);
     });
   });
 
@@ -54,7 +55,7 @@ void main() {
           karaokeTokens(text: 'Hello world', words: words, position: ms(1600));
       expect(at1600.map((KaraokeToken t) => t.text).join(), 'Hello world');
       expect(at1600[0].lit, 1);
-      expect(at1600[1].pending, isTrue);
+      expect(at1600[1].lit, closeTo(0.5, 1e-9));
     });
 
     test('the word being sung is part way lit', () {
@@ -69,6 +70,15 @@ void main() {
       final List<KaraokeToken> tokens = karaokeTokens(
         text: 'Hello world',
         words: <LyricsWord>[word(1000, null, 'Hello '), word(2000, null, 'world')],
+        position: ms(1500),
+      );
+      expect(tokens[0].lit, closeTo(0.5, 1e-9));
+    });
+
+    test('a word whose end stamp equals its start borrows the next word start', () {
+      final List<KaraokeToken> tokens = karaokeTokens(
+        text: 'Hello world',
+        words: <LyricsWord>[word(1000, 1000, 'Hello '), word(2000, 2000, 'world')],
         position: ms(1500),
       );
       expect(tokens[0].lit, closeTo(0.5, 1e-9));
