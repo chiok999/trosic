@@ -52,6 +52,9 @@ jobs:
 
       # Analyzer findings are reported but don't gate the build yet: this tree inherits
       # a lot of upstream lints. Dart compile errors still fail `flutter build` below.
+      - name: Unit tests (lyrics pipeline)
+        run: set -o pipefail; flutter test test/lyrics_test.dart 2>&1 | tee /tmp/test.log
+
       - name: Analyze (informational)
         run: flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee /tmp/analyze.log || true
 
@@ -81,7 +84,7 @@ jobs:
         if: failure()
         run: |
           set +e
-          for f in /tmp/build-apk.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log /tmp/analyze.log /tmp/doctor.log; do
+          for f in /tmp/build-apk.log /tmp/test.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log /tmp/analyze.log /tmp/doctor.log; do
             [ -f "$f" ] || continue
             name=$(basename "$f")
             # gradle puts the real cause just after "What went wrong:"; dump that window

@@ -1,0 +1,76 @@
+# Lyrics
+
+Trosic used to show whatever Deezer's own lyrics endpoint returned for a track. It now runs
+a proper lyrics pipeline, ported from [Sonora](https://github.com/sonorahq/sonora) (GPL-3.0,
+same licence as this project — see `NOTICE`): several sources are asked in parallel, the
+sheets are matched against the track, ranked, de-duplicated, and the winner is cached.
+
+## Flow
+
+```
+open the lyrics screen
+        │
+        ▼
+LyricsService.lookup(trackId)          lib/lyrics/service.dart
+        │  file + memory cache hit? ──► show it
+        ▼
+every enabled provider is searched in parallel (lib/lyrics/providers.dart)
+        │   Deezer (trust 100) · LRCLIB · NetEase · KuGou
+        ▼
+rank(hits)                             lib/lyrics/rank.dart
+        │   wrong song → dropped · synced > plain · truncated → demoted
+        ▼
+winner → LyricsCache → converted to the app's own `Lyrics` model → screen
+```
+
+## Providers
+
+| Provider | Endpoint | Word timing | Notes |
+|---|---|---|---|
+| `Deezer` | the app's existing `lyrics()` call | no | trust 100, the catalogue we actually play |
+| `LRCLIB` | `GET lrclib.net/api/search` | enhanced LRC only | free, no key, best coverage for Western tracks |
+| `NetEase` | `music.163.com/api/search/get` + `/api/song/lyric/v1` | YRC | keeps the 3 songs closest in length |
+| `KuGou` | `mobiles.kugou.com` search → `lyrics.kugou.com` | KRC | base64 → 4-byte header → XOR → zlib; keeps 4 songs, 2 sheets |
+
+Every hit carries the *provider's* title/artist/album/duration, which is what makes the
+matching step possible — a sheet that comes back for a different recording is thrown away
+instead of being shown against the wrong song.
+
+## Ranking rules (`lib/lyrics/rank.dart`)
+
+1. **Matched**: title alike (folded, brackets and ` - suffix` ignored, containment allowed
+   when the shorter is at least half of the longer), artist alike (whole string or any
+   single name), and duration within 10 s when both sides know it.
+2. **Grade**: 3 word-timed (only when word-timed sheets are preferred), 2 synced, 1 plain,
+   0 truncated (a timed sheet that stops before 60 % of the track). `-1` = unusable.
+3. **Order**: grade ↓, then the user's provider order, then score ↓, then source name.
+   Score = trust + duration-drift bonus + title/artist/album bonuses + 200 for synced
+   (+400 for word-timed) − 500 when truncated.
+4. **Dedupe**: same kind + same folded text = same sheet, best-ranked copy survives.
+5. **Instrumental**: a source that only says "instrumental" is kept, but never beats a
+   sheet with text; sheets of shouted `AHHHH!!!` placeholder lines are rejected.
+
+## Cache (`lib/lyrics/cache.dart`)
+
+`lyrics_cache.json` in the app support directory, capped at 400 tracks, with the 16 most
+recent kept in memory. Writes are debounced by 800 ms so a track transition does not hit
+the disk. Deleting the file simply forces a fresh lookup; nothing else depends on it.
+
+## Adding a provider
+
+1. Implement `LyricsProvider` (`name`, `trust`, `search`) in `lib/lyrics/providers.dart`.
+2. Return hits with real metadata from the source — the ranking relies on it.
+3. Add it to the list in `LyricsService`'s constructor.
+4. Add a parser test in `test/lyrics_test.dart` if it brings a new sheet format.
+
+Provider order is exposed as `LyricsService.priority` and providers can be switched off via
+`LyricsService.disabled`; the settings screen does not show these yet.
+
+## Not ported yet
+
+Sonora's Subsonic, Jellyfin, Spotify, YouTube Music, Apple Music (Binimum/TTML), Musixmatch
+and local-file providers are specific to a desktop player that owns the files and the
+accounts. The parts that make sense for a phone — Musixmatch richsync, Apple's syllable
+sheet via Binimum, romanisation for CJK titles, and word-level highlighting on the lyrics
+screen — are the next steps; the data model (`LyricsWord`) and the parsers already carry
+word timing, so only the rendering is missing.
