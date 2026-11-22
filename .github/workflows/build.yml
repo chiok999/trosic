@@ -97,24 +97,21 @@ jobs:
       # targeting 15+. Two independent things must hold: ELF PT_LOAD alignment inside each
       # 64-bit .so, and 16 KB-aligned uncompressed storage in the zip. Checking both here
       # means a regression is caught on a PR rather than at a store review.
-      # ADVISORY for now, and only the ELF half: a debug APK compresses its native
-      # libraries on purpose (they are extracted at install) and ships Impeller's Vulkan
-      # validation layer, so the packaging checks would be noise here. The ELF check is
-      # the meaningful one and currently fails on libflacJNI.so from
-      # libs/extension-flac.aar (4 KB aligned) — see Part 3, which drops that AAR and
-      # flips this step to blocking.
-      - name: 16 KB page alignment (ELF, advisory)
+      # ELF half only, and blocking: a debug APK compresses its native libraries on purpose
+      # (they are extracted at install) and ships Impeller's Vulkan validation layer, so the
+      # packaging checks would be noise here. Alignment is the part a PR can be held to.
+      - name: 16 KB page alignment (ELF)
         run: |
           set +e
           python3 tools/check_16kb.py --elf-only build/app/outputs/flutter-apk/app-debug.apk > /tmp/page16.log 2>&1
           rc=$?
           cat /tmp/page16.log
           if [ $rc -ne 0 ]; then
-            echo "::warning title=16 KB ELF alignment (advisory)::$(grep -E '^ +- ' /tmp/page16.log | head -c 1200 | tr '\n' '|')"
+            echo "::error title=16 KB page alignment failed::$(grep -E '^ +- ' /tmp/page16.log | head -c 1200 | tr '\n' '|')"
           else
             echo "::notice title=16 KB ELF alignment::every 64-bit library is 16 KB aligned"
           fi
-          exit 0
+          exit $rc
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -345,9 +342,10 @@ jobs:
           ls -l *-release.apk
           echo "::notice title=release apks::$(stat -c '%n=%s' *-release.apk | tr '\n' ' ')"
 
-      # Full check (ELF + packaging) on the real artifacts. Advisory until Part 3 removes
-      # extension-flac.aar, then this becomes `exit $rc`.
-      - name: 16 KB page alignment (release, advisory)
+      # Full check (ELF + packaging) on the real artifacts, and blocking: a release APK has
+      # to store its libraries uncompressed and 16 KB aligned to be mmapped on a 16 KB page
+      # device.
+      - name: 16 KB page alignment
         if: success()
         run: |
           set +e
@@ -355,11 +353,11 @@ jobs:
           rc=$?
           cat /tmp/page16-release.log
           if [ $rc -ne 0 ]; then
-            echo "::warning title=16 KB page alignment (advisory)::$(grep -E '^ +- ' /tmp/page16-release.log | head -c 1200 | tr '\n' '|')"
+            echo "::error title=16 KB page alignment failed::$(grep -E '^ +- ' /tmp/page16-release.log | head -c 1200 | tr '\n' '|')"
           else
             echo "::notice title=16 KB page alignment::release APKs are 16 KB compatible"
           fi
-          exit 0
+          exit $rc
 
       - name: Surface failing logs
         if: failure()
