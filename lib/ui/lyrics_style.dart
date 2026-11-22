@@ -59,9 +59,8 @@ class LyricsTokens {
   static const double fadeTop = 0.10;
   static const double fadeBottom = 0.84;
 
-  /// Long-press to select a line, cancelled by movement past the slop.
+  /// Long-press to select a line.
   static const Duration longPress = Duration(milliseconds: 450);
-  static const double longPressSlop = 12;
 
   // Gap dots
   static const double dotSize = 7;
@@ -193,12 +192,11 @@ class LyricsLineView extends StatelessWidget {
         ),
         LongPressGestureRecognizer:
             GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
-          () => LongPressGestureRecognizer(
-            duration: LyricsTokens.longPress,
-            // 12 dp of movement cancels the selection.
-            preAcceptSlopTolerance: LyricsTokens.longPressSlop,
-            postAcceptSlopTolerance: LyricsTokens.longPressSlop,
-          ),
+          // 450 ms, and any drag before then hands the gesture to the scroll view, so
+          // scrolling never selects and selecting never scrolls. The public long-press
+          // recogniser takes no slop argument in this Flutter version; its arbitration
+          // against the list's drag recogniser is what cancels the press.
+          () => LongPressGestureRecognizer(duration: LyricsTokens.longPress),
           (LongPressGestureRecognizer instance) =>
               instance.onLongPress = onLongPress,
         ),
