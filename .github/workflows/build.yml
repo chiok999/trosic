@@ -169,7 +169,7 @@ jobs:
 
           if [ -z "$STORE_T" ]; then
             msg=$(tr -d '\r\n' < /tmp/keytool-store.log | cut -c1-600)
-            echo "::error title=KEYSTORE_PASSWORD rejected by the keystore::size=${KSIZE}B b64_len=${#B64} storepass_len=${#KEYSTORE_PASSWORD} keypass_len=${#KEY_PASSWORD} alias_len=${#KEY_ALIAS} (tried crlf/trim/stripall/raw) | $msg"
+            echo "::error title=KEYSTORE_PASSWORD rejected by the keystore::size=${KSIZE}B keystore_sha=${KSHA} expected_store_sha8=f6e979a2 got_store_sha8=${STORE_SHA8} got_key_sha8=${KEY_SHA8} (len ${#KEYSTORE_PASSWORD}/${#KEY_PASSWORD}, alias '${KEY_ALIAS}') tried crlf/trim/stripall/raw | $msg"
             exit 1
           fi
           echo "store password opens the keystore (variant '$STORE_T'), alias '$ALIAS' present"
@@ -189,7 +189,7 @@ jobs:
 
           if [ -z "$KEY_T" ]; then
             msg=$(tr -d '\r\n' < /tmp/keytool-key.log | cut -c1-600)
-            echo "::error title=KEY_PASSWORD rejected by the keystore::store password OK (variant '$STORE_T') but the private key would not open: size=${KSIZE}B keypass_len=${#KEY_PASSWORD} keypass_same_as_store=$([ "$KEYSTORE_PASSWORD" = "$KEY_PASSWORD" ] && echo yes || echo no) (tried crlf/trim/stripall/raw) | $msg"
+            echo "::error title=KEY_PASSWORD rejected by the keystore::store password OK (variant '$STORE_T') but the private key would not open: keystore_sha=${KSHA} expected_key_sha8=f6e979a2 got_key_sha8=${KEY_SHA8} keypass_len=${#KEY_PASSWORD} same_as_store=$([ "$KEYSTORE_PASSWORD" = "$KEY_PASSWORD" ] && echo yes || echo no) tried crlf/trim/stripall/raw | $msg"
             exit 1
           fi
           echo "keystore verified: store variant '$STORE_T', key variant '$KEY_T'"
