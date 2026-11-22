@@ -270,7 +270,10 @@ jobs:
             # changed between build-tools releases and the prefix parsing silently kept the
             # label, which made every APK look unsigned by the wrong key.
             dn=$(printf '%s\n' "$out" | grep -o 'CN=[^,]*\(, [A-Za-z]*=[^,]*\)*' | head -1)
-            sha=$(printf '%s\n' "$out" | grep -oE '([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+            # apksigner prints the digest as plain 64-char hex ("V2 Signer: certificate
+            # SHA-256 digest: 8b13d9f5..."), older/newer builds may colon-separate it, so
+            # drop colons first and then take the 64 hex characters.
+            sha=$(printf '%s\n' "$out" | tr -d ':' | grep -i 'sha-256' | grep -oE '[0-9A-Fa-f]{64}' | head -1 | tr 'A-F' 'a-f')
             echo "::notice title=signed: $name::DN ${dn:-<missing>} | cert SHA-256 ${sha:-<missing>}"
             printf '%s\n' "$out"
             {
