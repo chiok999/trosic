@@ -27,8 +27,9 @@ class CachedLyrics {
   bool expired({
     required Duration missLifetime,
     required Duration hitLifetime,
+    DateTime? now,
   }) {
-    final Duration age = DateTime.now().difference(stored);
+    final Duration age = (now ?? DateTime.now()).difference(stored);
     return isMiss ? age > missLifetime : age > hitLifetime;
   }
 }
@@ -99,7 +100,11 @@ class LyricsCache {
       stored: DateTime.fromMillisecondsSinceEpoch(stored),
       hit: hit,
     );
-    if (cached.expired(missLifetime: missLifetime, hitLifetime: hitLifetime)) {
+    if (cached.expired(
+      missLifetime: missLifetime,
+      hitLifetime: hitLifetime,
+      now: _clock(),
+    )) {
       _entries.remove(key);
       _dirty = true;
       _scheduleSave();
