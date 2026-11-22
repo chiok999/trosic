@@ -539,15 +539,15 @@ class LyricsIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Track track =
-        Track.fromMediaItem(GetIt.I<AudioPlayerHandler>().mediaItem.value!);
-
-    bool isEnabled = (track.lyrics?.id ?? '0') != '0';
+    // This used to be enabled only when Deezer advertised a lyrics object for the track,
+    // which was true for a minority of tracks — so the button looked dead exactly where
+    // the other lyric sources would have had something. The screen reports "no lyrics"
+    // itself now, so the only thing worth disabling the button for is "nothing playing".
+    final String? trackId = GetIt.I<AudioPlayerHandler>().mediaItem.value?.id;
+    final bool isEnabled = trackId != null && trackId.isNotEmpty;
 
     return Opacity(
-      opacity: isEnabled
-          ? 1.0
-          : 0.7, // Full opacity for enabled, reduced for disabled
+      opacity: isEnabled ? 1.0 : 0.5,
       child: IconButton(
         icon: Icon(
           //Icons.lyrics,
@@ -562,13 +562,13 @@ class LyricsIconButton extends StatelessWidget {
                     statusBarColor: Colors.transparent));
 
                 await Navigator.of(context).push(MaterialPageRoute(
-                    builder: (context) => LyricsScreen(trackId: track.id!)));
+                    builder: (context) => LyricsScreen(trackId: trackId)));
 
                 if (afterOnPressed != null) {
                   afterOnPressed!();
                 }
               }
-            : null, // No action when disabled
+            : null,
       ),
     );
   }

@@ -5,6 +5,18 @@ a proper lyrics pipeline, ported from [Sonora](https://github.com/sonorahq/sonor
 same licence as this project — see `NOTICE`): several sources are asked in parallel, the
 sheets are matched against the track, ranked, de-duplicated, and the winner is cached.
 
+## Entry point
+
+The player's lyrics button used to be enabled only when *Deezer* advertised a lyrics object
+for the track (`track.lyrics?.id != '0'`), which it does for a minority of tracks — so the
+button looked dead exactly where the other sources had something. It is now enabled
+whenever a track is playing; the screen reports "no lyrics found" itself.
+
+Related: `Track.fromMediaItem` decoded `extras['lyrics']` without checking it, and queue
+entries written for tracks without Deezer lyrics carry the literal string `"null"`. Decoding
+that threw while the player was building. `LyricsFull.fromMediaItemExtras` now treats a
+missing, null or corrupt payload as "no lyrics".
+
 ## Flow
 
 ```

@@ -71,7 +71,9 @@ class Track {
           extras: {
             'playbackDetails': jsonEncode(playbackDetails),
             'thumb': albumArt?.thumb,
-            'lyrics': jsonEncode(lyrics?.toJson()),
+            // Never "null": the reader below decodes this back and a null document is
+            // not a lyrics map.
+            'lyrics': jsonEncode(lyrics?.toJson() ?? const <String, dynamic>{}),
             'albumId': album?.id,
             'artists':
                 jsonEncode(artists?.map<Map>((art) => art.toJson()).toList()),
@@ -114,8 +116,7 @@ class Track {
             fullUrl: mi.artUri.toString(), thumbUrl: mi.extras?['thumb']),
         duration: mi.duration,
         playbackDetails: playbackDetails,
-        lyrics: LyricsFull.fromJson(
-            jsonDecode(((mi.extras ?? {})['lyrics']) ?? '{}')),
+        lyrics: LyricsFull.fromMediaItemExtras((mi.extras ?? {})['lyrics']),
         fallback: fallback,
         playbackDetailsFallback: playbackDetailsFallback);
   }
@@ -724,6 +725,22 @@ class LyricsFull extends Lyrics {
     super.isExplicit,
     super.copyright,
   });
+
+  /// Lyrics travel to the audio service and back as JSON inside a `MediaItem`'s extras.
+  /// Queue files and media items written before this existed carry the literal string
+  /// "null" for tracks Deezer had no lyrics for, and decoding that used to throw while the
+  /// player was building — the lyrics button was the first thing to notice.
+  factory LyricsFull.fromMediaItemExtras(dynamic raw) {
+    if (raw is! String || raw.isEmpty) return LyricsFull();
+    try {
+      final dynamic decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) return LyricsFull.fromJson(decoded);
+      if (decoded is Map) return LyricsFull.fromJson(decoded.cast<String, dynamic>());
+    } catch (_) {
+      // A corrupted entry is not worth crashing the player screen over.
+    }
+    return LyricsFull();
+  }
 
   factory LyricsFull.fromPrivateJson(Map<dynamic, dynamic> json) {
     var lyricsJson = json['track']['lyrics'] ?? {};
