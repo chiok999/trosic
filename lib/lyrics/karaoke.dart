@@ -123,6 +123,28 @@ double lineOpacity(int distance) {
   return (0.66 - 0.11 * (distance - 1)).clamp(0.16, 0.66).toDouble();
 }
 
+/// Line indexes followed by a long instrumental break.
+///
+/// The sheet draws three notes where the vocal drops out and does not come back for a
+/// while — the same thing Sonora shows — instead of leaving a hole that reads like missing
+/// lyrics. Lines whose end is unknown (LRCLIB and friends only stamp line starts) need a
+/// bigger gap before they count, or a held note would be mistaken for a break.
+Set<int> instrumentalBreaks(
+  List<Duration> starts,
+  List<Duration?> ends, {
+  Duration minGap = const Duration(seconds: 8),
+}) {
+  final Set<int> breaks = <int>{};
+  for (var i = 0; i + 1 < starts.length; i++) {
+    final Duration? end = i < ends.length ? ends[i] : null;
+    final Duration from = end ?? starts[i];
+    final Duration gap = starts[i + 1] - from;
+    final Duration threshold = end == null ? minGap * 1.5 : minGap;
+    if (gap >= threshold) breaks.add(i);
+  }
+  return breaks;
+}
+
 /// Playback position interpolated between the player's reports.
 ///
 /// `playbackState.position` only changes a few times a second, so a word wipe driven by

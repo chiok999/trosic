@@ -37,6 +37,19 @@ The screen is karaoke-shaped, after Sonora's lyrics view:
   A trailing spacer lets the last line reach the reading position. If the user scrolls, the
   sheet stops chasing the song, shows a *Back to the song* chip, and only resumes by itself
   after four seconds of quiet.
+* **The bed.** The track's own sleeve, blurred past recognition (`ImageFilter.blur`, sigma
+  42, in a `RepaintBoundary`), darkened twice and washed with the accent colour, sits behind
+  everything; the app bar floats over it. White type on that bed is what Sonora looks like,
+  and it is legible over any artwork — hence lyrics are drawn from *brightness*, not colour:
+  sung white, upcoming at 38%, the word being sung interpolating between the two, with the
+  accent kept for the active line's glow.
+* **Two panes on wide screens.** Landscape phones and tablets get the arrangement from
+  Sonora's desktop view — sleeve, title and artist on the left, the sheet scrolling on the
+  right. Portrait keeps one column, which is what a phone wants.
+* **Instrumental breaks.** A gap of eight seconds or more between sung lines (twelve when
+  the provider gives no line ends) is drawn as three notes, so a long solo reads as a break
+  rather than as lyrics that failed to load. See `instrumentalBreaks` in
+  `lib/lyrics/karaoke.dart`.
 * **Depth.** The active line is fully opaque and bold with a faint accent glow; neighbours
   fade with distance (`lineOpacity`), and the top and bottom edges dissolve under a gradient
   mask instead of being cut off.
