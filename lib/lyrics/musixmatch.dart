@@ -31,8 +31,8 @@ const String _agent =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
     '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
-final Uri _tokens = Uri.https('apic-desktop.musixmatch.com', '/ws/1.1/token.get');
-final Uri _subtitles =
+final Uri _tokensUri = Uri.https('apic-desktop.musixmatch.com', '/ws/1.1/token.get');
+final Uri _subtitlesUri =
     Uri.https('apic-desktop.musixmatch.com', '/ws/1.1/macro.subtitles.get');
 
 const Duration _timeout = Duration(seconds: 9);
@@ -137,7 +137,7 @@ class MusixmatchProvider implements LyricsProvider {
     _token = null;
 
     final Map<String, dynamic>? answer = await _ask(
-      _tokens,
+      _tokensUri,
       <String, String>{'format': 'json', 'app_id': _appId},
     );
     if (answer == null) return null;
@@ -187,7 +187,7 @@ class MusixmatchProvider implements LyricsProvider {
       }
 
       final Map<String, dynamic>? answer = await _ask(
-        _subtitles,
+        _subtitlesUri,
         params.map((key, value) => MapEntry<String, String>(key, '$value')),
       );
       if (answer == null) return null;
