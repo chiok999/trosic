@@ -168,8 +168,20 @@ jobs:
           done
 
           if [ -z "$STORE_T" ]; then
-            msg=$(tr -d '\r\n' < /tmp/keytool-store.log | cut -c1-600)
-            echo "::error title=KEYSTORE_PASSWORD rejected by the keystore::size=${KSIZE}B keystore_sha=${KSHA} expected_store_sha8=f6e979a2 got_store_sha8=${STORE_SHA8} got_key_sha8=${KEY_SHA8} (len ${#KEYSTORE_PASSWORD}/${#KEY_PASSWORD}, alias '${KEY_ALIAS}') tried crlf/trim/stripall/raw | $msg"
+            msg=$(tr -d '\r\n' < /tmp/keytool-store.log | cut -c1-400)
+            # Cross-check with openssl, skipping the MAC: if the password still decrypts the
+            # contents, the password is right and the file's integrity check is what fails.
+            probe="not run"
+            probe_pw=$(transform crlf "$KEYSTORE_PASSWORD")
+            if command -v openssl > /dev/null 2>&1; then
+              if openssl pkcs12 -in "$KS" -nokeys -passin "pass:$probe_pw" -nomacver > /dev/null 2> /tmp/openssl.log \
+                 || openssl pkcs12 -in "$KS" -nokeys -passin "pass:$probe_pw" -nomacver -legacy > /dev/null 2> /tmp/openssl.log; then
+                probe="contents decrypt with this password, MAC does not -> file is altered/corrupt"
+              else
+                probe="contents do not decrypt -> password belongs to a different file: $(tr -d '\r\n' < /tmp/openssl.log | tail -c 240)"
+              fi
+            fi
+            echo "::error title=KEYSTORE_PASSWORD rejected by the keystore::size=${KSIZE}B head=$(od -An -tx1 -N8 "$KS" | tr -d ' \n') keystore_sha=${KSHA} expected_store_sha8=f6e979a2 got_store_sha8=${STORE_SHA8} got_key_sha8=${KEY_SHA8} (len ${#KEYSTORE_PASSWORD}/${#KEY_PASSWORD}) tried crlf/trim/stripall/raw | openssl: $probe | keytool: $msg"
             exit 1
           fi
           echo "store password opens the keystore (variant '$STORE_T'), alias '$ALIAS' present"
