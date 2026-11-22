@@ -46,6 +46,9 @@ The screen is karaoke-shaped, after Sonora's lyrics view:
 * **Two panes on wide screens.** Landscape phones and tablets get the arrangement from
   Sonora's desktop view — sleeve, title and artist on the left, the sheet scrolling on the
   right. Portrait keeps one column, which is what a phone wants.
+* **Background vocals.** Apple's `ttm:role="x-bg"` spans are kept out of the sung line but
+  no longer thrown away: they ride on `LyricsLine.background`, survive the cache round trip
+  (`bg`), and are drawn as a smaller italic lane above the line, the way Sonora stacks them.
 * **Instrumental breaks.** A gap of eight seconds or more between sung lines (twelve when
   the provider gives no line ends) is drawn as three notes, so a long solo reads as a break
   rather than as lyrics that failed to load. See `instrumentalBreaks` in
@@ -71,7 +74,7 @@ LyricsService.lookup(trackId)          lib/lyrics/service.dart
         │  file + memory cache hit? ──► show it
         ▼
 every enabled provider is searched in parallel (lib/lyrics/providers.dart)
-        │   Deezer (100) · Apple Music (180) · LRCLIB · NetEase · KuGou
+        │   Deezer (100) · Apple Music (180) · Musixmatch (35) · LRCLIB · NetEase · KuGou
         ▼
 rank(hits)                             lib/lyrics/rank.dart
         │   wrong song → dropped · synced > plain · truncated → demoted
@@ -85,6 +88,7 @@ winner → LyricsCache → converted to the app's own `Lyrics` model → screen
 |---|---|---|---|
 | `Deezer` | the app's existing `lyrics()` call | no | trust 100, the catalogue we actually play |
 | `Apple Music` | `lyrics-api.binimum.org` → TTML sheet | **syllables** | trust **180**, the highest: Apple's own sheets, retried without the album when the catalogue has no album match |
+| `Musixmatch` | `apic-desktop.musixmatch.com/ws/1.1/macro.subtitles.get` | **richsync** (syllables) | trust 35. Anonymous but tokenised: one token from `token.get` (rejecting `UpgradeOnly`), requests spaced 1500 ms, and a 401/402/403/429 sleeps the provider for 600 s instead of retrying. **Off by default** — see below |
 | `LRCLIB` | `GET lrclib.net/api/search` | enhanced LRC only | free, no key, best coverage for Western tracks |
 | `NetEase` | `music.163.com/api/search/get` + `/api/song/lyric/v1` | YRC | keeps the 3 songs closest in length |
 | `KuGou` | `mobiles.kugou.com` search → `lyrics.kugou.com` | KRC | base64 → 4-byte header → XOR → zlib; keeps 4 songs, 2 sheets |
@@ -152,6 +156,22 @@ Provider order is exposed as `LyricsService.priority` and providers can be switc
 Sonora's Subsonic, Jellyfin, Spotify, YouTube Music and local-file providers are specific to
 a desktop player that owns the files and the accounts.
 
-Still to come: Musixmatch richsync, CJK romanisation, provider settings (order and on/off),
-and a rendered background-vocal lane — Apple's `x-bg` spans are parsed but kept out of the
-line text until there is somewhere to show them.
+Still to come: CJK romanisation, and provider settings (the service already exposes
+`priority` and `disabled`, there is just no UI for them).
+
+### Musixmatch is implemented but switched off
+
+The provider, its token gate and both parsers are in `lib/lyrics/musixmatch.dart` and
+covered by tests, but `LyricsService` starts with it in `disabled`. Reason: its anonymous
+desktop token is not honoured for search any more, and every query comes back as the same
+canned match — literally *"NOKIA" / "Drake"* for Blinding Lights, 夜に駆ける and Bohemian
+Rhapsody alike (see the `MXM` lines in the live check annotation). The ranker throws that
+away because the title does not match, so nothing wrong reaches the screen; it is simply not
+worth a request per lookup. Re-enable it from the provider settings if Musixmatch starts
+handing out working tokens again — the live check keeps reporting on it either way.
+
+Porting Musixmatch brought the last big format in: `richsync` times *syllables inside*
+words, which is finer than anything else here. It is parsed by `parseRichsync` in
+`lib/lyrics/musixmatch.dart`, kept top-level so it can be tested without a token or a
+network, and the provider falls back to its line-timed `subtitle_list` (cue JSON or LRC)
+when a track has no richsync.

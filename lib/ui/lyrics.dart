@@ -635,13 +635,41 @@ class _LyricsScreenState extends State<LyricsScreen>
               padding:
                   const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
               child: Center(
-                child: _lineText(
-                  lyric: lyric,
-                  style: style,
-                  lit: lit,
-                  pending: pending,
-                  karaoke: isCurrent && (lyric.words?.isNotEmpty ?? false),
-                  glow: isCurrent ? primary : null,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    // The second voice, when the provider handed one over: a small lane
+                    // above the sung line, the way Sonora stacks background vocals.
+                    if (lyric.background.trim().isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text(
+                          lyric.background,
+                          textAlign: TextAlign.center,
+                          softWrap: true,
+                          style: TextStyle(
+                            fontSize: fontSize * 0.6,
+                            height: 1.2,
+                            fontStyle: FontStyle.italic,
+                            color: ink.withValues(
+                              alpha: isCurrent
+                                  ? 0.62
+                                  : (opacity * 0.6)
+                                      .clamp(0.1, 1.0)
+                                      .toDouble(),
+                            ),
+                          ),
+                        ),
+                      ),
+                    _lineText(
+                      lyric: lyric,
+                      style: style,
+                      lit: lit,
+                      pending: pending,
+                      karaoke: isCurrent && (lyric.words?.isNotEmpty ?? false),
+                      glow: isCurrent ? primary : null,
+                    ),
+                  ],
                 ),
               ),
             ),

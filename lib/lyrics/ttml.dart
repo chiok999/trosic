@@ -100,6 +100,7 @@ LyricsLine? _line(
   Map<String, bool> singers,
 ) {
   final List<LyricsWord> words = _sungWords(paragraph);
+  final String background = _backgroundText(paragraph);
   final String text = words.isEmpty ? _spoken(paragraph) : _joined(words);
 
   if (text.isEmpty) return null;
@@ -117,7 +118,31 @@ LyricsLine? _line(
     end: end,
     text: text,
     words: words,
+    background: background,
   );
+}
+
+/// The text of every `x-bg` span under [parent], joined. It is the same content `_spoken`
+/// deliberately skips; the screen draws it as a lane of its own.
+String _backgroundText(XmlElement parent) {
+  final buffer = StringBuffer();
+  void walk(XmlNode node) {
+    if (node is! XmlElement) return;
+    if (_attr(node, 'role') == _backgroundRole) {
+      final String text = _innerText(node).trim();
+      if (text.isNotEmpty) {
+        if (buffer.isNotEmpty) buffer.write(' ');
+        buffer.write(text);
+      }
+      return;
+    }
+    for (final child in node.children) {
+      walk(child);
+    }
+  }
+
+  walk(parent);
+  return buffer.toString();
 }
 
 /// Every timed word under [parent], skipping background vocals and translations.

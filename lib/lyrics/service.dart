@@ -18,6 +18,7 @@ import '../api/definitions.dart';
 import '../service/audio_service.dart';
 import 'cache.dart';
 import 'models.dart';
+import 'musixmatch.dart';
 import 'providers.dart';
 import 'rank.dart';
 
@@ -31,6 +32,8 @@ class LyricsService {
               DeezerProvider(),
               // Apple's sheets carry syllable timing and win most ties on quality.
               BinimumProvider(),
+              // Richsync: syllable timing too, but unofficial endpoints that throttle.
+              MusixmatchProvider(),
               LrclibProvider(),
               NeteaseProvider(),
               KugouProvider(),
@@ -38,6 +41,13 @@ class LyricsService {
         cache = cache ?? LyricsCache() {
     // Default tie-break order: the same order the providers are listed in.
     priority = this.providers.map((provider) => provider.name).toList();
+
+    // Musixmatch is implemented and unit-tested but **off by default**: as of this build,
+    // its anonymous desktop token is no longer honoured for search, and every query comes
+    // back as the same canned match ("NOKIA" / "Drake") which the ranker then throws away.
+    // Correct, but not worth a request per lookup. Flip it back on in the provider settings
+    // if the token flow starts working again; the live check keeps reporting on it.
+    disabled.add('Musixmatch');
   }
 
   /// How long the whole fan-out may take before the ranking runs with what has arrived.
@@ -159,6 +169,7 @@ class LyricsService {
                   // The timing is the whole point of the karaoke view: carry it through
                   // instead of throwing it away at the model boundary.
                   words: line.words.isEmpty ? null : line.words,
+                  background: line.background,
                 ))
             .toList(),
       );

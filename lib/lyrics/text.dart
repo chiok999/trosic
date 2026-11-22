@@ -117,7 +117,14 @@ List<LyricsLine> normalizeLines(List<LyricsLine> lines, {Duration? trackLength})
         result.last.text == text) {
       continue;
     }
-    result.add(LyricsLine(start: line.start, end: end, text: text, words: line.words));
+    result.add(LyricsLine(
+      start: line.start,
+      end: end,
+      text: text,
+      words: line.words,
+      // A normalisation pass must not quietly drop the background lane.
+      background: line.background,
+    ));
   }
   return result;
 }
