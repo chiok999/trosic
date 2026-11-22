@@ -116,22 +116,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
-
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.32.2'
-          channel: stable
-          cache: true
-
-      - name: Create placeholder credentials
-        run: cp lib/.env.example lib/.env
-
-      # Release signing. The keystore lives in repository secrets, never in git:
-      #   KEYSTORE_BASE64   base64 of the .p12/.jks
-      #   KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
-      # Without them a tag build stops here rather than publishing debug-signed APKs
-      # that nobody can update over later.
       - name: Configure release signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -163,7 +147,13 @@ jobs:
           KS="$(pwd)/android/keystore/trosic-release.p12"
           printf '%s' "$B64" | base64 -d > "$KS"
           KSIZE=$(stat -c %s "$KS")
-          echo "keystore decoded: $KSIZE bytes (base64 length ${#B64})"
+          KSHA=$(sha256sum "$KS" | cut -c1-16)
+          # Truncated digests only: enough to tell "same value" from "different value"
+          # without ever printing a secret into the log.
+          STORE_SHA8=$(printf %s "$KEYSTORE_PASSWORD" | sha256sum | cut -c1-8)
+          KEY_SHA8=$(printf %s "$KEY_PASSWORD" | sha256sum | cut -c1-8)
+          echo "keystore decoded: $KSIZE bytes (base64 length ${#B64}), sha256 ${KSHA}"
+          echo "secret fingerprints (truncated sha256, not reversible): store=${STORE_SHA8} key=${KEY_SHA8}"
 
           # 1. which store-password variant opens the keystore?
           STORE_T=""
@@ -212,6 +202,22 @@ jobs:
           } > android/key.properties
           echo "android/key.properties written"
 
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.2'
+          channel: stable
+          cache: true
+
+      - name: Create placeholder credentials
+        run: cp lib/.env.example lib/.env
+
+      # Release signing. The keystore lives in repository secrets, never in git:
+      #   KEYSTORE_BASE64   base64 of the .p12/.jks
+      #   KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
+      # Without them a tag build stops here rather than publishing debug-signed APKs
+      # that nobody can update over later.
       - name: Pub get
         run: |
           set -eux
