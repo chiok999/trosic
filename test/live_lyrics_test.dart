@@ -11,6 +11,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trosic/lyrics/models.dart';
+import 'package:trosic/lyrics/musixmatch.dart';
 import 'package:trosic/lyrics/providers.dart';
 import 'package:trosic/lyrics/rank.dart';
 
@@ -43,6 +44,9 @@ void main() {
 
     final List<LyricsProvider> providers = <LyricsProvider>[
       BinimumProvider(),
+      // Tokenised and throttled: it answers slowly or not at all, which is exactly why it
+      // is worth watching here.
+      MusixmatchProvider(),
       LrclibProvider(),
       NeteaseProvider(),
       KugouProvider(),
