@@ -62,8 +62,9 @@ void main() {
       final FractionallySizedBox box =
           tester.widget<FractionallySizedBox>(inLine(FractionallySizedBox));
       expect(box.widthFactor, closeTo(0.70, 1e-9));
-      // 0.70 of 300, not 300: a ListView's tight width must not win.
-      expect(tester.getSize(inLine(Transform)).width, closeTo(210, 0.01));
+      // 0.70 of 300, not 300: a ListView's tight width must not win. The text itself may
+      // be narrower than the box it was given.
+      expect(tester.getSize(inLine(Transform)).width, lessThanOrEqualTo(210.01));
     });
 
     testWidgets('the active line is scaled up from the leading edge',
