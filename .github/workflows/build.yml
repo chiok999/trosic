@@ -63,6 +63,19 @@ jobs:
           echo "::error title=lyrics tests failed::$detail"
           exit 1
 
+      # Hits the real providers. Informational only: a provider being down is not a reason
+      # to fail a build, but the summary has to land in an annotation because step logs are
+      # not reachable from the outside.
+      - name: Live lyrics check (informational)
+        continue-on-error: true
+        run: |
+          set +e
+          LIVE_SUMMARY=/tmp/live_lyrics_summary.txt \
+            flutter test test/live_lyrics_test.dart --dart-define=LIVE=true 2>&1 | tee /tmp/live.log
+          detail=$(grep -E '^(RESULT|WINNER)' /tmp/live_lyrics_summary.txt 2>/dev/null | head -c 3500 | tr '\n' '|')
+          [ -n "$detail" ] || detail=$(tail -c 1200 /tmp/live.log | tr '\n' '|')
+          echo "::notice title=live lyrics::$detail"
+
       - name: Analyze (informational)
         run: flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee /tmp/analyze.log || true
 
