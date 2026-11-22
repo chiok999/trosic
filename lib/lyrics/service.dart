@@ -52,9 +52,10 @@ class LyricsService {
   /// Providers the user switched off.
   final Set<String> disabled = <String>{};
 
-  /// Word-timed sheets win ties when this is on. The screen is line-based for now, so it
-  /// defaults to off; the timing is still cached for the highlighting work.
-  bool preferWordSynced = false;
+  /// Word-timed sheets win ties when this is on, because the screen can highlight them
+  /// syllable by syllable. On by default: Apple Music's TTML sheets win most tracks anyway,
+  /// and a word-timed sheet is never worse than a line-timed one.
+  bool preferWordSynced = true;
 
   Future<Lyrics> lookup(String trackId, {Lyrics? hint}) async {
     final LyricsQuery query = queryFor(trackId);
@@ -148,16 +149,26 @@ class LyricsService {
     if (hit.synced) {
       return Lyrics(
         writers: writers,
+        source: hit.source,
+        instrumental: hit.instrumental,
         syncedLyrics: hit.lines
             .map((line) => SynchronizedLyric(
                   offset: line.start,
                   duration: line.end == null ? null : line.end! - line.start,
                   text: line.text,
+                  // The timing is the whole point of the karaoke view: carry it through
+                  // instead of throwing it away at the model boundary.
+                  words: line.words.isEmpty ? null : line.words,
                 ))
             .toList(),
       );
     }
 
-    return Lyrics(writers: writers, unsyncedLyrics: hit.plain);
+    return Lyrics(
+      writers: writers,
+      source: hit.source,
+      instrumental: hit.instrumental,
+      unsyncedLyrics: hit.plain,
+    );
   }
 }
