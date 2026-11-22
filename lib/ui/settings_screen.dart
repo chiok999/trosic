@@ -36,7 +36,6 @@ import '../ui/downloads_screen.dart';
 import '../ui/elements.dart';
 import '../ui/error.dart';
 import '../ui/home_screen.dart';
-import '../ui/lyrics_appearance.dart';
 import '../ui/updater.dart';
 import '../utils/file_utils.dart';
 
@@ -288,16 +287,6 @@ class _AppearanceSettingsState extends State<AppearanceSettings> {
               },
             ),
             enabled: false,
-          ),
-          ListTile(
-            title: Text('Lyrics appearance'.i18n),
-            subtitle: Text(
-              'Text size, alignment, blur and the word-by-word fill'.i18n,
-            ),
-            leading: const Icon(Icons.text_fields),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (context) => const LyricsAppearanceScreen(),
-            )),
           ),
           ListTile(
             title: Text('Primary color'.i18n),

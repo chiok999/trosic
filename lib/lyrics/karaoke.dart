@@ -33,6 +33,13 @@ class KaraokeToken {
   int get hashCode => Object.hash(text, lit);
 }
 
+/// Cubic ease-out on 0..1, kept here so this file stays a pure maths file.
+double _easeOut(double t) {
+  final double x = t.clamp(0.0, 1.0).toDouble();
+  final double inv = 1 - x;
+  return 1 - inv * inv * inv;
+}
+
 /// How long a word that the provider gave no end stamp for is assumed to last.
 const Duration fallbackWordLength = Duration(milliseconds: 400);
 
@@ -60,12 +67,16 @@ String _normalise(String value) => value.replaceAll(RegExp(r'\s+'), ' ');
 /// [words] is used when the provider supplied timing (KuGou KRC, NetEase YRC, enhanced
 /// LRC, Apple TTML). Without it the whole line is a single token, which is what a
 /// line-synced sheet should do: the line lights up when it starts.
+/// [fade] is how long a word takes to go from "upcoming" to "sung". Zero means the fill
+/// follows the word's own duration continuously; anything else flips it over that window
+/// with an ease-out, which is what the design asks for (180 ms).
 List<KaraokeToken> karaokeTokens({
   required String text,
   List<LyricsWord> words = const <LyricsWord>[],
   Duration? lineStart,
   Duration? lineEnd,
   required Duration position,
+  Duration fade = Duration.zero,
 }) {
   final String line = _normalise(text).trim();
   final List<KaraokeToken> plain = <KaraokeToken>[
@@ -86,9 +97,15 @@ List<KaraokeToken> karaokeTokens({
     if (end == null || end <= word.start) {
       end = i + 1 < words.length ? words[i + 1].start : lineEnd;
     }
+    final double continuous = litFraction(word.start, end, position);
     tokens.add(KaraokeToken(
       text: _normalise(word.text),
-      lit: litFraction(word.start, end, position),
+      lit: fade <= Duration.zero
+          ? continuous
+          : (position <= word.start
+              ? 0
+              : _easeOut(
+                  (position - word.start).inMilliseconds / fade.inMilliseconds)),
     ));
   }
 
@@ -115,65 +132,63 @@ int activeLineIndex(List<Duration> starts, Duration position) {
 
 /// Opacity for a line [distance] lines away from the one being sung.
 ///
-/// The ramp the reference uses: the active line is solid, its two neighbours sit at 40%
-/// and 25%, and everything beyond fades out of the way. It is a table rather than a curve
-/// because the steps are what make the active line read as "the one you are on" — a linear
-/// falloff looks like a gradient, not like focus.
+/// Fixed steps, not a curve: 1.00, 0.38, 0.24, then 0.14 for everything further away. The
+/// steps are what make the active line read as "the one you are on" — a smooth falloff
+/// looks like a gradient rather than like focus.
 double lineOpacity(int distance) {
-  if (distance < 0) return 0.25; // intro: the sheet is readable but clearly idle
+  if (distance < 0) return 0.24; // intro: the sheet is readable but clearly idle
   switch (distance) {
     case 0:
       return 1;
     case 1:
-      return 0.40;
+      return 0.38;
     case 2:
-      return 0.25;
-    case 3:
-      return 0.15;
+      return 0.24;
     default:
-      return 0.08;
+      return 0.14;
   }
 }
 
-/// Blur sigma for a line [distance] away, when blurred inactive lines are switched on.
+/// Gaussian blur (sigma, in logical pixels) for a line [distance] away: 0, 0.3, 0.8, 1.4.
 ///
-/// Beyond three lines there is no blur at all: at 8% opacity nobody can see it, and every
-/// blurred line is a separate GPU layer. Only the handful of lines around the active one
-/// ever pay for it.
-double lineBlurSigma(int distance, {required bool enabled}) {
+/// Only the three nearest lines are ever blurred. Beyond that they sit at 14% opacity,
+/// where a blur is invisible and every blurred line would be its own GPU layer — the one
+/// cost this screen cannot pay while scrolling.
+double lineBlurSigma(int distance, {bool enabled = true}) {
   if (!enabled || distance < 0) return 0;
   switch (distance) {
     case 0:
       return 0;
     case 1:
-      return 1.4;
+      return 0.3;
     case 2:
-      return 2.2;
+      return 0.8;
     case 3:
-      return 3.0;
+      return 1.4;
     default:
       return 0;
   }
 }
 
+/// A pause this long or longer gets the three dots. Fixed by the design: five seconds.
+const double kGapDotsMinSeconds = 5.0;
+
 /// Line indexes followed by a long instrumental break.
 ///
-/// The sheet draws three notes where the vocal drops out and does not come back for a
-/// while — the same thing Sonora shows — instead of leaving a hole that reads like missing
-/// lyrics. Lines whose end is unknown (LRCLIB and friends only stamp line starts) need a
-/// bigger gap before they count, or a held note would be mistaken for a break.
+/// The sheet draws three dots where the vocal drops out and does not come back for a
+/// while, instead of leaving a hole that reads like missing lyrics. A line whose end the
+/// provider did not stamp (LRCLIB and friends only stamp starts) is measured from its
+/// start, which is the only information there is.
 Set<int> instrumentalBreaks(
   List<Duration> starts,
   List<Duration?> ends, {
-  Duration minGap = const Duration(seconds: 8),
+  Duration minGap = const Duration(milliseconds: 5000),
 }) {
   final Set<int> breaks = <int>{};
   for (var i = 0; i + 1 < starts.length; i++) {
     final Duration? end = i < ends.length ? ends[i] : null;
-    final Duration from = end ?? starts[i];
-    final Duration gap = starts[i + 1] - from;
-    final Duration threshold = end == null ? minGap * 1.5 : minGap;
-    if (gap >= threshold) breaks.add(i);
+    final Duration gap = starts[i + 1] - (end ?? starts[i]);
+    if (gap >= minGap) breaks.add(i);
   }
   return breaks;
 }
