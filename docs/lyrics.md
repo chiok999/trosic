@@ -51,11 +51,29 @@ instead of being shown against the wrong song.
 5. **Instrumental**: a source that only says "instrumental" is kept, but never beats a
    sheet with text; sheets of shouted `AHHHH!!!` placeholder lines are rejected.
 
+## Latency
+
+`LyricsService.budget` (4.5 s) caps the whole fan-out: each provider future gets that long,
+so a single slow or hanging source cannot keep the screen on its spinner. Providers that
+miss the deadline are simply absent from the ranking.
+
 ## Cache (`lib/lyrics/cache.dart`)
 
 `lyrics_cache.json` in the app support directory, capped at 400 tracks, with the 16 most
 recent kept in memory. Writes are debounced by 800 ms so a track transition does not hit
 the disk. Deleting the file simply forces a fresh lookup; nothing else depends on it.
+
+A **miss is cached too** (6 hours): without it, a track no source has lyrics for would
+re-ask every provider on every open. Sheets live for 60 days.
+
+## Live check
+
+`test/live_lyrics_test.dart` hits the real endpoints for three known tracks (a Western hit,
+a Japanese hit and a catalogue staple) and writes a per-provider summary. It only runs when
+`LIVE` is defined — `flutter test test/live_lyrics_test.dart --dart-define=LIVE=true` — and
+CI runs it on every push as an informational step whose summary lands in an annotation. The
+unit tests use synthetic sheets, so this is the only thing that proves a provider's field
+names still match reality.
 
 ## Adding a provider
 

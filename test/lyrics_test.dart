@@ -1,7 +1,10 @@
 // Unit tests for the lyrics pipeline. These are cheap and they guard the parsers and the
 // ranking rules, which are the parts that cannot be checked by looking at the screen.
 
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:trosic/lyrics/cache.dart';
 import 'package:trosic/lyrics/krc.dart';
 import 'package:trosic/lyrics/lrc.dart';
 import 'package:trosic/lyrics/models.dart';
@@ -317,6 +320,55 @@ void main() {
       );
       expect(rank(<LyricsHit>[lrclib, apple], query: query).first.source,
           'Apple Music');
+    });
+  });
+
+
+  group('cache', () {
+    test('a sheet round-trips through the cache', () async {
+      final Directory directory = await Directory.systemTemp.createTemp('lyrics');
+      addTearDown(() => directory.delete(recursive: true));
+
+      final cache = LyricsCache(file: File('${directory.path}/c.json'));
+      await cache.write(
+        '1:lyrics',
+        LyricsHit(
+          source: 'Apple Music',
+          trust: 180,
+          title: 'Song',
+          artist: 'Artist',
+          duration: const Duration(seconds: 200),
+          lines: sheet(200),
+          writers: <String>['Writer'],
+        ),
+      );
+
+      final CachedLyrics? read = await cache.read('1:lyrics');
+      expect(read, isNotNull);
+      expect(read!.isMiss, isFalse);
+      expect(read.hit!.source, 'Apple Music');
+      expect(read.hit!.lines.length, sheet(200).length);
+      expect(read.hit!.writers, <String>['Writer']);
+    });
+
+    test('a miss is remembered and ages out', () async {
+      final Directory directory = await Directory.systemTemp.createTemp('lyrics');
+      addTearDown(() => directory.delete(recursive: true));
+
+      DateTime now = DateTime(2026, 11, 22, 12);
+      final cache = LyricsCache(
+        file: File('${directory.path}/c.json'),
+        clock: () => now,
+        missLifetime: const Duration(hours: 6),
+      );
+
+      await cache.write('2:lyrics', null);
+      final CachedLyrics? fresh = await cache.read('2:lyrics');
+      expect(fresh, isNotNull);
+      expect(fresh!.isMiss, isTrue);
+
+      now = now.add(const Duration(hours: 7));
+      expect(await cache.read('2:lyrics'), isNull);
     });
   });
 

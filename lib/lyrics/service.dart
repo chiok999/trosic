@@ -3,7 +3,10 @@
 // Follows Sonora's `state/src/lyrics.rs` + `logic/src/lyrics.rs` (GPL-3.0-or-later):
 //   * providers are asked concurrently and a provider that fails is just an empty answer;
 //   * hits for another recording are dropped before ranking;
-//   * the winner is cached so the next open of the screen is instant.
+//   * the winner is cached so the next open of the screen is instant;
+//   * a lookup that finds nothing is cached too, or a track without lyrics would re-ask
+//     every provider on every open;
+//   * the whole fan-out is bounded, so one slow source cannot hold the screen hostage.
 
 import 'dart:async';
 
@@ -37,6 +40,9 @@ class LyricsService {
     priority = this.providers.map((provider) => provider.name).toList();
   }
 
+  /// How long the whole fan-out may take before the ranking runs with what has arrived.
+  static const Duration budget = Duration(milliseconds: 4500);
+
   final List<LyricsProvider> providers;
   final LyricsCache cache;
 
@@ -52,10 +58,16 @@ class LyricsService {
 
   Future<Lyrics> lookup(String trackId, {Lyrics? hint}) async {
     final LyricsQuery query = queryFor(trackId);
-
     final String key = '$trackId:lyrics';
-    final LyricsHit? cached = await cache.get(key);
-    if (cached != null) return toApp(cached);
+
+    final CachedLyrics? cached = await cache.read(key);
+    if (cached != null) {
+      final LyricsHit? hit = cached.hit;
+      if (hit != null) return toApp(hit);
+      // Known miss: do not hammer five providers again for a track they had nothing for.
+      if (hint != null && hint.isLoaded()) return hint;
+      return Lyrics.error('No lyrics found for this track');
+    }
 
     final List<LyricsProvider> asked = providers
         .where((provider) => !disabled.contains(provider.name))
@@ -65,7 +77,13 @@ class LyricsService {
         .toList();
 
     final List<List<LyricsHit>> answers = await Future.wait(asked.map(
-      (provider) => provider.search(query).catchError((Object error) {
+      (provider) => provider.search(query).timeout(
+            budget,
+            onTimeout: () {
+              Logger.root.fine('lyrics: ${provider.name} timed out');
+              return const <LyricsHit>[];
+            },
+          ).catchError((Object error) {
         Logger.root.fine('lyrics: ${provider.name} failed: $error');
         return const <LyricsHit>[];
       }),
@@ -80,7 +98,7 @@ class LyricsService {
     );
 
     if (ranked.isEmpty) {
-      // Nothing matched: surface whatever the screen already had, error message included.
+      await cache.write(key, null);
       if (hint != null && hint.isLoaded()) return hint;
       return Lyrics.error('No lyrics found for this track');
     }
@@ -90,7 +108,7 @@ class LyricsService {
       'lyrics: ${winner.source} won for "$trackId" (${ranked.length} candidates)',
     );
 
-    await cache.put(key, winner);
+    await cache.write(key, winner);
     return toApp(winner);
   }
 
@@ -125,8 +143,7 @@ class LyricsService {
   /// Converts the winning hit into the app's own lyrics model, which is what every screen
   /// and the notification already understand.
   Lyrics toApp(LyricsHit hit) {
-    final String? writers =
-        hit.writers.isEmpty ? null : hit.writers.join(', ');
+    final String? writers = hit.writers.isEmpty ? null : hit.writers.join(', ');
 
     if (hit.synced) {
       return Lyrics(
@@ -134,8 +151,7 @@ class LyricsService {
         syncedLyrics: hit.lines
             .map((line) => SynchronizedLyric(
                   offset: line.start,
-                  duration:
-                      line.end == null ? null : line.end! - line.start,
+                  duration: line.end == null ? null : line.end! - line.start,
                   text: line.text,
                 ))
             .toList(),

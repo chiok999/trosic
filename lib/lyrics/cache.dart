@@ -1,6 +1,9 @@
 // Lyrics cache: 16 most recent tracks in memory, everything else in a JSON file in the
-// app support directory. Mirrors Sonora's memory + SQLite ladder (GPL-3.0-or-later),
-// with the LRU cap doing the job of the `lyrics` table's growth limit.
+// app support directory. Mirrors Sonora's memory + SQLite ladder (GPL-3.0-or-later), with
+// the LRU cap doing the job of the `lyrics` table's growth limit.
+//
+// A *miss* is cached too. Without that, a track nobody has lyrics for re-queries every
+// provider every time the screen opens — five HTTP round trips per open, forever.
 
 import 'dart:async';
 import 'dart:convert';
@@ -12,12 +15,42 @@ import 'package:path_provider/path_provider.dart';
 
 import 'models.dart';
 
+/// One cache slot: either a sheet, or "we asked and nothing was usable".
+class CachedLyrics {
+  const CachedLyrics({required this.stored, this.hit});
+
+  final DateTime stored;
+  final LyricsHit? hit;
+
+  bool get isMiss => hit == null;
+
+  bool expired({
+    required Duration missLifetime,
+    required Duration hitLifetime,
+  }) {
+    final Duration age = DateTime.now().difference(stored);
+    return isMiss ? age > missLifetime : age > hitLifetime;
+  }
+}
+
 class LyricsCache {
+  LyricsCache({
+    File? file,
+    DateTime Function()? clock,
+    this.missLifetime = const Duration(hours: 6),
+    this.hitLifetime = const Duration(days: 60),
+  })  : _file = file,
+        _clock = clock ?? DateTime.now;
+
   static const int capacity = 400;
   static const int memoryWindow = 16;
 
+  final Duration missLifetime;
+  final Duration hitLifetime;
+
   final Map<String, Map<String, dynamic>> _entries = {};
   final List<String> _memory = [];
+  final DateTime Function() _clock;
   File? _file;
   bool _loaded = false;
   Timer? _saveTimer;
@@ -51,36 +84,55 @@ class LyricsCache {
     }
   }
 
-  /// Cached sheet for a track, or null when nothing usable is stored.
-  Future<LyricsHit?> get(String key) async {
+  /// Cached answer for a track, or null when there is none (or it has aged out).
+  Future<CachedLyrics?> read(String key) async {
     await _load();
     final entry = _entries[key];
     if (entry == null) return null;
+
+    final int stored = (entry['stored'] as num?)?.toInt() ?? 0;
+    final LyricsHit? hit = entry['hit'] is Map
+        ? LyricsHit.fromJson((entry['hit'] as Map).cast<String, dynamic>())
+        : null;
+
+    final cached = CachedLyrics(
+      stored: DateTime.fromMillisecondsSinceEpoch(stored),
+      hit: hit,
+    );
+    if (cached.expired(missLifetime: missLifetime, hitLifetime: hitLifetime)) {
+      _entries.remove(key);
+      _dirty = true;
+      _scheduleSave();
+      return null;
+    }
+
     _memory
       ..remove(key)
       ..add(key);
     while (_memory.length > memoryWindow) {
       _memory.removeAt(0);
     }
-    try {
-      return LyricsHit.fromJson(entry);
-    } catch (e) {
-      _entries.remove(key);
-      return null;
-    }
+    return cached;
   }
 
-  Future<void> put(String key, LyricsHit hit) async {
+  /// Stores a sheet, or a miss when [hit] is null.
+  Future<void> write(String key, LyricsHit? hit) async {
     await _load();
-    _entries[key] = hit.toJson();
+    _entries[key] = <String, dynamic>{
+      'stored': _clock().millisecondsSinceEpoch,
+      'hit': hit?.toJson(),
+    };
     _memory
       ..remove(key)
       ..add(key);
     while (_entries.length > capacity) {
-      final oldest = _entries.keys.first;
-      _entries.remove(oldest);
+      _entries.remove(_entries.keys.first);
     }
     _dirty = true;
+    _scheduleSave();
+  }
+
+  void _scheduleSave() {
     // Sonora debounces the write by 800 ms; a phone has no business writing a file for
     // every track transition.
     _saveTimer?.cancel();
