@@ -17,6 +17,37 @@ entries written for tracks without Deezer lyrics carry the literal string `"null
 that threw while the player was building. `LyricsFull.fromMediaItemExtras` now treats a
 missing, null or corrupt payload as "no lyrics".
 
+## The screen (`lib/ui/lyrics.dart`)
+
+The screen is karaoke-shaped, after Sonora's lyrics view:
+
+* **Word wipe.** When the winning sheet carries word/syllable timing — Apple TTML, KuGou
+  KRC, NetEase YRC, enhanced LRC — the line being sung is drawn word by word: sung words in
+  the accent colour, the word currently being sung interpolating from dim to accent, the
+  rest dim. Line-timed sheets light the whole line at once. The arithmetic lives in
+  `lib/lyrics/karaoke.dart` and is unit-tested (`test/karaoke_test.dart`) rather than tuned
+  by eye on a phone: word endings, words a provider timed without an end stamp, sheets that
+  time only part of a line, and the intro before the first line all have cases there.
+* **Frame-rate clock.** `playbackState.position` only changes a few times a second, so a
+  wipe driven straight off it steps visibly. `SmoothPosition` projects the position forward
+  from the last report and re-anchors on every new one, so the highlight moves at frame rate
+  without drifting from the audio.
+* **Auto-scroll.** The sheet follows the song with the numbers the screen has always used:
+  alignment `0.43`, 300 ms, `easeOutCubic`, 72 px lines, 680 px max width, 21–30 px text.
+  A trailing spacer lets the last line reach the reading position. If the user scrolls, the
+  sheet stops chasing the song, shows a *Back to the song* chip, and only resumes by itself
+  after four seconds of quiet.
+* **Depth.** The active line is fully opaque and bold with a faint accent glow; neighbours
+  fade with distance (`lineOpacity`), and the top and bottom edges dissolve under a gradient
+  mask instead of being cut off.
+* **Timing nudge.** Sync offset (±0.5 s, persisted as `settings.lyricsOffset`) shifts both
+  the highlight and tap-to-seek, for sheets timed to a different master than the audio.
+* **Caption.** The provider and the timing quality (`Apple Music · word-synced`) sit under
+  the sheet, so a line-only song is visibly line-only rather than looking broken.
+
+`LyricsService.preferWordSynced` now defaults to **on**: a word-timed sheet is never worse
+than a line-timed one, and the screen can actually use the timing.
+
 ## Flow
 
 ```
@@ -108,6 +139,6 @@ Provider order is exposed as `LyricsService.priority` and providers can be switc
 Sonora's Subsonic, Jellyfin, Spotify, YouTube Music and local-file providers are specific to
 a desktop player that owns the files and the accounts.
 
-Still to come: Musixmatch richsync, CJK romanisation, and word-level highlighting on the
-lyrics screen. Background-vocal lanes from Apple's sheets are parsed but not rendered —
-they are deliberately kept out of the line text until there is somewhere to show them.
+Still to come: Musixmatch richsync, CJK romanisation, provider settings (order and on/off),
+and a rendered background-vocal lane — Apple's `x-bg` spans are parsed but kept out of the
+line text until there is somewhere to show them.

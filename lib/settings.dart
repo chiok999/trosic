@@ -114,6 +114,10 @@ class Settings {
   late String font;
   @JsonKey(defaultValue: false)
   late bool lyricsVisualizer;
+  //Lyrics timing nudge, in milliseconds: positive shows every line that much later.
+  //Sheets are timed to the master recording, so a different master drifts.
+  @JsonKey(defaultValue: 0)
+  int lyricsOffset = 0;
   @JsonKey(defaultValue: null)
   int? displayMode;
 

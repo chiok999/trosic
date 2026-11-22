@@ -4,11 +4,13 @@ import 'dart:io';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:logging/logging.dart';
 import 'package:json_annotation/json_annotation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../api/cache.dart';
+import '../lyrics/models.dart' show LyricsWord;
 import '../translations.i18n.dart';
 
 part 'definitions.g.dart';
@@ -654,6 +656,16 @@ class Lyrics {
   bool? isExplicit;
   String? copyright;
 
+  /// Provider the sheet came from, for the caption under the sheet. Not part of the JSON
+  /// shape: a cached sheet is re-converted on every open, so it is always filled in.
+  String? source;
+
+  /// The provider says this recording has no vocals. The default matters: the generated
+  /// `fromJson` casts non-nullable fields, and every extras payload written before this
+  /// field existed has no such key — without a default, decoding one throws.
+  @JsonKey(defaultValue: false)
+  bool instrumental;
+
   Lyrics({
     this.id,
     this.writers,
@@ -662,7 +674,13 @@ class Lyrics {
     this.errorMessage,
     this.isExplicit,
     this.copyright,
+    this.source,
+    this.instrumental = false,
   });
+
+  /// True when the sheet has per-word timing, i.e. the screen can do karaoke.
+  bool get isWordSynced =>
+      syncedLyrics?.any((lyric) => lyric.words?.isNotEmpty == true) == true;
 
   static error(String? message) => Lyrics(
         id: null,
@@ -736,8 +754,11 @@ class LyricsFull extends Lyrics {
       final dynamic decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) return LyricsFull.fromJson(decoded);
       if (decoded is Map) return LyricsFull.fromJson(decoded.cast<String, dynamic>());
-    } catch (_) {
-      // A corrupted entry is not worth crashing the player screen over.
+    } catch (error) {
+      // A corrupted entry is not worth crashing the player screen over, but a silent catch
+      // hides real bugs (a field the generated decoder cannot handle looks exactly like an
+      // old queue entry), so say what happened.
+      Logger.root.warning('lyrics: could not decode extras: $error');
     }
     return LyricsFull();
   }
@@ -771,7 +792,19 @@ class SynchronizedLyric {
   String? text;
   String? lrcTimestamp;
 
-  SynchronizedLyric({this.offset, this.duration, this.text, this.lrcTimestamp});
+  /// Per-word/syllable timing inside the line, when the provider supplied it. Kept out of
+  /// the generated JSON on purpose: the cached `LyricsHit` already stores the
+  /// timing, and `LyricsService.toApp` refills this every time the screen asks.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  final List<LyricsWord>? words;
+
+  SynchronizedLyric({
+    this.offset,
+    this.duration,
+    this.text,
+    this.lrcTimestamp,
+    this.words,
+  });
 
   //JSON
   factory SynchronizedLyric.fromPrivateJson(Map<dynamic, dynamic> json) {
