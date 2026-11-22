@@ -41,8 +41,10 @@ void main() {
         title: 'Song',
         extras: <String, dynamic>{
           'lyrics': '{"id":"1","writers":"Someone",'
-              // Durations travel as microseconds (see definitions.g.dart).
-              '"syncedLyrics":[{"offset":1000000,"duration":500000,"text":"line"}]}',
+              // Durations travel as microseconds (see definitions.g.dart), and
+              // isSynced() wants more than one line.
+              '"syncedLyrics":[{"offset":1000000,"duration":500000,"text":"line"},'
+              '{"offset":2000000,"duration":500000,"text":"next"}]}',
         },
       );
 
