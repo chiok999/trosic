@@ -130,6 +130,46 @@ void main() {
     });
   });
 
+  group('instrumentalBreaks', () {
+    test('tightly packed lines have no break', () {
+      expect(
+        instrumentalBreaks(
+          <Duration>[ms(1000), ms(4000), ms(7000)],
+          <Duration?>[ms(3500), ms(6500), ms(9000)],
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a long gap between sung lines is a break', () {
+      expect(
+        instrumentalBreaks(
+          <Duration>[ms(1000), ms(20000)],
+          <Duration?>[ms(3000), ms(24000)],
+        ),
+        <int>{0},
+      );
+    });
+
+    test('a line with no end needs a much bigger gap to count', () {
+      final List<Duration> starts = <Duration>[ms(1000), ms(11000)];
+      // 10 s apart, but the end is unknown: not a break.
+      expect(instrumentalBreaks(starts, <Duration?>[null, null]), isEmpty);
+      // 14 s apart: a break even without an end stamp.
+      expect(
+        instrumentalBreaks(<Duration>[ms(1000), ms(15000)], <Duration?>[null, null]),
+        <int>{0},
+      );
+    });
+
+    test('a missing ends list is handled', () {
+      expect(
+        instrumentalBreaks(<Duration>[ms(1000), ms(20000)], const <Duration?>[]),
+        <int>{0},
+      );
+    });
+  });
+
   group('activeLineIndex', () {
     final List<Duration> starts = <Duration>[ms(5000), ms(9000), ms(14000)];
 
