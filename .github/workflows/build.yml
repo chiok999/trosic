@@ -53,7 +53,15 @@ jobs:
       # Analyzer findings are reported but don't gate the build yet: this tree inherits
       # a lot of upstream lints. Dart compile errors still fail `flutter build` below.
       - name: Unit tests (lyrics pipeline)
-        run: set -o pipefail; flutter test test/lyrics_test.dart 2>&1 | tee /tmp/test.log
+        run: |
+          set -o pipefail
+          if flutter test test/lyrics_test.dart 2>&1 | tee /tmp/test.log; then
+            exit 0
+          fi
+          # Step logs are not reachable from outside the run, annotations are.
+          detail=$(grep -E 'Expected:|Actual:|Which:|^\s+[0-9]+:[0-9]+|[a-z_]+_test\.dart [0-9]+:[0-9]+' /tmp/test.log | head -c 1500 | tr '\n' '|')
+          echo "::error title=lyrics tests failed::$detail"
+          exit 1
 
       - name: Analyze (informational)
         run: flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee /tmp/analyze.log || true
