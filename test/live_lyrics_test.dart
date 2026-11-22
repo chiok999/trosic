@@ -88,6 +88,27 @@ void main() {
           ' | ${ranked.length} candidates');
     }
 
+    // Musixmatch is the one provider whose answer needs a second look: its metadata and its
+    // sheet come from different macro calls, so a sheet that belongs to another song has to
+    // be spotted by eye the first time.
+    if (Platform.environment['LIVE_MUSIXMATCH'] != 'false') {
+      for (final _Track track in _tracks) {
+        final List<LyricsHit> found = await MusixmatchProvider().search(
+          LyricsQuery(
+            title: track.title,
+            artist: track.artist,
+            album: track.album,
+            duration: Duration(seconds: track.seconds),
+          ),
+        );
+        for (final LyricsHit hit in found) {
+          summary.writeln('MXM ${track.title} -> "${hit.title}" / "${hit.artist}"'
+              ' | len ${hit.duration?.inSeconds}s | ${hit.lines.length} lines'
+              ' | first: ${hit.lines.take(2).map((l) => l.text).join(' // ')}');
+        }
+      }
+    }
+
     final String path =
         Platform.environment['LIVE_SUMMARY'] ?? '/tmp/live_lyrics_summary.txt';
     try {
