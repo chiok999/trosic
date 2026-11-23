@@ -135,8 +135,17 @@ class LookupTest {
     fun `the default list asks the catalogue first and leaves musixmatch out`() {
         val providers = LyricsLookup.defaultProviders(FakeHttp(), DeezerApi(FakeHttp()))
 
-        assertEquals(listOf("Deezer", "LRCLIB", "NetEase", "KuGou"), providers.map { it.name })
-        assertEquals(listOf("Deezer", "LRCLIB", "NetEase", "KuGou"), LyricsLookup(providers).priority)
-        assertEquals(listOf(true, false, false, false), providers.map { it.answersByIdOnly })
+        assertEquals(
+            listOf("Deezer", "Apple Music", "LRCLIB", "NetEase", "KuGou"),
+            providers.map { it.name },
+        )
+        assertEquals(
+            listOf("Deezer", "Apple Music", "LRCLIB", "NetEase", "KuGou"),
+            LyricsLookup(providers).priority,
+        )
+        assertEquals(
+            listOf(true, false, false, false, false),
+            providers.map { it.answersByIdOnly },
+        )
     }
 }

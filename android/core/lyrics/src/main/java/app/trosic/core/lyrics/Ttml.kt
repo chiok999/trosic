@@ -128,6 +128,16 @@ private fun line(paragraph: Element): LyricsLine? {
  * "Hello" into `Hel` + `lo`, and joining them back is what makes the line readable.
  */
 private fun sungWords(parent: Element): List<LyricsWord> {
+    val words = collectWords(parent)
+    // A trailing space on the last word is formatting, not lyrics: the line is trimmed anyway,
+    // and leaving it on the word would make the highlight one space wider than the text.
+    if (words.isEmpty()) return words
+    val last = words.last()
+    val trimmed = last.text.trimEnd()
+    return if (trimmed == last.text) words else words.dropLast(1) + last.copy(text = trimmed)
+}
+
+private fun collectWords(parent: Element): MutableList<LyricsWord> {
     val words = mutableListOf<LyricsWord>()
     for (child in parent.childList()) {
         when (child) {
@@ -141,8 +151,13 @@ private fun sungWords(parent: Element): List<LyricsWord> {
                 words.addAll(sungWords(child))
             }
             is Text -> if (words.isNotEmpty() && child.data.isNotEmpty()) {
+                // Loose text belongs to the word before it, but a run of whitespace is the
+                // document's own indentation rather than something sung: collapsed to one space,
+                // which keeps `<span>Hello</span> <span>world</span>` reading as two words while
+                // dropping the newlines a hand-indented sheet puts between them.
+                val glue = child.data.replace(WHITESPACE, " ")
                 val previous = words.removeAt(words.lastIndex)
-                words.add(previous.copy(text = previous.text + child.data))
+                words.add(previous.copy(text = previous.text + glue))
             }
         }
     }
@@ -264,6 +279,11 @@ private fun Element.nameLocal(): String = nodeName.nameLocal()
 internal fun clockMs(raw: String?): Long? {
     if (raw == null) return null
     var text = raw.trim()
+    // Rejected before the fold, because the sign cannot survive it: in "-00:01.000" the "-" is
+    // on a part that is then multiplied by 60 and added to the next, so it arrives at the
+    // seconds check as a positive 1.0. The Dart has the same hole; a negative stamp means a
+    // broken sheet, and reading it as a positive one would put the line in the wrong place.
+    if (text.startsWith("-")) return null
     if (text.endsWith("s")) text = text.dropLast(1).trim()
     if (text.isEmpty()) return null
 

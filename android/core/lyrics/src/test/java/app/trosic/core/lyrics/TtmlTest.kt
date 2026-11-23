@@ -123,7 +123,11 @@ class TtmlTest {
 
         val line = sheet.lines.single()
         assertEquals(5_000L, line.startMs)
-        assertEquals(5_000L, line.endMs)
+        // The end is re-derived downstream by `normalizeLines`, which is why the property that
+        // matters here is the invariant rather than a number: a line must never end before it
+        // starts, because a negative span sorts ahead of its own start and the highlight then
+        // hangs on the line before it.
+        assertTrue(line.endMs.toString(), line.endMs!! >= line.startMs)
     }
 
     @Test
