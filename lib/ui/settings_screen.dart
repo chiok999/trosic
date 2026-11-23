@@ -7,6 +7,7 @@ import 'package:country_currency_pickers/utils/utils.dart';
 import 'package:disk_space_plus/disk_space_plus.dart';
 import 'package:external_path/external_path.dart';
 import 'package:filesize/filesize.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
 //import 'package:flutter_file_dialog/flutter_file_dialog.dart';
@@ -36,6 +37,7 @@ import '../ui/downloads_screen.dart';
 import '../ui/elements.dart';
 import '../ui/error.dart';
 import '../ui/home_screen.dart';
+import '../ui/native_probe.dart';
 import '../ui/updater.dart';
 import '../utils/file_utils.dart';
 
@@ -134,6 +136,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onTap: () => Navigator.push(context,
                 MaterialPageRoute(builder: (context) => const CreditsScreen())),
           ),
+          // Debug builds only: plays the queued track through the media3 engine so a real
+          // device can prove the decrypting DataSource works before P3 trusts it.
+          if (kDebugMode)
+            ListTile(
+              title: const Text('Native playback probe'),
+              subtitle:
+                  const Text('Plays the current track through the media3 engine'),
+              leading: const LeadingIcon(Icons.science, color: Color(0xff5c6bc0)),
+              onTap: () => showNativePlaybackProbe(context),
+            ),
         ],
       ),
     );

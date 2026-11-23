@@ -17,7 +17,7 @@ package app.trosic.core.stream
  * that happens to contain `+` must survive the round trip.
  */
 data class DeezerStreamUri(
-    /** Requested quality: 1 = 128 kbps MP3, 3 = 320 kbps MP3, 9 = FLAC. */
+    /** Requested quality: 1 = 128 kbps MP3, 3 = 320 kbps MP3, 8 = "ask", 9 = FLAC. */
     val quality: Int,
     /** The id the UI knows the track by; only used for logs and stream info. */
     val trackId: String,
@@ -95,8 +95,13 @@ data class DeezerStreamUri(
             )
         }
 
-        /** The qualities `Deezer.QualityInfo` knows how to fall back between. */
-        private val VALID_QUALITIES = setOf(1, 3, 9)
+        /**
+         * Legal qualities. 1/3/9 are what the quality setting offers, but `settings.getQualityInt`
+         * sends **8** for "ask" (its default branch), `StreamServer` accepted that, and
+         * `Deezer.QualityInfo` passes it through to the CDN - so rejecting anything but 1/3/9
+         * would stop playback for anyone on the default setting.
+         */
+        private val VALID_QUALITIES = (1..9).toSet()
 
         private fun encode(value: String): String = buildString {
             for (byte in value.toByteArray(Charsets.UTF_8)) {

@@ -206,7 +206,18 @@ public class MainActivity extends AudioServiceActivity {
                     streamServer = new StreamServer(call.argument("arl"), offlinePath);
                     streamServer.start();
                 }
+                // The same ARL feeds the native path, so the media3 player can resolve and
+                // decrypt trosic-stream:// URIs without a second handover later.
+                DeezerStreaming.INSTANCE.prime(call.argument("arl"));
                 result.success(null);
+                return;
+            }
+            //Whether the native streaming client (URL resolution) is usable yet
+            if (call.method.equals("nativeStreamingState")) {
+                HashMap<String, Object> out = new HashMap<>();
+                out.put("state", DeezerStreaming.INSTANCE.getState().name().toLowerCase());
+                out.put("error", DeezerStreaming.INSTANCE.getError());
+                result.success(out);
                 return;
             }
             //Get quality info from stream

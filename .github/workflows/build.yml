@@ -140,7 +140,7 @@ jobs:
           # Per module, so a module that disappears from the build cannot be hidden by the other.
           count_crypto=$(cat $(find build -name 'TEST-*.xml' -path '*/crypto/*') 2>/dev/null | grep -c '<testcase')
           count_stream=$(cat $(find build -name 'TEST-*.xml' -path '*/stream/*') 2>/dev/null | grep -c '<testcase')
-          for pair in "core:crypto:${count_crypto:-0}:14" "core:stream:${count_stream:-0}:25"; do
+          for pair in "core:crypto:${count_crypto:-0}:14" "core:stream:${count_stream:-0}:26"; do
             module=$(echo "$pair" | cut -d: -f1-2)
             found=$(echo "$pair" | cut -d: -f3)
             least=$(echo "$pair" | cut -d: -f4)
