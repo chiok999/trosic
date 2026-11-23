@@ -88,9 +88,10 @@ def _openssl(args: list[str], data: bytes) -> bytes:
 def blowfish_cbc_decrypt(key: bytes, block: bytes) -> bytes:
     """Blowfish/CBC/NoPadding decryption with IV {0..7}.
 
-    Cross-checked against a from-scratch Blowfish built on the S-boxes in
-    lib/utils/blowfish.dart: both implementations agree byte for byte on the keys this app
-    derives, and the from-scratch one passes the classic zero-key known-answer vector
+    Cross-checked against a from-scratch Blowfish built on the S-boxes that used to live in
+    lib/utils/blowfish.dart (deleted as dead code once this check was done; nothing in the app
+    ever imported it): both agree byte for byte on the keys this app derives, and the
+    from-scratch one passes the classic zero-key known-answer vector
     (0000000000000000 -> 4EF997456198DD78). See docs/native-playback-migration.md.
     """
     assert len(key) == 16, "Blowfish keys under 16 bytes get padded by OpenSSL"
