@@ -138,6 +138,8 @@ dependencies {
     // yet: it is in the APK so that it compiles and ships from the start, and so the Compose
     // screens have something to ask for data when they land.
     implementation project(':core:deezer')
+    // The lyrics panel on the player screen: the ranking, the four providers and the fan-out.
+    implementation project(':core:lyrics')
     // Native UI (P5). Compose is the target UI toolkit. What is here now is the browse app:
     // sign in, home, album/playlist/artist, and the player - driven by :core:deezer's
     // BrowsePresenter and by a MediaController on the same session the Flutter UI uses.

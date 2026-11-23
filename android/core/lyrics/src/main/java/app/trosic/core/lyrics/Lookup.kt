@@ -20,8 +20,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  *  * the whole fan-out is bounded, so one slow source cannot hold the screen hostage;
  *  * the ranking, not the provider order, picks the winner.
  *
- * Caching is not here: it needs a file, and files belong to the app. The caller caches the
- * result of [best].
+ * Pass a [LyricsCache] and [lookup] becomes the whole pipeline the screen needs: cache, then
+ * fan-out, then rank, then store what won. Without one, [search] is the same thing minus the
+ * memory, which is what a test wants.
  */
 class LyricsLookup(
     /**
@@ -35,8 +36,22 @@ class LyricsLookup(
     val preferWordSynced: Boolean = true,
     /** Per-provider budget. A parameter only so a test can watch the timeout path. */
     val timeoutMs: Long = PROVIDER_TIMEOUT_MS.toLong(),
+    /** When present, [lookup] reads it first and stores whatever the ranking picks. */
+    val cache: LyricsCache? = null,
 ) {
     companion object {
+        /**
+         * The cache key for a query.
+         *
+         * The track id when there is one, because that is the only identifier that cannot be
+         * wrong about which recording this is. Without one - a queue entry from a head unit, say
+         * - the folded title and artist stand in, which is exactly as precise as the search the
+         * providers will be given anyway.
+         */
+        fun keyFor(query: LyricsQuery): String =
+            query.trackId?.takeIf { it.isNotEmpty() }?.let { "$it:lyrics" }
+                ?: "${fold(query.artist)}/${fold(query.title)}"
+
         /**
          * The providers this app asks by default.
          *
@@ -93,4 +108,40 @@ class LyricsLookup(
 
     /** The winning sheet, or null when nobody had one. */
     suspend fun best(query: LyricsQuery): LyricsHit? = search(query).firstOrNull()
+
+    /**
+     * The sheet to show for a track, from the cache when there is one.
+     *
+     * This is the entry point the screen calls. A cached *miss* is honoured too: a track nobody
+     * has transcribed would otherwise re-ask every provider on every open of the player, which is
+     * four round trips forever for an answer that is not going to change.
+     */
+    suspend fun lookup(query: LyricsQuery): LyricsOutcome {
+        val target = cache
+        if (target == null) {
+            val hit = best(query) ?: return LyricsOutcome.NotFound
+            return LyricsOutcome.Found(hit, cached = false)
+        }
+
+        val key = keyFor(query)
+        val cached = target.read(key)
+        if (cached != null) {
+            val hit = cached.hit ?: return LyricsOutcome.NotFound
+            return LyricsOutcome.Found(hit, cached = true)
+        }
+
+        val hit = best(query)
+        // Stored either way. The miss is the entry that saves the next four requests.
+        target.write(key, hit)
+        return hit?.let { LyricsOutcome.Found(it, cached = false) } ?: LyricsOutcome.NotFound
+    }
+}
+
+/** What a lookup came back with. */
+sealed class LyricsOutcome {
+    /** [cached] is true when the sheet came from the cache and no provider was asked. */
+    data class Found(val hit: LyricsHit, val cached: Boolean) : LyricsOutcome()
+
+    /** Nobody had a usable sheet. A normal answer, and the one that gets cached as a miss. */
+    object NotFound : LyricsOutcome()
 }

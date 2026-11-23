@@ -50,6 +50,7 @@ import app.trosic.core.deezer.BrowseState
 import app.trosic.core.deezer.HomePageItem
 import app.trosic.core.deezer.LibrarySection
 import app.trosic.core.deezer.Track
+import app.trosic.core.lyrics.LyricsLookup
 
 /**
  * The native screens.
@@ -64,6 +65,8 @@ fun BrowseApp(
     presenter: BrowsePresenter,
     snapshot: PlayerSnapshot,
     actions: PlayerActions?,
+    /** Null until the activity has one; the player's lyrics tab then says it has nothing. */
+    lyrics: LyricsLookup? = null,
 ) {
     val state by presenter.state.collectAsStateWithLifecycle()
     var playerOpen by remember { mutableStateOf(false) }
@@ -148,6 +151,7 @@ fun BrowseApp(
             NowPlayingScreen(
                 snapshot = snapshot,
                 actions = actions,
+                lyrics = lyrics,
                 onClose = { playerOpen = false },
             )
         }
@@ -443,8 +447,14 @@ private fun DetailScreen(
 private fun NowPlayingScreen(
     snapshot: PlayerSnapshot,
     actions: PlayerActions?,
+    lyrics: LyricsLookup?,
     onClose: () -> Unit,
 ) {
+    // One flag, not two screens: the queue and the lyrics share the space under the transport,
+    // and swapping between them must not cost the player's own state.
+    var showLyrics by remember { mutableStateOf(false) }
+    val positionMs = rememberTickingPosition(actions?.controller, snapshot.playing)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -456,6 +466,14 @@ private fun NowPlayingScreen(
                 Icon(IconBack, contentDescription = "Close player")
             }
             Spacer(Modifier.weight(1f))
+            IconButton(onClick = { showLyrics = !showLyrics }) {
+                Icon(
+                    imageVector = if (showLyrics) IconQueue else IconLyrics,
+                    contentDescription = if (showLyrics) "Show the queue" else "Show lyrics",
+                    tint = if (showLyrics) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
 
         Spacer(Modifier.height(16.dp))
@@ -479,7 +497,7 @@ private fun NowPlayingScreen(
 
         Spacer(Modifier.height(24.dp))
         ProgressRow(
-            positionMs = rememberTickingPosition(actions?.controller, snapshot.playing),
+            positionMs = positionMs,
             durationMs = snapshot.durationMs,
             onSeek = { actions?.seekTo(it) },
         )
@@ -530,7 +548,24 @@ private fun NowPlayingScreen(
         }
 
         Spacer(Modifier.height(12.dp))
-        QueueList(snapshot = snapshot, actions = actions)
+        if (showLyrics) {
+            LyricsPanel(
+                // Recomputed per track, not per tick: the panel asks once and then only reads
+                // the position it is handed.
+                state = rememberLyrics(
+                    lookup = lyrics,
+                    trackId = snapshot.nowPlaying.trackId,
+                    title = snapshot.nowPlaying.title,
+                    artist = snapshot.nowPlaying.subtitle ?: "",
+                    durationMs = snapshot.durationMs,
+                ),
+                positionMs = positionMs,
+                onSeek = { actions?.seekTo(it) },
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            QueueList(snapshot = snapshot, actions = actions)
+        }
     }
 }
 

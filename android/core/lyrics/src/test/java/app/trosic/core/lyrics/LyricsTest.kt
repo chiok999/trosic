@@ -342,3 +342,47 @@ class LrcTest {
         assertTrue(parseLrc("[ti:Nothing]\n[ar:Nobody]").isEmpty())
     }
 }
+
+/**
+ * Which line the screen should be highlighting.
+ *
+ * Small, but it is the one piece of the panel that is wrong in a way a user notices immediately:
+ * off by one and every line lights up a beat early, clamped and the first line glows through an
+ * instrumental intro.
+ */
+class ActiveLineTest {
+
+    private val hit = LyricsHit(
+        source = "LRCLIB",
+        lines = listOf(
+            LyricsLine(startMs = 10_000L, text = "First", endMs = 12_000L),
+            LyricsLine(startMs = 12_000L, text = "Second", endMs = 15_000L),
+            LyricsLine(startMs = 15_000L, text = "Third"),
+        ),
+    )
+
+    @Test
+    fun `nothing is active before the first line starts`() {
+        assertEquals(-1, hit.activeLineAt(0L))
+        assertEquals(-1, hit.activeLineAt(9_999L))
+    }
+
+    @Test
+    fun `a line is active from the instant it starts`() {
+        assertEquals(0, hit.activeLineAt(10_000L))
+        assertEquals(1, hit.activeLineAt(12_000L))
+        assertEquals(2, hit.activeLineAt(15_000L))
+    }
+
+    @Test
+    fun `the last line stays active past its end`() {
+        // The singer holds the final note; there is no next line to hand over to.
+        assertEquals(2, hit.activeLineAt(600_000L))
+    }
+
+    @Test
+    fun `a sheet with no lines has no active line`() {
+        assertEquals(-1, hit.copy(lines = emptyList()).activeLineAt(30_000L))
+    }
+}
+
