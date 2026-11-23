@@ -70,10 +70,22 @@ class DeezerApi(
 
     val isAuthorized: Boolean get() = !userId.isNullOrEmpty() && userId != "0"
 
+/**
+ * Called when Deezer rotates the ARL mid-session, with the new value.
+ *
+ * The app has to store it: the credential that opened this session is no longer the credential,
+ * and the next cold start reads the stored one.
+ */
+    var onArlRotated: ((String) -> Unit)? = null
+
+    /** Every cookie Deezer set that is not the arl or the sid. See [adoptCookies]. */
+    private val jar = LinkedHashMap<String, String>()
+
     /** Drop everything derived from the ARL. The ARL itself is the caller's to clear. */
     fun clearSession() {
         token = null
         sid = null
+        jar.clear()
         userId = null
         userName = null
         favoritesPlaylistId = null
@@ -90,12 +102,15 @@ class DeezerApi(
             "Accept-Language" to
                 "${locale.language}-${locale.country},${locale.language};q=0.9,en-US;q=0.8,en;q=0.7",
             "Connection" to "keep-alive",
-            // Hand-built, not a CookieJar: the ARL is the credential and the sid is the only
-            // other cookie the gateway cares about, and both are already fields here.
+            // The ARL and the sid are fields because the client reasons about them; everything
+            // else Deezer sets is kept in [jar] and sent back unexamined, the way a browser
+            // would. Not doing that is not neutral: the gateway sets cookies during the
+            // handshake that later calls are expected to carry.
             "Cookie" to buildString {
                 append("arl=")
                 append(arl.orEmpty())
                 sid?.let { append("; sid=").append(it) }
+                for ((name, value) in jar) append("; ").append(name).append('=').append(value)
             },
         )
 
@@ -147,18 +162,60 @@ class DeezerApi(
                 body = params?.toString() ?: "null",
             ),
         )
-        if (method == METHOD_USER_DATA) captureSid(response)
+        adoptCookies(response)
         return response.json() as? JsonObject ?: throw DeezerApiException(
             "$method returned ${response.status} with a body that is not a JSON object",
         )
     }
 
-    private fun captureSid(response: HttpResponse) {
+/**
+ * Takes the cookies a gateway answer sets, the way a browser would.
+ *
+ * Three of them matter and none of them are optional:
+ *
+ *  * **`arl` can rotate.** Deezer sometimes answers with a fresh one, and the old value stops
+ *    being the credential. Keeping the stale one means this session works and the *next* launch
+ *    fails with an ARL that was good yesterday - which reads exactly like an expired login and
+ *    sends the user to mint another ARL for no reason. [onArlRotated] lets the app store the
+ *    new one.
+ *  * **`sid`** is the session the CSRF token is bound to, so it has to be kept current - and
+ *    dropped when Deezer expires it, because sending a dead sid is worse than sending none.
+ *  * everything else goes into [jar] and rides along.
+ *
+ * Runs on every answer rather than only `getUserData`: rotation can happen on any call.
+ */
+    private fun adoptCookies(response: HttpResponse) {
         for (setCookie in response.setCookies) {
-            for (segment in setCookie.split(';')) {
-                val trimmed = segment.trim()
-                if (trimmed.startsWith("sid=")) sid = trimmed.substring("sid=".length)
+            val segments = setCookie.split(';')
+            val pair = segments.firstOrNull()?.trim().orEmpty()
+            val index = pair.indexOf('=')
+            if (index <= 0) continue
+            val name = pair.substring(0, index).trim()
+            val value = pair.substring(index + 1).trim()
+            val expired = isExpired(segments)
+
+            when {
+                name.equals("arl", ignoreCase = true) ->
+                    if (!expired && looksLikeArl(value) && value != arl) {
+                        arl = value
+                        onArlRotated?.invoke(value)
+                    }
+                name.equals("sid", ignoreCase = true) ->
+                    sid = if (expired || value.isEmpty()) null else value
+                !expired && value.isNotEmpty() -> jar[name] = value
+                else -> jar.remove(name)
             }
+        }
+    }
+
+    /** `deleted`, an empty value, or a non-positive `max-age` all mean the cookie is gone. */
+    private fun isExpired(segments: List<String>): Boolean = segments.drop(1).any { attribute ->
+        val trimmed = attribute.trim()
+        when {
+            trimmed.equals("deleted", ignoreCase = true) -> true
+            trimmed.startsWith("max-age=", ignoreCase = true) ->
+                (trimmed.substring("max-age=".length).trim().toLongOrNull() ?: 0L) <= 0L
+            else -> false
         }
     }
 
