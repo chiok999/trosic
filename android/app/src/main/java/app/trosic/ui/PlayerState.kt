@@ -34,9 +34,13 @@ import app.trosic.core.stream.DeezerStreamUri
  * all.
  *
  * A `var` rather than a parameter threaded through every call site because the value is decided
- * once, at startup, by something a composable has no business knowing about - and because the
- * Dart it replaces is a global too. Read at the moment a URI is built, so a settings change
- * applies to the next queue rather than to the one already resolved.
+ * by something a composable has no business knowing about - and because the Dart it replaces is
+ * a global too. Read at the moment a URI is built, so a change applies to the next queue rather
+ * than to the one already resolved.
+ *
+ * Refreshed by `MainActivity.onResume`, not written once: it depends on which network the phone
+ * is on, and that changes without the app restarting. The default below is only what applies
+ * before the first read completes.
  */
 object StreamQuality {
     @Volatile
