@@ -42,11 +42,16 @@ class NativeProbeResult {
 /// Returns null when the item has no playback details or an unusable id, which is the same
 /// condition that makes the old path return null and skip the track.
 DeezerStreamFields? streamFieldsFor(MediaItem item, int quality) {
-  final Object? fallbackId = item.extras?['fallbackId'];
+  // `extras` is copied out rather than indexed as `item.extras?['key']`: a null-aware index
+  // inside a conditional (`c ? m?['a'] : m?['b']`) is parsed as `? [list literal]` and does
+  // not compile. Cost me a CI round trip to find.
+  final Map<String, Object?> extras =
+      Map<String, Object?>.from(item.extras ?? const <String, Object?>{});
+  final Object? fallbackId = extras['fallbackId'];
   final String streamTrackId = fallbackId?.toString() ?? item.id;
   final Object? raw = fallbackId != null
-      ? item.extras?['playbackDetailsFallback']
-      : item.extras?['playbackDetails'];
+      ? extras['playbackDetailsFallback']
+      : extras['playbackDetails'];
   if (raw is! String) return null;
 
   final Object? decoded = jsonDecode(raw);
@@ -91,9 +96,13 @@ Future<NativeProbeResult> runNativePlaybackProbe({
   try {
     final Map<Object?, Object?>? state = await _nativeChannel
         .invokeMapMethod<Object?, Object?>('nativeStreamingState');
-    note('resolver: state=${state?['state']} error=${state?['error']}');
-    if (state != null && state['state'] != 'ready') {
-      return fail('native resolver is ${state['state']} (${state['error'] ?? 'no detail'})');
+    if (state != null) {
+      final Object? resolverState = state['state'];
+      final Object? resolverError = state['error'];
+      note('resolver: state=$resolverState error=$resolverError');
+      if (resolverState != 'ready') {
+        return fail('native resolver is $resolverState (${resolverError ?? 'no detail'})');
+      }
     }
   } on PlatformException catch (e) {
     note('resolver state unavailable: ${e.message}');
