@@ -227,9 +227,19 @@ class DeezerApi(
         return try {
             ping()
             val answer = callGwApi(METHOD_USER_DATA)
+            // The gateway's named reason wins over anything inferred from the shape of the
+            // answer. A refusal still carries `results: {}`, so reading results first would
+            // report "no USER block" - true, and completely useless - over the error code that
+            // says what actually went wrong. Found by a test, not by a device: the expectation
+            // and the code disagreed about which branch a refusal takes.
+            val error = answer.optObject("error")
+            if (error != null && error.size() > 0) {
+                lastAuthError = describeRefusal(error)
+                return false
+            }
             val results = answer.optObject("results")
             if (results == null) {
-                lastAuthError = describeRefusal(answer)
+                lastAuthError = "the gateway answered with no results and named no error"
                 return false
             }
             val id = results.optLong("USER", "USER_ID")
@@ -262,11 +272,7 @@ class DeezerApi(
      * what separates "the credential is bad" from "the session was refused", which are different
      * bugs with different fixes and look identical from the outside.
      */
-    private fun describeRefusal(answer: JsonObject): String {
-        val error = answer.optObject("error")
-        if (error == null || error.size() == 0) {
-            return "the gateway answered with no results and named no error"
-        }
+    private fun describeRefusal(error: JsonObject): String {
         val named = error.entrySet().joinToString(", ") { (code, detail) ->
             val message = (detail as? JsonObject)?.optString("MESSAGE")
             if (message.isNullOrEmpty()) code else "$code: $message"
