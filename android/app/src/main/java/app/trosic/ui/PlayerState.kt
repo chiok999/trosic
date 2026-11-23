@@ -27,14 +27,21 @@ import app.trosic.core.stream.DeezerStreamUri
  */
 
 /**
- * The requested stream quality until storage lands.
+ * The quality new `trosic-stream://` URIs are built with.
  *
- * `3` is MP3 320, Deezer's default for a premium account and what the Dart UI picks unless the
- * user changes it. Reading it from `settings.json` belongs with the storage port (P4): until
- * then a constant here is honest, and a constant is the only choice that does not silently
- * disagree with the Dart default.
+ * Set from `settings.json` when the UI starts, because that is where the user's choice lives and
+ * the Flutter settings screen that writes it is still on screen: a constant here would stream
+ * MP3 320 to someone who asked for FLAC, and 128 kbps to nobody at all.
+ *
+ * A `var` rather than a parameter threaded through every call site because the value is decided
+ * once, at startup, by something a composable has no business knowing about - and because the
+ * Dart it replaces is a global too. Read at the moment a URI is built, so a settings change
+ * applies to the next queue rather than to the one already resolved.
  */
-const val REQUESTED_QUALITY: Int = AutoLibrary.DEFAULT_QUALITY
+object StreamQuality {
+    @Volatile
+    var value: Int = AutoLibrary.DEFAULT_QUALITY
+}
 
 /** A read-only view of the session, rebuilt whenever the player emits an event. */
 data class PlayerSnapshot(
@@ -56,7 +63,7 @@ data class PlayerSnapshot(
  * playback details cannot be resolved into a URI; callers filter those out rather than queueing
  * something that would fail at playback time.
  */
-fun mediaItemFor(track: Track, quality: Int = REQUESTED_QUALITY): MediaItem? {
+fun mediaItemFor(track: Track, quality: Int = StreamQuality.value): MediaItem? {
     val id = track.id ?: return null
     val source = track.playbackDetails ?: track.playbackDetailsFallback ?: return null
     if (!source.isComplete) return null

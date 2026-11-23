@@ -75,3 +75,53 @@ class SettingsFileTest {
         assertTrue(SettingsFile.withArl("[1,2]", "x").startsWith("{"))
     }
 }
+
+/**
+ * The quality the native side streams at, read out of the file the Flutter settings screen
+ * writes.
+ *
+ * The interesting part is that the Dart stores the enum *by name* - `"MP3_320"`, not `3` - so a
+ * port that guessed the wire format would read the default for every user, and the only symptom
+ * would be a FLAC account quietly streaming MP3.
+ */
+class SettingsQualityTest {
+
+    @Test
+    fun `the qualities are read by name and mapped to deezer's numbers`() {
+        val json = """{"wifiQuality":"FLAC","mobileQuality":"MP3_128"}"""
+
+        assertEquals(9, SettingsFile.wifiQuality(json))
+        assertEquals(1, SettingsFile.mobileQuality(json))
+    }
+
+    @Test
+    fun `every quality the dart can store has a number`() {
+        assertEquals(1, SettingsFile.wifiQuality("""{"wifiQuality":"MP3_128"}"""))
+        assertEquals(3, SettingsFile.wifiQuality("""{"wifiQuality":"MP3_320"}"""))
+        assertEquals(9, SettingsFile.wifiQuality("""{"wifiQuality":"FLAC"}"""))
+        assertEquals(8, SettingsFile.wifiQuality("""{"wifiQuality":"ASK"}"""))
+    }
+
+    @Test
+    fun `an unset quality is the default the dart writes`() {
+        // MP3 320 on wifi and MP3 128 on mobile data, as in `lib/settings.dart`.
+        assertEquals(3, SettingsFile.wifiQuality("{}"))
+        assertEquals(1, SettingsFile.mobileQuality("{}"))
+        assertEquals(3, SettingsFile.wifiQuality(null))
+        assertEquals(1, SettingsFile.mobileQuality(null))
+    }
+
+    @Test
+    fun `a quality this build does not recognise falls back instead of guessing`() {
+        assertEquals(3, SettingsFile.wifiQuality("""{"wifiQuality":"OPUS"}"""))
+        assertEquals(1, SettingsFile.mobileQuality("""{"mobileQuality":3}"""))
+    }
+
+    @Test
+    fun `mp3 320 is the number the auto library asks for too`() {
+        // Two constants that must not drift: the browse tree builds playable rows with the
+        // default quality, and a head unit has no wifi-or-mobile choice to make.
+        assertEquals(SettingsFile.QUALITY_MP3_320, AutoLibrary.DEFAULT_QUALITY)
+    }
+}
+

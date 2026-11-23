@@ -7,14 +7,17 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import app.trosic.QueueStore
 import app.trosic.SettingsStore
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.DeezerApi
@@ -29,6 +32,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The native UI, talking to [PlaybackService] through a media3 [MediaController].
@@ -82,11 +87,15 @@ class NativeUiActivity : ComponentActivity() {
         )
     }
 
+    private val settings by lazy { SettingsStore(filesDir, this) }
+
+    private val queueStore by lazy { QueueStore(filesDir) }
+
     private val presenter: BrowsePresenter by lazy {
         BrowsePresenter(
             scope = uiScope,
             api = api,
-            settings = SettingsStore(filesDir),
+            settings = settings,
             // No client id on the native side yet: the credentials still live in `lib/.env`
             // behind envied's codegen, which has no native equivalent. The login screen says so
             // and asks for an ARL instead of failing opaquely.
@@ -116,6 +125,9 @@ class NativeUiActivity : ComponentActivity() {
                 } else {
                     val snapshot = rememberPlayerSnapshot(connected)
                     val actions = remember(connected) { PlayerActions(connected) }
+                    // Once, when the controller arrives: it is null until then, and a restore
+                    // started before that would find nothing to restore into.
+                    LaunchedEffect(connected) { restoreQueue(connected) }
                     BrowseApp(
                         presenter = presenter,
                         snapshot = snapshot,
@@ -125,6 +137,57 @@ class NativeUiActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * Puts yesterday's queue back, if nothing else has one.
+     *
+     * Only when the player is empty, and that condition is doing more work than it looks like:
+     * the Flutter UI restores its own queue and drives the same session, so a user who opens
+     * this screen from the Flutter settings already has a queue and this does nothing. The two
+     * restore paths never both run, which is the whole reason this lives here rather than in the
+     * service - a service cannot tell who is about to connect.
+     *
+     * Every track is fetched again rather than replayed from the file. A saved
+     * `trosic-stream://` URI carries a Deezer token that expires, so a restored queue of old
+     * URIs would resolve to nothing and play silence one track at a time; the Dart re-resolves
+     * on restore for the same reason.
+     *
+     * Playback is deliberately not started. A queue coming back is a queue the user can press
+     * play on; one that starts itself is the app deciding something nobody asked for.
+     */
+    private suspend fun restoreQueue(connected: MediaController) {
+        if (connected.mediaItemCount > 0) return
+        val saved = withContext(Dispatchers.IO) { queueStore.read() } ?: return
+
+        StreamQuality.value = settings.streamQuality
+
+        val (resolved, index) = withContext(Dispatchers.IO) {
+            // One shared authorization: the client single-flights it, so this and the
+            // presenter's sign-in cannot end up invalidating each other's token.
+            settings.arl?.let { arl ->
+                api.arl = arl
+                api.locale = settings.locale
+                api.authorize()
+            }
+
+            val items = mutableListOf<MediaItem>()
+            var at = 0
+            saved.queue.forEachIndexed { position, entry ->
+                val track = runCatching { api.track(entry.id) }.getOrNull() ?: return@forEachIndexed
+                val item = mediaItemFor(track) ?: return@forEachIndexed
+                // The index follows the track, not the slot: a track that no longer resolves
+                // must not shift what the user was listening to onto its neighbour.
+                if (position == saved.index) at = items.size
+                items.add(item)
+            }
+            items to at
+        }
+
+        if (resolved.isEmpty()) return
+        connected.repeatMode = saved.repeatMode
+        connected.setMediaItems(resolved, index.coerceIn(0, resolved.size - 1), saved.positionMs)
+        connected.prepare()
     }
 
     override fun onDestroy() {
