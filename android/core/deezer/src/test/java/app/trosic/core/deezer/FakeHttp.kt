@@ -31,6 +31,20 @@ class FakeHttp : Http {
     var pingCount: Int = 0
         private set
 
+    /**
+     * Requests that are not the session bootstrap.
+     *
+     * What most tests actually want to know is "did anything else go out", and counting raw
+     * requests ties that to how many steps the handshake happens to have. This does not: adding
+     * a call to the handshake leaves every one of these assertions alone.
+     */
+    val callCount: Int
+        get() {
+            var total = 0
+            for (index in requests.indices) if (methodOf(index) != DeezerApi.METHOD_PING) total++
+            return total
+        }
+
     /** Queues a gateway answer: `{"results":…,"error":[]}`, the shape gw-light always uses. */
     fun enqueueResults(results: String, error: String = "[]", status: Int = 200, headers: Map<String, List<String>> = emptyMap()) {
         queue.addLast(HttpResponse(status, """{"results":$results,"error":$error}""", headers))
@@ -50,10 +64,14 @@ class FakeHttp : Http {
 
     override fun execute(request: HttpRequest): HttpResponse {
         requests.add(request)
-        val session = pingSession
-        if (session != null && methodOf(requests.size - 1) == DeezerApi.METHOD_PING) {
+        // Matched on the method, not on whether a session is configured: a ping is answered by
+        // the gateway either way, and letting one fall through to the queue would eat the
+        // response the test arranged for the call after it.
+        if (methodOf(requests.size - 1) == DeezerApi.METHOD_PING) {
             pingCount++
-            return HttpResponse(200, """{"results":{"SESSION":"$session"},"error":[]}""", emptyMap())
+            val session = pingSession
+            val results = if (session == null) "{}" else """{"SESSION":"$session"}"""
+            return HttpResponse(200, """{"results":$results,"error":[]}""", emptyMap())
         }
         return queue.removeFirstOrNull() ?: fallback
     }
