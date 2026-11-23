@@ -20,8 +20,10 @@ import 'package:scrobblenaut/scrobblenaut.dart';
 import '../api/cache.dart';
 import '../api/deezer.dart';
 import '../api/definitions.dart';
+import '../playback/just_audio_port.dart';
 import '../playback/media_item_adapter.dart';
 import '../playback/playback.dart';
+import '../playback/player_port.dart';
 import '../settings.dart';
 import '../translations.i18n.dart';
 import '../ui/android_auto.dart';
@@ -57,7 +59,9 @@ class AudioPlayerHandler extends BaseAudioHandler
 
   // for some reason, dart can decide not to respect the 'await' due to weird task sceduling ...
   final Completer<void> _playerInitializedCompleter = Completer<void>();
-  late AudioPlayer _player;
+  /// The player, behind a port so the handler does not depend on just_audio (see
+  /// `lib/playback/player_port.dart`). The engine swap in P3 replaces this one line.
+  late PlayerPort _player;
   final _playlist = ConcatenatingAudioSource(children: []);
   // Prevent MediaItem change while shuffling or otherwise rearranging the queue by just_audio internals
   bool _rearranging = false;
@@ -447,13 +451,13 @@ class AudioPlayerHandler extends BaseAudioHandler
     await session.configure(const AudioSessionConfiguration.music());
 
     if (settings.ignoreInterruptions == true) {
-      _player = AudioPlayer(handleInterruptions: false);
+      _player = JustAudioPlayerPort(AudioPlayer(handleInterruptions: false));
       // Handle audio interruptions. (ignore)
       session.interruptionEventStream.listen((_) {});
       // Handle unplugged headphones. (ignore)
       session.becomingNoisyEventStream.listen((_) {});
     } else {
-      _player = AudioPlayer();
+      _player = JustAudioPlayerPort(AudioPlayer());
     }
 
     _loadEmptyPlaylist()

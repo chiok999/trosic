@@ -58,7 +58,8 @@ release pipeline. No second app ID, no cutover cliff, no lost months of shippabi
 | **P1.5** | `:core:crypto` — key derivation, chunk decryption, URL signing, with golden vectors | **done** (PR #35) |
 | **P2** | decrypting `DataSource` in Kotlin, `:core:stream` range/chunk arithmetic | **done, inert** (PR #36) |
 | **P2.5** | ARL primes the native resolver, debug probe plays a real track through media3 | **done** (this PR) — evidence gathering, not a cutover |
-| **P3** | cut over: Dart stops calling `startServer`, engine flag on, delete `StreamServer` + nanohttpd, `getStreamInfo` replaced | next — first audible change for users |
+| **P3** | player port (`PlayerPort`), then a media3 implementation of it behind a setting | **port done** (this PR) — `JustAudioPlayerPort` keeps behaviour identical |
+| **P3.5** | flip to the media3 port, Dart stops calling `startServer`, delete `StreamServer` + nanohttpd, `getStreamInfo` replaced | next — first audible change for users |
 | **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | |
 | **P4.5** | `MediaLibraryService` (Android Auto), QS tile, widget | |
 | **P5** | Compose screens behind flags, foundations first, lyrics last after parity tests | |
@@ -99,6 +100,18 @@ wrong chunk index produces wrong bytes.
 What is *not* proven: that a real CDN range response behaves like a byte array (HTTP 206,
 redirects, 403 on an expired URL), and that ExoPlayer seeks the way the tests assume. Those are
 device facts.
+
+## 5d. Why the engine swap needs a port first
+
+`AudioPlayerHandler` called just_audio's `AudioPlayer` directly from 57 places. Swapping the
+engine without that seam means rewriting the handler's queue bookkeeping, event plumbing and
+completion handling in the same commit that changes what produces audio - one PR, two failure
+modes, no way to bisect a silent app.
+
+`lib/playback/player_port.dart` is that seam: 30 members, exactly what the handler uses.
+`JustAudioPlayerPort` delegates each one, so behaviour is unchanged and CI verifies the
+extraction by compiling the whole app against it. The media3 implementation is then a new file,
+and the swap is the two `_player = ...` lines in `_startSession`.
 
 ## 5c. The debug probe (how P2.5 is verified)
 
