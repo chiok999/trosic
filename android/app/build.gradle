@@ -2,15 +2,6 @@ plugins {
     id "com.android.application"
     id "kotlin-android"
     id "org.jetbrains.kotlin.plugin.compose"
-    id "dev.flutter.flutter-gradle-plugin"
-}
-
-def localProperties = new Properties()
-def localPropertiesFile = rootProject.file('local.properties')
-if (localPropertiesFile.exists()) {
-    localPropertiesFile.withReader('UTF-8') { reader ->
-        localProperties.load(reader)
-    }
 }
 
 def keystoreProperties = new Properties()
@@ -19,32 +10,17 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }
 
-def flutterVersionCode = localProperties.getProperty('flutter.versionCode')
-if (flutterVersionCode == null) {
-    flutterVersionCode = '1'
-}
-
-def flutterVersionName = localProperties.getProperty('flutter.versionName')
-if (flutterVersionName == null) {
-    flutterVersionName = '1.0'
-}
-
 android {
     namespace 'app.trosic'
     compileSdk 35
-    //ndkVersion flutter.ndkVersion
     ndkVersion "27.0.12077973"
     buildFeatures {
         buildConfig = true
-        // The native UI is Compose from here on; the Flutter view stays the default entry
-        // point until the screens below have parity.
         compose true
     }
-    
+
     compileOptions {
-        // Flag to enable support for the new language APIs
         coreLibraryDesugaringEnabled true
-        // Sets Java compatibility to Java 17
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
@@ -54,17 +30,16 @@ android {
     }
 
     defaultConfig {
-        // You can update the following values to match your application needs.
-        // For more information, see: https://docs.flutter.dev/deployment/android#reviewing-the-gradle-build-configuration.
         applicationId "app.trosic"
         // Android 8.0. Every target we care about is 26+, and it removes the pre-O
         // notification and foreground-service branches from the support matrix.
-        // media3 (P1 of docs/audio-migration.md) needs only 21, so the migration does
-        // not depend on this.
         minSdk 26
         targetSdk 35
-        versionCode flutterVersionCode.toInteger()
-        versionName flutterVersionName
+        // These used to be injected into local.properties by `flutter build` from
+        // pubspec.yaml's `version: 1.4.6+16`. pubspec is gone, so the number lives here now.
+        // Bump versionCode on every Play upload; it has to be strictly increasing.
+        versionCode 16
+        versionName "1.4.6"
     }
 
     signingConfigs {
@@ -80,11 +55,21 @@ android {
 
     buildTypes {
         release {
-            // Without android/key.properties (fresh clone, CI) fall back to the debug key
-            // so `flutter build apk --release` still produces installable APKs.
+            // Without android/key.properties (fresh clone, CI) fall back to the debug key so a
+            // release build still produces an installable APK.
             signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug
-            shrinkResources false
-            minifyEnabled false
+            // R8 is on for release only. The debug build stays unshrunk because a stack trace
+            // with the real class names in it is worth more than 6 MB while the native app is
+            // still being shaken out.
+            //
+            // Caveat, stated plainly: shrinking is verified here only to the extent that CI
+            // builds the release APK and the app installs. Whether R8 has stripped something
+            // jaudiotagger reaches by reflection is not knowable without a device, which is
+            // why proguard-rules.pro keeps that library whole rather than trusting R8's reach
+            // analysis.
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {
             applicationIdSuffix '.debug'
@@ -92,25 +77,16 @@ android {
         }
     }
 
-    /*externalNativeBuild {
-        ndkBuild {
-            path file('src/main/jni/Android.mk')
-        }
-    }*/
-    // Compress the native libraries inside the APK. AGP stores them uncompressed by
-    // default (faster startup, ~39 MB APK); compressing costs a little install-time
-    // extraction and brings the arm64 APK down to ~19 MB, matching what upstream shipped.
-    // This is also one of the two supported answers to 16 KB page sizes: libraries that are
-    // compressed are extracted at install, so they never have to be zip-aligned
-    // (https://developer.android.com/guide/practices/page-sizes#update-packaging). What is
-    // *not* optional is ELF alignment *inside* each library, which tools/check_16kb.py
-    // enforces in both CI jobs. Flipping this to false requires the uncompressed libraries to
-    // be 16 KB aligned in the zip, which AGP 8.5.1+ does for us.
-    packaging {
-        jniLibs {
-            useLegacyPackaging = true
-        }
-    }
+    // No jniLibs packaging block: with Flutter gone this APK contains no native code at all.
+    // The engine's .so files were the entire reason the old APK was 122 MB and the entire
+    // subject of the 16 KB page-size work in tools/check_16kb.py. tools/check_16kb.py still
+    // runs in CI and now reports zero libraries, which is the point - it fails the build if a
+    // future dependency ships a 4 KB aligned one.
+    //
+    // ABI splits are deliberately not configured for the same reason. `splits { abi {} }`
+    // exists to avoid shipping every architecture's libraries to every device; with no
+    // libraries, the three APKs it would produce are byte-identical except for their name.
+    // If native code comes back, add it back.
 
     lint {
         disable 'InvalidPackage'
@@ -118,38 +94,22 @@ android {
 }
 
 dependencies {
-    // libs/extension-flac.aar used to live here. It is the *ExoPlayer 2* FLAC extension
-    // (com.google.android.exoplayer2.ext.flac), and just_audio 0.10 runs on media3, which
-    // only looks for androidx.media3.decoder.flac.* — so it has been dead weight since that
-    // upgrade. It was also the only library in the APK whose PT_LOAD segments were 4 KB
-    // aligned, i.e. the one thing that could not load on a 16 KB page device. FLAC decodes
-    // through the platform MediaCodec decoder, which every device since Android 6 has.
     implementation("androidx.activity:activity-ktx:1.10.1")
-    // media3 (P1 of docs/audio-migration.md). just_audio already pulls media3-exoplayer
-    // transitively; declaring both here makes the API this app compiles against explicit and
-    // keeps Gradle resolving a single version. P5 removes just_audio, not these.
+    // Playback: ExoPlayer behind a MediaSessionService.
     implementation "androidx.media3:media3-exoplayer:1.4.1"
-    // P2: the chunking and byte-range rules for the decrypting DataSource. Pure logic, unit
-    // tested on the JVM; the DataSource itself lives in app/ because it needs the Java Deezer
-    // client for URL resolution.
+    implementation "androidx.media3:media3-session:1.4.1"
+    // The four core modules. Each is JVM-unit-tested on its own; see settings.gradle.
     implementation project(':core:stream')
     implementation project(':core:crypto')
-    // The native Deezer client (models, gateway, login). Nothing in the Flutter app calls it
-    // yet: it is in the APK so that it compiles and ships from the start, and so the Compose
-    // screens have something to ask for data when they land.
     implementation project(':core:deezer')
-    // The lyrics panel on the player screen: the ranking, the four providers and the fan-out.
     implementation project(':core:lyrics')
-    // Native UI (P5). Compose is the target UI toolkit. What is here now is the browse app:
-    // sign in, home, album/playlist/artist, and the player - driven by :core:deezer's
-    // BrowsePresenter and by a MediaController on the same session the Flutter UI uses.
+    // The UI.
     implementation platform('androidx.compose:compose-bom:2024.09.03')
     implementation 'androidx.compose.material3:material3'
     implementation 'androidx.compose.ui:ui'
     implementation 'androidx.compose.ui:ui-tooling-preview'
     implementation 'androidx.activity:activity-compose:1.10.1'
     implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.7'
-    implementation "androidx.media3:media3-session:1.4.1"
     // Cover art. Coil rather than a hand-rolled loader: it is a few hundred KB, does the disk
     // cache and the request coalescing a grid of 150dp tiles needs, and unlike Glide it has no
     // annotation processor to run - which matters here, because this project cannot run codegen.
@@ -157,12 +117,9 @@ dependencies {
     // Dispatchers.Main for the presenter's scope. media3 and lifecycle both pull coroutines in
     // already; this only pins the Android dispatcher to the same version :core:deezer uses.
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
-    //implementation group: 'net.jthink', name: 'jaudiotagger', version: '3.0.1' // requires java 8 so no android 6
+    // Tag reading for the library scanner. 2.2.5 rather than 3.0.1: the newer one needs Java 8
+    // class files, which rules out the Android versions this app still supports.
     implementation group: 'net.jthink', name: 'jaudiotagger', version: '2.2.5'
     implementation 'androidx.documentfile:documentfile:1.1.0'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
-}
-
-flutter {
-    source '../..'
 }

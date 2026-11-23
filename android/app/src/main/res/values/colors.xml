@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The light side of ui/Theme.kt's colour scheme. Compose repaints over it almost
+         immediately, but this is what is visible during the cold start, so it has to be the
+         app's colour and not white-then-black. -->
+    <color name="window_background">#FFFBFBFE</color>
+</resources>

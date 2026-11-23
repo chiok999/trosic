@@ -5,18 +5,24 @@
 </p>
 
 **Trosic** is an independent, open-source music streaming & downloading client for Android —
-a Deezer client you run yourself, built in Flutter/Dart.
+a Deezer client you run yourself, written in Kotlin.
 
 It descends from [ReFreezer](https://github.com/DJDoubleD/refreezer), which in turn descends from
 Freezer. The full lineage, licenses and per-file provenance are recorded in
 [`VENDORING.md`](./VENDORING.md) and [`NOTICE`](./NOTICE); the original upstream README is kept
 verbatim at [`docs/upstream-README.md`](./docs/upstream-README.md).
 
+> **This is the native build.** Trosic was a Flutter app; the Dart UI was removed once the Kotlin
+> one could browse, play and carry a queue across a restart. Everything the Dart did is still
+> readable in git history — `git show f249c38:lib/ui/settings.dart`, and so on — and
+> [`docs/native-playback-migration.md`](./docs/native-playback-migration.md) records what was
+> ported, what was deliberately not, and what is still missing below.
+
 | | |
 |---|---|
 | **App name** | Trosic (`music, unfrozen`) |
 | **Package** | `app.trosic` (debug: `app.trosic.debug`) |
-| **Platform** | Android — Flutter 3.32.2 / Dart 3.8.1, target SDK 35 |
+| **Platform** | Android — Kotlin 2.1.20, AGP 8.10, min SDK 26, target SDK 35 |
 | **License** | GPL-3.0 ([`LICENSE`](./LICENSE)) — derivative of ReFreezer, © the ReFreezer & Freezer contributors |
 
 ## What's ours
@@ -31,53 +37,75 @@ verbatim at [`docs/upstream-README.md`](./docs/upstream-README.md).
   python3 tools/brand/build_icons.py     # rewrites all icons, in-app logos, banner
   ```
 
-- **Three launcher-icon styles**, switchable in *Settings → App icon*:
-  `Default` (gradient mark on indigo), `Aurora` (white mark on the brand gradient),
-  `Ink` (dark mark on paper). Each ships as a legacy PNG per density, an adaptive icon
-  (background + 108dp foreground + monochrome layer) and a picker preview.
-- **Rebranded internals** — Dart package `trosic`, Java package `app.trosic`, method channels
-  `app.trosic/native` & `app.trosic/downloads`, notification channels `app.trosic.audio`,
+- **Three launcher-icon styles** — `Default` (gradient mark on indigo), `Aurora` (white mark on the
+  brand gradient), `Ink` (dark mark on paper). Each ships as a legacy PNG per density, an adaptive
+  icon (background + 108dp foreground + monochrome layer) and a picker preview. They are
+  `activity-alias` entries in the manifest, so the *system* remembers the choice across updates.
+  **Currently no screen can switch between them**: the switcher lived in the Flutter settings
+  screen, and the native settings screen is not built yet. Enable one by hand with `adb shell pm
+  enable app.trosic/.AuroraIconActivity` if you want it today.
+- **Rebranded internals** — Java package `app.trosic`, notification channels `app.trosic.audio`,
   `trosicdownloads`, `trosicupdates`, log file `trosic.log`, and the in-app updater pointing at this
   repository's releases instead of upstream's.
 
 ## Layout
 
 ```
-android/               Android host app (Gradle, Java audio + decryptor services)
-lib/                   Flutter application code
-  api/                 Deezer / Last.fm API clients
-  service/             Audio, download & scrobbling services
-  ui/                  Screens
-  languages/           Generated i18n strings
-assets/                Fonts, icons, logo, banner, screenshots
-  brand/               Source artwork the icon pipeline starts from
-translations/          Crowdin translation sources
-tools/brand/           Icon/banner generator
-custom_navigator/      Bundled Flutter packages (previously git submodules)
-equalizer_flutter/
-external_path/
-move_to_background/
-scrobblenaut/
-docs/upstream-README.md  The original upstream README, verbatim
+android/                 The app. One Gradle project, no Flutter.
+  app/                   UI (Jetpack Compose), playback service, download service
+    src/main/java/app/trosic/
+      MainActivity.kt    Launcher activity, hosts the Compose tree
+      ui/                Compose screens, theme, player state
+      playback/          media3 MediaLibraryService: ExoPlayer, session, Android Auto
+      core/              (see below)
+  core/crypto/           Blowfish-CBC key derivation and chunk decryption   (JVM-tested)
+  core/stream/           Byte-range and chunk arithmetic                    (JVM-tested)
+  core/deezer/           Gateway client, models, ARL login, queue/settings   (JVM-tested)
+  core/lyrics/           Four providers, ranking, fan-out, cache            (JVM-tested)
+assets/                  Fonts, icons, logo, banner, screenshots
+  brand/                 Source artwork the icon pipeline starts from
+tools/brand/             Icon/banner generator
+docs/                    Migration record, playback surface, upstream README
 ```
+
+The four `core/*` modules are plain Kotlin with no Android imports where it can be avoided, which is
+why they can be unit-tested on a JVM with no emulator and no network — 231 tests, run in CI on
+every pull request.
 
 ## Build from source
 
 ```bash
-# 1. Install Flutter 3.32.2+ (https://flutter.dev/docs/get-started/install)
+# Needs a JDK 17 and an Android SDK (ANDROID_HOME set, or android/local.properties with sdk.dir).
+# The Gradle wrapper is committed, so no Gradle install is needed.
 
-# 2. Provide credentials — lib/.env is required for code generation and is NOT committed
-cp lib/.env.example lib/.env
-$EDITOR lib/.env   # your own Deezer client id/secret + Last.fm keys
-
-# 3. Generate code (settings/env/i18n + bundled packages)
-./run_build_runner.sh        # Linux/macOS
-# .\run_build_runner.ps1     # Windows PowerShell
-
-# 4. Build
-flutter build apk --split-per-abi --release    # needs a keystore, see docs/upstream-README.md
-flutter build apk --debug                      # no keystore needed
+cd android
+./gradlew :app:assembleDebug      # debug APK, no keystore needed
+./gradlew :app:assembleRelease    # release APK, R8 on; debug-signed without key.properties
+./gradlew test                    # the 231 core unit tests
 ```
+
+APKs land in `build/app/outputs/apk/{debug,release}/` at the repository root — `android/build.gradle`
+puts the build directory one level up, which is a leftover of the Flutter layout and is kept so
+`build/` stays in one gitignored place.
+
+There is no code generation step. The Dart build needed `build_runner` for `envied`,
+`json_serializable` and the generated i18n; the Kotlin side parses JSON by walking a `JsonElement`
+tree (`core/deezer/Json.kt`) and has no generated sources at all.
+
+## What the native build does not do yet
+
+Stated plainly, because "it builds and CI is green" is not the same as "it works":
+
+- **No settings screen.** Stream quality is read from `settings.json`, so it is respected, but
+  cannot be changed in-app; neither can the app icon, the download folder or the language.
+- **No library scanner UI.** `DownloadService` and the tag reader are present and compiling; nothing
+  on screen starts them.
+- **No scrobbling, no share card, no in-app updater.**
+- **System font, not Mabry Pro.** The fonts are in `assets/fonts/`; wiring them into Compose is a
+  small job that has not been done.
+- **Nothing has run on a device.** CI proves the Kotlin compiles, links, shrinks under R8 and passes
+  its tests. Launch, the deep links, the notification, gaplessness and the queue restore have all
+  never been observed working on a phone.
 
 ## Release signing
 
@@ -113,30 +141,35 @@ can update an installed app** — Android refuses an update signed by a differen
 > The first two releases (1.0.0, 1.0.1) predate this and are **debug-signed**: uninstall once before
 > installing a properly signed build.
 
-## APK size
+## APK size and 16 KB pages
 
-Release APKs are per-ABI and compress their native libraries
-(`android/app/build.gradle` → `packaging.jniLibs.useLegacyPackaging = true`), which is what keeps
-the arm64 download at ~19 MB instead of ~39 MB. The trade-off is that Android extracts the `.so`
-files at install time instead of mmapping them straight out of the APK, so first launch is a
-touch slower. For store distribution prefer an app bundle (`flutter build appbundle`), where Play
-delivers optimized, uncompressed-per-device APKs and the user only downloads what they need.
+The Flutter release APK was ~19 MB per ABI, and the bulk of it was `libapp.so` (the Dart AOT
+snapshot, ~19.5 MB uncompressed), `libflutter.so` (~11 MB) and ~16 MB of unminified dex.
 
-Bulk is `libapp.so` (AOT snapshot, ~19.5 MB uncompressed), `libflutter.so` (~11 MB) and ~16 MB of
-dex — the dex is unminified because `minifyEnabled` is off. Turning R8 on (`minifyEnabled true`,
-`shrinkResources true`) would cut a few MB more, but it needs keep-rules for the Java download
-service and jaudiotagger, so it is deliberately left off.
+This APK contains **no native code at all**. There is nothing to split per ABI, so CI builds one
+APK instead of three. R8 is on for release (`minifyEnabled true`, `shrinkResources true`), with the
+keep rules that matter in [`android/app/proguard-rules.pro`](./android/app/proguard-rules.pro) —
+chiefly jaudiotagger, which resolves tag classes by name out of a table of strings and therefore
+looks completely unreferenced to R8.
+
+The 16 KB page-size check in [`tools/check_16kb.py`](./tools/check_16kb.py) still runs in CI and now
+reports "no native libraries (nothing to check)". It is kept because it is what fails loudly the day
+a dependency ships a 4 KB aligned `.so`.
 
 ## Syncing with upstream
 
-Upstream ReFreezer still gets fixes worth having. Re-import and then re-apply the rebrand:
+Upstream ReFreezer still gets fixes worth having, but it is still a Flutter app and this tree no
+longer is — so **`rsync` from upstream would restore the deleted Dart and undo this work.** Re-import
+into a scratch clone instead, and port by hand:
 
 ```bash
-cp -r . /tmp/trosic-backup            # cheap safety net
 git clone --recurse-submodules https://github.com/DJDoubleD/refreezer.git /tmp/refreezer
-rsync -a --exclude '.git*' --exclude 'doc/api' /tmp/refreezer/ ./
-git diff                              # then re-apply the renames in VENDORING.md#rebrand
+git -C /tmp/refreezer log --oneline <last-synced>..HEAD -- lib/api lib/service
+# then port what matters into android/core/deezer or android/app/src/main/java/app/trosic
 ```
+
+Behaviour deliberately *not* ported, because it was wrong rather than merely unfinished, is listed
+in [`docs/native-playback-migration.md`](./docs/native-playback-migration.md).
 
 ## Legal
 

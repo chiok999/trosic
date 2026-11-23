@@ -44,14 +44,12 @@ import kotlinx.coroutines.sync.withLock
  * and since P4.5 it is also a media *library*: a browser - Android Auto, a Wear watch, another
  * app - can ask it what this account has and play what it finds.
  *
- * It owns an ExoPlayer and a session; the queue still arrives from Dart over [PlaybackBridge]
- * when the Flutter UI is driving, because the app logic around it - history, scrobbling, lyrics
- * hooks - has not been ported yet. What Auto adds is a second way in that does not go through
- * Flutter at all: browse the tree in [AutoLibrary], tap a track, and the item it gets back
- * already carries a `trosic-stream://` URI, so playback needs no second round trip to resolve
- * anything.
+ * It owns an ExoPlayer and a session. There are two ways in and they converge here: the phone
+ * UI connects a MediaController, and a media browser - Android Auto, a Wear watch, another app
+ * - browses the tree in [AutoLibrary], where every playable row already carries a
+ * `trosic-stream://` URI, so tapping one needs no second round trip to resolve anything.
  *
- * It is bound when [PlaybackBridge] connects a MediaController, or when a media browser
+ * It is bound when [app.trosic.MainActivity] connects a MediaController, or when a media browser
  * connects - whichever happens first.
  */
 class PlaybackService : MediaLibraryService() {
@@ -61,10 +59,11 @@ class PlaybackService : MediaLibraryService() {
     /**
      * The gateway client the library browses with.
      *
-     * Its own instance rather than a shared one: the Flutter UI's client lives in the Flutter
-     * isolate's process memory and this one is native, and sharing state across that line is
-     * what P4's storage port is for. Both read the same ARL from `settings.json`, so they are
-     * the same account.
+     * Its own instance rather than one shared with the UI's. Both read the same ARL out of
+     * `settings.json`, so they are the same account, but they do different work - this one
+     * browses a library tree for Auto, that one paginates album grids - and neither needs the
+     * other's CSRF token. Sharing one would mean one side's re-authorization invalidating the
+     * other's mid-request.
      */
     private val api = DeezerApi()
 
