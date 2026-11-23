@@ -25,7 +25,7 @@ class FakeChannel implements PlaybackChannel {
 
   @override
   Future<dynamic> invoke(String method, [Map<String, Object?>? args]) async {
-    calls.append(MapEntry(method, args));
+    calls.add(MapEntry(method, args));
     return null;
   }
 
