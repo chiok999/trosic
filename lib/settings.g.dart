@@ -13,7 +13,7 @@ Settings _$SettingsFromJson(Map<String, dynamic> json) => Settings(
       ..language = json['language'] as String?
       ..ignoreInterruptions = json['ignoreInterruptions'] as bool? ?? false
       ..enableEqualizer = json['enableEqualizer'] as bool? ?? false
-      ..nativePlayback = json['nativePlayback'] as bool? ?? false
+      ..nativePlayback = json['nativePlayback'] as bool? ?? true
       ..wifiQuality =
           $enumDecodeNullable(_$AudioQualityEnumMap, json['wifiQuality']) ??
               AudioQuality.MP3_320
