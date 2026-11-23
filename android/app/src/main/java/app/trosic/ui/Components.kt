@@ -78,6 +78,9 @@ fun CoverArt(url: String?, size: Dp, modifier: Modifier = Modifier) {
 /** A home-page tile: art on top, title and subtitle under it. */
 @Composable
 fun Tile(item: HomePageItem, onClick: () -> Unit) {
+    // Read once into a local: these are computed properties, so the compiler will not smart
+    // cast them across the null check, and reading them twice would run the getter twice.
+    val subtitle = item.subtitle
     Column(
         modifier = Modifier
             .width(150.dp)
@@ -91,9 +94,9 @@ fun Tile(item: HomePageItem, onClick: () -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (item.subtitle != null) {
+        if (subtitle != null) {
             Text(
-                text = item.subtitle,
+                text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -111,6 +114,7 @@ fun Tile(item: HomePageItem, onClick: () -> Unit) {
  */
 @Composable
 fun TrackRow(track: Track, active: Boolean, busy: Boolean, onToggle: () -> Unit) {
+    val artist = track.artistString
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -129,9 +133,9 @@ fun TrackRow(track: Track, active: Boolean, busy: Boolean, onToggle: () -> Unit)
                 color = if (active) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurface,
             )
-            if (track.artistString != null) {
+            if (artist != null) {
                 Text(
-                    text = track.artistString,
+                    text = artist,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

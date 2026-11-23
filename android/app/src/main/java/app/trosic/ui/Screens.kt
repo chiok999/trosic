@@ -264,9 +264,10 @@ private fun HomeScreen(
             }
         }
 
-        if (state.error != null) {
+        val error = state.error
+        if (error != null) {
             Text(
-                text = state.error,
+                text = error,
                 style = MaterialTheme.typography.bodySmall,
                 color = ErrorText,
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -284,7 +285,7 @@ private fun HomeScreen(
                 items(state.sections) { section ->
                     Column(modifier = Modifier.padding(vertical = 8.dp)) {
                         Text(
-                            text = section.title,
+                            text = section.title ?: "",
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -352,9 +353,10 @@ private fun DetailScreen(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (state.subtitle != null) {
+                    val subtitle = state.subtitle
+                    if (subtitle != null) {
                         Text(
-                            text = state.subtitle,
+                            text = subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -371,10 +373,11 @@ private fun DetailScreen(
                 }
             }
 
-            if (state.error != null) {
+            val error = state.error
+            if (error != null) {
                 item {
                     Text(
-                        text = state.error,
+                        text = error,
                         style = MaterialTheme.typography.bodySmall,
                         color = ErrorText,
                         modifier = Modifier.padding(16.dp),

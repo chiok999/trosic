@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -156,7 +157,7 @@ private fun snapshotOf(player: Player): PlayerSnapshot {
         // `duration` is TIME_UNSET while the item is still being resolved; clamping it to 0
         // keeps the slider and the label from rendering nonsense in that window.
         positionMs = player.currentPosition.coerceAtLeast(0),
-        durationMs = if (player.duration == Player.TIME_UNSET) 0 else player.duration.coerceAtLeast(0),
+        durationMs = if (player.duration == C.TIME_UNSET) 0 else player.duration.coerceAtLeast(0),
         currentIndex = player.currentMediaItemIndex,
         repeatMode = player.repeatMode,
         shuffle = player.shuffleModeEnabled,
