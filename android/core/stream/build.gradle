@@ -1,0 +1,27 @@
+plugins {
+    id 'com.android.library'
+    id 'kotlin-android'
+}
+
+// Pure logic, no Android APIs - the same rule as :core:crypto. The Media3 DataSource that uses
+// this lives in :app because it needs the Java Deezer client; keeping the byte-range and
+// chunking rules here means they are covered by JVM unit tests, which is the only kind of test
+// this project can run in CI.
+android {
+    namespace 'app.trosic.core.stream'
+    defaultConfig {
+        minSdk 26
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+dependencies {
+    implementation project(':core:crypto')
+    testImplementation 'junit:junit:4.13.2'
+}
