@@ -35,11 +35,11 @@ android {
         // notification and foreground-service branches from the support matrix.
         minSdk 26
         targetSdk 35
-        // These used to be injected into local.properties by `flutter build` from
-        // pubspec.yaml's `version: 1.4.6+16`. pubspec is gone, so the number lives here now.
-        // Bump versionCode on every Play upload; it has to be strictly increasing.
-        versionCode 16
-        versionName "1.4.6"
+        // These used to be injected into local.properties by `flutter build`; pubspec is gone,
+        // so the Android app version lives here now.
+        // Bump versionCode for every release; it has to be strictly increasing.
+        versionCode 17
+        versionName "1.4.7"
     }
 
     signingConfigs {
