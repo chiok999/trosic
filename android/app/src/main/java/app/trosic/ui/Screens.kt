@@ -87,6 +87,7 @@ fun BrowseApp(
                         error = current.error,
                         onSignInWithArl = presenter::signInWithArl,
                         onSignInWithPassword = presenter::signInWithPassword,
+                        canSignInWithPassword = presenter.canSignInWithPassword,
                     )
 
                     is BrowseState.Home -> HomeScreen(
@@ -199,6 +200,7 @@ private fun LoginScreen(
     error: String?,
     onSignInWithArl: (String) -> Unit,
     onSignInWithPassword: (String, String) -> Unit,
+    canSignInWithPassword: Boolean,
 ) {
     var arl by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
@@ -261,7 +263,13 @@ private fun LoginScreen(
                 enabled = arl.isNotBlank(),
                 onClick = { onSignInWithArl(arl) },
             )
-            TextButton(onClick = { usePassword = true }) { Text("Sign in with a password") }
+            // Only offered when it can work. Turning an email and password into an ARL needs
+            // Deezer client credentials this build does not ship, so on a normal install the
+            // form would only ever answer with an error about a client id - and an option that
+            // cannot succeed is worse than no option, because it implies the paste failed.
+            if (canSignInWithPassword) {
+                TextButton(onClick = { usePassword = true }) { Text("Sign in with a password") }
+            }
         }
 
         if (error != null) {

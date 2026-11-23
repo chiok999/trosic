@@ -284,6 +284,21 @@ class BrowsePresenterTest {
     }
 
     @Test
+    fun `the login screen is told whether a password could work at all`() = runTest {
+        val http = FakeHttp()
+        val bare = BrowsePresenter(this, DeezerApi(http), FakeSettings(null), io = StandardTestDispatcher(testScheduler))
+        val withCredentials = BrowsePresenter(
+            this, DeezerApi(http), FakeSettings(null),
+            DeezerLogin("cid", "csec", http), io = StandardTestDispatcher(testScheduler),
+        )
+
+        // The screen hides the password form on the first, so nobody types a password into a
+        // build that can only answer with an error about a client id.
+        assertEquals(false, bare.canSignInWithPassword)
+        assertEquals(true, withCredentials.canSignInWithPassword)
+    }
+
+    @Test
     fun `a build without credentials says to paste an ARL instead`() = runTest {
         val http = FakeHttp()
         val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings(null), io = StandardTestDispatcher(testScheduler))
