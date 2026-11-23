@@ -4,128 +4,97 @@ import android.content.ComponentName
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import app.trosic.SettingsStore
+import app.trosic.core.deezer.BrowsePresenter
+import app.trosic.core.deezer.DeezerApi
 import app.trosic.playback.PlaybackService
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 
 /**
- * The first native screen: now playing, with transport.
+ * The native UI, talking to [PlaybackService] through a media3 [MediaController].
  *
- * It deliberately talks to the media3 session directly instead of going through Flutter - a
- * Compose screen that only worked while Flutter was alive would not be a migration, it would be
- * a second UI on the same crutch. This is what the rest of the screens will be built on.
+ * It is deliberately not the launcher activity yet: the Flutter app is still the app, and this
+ * is reached from its settings screen while the two UIs are being compared. Both drive the same
+ * session, so whatever is playing keeps playing across the switch.
  *
- * Reachable from Settings in debug builds only, so the Flutter app remains the entry point
- * until a screen group has parity.
+ * The screen itself is [BrowseApp]; this class only owns the two things a composable cannot —
+ * the controller connection and the presenter's coroutine scope — and hands them down.
  */
 class NativeUiActivity : ComponentActivity() {
 
-    private var controller: MediaController? = null
+    /**
+     * The presenter's scope.
+     *
+     * Tied to the activity rather than `lifecycleScope` because a browse in flight should not be
+     * cancelled by a rotation: the work belongs to the session the user is looking at, and the
+     * state it produces is worth keeping when the composition is rebuilt.
+     */
+    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    /** Null until the controller connects; the UI shows a spinner until then. */
+    private var controller by mutableStateOf<MediaController?>(null)
+
+    private lateinit var controllerFuture: ListenableFuture<MediaController>
+
+    private val presenter: BrowsePresenter by lazy {
+        BrowsePresenter(
+            scope = uiScope,
+            api = DeezerApi(),
+            settings = SettingsStore(filesDir),
+            // No client id on the native side yet: the credentials still live in `lib/.env`
+            // behind envied's codegen, which has no native equivalent. The login screen says so
+            // and asks for an ARL instead of failing opaquely.
+            login = null,
+        )
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        val future = MediaController.Builder(this, token).buildAsync()
-        future.addListener({
-            runCatching { future.get() }.getOrNull()?.let { player ->
-                controller = player
-                setContent { MaterialTheme { NowPlayingScreen(player) } }
-            } ?: run {
-                setContent { MaterialTheme { Text("Could not reach the playback session.") } }
-            }
-        }, ContextCompat.getMainExecutor(this))
+        controllerFuture = MediaController.Builder(this, token).buildAsync()
+        controllerFuture.addListener(
+            { controller = try { controllerFuture.get() } catch (t: Throwable) { null } },
+            MoreExecutors.directExecutor(),
+        )
 
-        setContent { MaterialTheme { Text("Connecting to the playback session…") } }
+        presenter.start()
+
+        setContent {
+            TrosicTheme {
+                val connected = controller
+                if (connected == null) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                } else {
+                    val snapshot = rememberPlayerSnapshot(connected)
+                    val actions = remember(connected) { PlayerActions(connected) }
+                    BrowseApp(presenter = presenter, snapshot = snapshot, actions = actions)
+                }
+            }
+        }
     }
 
     override fun onDestroy() {
-        controller?.release()
-        controller = null
+        MediaController.releaseFuture(controllerFuture)
+        uiScope.cancel()
         super.onDestroy()
-    }
-}
-
-@Composable
-private fun NowPlayingScreen(player: Player) {
-    var item by remember { mutableStateOf(player.currentMediaItem) }
-    var playing by remember { mutableStateOf(player.isPlaying) }
-    var position by remember { mutableStateOf(0L) }
-    var duration by remember { mutableStateOf(0L) }
-
-    androidx.compose.runtime.DisposableEffect(player) {
-        val listener = object : Player.Listener {
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                item = mediaItem
-            }
-
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                playing = isPlaying
-            }
-        }
-        player.addListener(listener)
-        position = player.currentPosition
-        duration = player.duration.coerceAtLeast(0)
-        onDispose { player.removeListener(listener) }
-    }
-
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text("Native UI — now playing", style = MaterialTheme.typography.labelMedium)
-        Spacer(Modifier.padding(8.dp))
-        Text(
-            item?.mediaMetadata?.title?.toString() ?: "Nothing playing",
-            style = MaterialTheme.typography.headlineSmall,
-        )
-        Text(
-            item?.mediaMetadata?.artist?.toString() ?: "",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-
-        Slider(
-            value = if (duration > 0) (position.toFloat() / duration) else 0f,
-            onValueChange = { fraction ->
-                position = (fraction * duration).toLong()
-            },
-            onValueChangeFinished = { player.seekTo(position) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Button(onClick = { player.seekToPreviousMediaItem() }) { Text("Prev") }
-            Button(onClick = { if (playing) player.pause() else player.play() }) {
-                Text(if (playing) "Pause" else "Play")
-            }
-            Button(onClick = { player.seekToNextMediaItem() }) { Text("Next") }
-        }
-
-        Spacer(Modifier.padding(8.dp))
-        Text("queue: ${player.mediaItemCount} item(s)", style = MaterialTheme.typography.bodySmall)
     }
 }

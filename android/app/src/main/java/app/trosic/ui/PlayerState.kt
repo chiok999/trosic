@@ -1,0 +1,197 @@
+package app.trosic.ui
+
+import android.net.Uri
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import app.trosic.core.deezer.Track
+import app.trosic.core.stream.DeezerStreamUri
+
+/**
+ * The seam between the Compose screens and the media3 session.
+ *
+ * The screens never touch [MediaController] directly: they read a snapshot ([PlayerSnapshot])
+ * that is kept current by a single listener, and they ask for actions through the small set of
+ * verbs here. Keeping the translation in one place is what makes it possible to render the
+ * screens against a fake in tests later, the same way the browse presenter already is.
+ */
+
+/**
+ * The requested stream quality until storage lands.
+ *
+ * `3` is MP3 320, Deezer's default for a premium account and what the Dart UI picks unless the
+ * user changes it. Reading it from `settings.json` belongs with the storage port (P4): until
+ * then a constant here is honest, and a constant is the only choice that does not silently
+ * disagree with the Dart default.
+ */
+const val REQUESTED_QUALITY = 3
+
+/** A read-only view of the session, rebuilt whenever the player emits an event. */
+data class PlayerSnapshot(
+    val nowPlaying: NowPlaying = NowPlaying(),
+    val playing: Boolean = false,
+    val positionMs: Long = 0,
+    val durationMs: Long = 0,
+    val currentIndex: Int = 0,
+    val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val shuffle: Boolean = false,
+    val hasItem: Boolean = false,
+)
+
+/**
+ * One queue entry.
+ *
+ * The URI is a `trosic-stream://` one, so the bytes are fetched and decrypted inside the app by
+ * `DeezerDataSource` — the same source the Flutter UI's queue already uses. A track with no
+ * playback details cannot be resolved into a URI; callers filter those out rather than queueing
+ * something that would fail at playback time.
+ */
+fun mediaItemFor(track: Track, quality: Int = REQUESTED_QUALITY): MediaItem? {
+    val id = track.id ?: return null
+    val source = track.playbackDetails ?: track.playbackDetailsFallback ?: return null
+    if (!source.isComplete) return null
+    val uri = DeezerStreamUri(
+        quality = quality,
+        trackId = id,
+        streamTrackId = track.id ?: id,
+        trackToken = source.trackToken ?: "",
+        mediaVersion = source.mediaVersion ?: "",
+        md5Origin = source.md5Origin ?: "",
+    )
+    return MediaItem.Builder()
+        .setMediaId(id)
+        .setUri(uri.toUriString())
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artistString)
+                .setAlbumTitle(track.album?.title)
+                .setArtworkUri(track.albumArt?.full?.let { Uri.parse(it) })
+                .build(),
+        )
+        .build()
+}
+
+/** Everything a screen can ask of the session. */
+class PlayerActions(val controller: MediaController) {
+
+    fun playQueue(items: List<MediaItem>, startIndex: Int) {
+        if (items.isEmpty()) return
+        val index = startIndex.coerceIn(0, items.size - 1)
+        controller.setMediaItems(items, index, 0)
+        controller.prepare()
+        controller.play()
+    }
+
+    fun togglePlay() {
+        if (controller.isPlaying) controller.pause() else controller.play()
+    }
+
+    fun next() = controller.seekToNext()
+
+    fun previous() = controller.seekToPrevious()
+
+    fun seekTo(positionMs: Long) = controller.seekTo(positionMs)
+
+    fun cycleRepeat() {
+        controller.repeatMode = when (controller.repeatMode) {
+            Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_OFF
+            else -> Player.REPEAT_MODE_ONE
+        }
+    }
+
+    fun toggleShuffle() {
+        controller.shuffleModeEnabled = !controller.shuffleModeEnabled
+    }
+}
+
+/**
+ * Keeps a snapshot of the session in composition.
+ *
+ * `onEvents` rather than the dozen individual callbacks: media3 batches related changes into one
+ * call, so a single `setMediaItems` + `prepare` produces one recomposition instead of several,
+ * and no callback can be forgotten when the screens grow.
+ */
+@Composable
+fun rememberPlayerSnapshot(controller: MediaController?): PlayerSnapshot {
+    var snapshot by remember { mutableStateOf(PlayerSnapshot()) }
+
+    DisposableEffect(controller) {
+        val target = controller ?: return@DisposableEffect onDispose { }
+        val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                snapshot = snapshotOf(player)
+            }
+        }
+        // Read once on attach: an already-playing session (opened from the notification, say)
+        // must not render as empty until the next event arrives.
+        snapshot = snapshotOf(target)
+        target.addListener(listener)
+        onDispose { target.removeListener(listener) }
+    }
+
+    return snapshot
+}
+
+private fun snapshotOf(player: Player): PlayerSnapshot {
+    val item = player.currentMediaItem
+    val metadata = item?.mediaMetadata
+    return PlayerSnapshot(
+        nowPlaying = NowPlaying(
+            trackId = item?.mediaId ?: "",
+            title = metadata?.title?.toString() ?: "",
+            subtitle = metadata?.artist?.toString(),
+            coverUrl = metadata?.artworkUri?.toString(),
+        ),
+        playing = player.isPlaying,
+        // `duration` is TIME_UNSET while the item is still being resolved; clamping it to 0
+        // keeps the slider and the label from rendering nonsense in that window.
+        positionMs = player.currentPosition.coerceAtLeast(0),
+        durationMs = if (player.duration == C.TIME_UNSET) 0 else player.duration.coerceAtLeast(0),
+        currentIndex = player.currentMediaItemIndex,
+        repeatMode = player.repeatMode,
+        shuffle = player.shuffleModeEnabled,
+        hasItem = item != null,
+    )
+}
+
+/**
+ * A ticking position, so the progress bar moves without an event per frame.
+ *
+ * media3 only emits on state changes, and a playing track emits nothing for as long as it plays.
+ * Polling at 500 ms is what the notification itself does and costs one recomposition a second.
+ */
+@Composable
+fun rememberTickingPosition(controller: MediaController?, active: Boolean): Long {
+    var position by remember { mutableLongStateOf(0L) }
+
+    DisposableEffect(controller, active) {
+        val target = controller
+        if (target == null || !active) {
+            position = target?.currentPosition?.coerceAtLeast(0) ?: 0L
+            return@DisposableEffect onDispose { }
+        }
+        position = target.currentPosition.coerceAtLeast(0)
+        val ticker = android.os.Handler(android.os.Looper.getMainLooper())
+        val tick = object : Runnable {
+            override fun run() {
+                position = target.currentPosition.coerceAtLeast(0)
+                ticker.postDelayed(this, 500)
+            }
+        }
+        ticker.postDelayed(tick, 500)
+        onDispose { ticker.removeCallbacks(tick) }
+    }
+
+    return position
+}

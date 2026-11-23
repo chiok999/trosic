@@ -1,0 +1,147 @@
+package app.trosic.ui
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.unit.dp
+
+/**
+ * The handful of glyphs the native player needs, drawn as paths.
+ *
+ * `material-icons-extended` has all of these, but it carries several thousand vectors and the
+ * debug APK is the number the migration plan tracks; pulling it in to save forty lines here
+ * would add more weight than the whole `:core:deezer` module. These are the material shapes,
+ * re-expressed, so the controls look the same as they do everywhere else on Android.
+ *
+ * The fill colour is a placeholder: `Icon` tints these, so black is only what the path is
+ * painted with before the tint is applied.
+ */
+private val black = SolidColor(Color.Black)
+
+val IconPlay: ImageVector by lazy {
+    vector("Play") {
+        path(fill = black) {
+            moveTo(8f, 5f); lineTo(19f, 12f); lineTo(8f, 19f); close()
+        }
+    }
+}
+
+val IconPause: ImageVector by lazy {
+    vector("Pause") {
+        path(fill = black) {
+            moveTo(6f, 5f); lineTo(10f, 5f); lineTo(10f, 19f); lineTo(6f, 19f); close()
+            moveTo(14f, 5f); lineTo(18f, 5f); lineTo(18f, 19f); lineTo(14f, 19f); close()
+        }
+    }
+}
+
+val IconNext: ImageVector by lazy {
+    vector("Next") {
+        path(fill = black) {
+            moveTo(6f, 6f); lineTo(14f, 12f); lineTo(6f, 18f); close()
+            moveTo(16f, 6f); lineTo(18f, 6f); lineTo(18f, 18f); lineTo(16f, 18f); close()
+        }
+    }
+}
+
+val IconPrevious: ImageVector by lazy {
+    vector("Previous") {
+        path(fill = black) {
+            moveTo(18f, 6f); lineTo(10f, 12f); lineTo(18f, 18f); close()
+            moveTo(6f, 6f); lineTo(8f, 6f); lineTo(8f, 18f); lineTo(6f, 18f); close()
+        }
+    }
+}
+
+/** Two arrows in a loop; the "one" variant adds a `1` below. */
+val IconRepeat: ImageVector by lazy {
+    vector("Repeat") {
+        path(fill = black) {
+            moveTo(7f, 7f); lineTo(17f, 7f); lineTo(17f, 10f); lineTo(21f, 6.5f)
+            lineTo(17f, 3f); lineTo(17f, 5f); lineTo(5f, 5f); lineTo(5f, 11f)
+            lineTo(7f, 11f); close()
+            moveTo(17f, 17f); lineTo(7f, 17f); lineTo(7f, 14f); lineTo(3f, 17.5f)
+            lineTo(7f, 21f); lineTo(7f, 19f); lineTo(19f, 19f); lineTo(19f, 13f)
+            lineTo(17f, 13f); close()
+        }
+    }
+}
+
+val IconRepeatOne: ImageVector by lazy {
+    vector("RepeatOne") {
+        path(fill = black) {
+            moveTo(7f, 7f); lineTo(17f, 7f); lineTo(17f, 10f); lineTo(21f, 6.5f)
+            lineTo(17f, 3f); lineTo(17f, 5f); lineTo(5f, 5f); lineTo(5f, 11f)
+            lineTo(7f, 11f); close()
+            moveTo(17f, 17f); lineTo(7f, 17f); lineTo(7f, 14f); lineTo(3f, 17.5f)
+            lineTo(7f, 21f); lineTo(7f, 19f); lineTo(19f, 19f); lineTo(19f, 13f)
+            lineTo(17f, 13f); close()
+            moveTo(11.5f, 9.5f); lineTo(13f, 9.5f); lineTo(13f, 15f)
+            lineTo(11.5f, 15f); lineTo(11.5f, 11f); lineTo(10f, 11.5f)
+            lineTo(10f, 10.2f); close()
+        }
+    }
+}
+
+val IconShuffle: ImageVector by lazy {
+    vector("Shuffle") {
+        path(fill = black) {
+            moveTo(3f, 6f); lineTo(6f, 6f); lineTo(10.5f, 12f); lineTo(6f, 18f); lineTo(3f, 18f)
+            lineTo(3f, 20f); lineTo(7f, 20f); lineTo(12f, 13.5f); lineTo(17f, 20f); lineTo(18f, 20f)
+            lineTo(18f, 22.5f); lineTo(22f, 19f); lineTo(18f, 15.5f); lineTo(18f, 18f)
+            lineTo(17f, 18f); lineTo(13.5f, 13.5f); lineTo(17f, 9f); lineTo(18f, 9f)
+            lineTo(18f, 11.5f); lineTo(22f, 8f); lineTo(18f, 4.5f); lineTo(18f, 7f)
+            lineTo(16f, 7f); lineTo(7f, 4f); lineTo(3f, 4f); close()
+        }
+    }
+}
+
+val IconBack: ImageVector by lazy {
+    vector("Back") {
+        path(fill = black) {
+            moveTo(20f, 11f); lineTo(7.8f, 11f); lineTo(13.4f, 5.4f); lineTo(12f, 4f)
+            lineTo(4f, 12f); lineTo(12f, 20f); lineTo(13.4f, 18.6f); lineTo(7.8f, 13f)
+            lineTo(20f, 13f); close()
+        }
+    }
+}
+
+val IconRefresh: ImageVector by lazy {
+    vector("Refresh") {
+        path(fill = black) {
+            moveTo(17.65f, 6.35f); lineTo(16.2f, 7.8f)
+            lineTo(17.9f, 9.5f); lineTo(20f, 9.5f); lineTo(20f, 4f); close()
+            moveTo(12f, 4f); lineTo(12f, 6f); lineTo(8.7f, 6f); lineTo(6.6f, 8.1f)
+            lineTo(6f, 12f); lineTo(8f, 12f); lineTo(8.4f, 9.2f); lineTo(9.9f, 8f)
+            lineTo(12f, 8f); lineTo(12f, 10f); lineTo(16f, 6f); close()
+            moveTo(6.35f, 17.65f); lineTo(7.8f, 16.2f); lineTo(6.1f, 14.5f)
+            lineTo(4f, 14.5f); lineTo(4f, 20f); close()
+            moveTo(12f, 20f); lineTo(12f, 18f); lineTo(15.3f, 18f); lineTo(17.4f, 15.9f)
+            lineTo(18f, 12f); lineTo(16f, 12f); lineTo(15.6f, 14.8f); lineTo(14.1f, 16f)
+            lineTo(12f, 16f); lineTo(12f, 14f); lineTo(8f, 18f); close()
+        }
+    }
+}
+
+val IconMusicNote: ImageVector by lazy {
+    vector("MusicNote") {
+        path(fill = black) {
+            moveTo(12f, 3f); lineTo(19f, 3f); lineTo(19f, 5f); lineTo(14f, 5f)
+            lineTo(14f, 15.5f); lineTo(12.5f, 17.5f); lineTo(10f, 18.5f)
+            lineTo(7.5f, 17.5f); lineTo(6.5f, 15f); lineTo(7.5f, 12.5f)
+            lineTo(10f, 11.5f); lineTo(12f, 12.2f); close()
+        }
+    }
+}
+
+private fun vector(
+    name: String,
+    build: androidx.compose.ui.graphics.vector.ImageVector.Builder.() -> Unit,
+): ImageVector = ImageVector.Builder(
+    name = name,
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f,
+).apply(build).build()
