@@ -142,6 +142,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Deezer can hand back a fresh ARL mid-session, at which point the one on disk is no
+        // longer the credential. Storing the new one is the difference between this session
+        // working and the *next* launch failing on an ARL that was good yesterday - which reads
+        // exactly like an expired login and sends the user to mint another for no reason.
+        api.onArlRotated = { rotated ->
+            uiScope.launch { withContext(Dispatchers.IO) { settings.saveArl(rotated) } }
+        }
+
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         controllerFuture = MediaController.Builder(this, token).buildAsync()
         controllerFuture.addListener(

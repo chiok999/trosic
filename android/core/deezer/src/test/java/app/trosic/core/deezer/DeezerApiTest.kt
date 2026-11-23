@@ -146,6 +146,62 @@ class DeezerApiTest {
     }
 
     @Test
+    fun `a rotated ARL replaces the credential and is reported`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        val rotated = "f".repeat(64)
+        var reported: String? = null
+        api.onArlRotated = { reported = it }
+        http.enqueueResults(userResults, headers = mapOf("Set-Cookie" to listOf("arl=$rotated; path=/")))
+
+        assertTrue(api.authorize())
+
+        // Deezer handed back a new credential; the old one is no longer the session.
+        assertEquals(rotated, api.arl)
+        assertEquals(rotated, reported)
+    }
+
+    @Test
+    fun `an ARL cookie that is not an ARL is ignored`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults, headers = mapOf("Set-Cookie" to listOf("arl=deleted; path=/")))
+
+        assertTrue(api.authorize())
+
+        assertEquals("arl-value", api.arl)
+    }
+
+    @Test
+    fun `an expired sid is dropped rather than sent on`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults, headers = mapOf("Set-Cookie" to listOf("sid=abc123; path=/")))
+        assertTrue(api.authorize())
+        assertEquals("abc123", api.sid)
+
+        http.enqueueResults("""{"data":[]}""", headers = mapOf("Set-Cookie" to listOf("sid=; Max-Age=0; path=/")))
+        api.flow()
+
+        assertNull(api.sid)
+    }
+
+    @Test
+    fun `other cookies Deezer sets ride along on the next call`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults, headers = mapOf("Set-Cookie" to listOf("familyUserId=99; path=/")))
+        assertTrue(api.authorize())
+        http.enqueueResults("""{"data":[]}""")
+
+        api.flow()
+
+        val cookie = http.callsTo("radio.getUserRadio").single().headers["Cookie"]
+        assertTrue("the jar cookie was not sent: $cookie", cookie!!.contains("familyUserId=99"))
+        assertTrue(cookie.contains("arl=arl-value"))
+    }
+
+    @Test
     fun `a logged out account is reported as such, not as an error`() = runTest {
         val http = FakeHttp()
         val api = api(http)
