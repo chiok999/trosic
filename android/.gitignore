@@ -1,14 +1,19 @@
-gradle-wrapper.jar
 /.gradle
 /captures/
-/gradlew
-/gradlew.bat
 /local.properties
-GeneratedPluginRegistrant.java
 .cxx/
 
+# The Gradle wrapper is committed on purpose. Flutter's template ignored it and regenerated
+# `gradlew` on every build, which is fine when `flutter build` is the only entry point and fatal
+# for a plain Gradle project: a fresh clone had the wrapper properties but no wrapper, so
+# `./gradlew` did not exist and CI could not build. `gradle/wrapper/gradle-wrapper.jar` is the
+# one from Gradle 8.12, matching the distribution URL next to it.
+!gradle/wrapper/gradle-wrapper.jar
+!/gradlew
+!/gradlew.bat
+
 # Remember to never publicly share your keystore.
-# See https://flutter.dev/docs/deployment/android#reference-the-keystore-from-the-app
+# See https://developer.android.com/studio/publish/app-signing
 key.properties
 **/*.keystore
 **/*.jks

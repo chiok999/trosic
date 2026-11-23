@@ -76,6 +76,7 @@ every pull request.
 
 ```bash
 # Needs a JDK 17 and an Android SDK (ANDROID_HOME set, or android/local.properties with sdk.dir).
+# The Gradle wrapper is committed, so no Gradle install is needed.
 
 cd android
 ./gradlew :app:assembleDebug      # debug APK, no keystore needed

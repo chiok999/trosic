@@ -501,6 +501,14 @@ cleanly and shipped an app that does not appear in the drawer.
 Gradle plugin resolves; without the plugin it is an unresolved placeholder and the build fails, not
 a warning.
 
+**The Gradle wrapper had to be committed.** Flutter's `android/.gitignore` ignored `/gradlew`,
+`/gradlew.bat` and `gradle-wrapper.jar`, because `flutter build` regenerates them every time — so
+the repository carried `gradle-wrapper.properties` and nothing that could read it. That is invisible
+while Flutter is in charge and fatal the moment it is not: CI failed with
+`./gradlew: No such file or directory`, exit 127. `gradle/wrapper/gradle-wrapper.jar` is now the one
+from Gradle 8.12 itself, matching the distribution URL beside it, and the three negations in
+`android/.gitignore` keep it that way.
+
 ### What P6 promised and does not deliver
 
 The phase row says "ABI splits, Baseline Profiles". Neither is in this PR, for different reasons:
