@@ -23,8 +23,8 @@ import kotlin.math.roundToLong
  * The providers that are asked for every lookup, in the order the tie-break prefers them.
  *
  * Endpoints, parameters and limits follow Sonora's providers
- * (https://github.com/sonorahq/sonora, GPL-3.0-or-later); see NOTICE. Musixmatch and the
- * Binimum/Apple TTML source are not here yet - see `docs/native-playback-migration.md` §5i.
+ * (https://github.com/sonorahq/sonora, GPL-3.0-or-later); see NOTICE. Musixmatch is not here,
+ * for the reason given at `LyricsLookup.defaultProviders`.
  */
 
 // --------------------------------------------------------------------------- LRCLIB
@@ -395,3 +395,81 @@ private fun JsonObject.number(vararg path: String): Long? =
  */
 private fun JsonObject.secondsAsMs(vararg path: String): Long? =
     optString(*path)?.trim()?.toDoubleOrNull()?.let { (it * 1000).roundToLong() }
+
+// ----------------------------------------------------------------------- Apple Music
+
+/**
+ * Apple's sheets, through the [Binimum](https://lyrics-api.binimum.org/) catalogue.
+ *
+ * The best lyrics this app can get, and the reason is in the timing: Apple times the syllables
+ * rather than the lines, so each word lights up as it is sung, and a second voice is carried in
+ * its own lane. That is worth more than any other source's sheet for the same song, which is why
+ * the trust here is above Deezer's own catalogue.
+ *
+ * Two calls: a catalogue search, then the TTML document it points at. At most one hit comes back,
+ * because the sheet is already the best one in the catalogue.
+ */
+class BinimumProvider(private val http: Http) : LyricsProvider {
+    override val name: String = "Apple Music"
+    override val trust: Int = 180
+
+    override suspend fun search(query: LyricsQuery): List<LyricsHit> {
+        val album = query.album?.takeIf { it.isNotBlank() }
+        var found = find(query, album)
+        if (found.isEmpty() && album != null) {
+            // An album edition may be named differently in the catalogue; ask again without it.
+            found = find(query, null)
+        }
+
+        // Word- and syllable-timed sheets first: they are why this source is trusted. `sortedBy`
+        // is stable, so within each group the catalogue's own order survives - Dart sorted the
+        // same way with an unstable sort, which could pick either of two equal sheets.
+        val best = found
+            .sortedByDescending { match -> match.optString("timing_type") in WORD_TIMINGS }
+            .firstOrNull { match -> !match.optString("lyricsUrl").isNullOrBlank() }
+            ?: return emptyList()
+        val sheetUrl = best.optString("lyricsUrl").orEmpty()
+        // Never fetch a sheet over plain http, whatever the catalogue says, and do not go looking
+        // for another one: a sheet served insecurely is not a sheet this app will read.
+        if (!sheetUrl.startsWith("https://")) return emptyList()
+
+        val response = http.getOrNull(sheetUrl) ?: return emptyList()
+        val sheet = parseTtml(response.body) ?: return emptyList()
+        if (sheet.isEmpty) return emptyList()
+
+        val durationMs = best.secondsAsMs("duration")
+        val albumName = best.optString("album_name")
+        return listOf(
+            LyricsHit(
+                source = name,
+                trust = trust,
+                title = best.optString("track_name") ?: query.title,
+                artist = best.optString("artist_name") ?: query.artist,
+                album = albumName?.takeIf { it.isNotEmpty() },
+                durationMs = durationMs?.takeIf { it > 0 },
+                lines = if (sheet.timed) sheet.lines else emptyList(),
+                plain = if (sheet.timed) "" else sheet.plain,
+                writers = sheet.writers,
+            ),
+        )
+    }
+
+    private fun find(query: LyricsQuery, album: String?): List<JsonObject> {
+        val params = buildList {
+            add("track" to query.title)
+            add("artist" to query.artist)
+            if (album != null) add("album" to album)
+            val seconds = query.durationMs?.let { it / 1000 } ?: 0L
+            if (seconds > 0) add("duration" to seconds.toString())
+        }
+        val response = http.getOrNull(queryUrl("lyrics-api.binimum.org", "/", params))
+            ?: return emptyList()
+        // A 404 is "nothing in the catalogue", which `getOrNull` already turns into null.
+        return response.body.parseJson().objects("results")
+    }
+
+    private companion object {
+        /** The `timing_type` values that mean the sheet is timed below the line. */
+        val WORD_TIMINGS = setOf("word", "syllable")
+    }
+}

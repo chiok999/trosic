@@ -1,0 +1,170 @@
+package app.trosic.core.lyrics
+
+import app.trosic.core.deezer.DeezerApi
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The Apple Music source.
+ *
+ * The part worth pinning is the choice between two sheets for the same song and the refusal to
+ * fetch one insecurely. This is the most trusted provider in the list, so a mistake here does not
+ * show up as a missing sheet - it shows up as the wrong sheet winning.
+ */
+class BinimumTest {
+
+    private val query = LyricsQuery(
+        title = "Night Drive",
+        artist = "The Comets",
+        album = "Late Roads",
+        durationMs = 200_000L,
+    )
+
+    private val timedSheet = """
+        <tt xmlns="http://www.w3.org/ns/ttml">
+          <body><div>
+            <p begin="00:01.000" end="00:02.000">
+              <span begin="00:01.000" end="00:01.500">Night</span><span begin="00:01.500" end="00:02.000"> drive</span>
+            </p>
+          </div></body>
+        </tt>
+    """.trimIndent()
+
+    private val untimedSheet = """
+        <tt xmlns="http://www.w3.org/ns/ttml">
+          <body><div><p>Night drive</p></div></body>
+        </tt>
+    """.trimIndent()
+
+    private fun catalog(vararg results: String) = """{"results":[${results.joinToString(",")}]}"""
+
+    private fun result(timing: String, url: String) = """
+        {"track_name":"Night Drive","artist_name":"The Comets","album_name":"Late Roads",
+         "duration":200,"timing_type":"$timing","lyricsUrl":"$url"}
+    """.trimIndent()
+
+    @Test
+    fun `it is the most trusted source in the list`() {
+        val provider = BinimumProvider(FakeHttp())
+
+        assertEquals("Apple Music", provider.name)
+        assertEquals(180, provider.trust)
+        // Above Deezer's own catalogue (100), which is the whole point: a syllable-timed sheet
+        // from a different master still beats a line-timed one from the right one.
+        assertTrue(provider.trust > DeezerProvider(DeezerApi(FakeHttp())).trust)
+    }
+
+    @Test
+    fun `a syllable-timed sheet is fetched in preference to a line-timed one`() = runTest {
+        val http = FakeHttp()
+        http.answer(
+            "lyrics-api.binimum.org",
+            catalog(
+                result("line", "https://lyrics.example.com/line.ttml"),
+                result("word", "https://lyrics.example.com/word.ttml"),
+            ),
+        )
+        http.answer("word.ttml", timedSheet)
+        http.answer("line.ttml", untimedSheet)
+
+        val hits = BinimumProvider(http).search(query)
+
+        assertEquals(1, http.urlsTo("word.ttml").size)
+        assertTrue(http.urlsTo("line.ttml").isEmpty())
+        assertEquals(1, hits.size)
+        assertEquals("Night drive", hits.single().lines.single().text)
+    }
+
+    @Test
+    fun `the catalogue answer's own metadata is what comes back`() = runTest {
+        val http = FakeHttp()
+        http.answer("lyrics-api.binimum.org", catalog(result("syllable", "https://lyrics.example.com/s.ttml")))
+        http.answer("s.ttml", timedSheet)
+
+        val hit = BinimumProvider(http).search(query).single()
+
+        assertEquals("Apple Music", hit.source)
+        assertEquals(180, hit.trust)
+        assertEquals("Night Drive", hit.title)
+        assertEquals("The Comets", hit.artist)
+        assertEquals("Late Roads", hit.album)
+        // The catalogue reports seconds; the model speaks milliseconds.
+        assertEquals(200_000L, hit.durationMs)
+    }
+
+    @Test
+    fun `the album is dropped when the catalogue finds nothing with it`() = runTest {
+        val http = FakeHttp()
+        // An edition may be named differently in the catalogue, so the album is asked first and
+        // then given up on rather than turning a findable song into no answer.
+        http.answer("album=Late%20Roads", """{"results":[]}""")
+        http.answer("lyrics-api.binimum.org", catalog(result("word", "https://lyrics.example.com/s.ttml")))
+        http.answer("s.ttml", timedSheet)
+
+        val hits = BinimumProvider(http).search(query)
+
+        val asked = http.urlsTo("lyrics-api.binimum.org")
+        assertEquals(2, asked.size)
+        assertTrue(asked[0], asked[0].contains("album="))
+        assertTrue(asked[1], !asked[1].contains("album="))
+        assertEquals(1, hits.size)
+    }
+
+    @Test
+    fun `a sheet that is not served over https is never fetched`() = runTest {
+        val http = FakeHttp()
+        http.answer("lyrics-api.binimum.org", catalog(result("word", "http://insecure.example.com/s.ttml")))
+        http.answer("insecure.example.com", timedSheet)
+
+        val hits = BinimumProvider(http).search(query)
+
+        assertTrue(hits.isEmpty())
+        // The point is the request that was *not* made.
+        assertTrue(http.urlsTo("insecure.example.com").isEmpty())
+    }
+
+    @Test
+    fun `a sheet with no timing comes back as plain text rather than being dropped`() = runTest {
+        val http = FakeHttp()
+        http.answer("lyrics-api.binimum.org", catalog(result("line", "https://lyrics.example.com/s.ttml")))
+        http.answer("s.ttml", untimedSheet)
+
+        val hit = BinimumProvider(http).search(query).single()
+
+        assertTrue(hit.lines.isEmpty())
+        assertEquals("Night drive", hit.plain)
+    }
+
+    @Test
+    fun `an empty catalogue is an empty answer`() = runTest {
+        val http = FakeHttp()
+        http.answer("lyrics-api.binimum.org", """{"results":[]}""")
+
+        assertTrue(BinimumProvider(http).search(query).isEmpty())
+    }
+
+    @Test
+    fun `a catalogue that says no is an empty answer, not a failure`() = runTest {
+        val http = FakeHttp()
+        http.fail("lyrics-api.binimum.org", 404)
+
+        assertTrue(BinimumProvider(http).search(query).isEmpty())
+    }
+
+    @Test
+    fun `the search asks for the title, artist, album and length`() = runTest {
+        val http = FakeHttp()
+        http.answer("lyrics-api.binimum.org", """{"results":[]}""")
+
+        BinimumProvider(http).search(query)
+
+        val request = http.requestTo("lyrics-api.binimum.org")
+        assertTrue(request.url, request.url.startsWith("https://lyrics-api.binimum.org/?"))
+        assertTrue(request.url, request.url.contains("track=Night%20Drive"))
+        assertTrue(request.url, request.url.contains("artist=The%20Comets"))
+        assertTrue(request.url, request.url.contains("duration=200"))
+        assertEquals(LYRICS_USER_AGENT, request.headers["User-Agent"])
+    }
+}

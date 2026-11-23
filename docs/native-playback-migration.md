@@ -61,7 +61,7 @@ release pipeline. No second app ID, no cutover cliff, no lost months of shippabi
 | **P2.5** | ARL primes the native resolver, debug probe plays a real track through media3 | **done** (this PR) — evidence gathering, not a cutover |
 | **P3** | player port (`PlayerPort`), then a media3 implementation of it behind a setting | **port done** (this PR) — `JustAudioPlayerPort` keeps behaviour identical |
 | **P3.5** | flip to the media3 port, Dart stops calling `startServer`, delete `StreamServer` + nanohttpd, `getStreamInfo` replaced | **done** (this PR) — the first audible change; media3 is the only engine |
-| **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | **lyrics done** (§5i–§5k, 80 tests) **and the queue survives a restart** (§5l, 15 tests): `playback.json` and the quality settings are shared with the Dart, not duplicated. Musixmatch, Apple TTML, Room and WorkManager still to do |
+| **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | **lyrics done** (§5i–§5k, 80 tests) **and the queue survives a restart** (§5l, 15 tests): `playback.json` and the quality settings are shared with the Dart, not duplicated. Musixmatch, Room and WorkManager still to do |
 | **P4a** | `:core:deezer` — the gateway client, the models and the ARL login in Kotlin | **done** (this PR) — the data half P5 needs; nothing in the Flutter app calls it yet |
 | **P4.5** | `MediaLibraryService` (Android Auto), QS tile, widget | **Auto** (this PR) — `PlaybackService` is a media library: favourites, playlists, albums and artists, browsable and playable from a head unit. QS tile and widget still to do |
 | **P5** | Compose screens behind flags, foundations first, lyrics last after parity tests | **foundations + browse** (this PR) — sign in, home, search, library, album/playlist/artist, the player and its queue, on a presenter that is JVM-tested; still reached from Settings, not the launcher |
@@ -392,8 +392,10 @@ Two things the port fixes rather than reproduces:
 Musixmatch is **not** ported and the default list leaves it out, for the reason the Dart gives:
 its anonymous desktop token stopped being honoured for search, so every query came back as the
 same canned match which the ranker then threw away. A request per lookup for nothing is worse
-than not asking. The Apple/Binimum TTML source waits on the TTML parser; both are additive,
-because a provider is one class and one line in `defaultProviders`.
+than not asking. The Apple/Binimum TTML source **is** ported: `Ttml.kt` parses the sheets and
+`BinimumProvider` asks the catalogue, at trust 180 - above Deezer's own catalogue, because a
+syllable-timed sheet from a different master still beats a line-timed one from the right one.
+It was additive for exactly the reason given here: one class, one line in `defaultProviders`.
 
 Also not here: the cache (`lib/lyrics/cache.dart` needs a file, and files belong to the app) and
 the screen itself. `LyricsLookup.best()` is the whole contract the UI will need.

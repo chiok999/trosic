@@ -21,8 +21,9 @@ Upstream copyright holders
     https://github.com/sonorahq/sonora
       `android/core/lyrics/` is a port of Sonora's lyrics subsystem, translated to
       Kotlin from the Dart port that previously lived at `lib/lyrics/`: the provider
-      set (LRCLIB, NetEase, KuGou and the app's own Deezer catalogue), the LRC/KRC
-      parsers and the matching/ranking rules. Endpoints, parameters and limits follow
+      set (LRCLIB, NetEase, KuGou, the Binimum/Apple Music TTML source and the app's
+      own Deezer catalogue), the LRC, KRC and TTML parsers and the matching/ranking
+      rules. Endpoints, parameters and limits follow
       `crates/music/src/*` from commit 8f01fd7; the code itself was rewritten for
       Kotlin and for a phone-sized surface (no Subsonic/Jellyfin/Spotify/YouTube/
       local-file providers, since Trosic plays from Deezer).
