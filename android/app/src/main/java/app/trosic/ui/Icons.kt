@@ -147,6 +147,36 @@ val IconRefresh: ImageVector by lazy {
     }
 }
 
+/**
+ * Two lines of text under a bar: the material "lyrics" shape.
+ *
+ * Drawn rather than pulled in for the same reason as the rest of this file - and because the
+ * toggle it sits on is the only place in the app that needs it.
+ */
+val IconLyrics: ImageVector by lazy {
+    vector("Lyrics") {
+        path(fill = black) {
+            moveTo(4f, 5f); lineTo(20f, 5f); lineTo(20f, 7f); lineTo(4f, 7f); close()
+            moveTo(4f, 9f); lineTo(20f, 9f); lineTo(20f, 11f); lineTo(4f, 11f); close()
+            moveTo(4f, 13f); lineTo(15f, 13f); lineTo(15f, 15f); lineTo(4f, 15f); close()
+            moveTo(4f, 17f); lineTo(11f, 17f); lineTo(11f, 19f); lineTo(4f, 19f); close()
+        }
+    }
+}
+
+/** The queue: three bars with a handle, the material "queue music" shape. */
+val IconQueue: ImageVector by lazy {
+    vector("Queue") {
+        path(fill = black) {
+            moveTo(3f, 6f); lineTo(15f, 6f); lineTo(15f, 8f); lineTo(3f, 8f); close()
+            moveTo(3f, 10f); lineTo(15f, 10f); lineTo(15f, 12f); lineTo(3f, 12f); close()
+            moveTo(3f, 14f); lineTo(11f, 14f); lineTo(11f, 16f); lineTo(3f, 16f); close()
+            moveTo(17f, 10f); lineTo(19f, 10f); lineTo(19f, 18f); lineTo(21f, 18f)
+            lineTo(21f, 20f); lineTo(17f, 20f); close()
+        }
+    }
+}
+
 val IconMusicNote: ImageVector by lazy {
     vector("MusicNote") {
         path(fill = black) {

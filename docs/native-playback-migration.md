@@ -61,7 +61,7 @@ release pipeline. No second app ID, no cutover cliff, no lost months of shippabi
 | **P2.5** | ARL primes the native resolver, debug probe plays a real track through media3 | **done** (this PR) — evidence gathering, not a cutover |
 | **P3** | player port (`PlayerPort`), then a media3 implementation of it behind a setting | **port done** (this PR) — `JustAudioPlayerPort` keeps behaviour identical |
 | **P3.5** | flip to the media3 port, Dart stops calling `startServer`, delete `StreamServer` + nanohttpd, `getStreamInfo` replaced | **done** (this PR) — the first audible change; media3 is the only engine |
-| **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | **lyrics half** — `:core:lyrics` carries the models, the ranking that picks one sheet out of several providers, the LRC/KRC/YRC parsers with their word stamps, four providers and the fan-out that asks them (§5i, §5j), pinned by 65 JVM tests. Musixmatch, Apple TTML and the cache still to do, and storage with them |
+| **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | **lyrics done** — `:core:lyrics` carries the models, the ranking, the LRC/KRC/YRC parsers, four providers, the fan-out, the cache, and the player screen shows the sheet (§5i–§5k), pinned by 80 JVM tests. Musixmatch and Apple TTML still to add, and storage with them |
 | **P4a** | `:core:deezer` — the gateway client, the models and the ARL login in Kotlin | **done** (this PR) — the data half P5 needs; nothing in the Flutter app calls it yet |
 | **P4.5** | `MediaLibraryService` (Android Auto), QS tile, widget | **Auto** (this PR) — `PlaybackService` is a media library: favourites, playlists, albums and artists, browsable and playable from a head unit. QS tile and widget still to do |
 | **P5** | Compose screens behind flags, foundations first, lyrics last after parity tests | **foundations + browse** (this PR) — sign in, home, search, library, album/playlist/artist, the player and its queue, on a presenter that is JVM-tested; still reached from Settings, not the launcher |
@@ -397,6 +397,36 @@ because a provider is one class and one line in `defaultProviders`.
 
 Also not here: the cache (`lib/lyrics/cache.dart` needs a file, and files belong to the app) and
 the screen itself. `LyricsLookup.best()` is the whole contract the UI will need.
+
+## 5k. P4d: the cache, and the first screen that shows any of it
+
+`:core:lyrics` gains `Cache.kt`; `:app` gains `ui/Lyrics.kt` and a queue/lyrics toggle on the
+player screen. 15 more JVM tests.
+
+**A cached *miss* is the point of the cache.** A sheet that is stored saves one fan-out; a miss
+that is stored saves four requests on *every* open of the player, forever, for a track whose
+answer is not going to change. That is why `LyricsCache` stores a slot with no hit in it rather
+than storing nothing, and why `lookup()` writes the ranking's answer either way. Misses age out
+in six hours and sheets in sixty days, so a track that gets transcribed next week is not marked
+as hopeless for good.
+
+**The file is behind a two-method seam** (`LyricsCacheStore`) for the same reason `Http` is: the
+interesting part of the cache is the ageing and the 400-track cap, and none of it can be tested
+on a JVM if reading it means opening a file. Writes are debounced by 800 ms, because skipping
+through a queue of forty songs is not forty reasons to touch flash storage.
+
+One thing the Dart carried is deliberately **not** ported: its `_memory` list, appended to and
+trimmed on every read and write and never read by anything — a leftover of Sonora's two-tier
+ladder. Here there is one tier, so a list that exists only to be trimmed is a lie about how the
+cache works.
+
+The panel itself is deliberately thin. It reads `LyricsLookup.lookup()`, keeps one flag for
+queue-vs-lyrics, and scrolls to the line being sung until the user drags it — `DragInteraction`
+is the only scroll that is the user's, so the panel's own `animateScrollToItem` does not switch
+following off. A tap on a line seeks to it, which is the reason a synced sheet is worth having
+over a plain one. Not ported from the Flutter lyrics screen: karaoke word highlighting, the
+share card, the palette derived from the artwork, and line selection. The word timing is already
+in the model (`LyricsLine.words`), so highlighting is drawing, not plumbing.
 
 ## 6. Not verifiable here (device only)
 

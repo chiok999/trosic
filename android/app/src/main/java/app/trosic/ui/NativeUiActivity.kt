@@ -18,7 +18,11 @@ import androidx.media3.session.SessionToken
 import app.trosic.SettingsStore
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.DeezerApi
+import app.trosic.core.deezer.UrlConnectionHttp
+import app.trosic.core.lyrics.LyricsCache
+import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.playback.PlaybackService
+import java.io.File
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.CoroutineScope
@@ -52,10 +56,36 @@ class NativeUiActivity : ComponentActivity() {
 
     private lateinit var controllerFuture: ListenableFuture<MediaController>
 
+    /**
+     * One Deezer client, shared by the browse tree and the lyrics.
+     *
+     * Shared rather than one each because the client holds the session: the CSRF token and the
+     * `sid` cookie it harvested at authorization. Two clients would authorize twice, and the
+     * second token invalidates the first.
+     */
+    private val api: DeezerApi by lazy { DeezerApi() }
+
+    /**
+     * The lyrics pipeline.
+     *
+     * Its scope is the activity's, so a lookup started by the player screen survives a rotation
+     * and dies with the activity rather than leaking. `Dispatchers.IO` because the cache's
+     * debounced write touches a file.
+     */
+    private val lyrics: LyricsLookup by lazy {
+        LyricsLookup(
+            providers = LyricsLookup.defaultProviders(UrlConnectionHttp(), api),
+            cache = LyricsCache(
+                store = FileLyricsCacheStore(File(filesDir, "lyrics_cache.json")),
+                scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            ),
+        )
+    }
+
     private val presenter: BrowsePresenter by lazy {
         BrowsePresenter(
             scope = uiScope,
-            api = DeezerApi(),
+            api = api,
             settings = SettingsStore(filesDir),
             // No client id on the native side yet: the credentials still live in `lib/.env`
             // behind envied's codegen, which has no native equivalent. The login screen says so
@@ -86,7 +116,12 @@ class NativeUiActivity : ComponentActivity() {
                 } else {
                     val snapshot = rememberPlayerSnapshot(connected)
                     val actions = remember(connected) { PlayerActions(connected) }
-                    BrowseApp(presenter = presenter, snapshot = snapshot, actions = actions)
+                    BrowseApp(
+                        presenter = presenter,
+                        snapshot = snapshot,
+                        actions = actions,
+                        lyrics = lyrics,
+                    )
                 }
             }
         }

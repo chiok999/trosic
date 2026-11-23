@@ -77,3 +77,21 @@ data class LyricsHit(
     /** Where the sheet stops, which is how a truncated sheet is caught. Zero when empty. */
     val lastEndMs: Long get() = lines.maxOfOrNull { it.endMs ?: it.startMs } ?: 0L
 }
+
+/**
+ * The line being sung at [positionMs]: the last one that has started.
+ *
+ * `-1` before the first line, which is a state the screen has to handle rather than a case to
+ * hide — a sheet that starts four bars in spends its first ten seconds with nothing to
+ * highlight, and clamping that to line 0 would light up a line the singer has not reached.
+ *
+ * Assumes the lines are in time order, which [normalizeLines] guarantees for every sheet the
+ * providers produce.
+ */
+fun LyricsHit.activeLineAt(positionMs: Long): Int {
+    var active = -1
+    for ((index, line) in lines.withIndex()) {
+        if (line.startMs <= positionMs) active = index else break
+    }
+    return active
+}
