@@ -1,8 +1,8 @@
 package app.trosic.core.deezer
 
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -414,7 +414,7 @@ class BrowsePresenterTest {
     }
 
     /** A presenter that is signed in and sitting on the home page. */
-    private fun CoroutineScope.signedInPresenter(http: FakeHttp): BrowsePresenter {
+    private fun TestScope.signedInPresenter(http: FakeHttp): BrowsePresenter {
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
         val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = UnconfinedTestDispatcher(testScheduler))
