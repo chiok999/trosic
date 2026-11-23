@@ -135,7 +135,8 @@ jobs:
           fi
           # "The task succeeded" also happens when zero tests run, which would make this step
           # decorative. Count the JUnit results and fail if the suite shrank unexpectedly.
-          count=$(cat $(find ../build -name 'TEST-*.xml' -path '*crypto*') 2>/dev/null | grep -c '<testcase')
+          # The gradle call above runs in a subshell, so this step is still at the repo root.
+          count=$(cat $(find build -name 'TEST-*.xml' -path '*crypto*') 2>/dev/null | grep -c '<testcase')
           if [ "${count:-0}" -lt 14 ]; then
             echo "::error title=kotlin tests::expected at least 14 :core:crypto tests, found ${count:-0}"
             exit 1
