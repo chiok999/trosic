@@ -68,7 +68,8 @@ class DeezerApiTest {
         val track = DeezerApi.track(Json.parseToJsonElement(json).jsonObject)!!
         assertNull(track.albumId)
         assertNull(track.cover)
-        assertEquals(0, track.durationSec.coerceAtLeast(0))
+        assertEquals("y", track.artist)
+        assertEquals(10, track.durationSec)
     }
 
     @Test
