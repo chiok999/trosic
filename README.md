@@ -72,6 +72,24 @@ The four `core/*` modules are plain Kotlin with no Android imports where it can 
 why they can be unit-tested on a JVM with no emulator and no network — 231 tests, run in CI on
 every pull request.
 
+## Signing in
+
+This build has no Deezer client id, so password sign-in is not available — the button says so
+rather than failing quietly. You sign in with an **ARL**, the session cookie from a browser that
+is already logged in to Deezer:
+
+1. Sign in at <https://www.deezer.com> in a desktop browser.
+2. Open DevTools (F12) → **Application** → **Cookies** → `https://www.deezer.com`.
+   (Firefox: Storage → Cookies.)
+3. Copy the value of the `arl` cookie. It is a long hex string.
+4. Paste it into the app's ARL field and tap **Use this ARL**.
+
+The app sends it to Deezer to exchange for a session; only once Deezer accepts it is it written to
+`settings.json`, so a rejected ARL leaves nothing behind. A bad or expired ARL returns you to the
+login screen with "Deezer did not accept that ARL" rather than an empty app.
+
+ARLs expire — when one does, sign in again the same way.
+
 ## Build from source
 
 ```bash
