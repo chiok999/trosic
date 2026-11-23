@@ -26,6 +26,7 @@ import 'package:scrobblenaut/scrobblenaut.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
 import '../api/cache.dart';
+import '../api/download.dart';
 import '../api/deezer.dart';
 import '../main.dart';
 import '../utils/env.dart';
@@ -138,6 +139,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           // Debug builds only: plays the queued track through the media3 engine so a real
           // device can prove the decrypting DataSource works before P3 trusts it.
+          if (kDebugMode)
+            ListTile(
+              title: const Text('Open native UI (alpha)'),
+              subtitle: const Text('Compose now-playing screen, no Flutter in it'),
+              leading: const LeadingIcon(Icons.dashboard, color: Color(0xff43a047)),
+              onTap: () => DownloadManager.platform.invokeMethod('openNativeUi'),
+            ),
           if (kDebugMode)
             ListTile(
               title: const Text('Native playback probe'),

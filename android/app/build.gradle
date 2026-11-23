@@ -1,6 +1,7 @@
 plugins {
     id "com.android.application"
     id "kotlin-android"
+    id "org.jetbrains.kotlin.plugin.compose"
     id "dev.flutter.flutter-gradle-plugin"
 }
 
@@ -33,7 +34,12 @@ android {
     compileSdk 35
     //ndkVersion flutter.ndkVersion
     ndkVersion "27.0.12077973"
-    buildFeatures.buildConfig = true
+    buildFeatures {
+        buildConfig = true
+        // The native UI is Compose from here on; the Flutter view stays the default entry
+        // point until the screens below have parity.
+        compose true
+    }
     
     compileOptions {
         // Flag to enable support for the new language APIs
@@ -128,6 +134,15 @@ dependencies {
     // client for URL resolution.
     implementation project(':core:stream')
     implementation project(':core:crypto')
+    // Native UI (P5). Compose is the target UI toolkit; the first screen is the now-playing
+    // one, which is also the smallest possible proof that Compose + media3 + the session
+    // work together inside this APK.
+    implementation platform('androidx.compose:compose-bom:2024.09.03')
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-tooling-preview'
+    implementation 'androidx.activity:activity-compose:1.10.1'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.7'
     implementation "androidx.media3:media3-session:1.4.1"
     //implementation group: 'net.jthink', name: 'jaudiotagger', version: '3.0.1' // requires java 8 so no android 6
     implementation group: 'net.jthink', name: 'jaudiotagger', version: '2.2.5'

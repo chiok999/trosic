@@ -212,6 +212,12 @@ public class MainActivity extends AudioServiceActivity {
                 result.success(null);
                 return;
             }
+            //Open the Compose UI (P5). Debug entry point until it has parity.
+            if (call.method.equals("openNativeUi")) {
+                startActivity(new Intent(this, app.trosic.ui.NativeUiActivity.class));
+                result.success(null);
+                return;
+            }
             //Whether the native streaming client (URL resolution) is usable yet
             if (call.method.equals("nativeStreamingState")) {
                 HashMap<String, Object> out = new HashMap<>();
