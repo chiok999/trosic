@@ -684,44 +684,47 @@ private fun rememberArtworkGradient(url: String?): List<Color> {
  * Drawn into a copy of the drawable rather than the cached one: `setBounds` mutates, and the
  * same drawable is what Coil paints on screen.
  */
-private fun gradientFrom(source: Drawable): List<Color>? = try {
+private fun gradientFrom(source: Drawable): List<Color>? {
     val width = source.intrinsicWidth
     val height = source.intrinsicHeight
     if (width <= 0 || height <= 0) return null
     val drawable = source.constantState?.newDrawable()?.mutate() ?: return null
 
-    val swatch = Bitmap.createBitmap(SWATCH, SWATCH, Bitmap.Config.ARGB_8888)
-    drawable.setBounds(0, 0, SWATCH, SWATCH)
-    drawable.draw(Canvas(swatch))
+    return try {
 
-    var r = 0L
-    var g = 0L
-    var b = 0L
-    for (y in 0 until SWATCH) {
-        for (x in 0 until SWATCH) {
-            val pixel = swatch.getPixel(x, y)
-            r += (pixel shr 16) and 0xFF
-            g += (pixel shr 8) and 0xFF
-            b += pixel and 0xFF
+        val swatch = Bitmap.createBitmap(SWATCH, SWATCH, Bitmap.Config.ARGB_8888)
+        drawable.setBounds(0, 0, SWATCH, SWATCH)
+        drawable.draw(Canvas(swatch))
+
+        var r = 0L
+        var g = 0L
+        var b = 0L
+        for (y in 0 until SWATCH) {
+            for (x in 0 until SWATCH) {
+                val pixel = swatch.getPixel(x, y)
+                r += (pixel shr 16) and 0xFF
+                g += (pixel shr 8) and 0xFF
+                b += pixel and 0xFF
+            }
         }
+        swatch.recycle()
+
+        val count = (SWATCH * SWATCH).toLong()
+        val avgR = (r / count).toFloat()
+        val avgG = (g / count).toFloat()
+        val avgB = (b / count).toFloat()
+
+        // An averaged cover is usually muddy, so lift the chroma back out of it: without this a
+        // grey-and-white sleeve produces a grey screen.
+        val luma = 0.299f * avgR + 0.587f * avgG + 0.114f * avgB
+        fun saturate(value: Float): Int =
+            (luma + (value - luma) * 1.45f).coerceIn(0f, 255f).roundToInt()
+
+        val top = Color(saturate(avgR), saturate(avgG), saturate(avgB))
+        listOf(top, darken(top, 0.42f), darken(top, 0.16f))
+    } catch (t: Throwable) {
+        null
     }
-    swatch.recycle()
-
-    val count = (SWATCH * SWATCH).toLong()
-    val avgR = (r / count).toFloat()
-    val avgG = (g / count).toFloat()
-    val avgB = (b / count).toFloat()
-
-    // An averaged cover is usually muddy, so lift the chroma back out of it: without this a
-    // grey-and-white sleeve produces a grey screen.
-    val luma = 0.299f * avgR + 0.587f * avgG + 0.114f * avgB
-    fun saturate(value: Float): Int =
-        (luma + (value - luma) * 1.45f).coerceIn(0f, 255f).roundToInt()
-
-    val top = Color(saturate(avgR), saturate(avgG), saturate(avgB))
-    listOf(top, darken(top, 0.42f), darken(top, 0.16f))
-} catch (t: Throwable) {
-    null
 }
 
 private fun darken(color: Color, factor: Float): Color =
