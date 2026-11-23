@@ -20,6 +20,8 @@ import 'package:scrobblenaut/scrobblenaut.dart';
 import '../api/cache.dart';
 import '../api/deezer.dart';
 import '../api/definitions.dart';
+import '../playback/media_item_adapter.dart';
+import '../playback/playback.dart';
 import '../settings.dart';
 import '../translations.i18n.dart';
 import '../ui/android_auto.dart';
@@ -40,7 +42,8 @@ Future<AudioPlayerHandler> initAudioService() async {
 }
 
 class AudioPlayerHandler extends BaseAudioHandler
-    with QueueHandler, SeekHandler {
+    with QueueHandler, SeekHandler
+    implements PlaybackEngine {
   AudioPlayerHandler() {
     _init();
   }
@@ -312,6 +315,7 @@ class AudioPlayerHandler extends BaseAudioHandler
     }
   }
 
+  @override
   Future<void> clearQueue() async {
     await updateQueue([]);
     await removeSavedQueueFile();
@@ -943,8 +947,98 @@ class AudioPlayerHandler extends BaseAudioHandler
         stl.tracks ?? [], stl.tracks?[0].id ?? '', queueSource);
   }
 
+  // ---------------------------------------------------------------------------
+  // PlaybackEngine (P0)
+  //
+  // Thin adapters over what this class already did, so the UI can be pointed at the
+  // interface without any behaviour change. Every member here must survive P5, when this
+  // class is deleted and a media3-backed engine implements the same interface.
+  // ---------------------------------------------------------------------------
+
+  @override
+  Stream<PlayerSnapshot> get state => Rx.combineLatest2<PlaybackState,
+          MediaItem?, PlayerSnapshot>(
+        playbackState,
+        mediaItem,
+        (PlaybackState playbackState, MediaItem? item) =>
+            playbackStateToSnapshot(playbackState, duration: item?.duration),
+      );
+
+  @override
+  Stream<NowPlaying?> get nowPlaying => mediaItem.map((item) => item?.toNowPlaying());
+
+  @override
+  Stream<QueueSnapshot> get queueStream => queueStateStream.map(
+        (QueueState queue) => queueSnapshotFrom(
+          queue: queue.queue,
+          index: queue.queueIndex,
+          repeat: queue.repeatMode,
+          shuffle: queue.shuffleMode,
+        ),
+      );
+
+  @override
+  Stream<List<double>> get visualizer =>
+      _visualizerController.stream.cast<List<double>>();
+
+  @override
+  Future<void> skipToIndex(int index) => skipToQueueItem(index);
+
+  @override
+  Future<void> setQueue(List<TrackRef> tracks, {int initialIndex = 0}) async {
+    await updateQueue(tracks.map((track) => track.toMediaItem()).toList());
+    await skipToIndex(initialIndex);
+  }
+
+  @override
+  Future<void> addToQueue(List<TrackRef> tracks) =>
+      addQueueItems(tracks.map((track) => track.toMediaItem()).toList());
+
+  @override
+  Future<void> insertNext(List<TrackRef> tracks) async {
+    // "Play next" inserts after the current item and keeps the caller's order, which is
+    // not what addQueueItems + a move would do.
+    for (int i = 0; i < tracks.length; i++) {
+      await insertQueueItem(currentIndex + 1 + i, tracks[i].toMediaItem());
+    }
+  }
+
+  @override
+  Future<void> removeAt(int index) => removeQueueItemAt(index);
+
+  @override
+  Future<void> move(int from, int to) => moveQueueItem(from, to);
+
+  @override
+  Future<void> setRepeat(RepeatMode mode) =>
+      setRepeatMode(mode.toAudioServiceRepeatMode());
+
+  @override
+  Future<void> setShuffle(bool enabled) => setShuffleMode(
+      enabled ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none);
+
+  @override
+  Future<void> openEqualizer() async {
+    final session = _audioSession;
+    if (session == null) return;
+    await EqualizerFlutter.open(session);
+    _equalizerOpen = true;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> custom(
+      String action, Map<String, dynamic> args) async {
+    // Nothing is routed here yet: every action the UI needs today is a first-class member
+    // of PlaybackEngine. When the media3 engine needs something engine-specific, it goes
+    // here rather than widening the interface. Unknown actions return null instead of
+    // throwing, so a newer UI cannot crash an older engine over an optional extra.
+    Logger('AudioPlayerHandler').warning('Ignoring unknown playback action "$action"');
+    return null;
+  }
+
+  @override
   //Start visualizer
-  Future startVisualizer() async {
+  Future<void> startVisualizer() async {
     /* Needs experimental 'visualizer' branch of just_audio
         _player.startVisualizer(enableWaveform: false, enableFft: true, captureRate: 15000, captureSize: 128);
         _visualizerSubscription = _player.visualizerFftStream.listen((event) {
@@ -961,8 +1055,9 @@ class AudioPlayerHandler extends BaseAudioHandler
         */
   }
 
+  @override
   //Stop visualizer
-  Future stopVisualizer() async {
+  Future<void> stopVisualizer() async {
     if (_visualizerSubscription != null) {
       await _visualizerSubscription!.cancel();
       _visualizerSubscription = null;

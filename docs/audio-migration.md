@@ -115,6 +115,17 @@ plain Dart classes with explicit `toMediaItem()`/`fromMediaItem()` adapters, so 
 that import `audio_service` today migrate mechanically in **P0.5** — no behaviour change, both
 engines still alive.
 
+Three details were settled while implementing P0:
+
+* **`queueStream`, not `queue`.** `BaseAudioHandler` already owns a `queue` notifier and a
+  member cannot shadow it, so the interface names that stream `queueStream`. Every other
+  member is named exactly as sketched above.
+* **Adapters live in `lib/playback/media_item_adapter.dart`.** `playback.dart` therefore
+  imports no plugin at all, which is what the post-P5 grep guard wants to enforce. The adapter
+  file is the only file that knows both sides, and P5 deletes it.
+* **`custom()` returns null for an unknown action** instead of throwing, so a newer UI can
+  never crash an older engine over an optional extra.
+
 **Rules**
 
 * `PlaybackEngine` has no ExoPlayer concepts in it: no `DataSource`, no buffered ranges beyond
