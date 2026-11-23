@@ -233,10 +233,14 @@ class Media3PlayerPort implements PlayerPort {
     final List<AudioSource> children = source is ConcatenatingAudioSource
         ? source.children
         : <AudioSource>[source];
-    _sources = children.whereType<IndexedAudioSource>().toList(growable: false);
+    final List<IndexedAudioSource> indexed =
+        children.whereType<IndexedAudioSource>().toList(growable: false);
+    _sources = indexed;
 
     final List<TrackRef> tracks = <TrackRef>[];
-    for (final AudioSource child in children) {
+    for (final IndexedAudioSource child in indexed) {
+      // `tag` and `uri` live on the indexed source, not on the AudioSource base: that is what
+      // the handler's own `source.tag as MediaItem` relies on.
       final Uri? uri = child is UriAudioSource ? child.uri : null;
       final Object? tag = child.tag;
       if (uri == null || tag is! MediaItem) continue;
@@ -278,8 +282,8 @@ class Media3PlayerPort implements PlayerPort {
   }
 
   void _onQueue(QueueSnapshot queue) {
-    if (queue.currentIndex == _currentIndex) return;
-    _currentIndex = queue.currentIndex;
+    if (queue.index == _currentIndex) return;
+    _currentIndex = queue.index;
     _indexEvents.add(_currentIndex);
     _emitSequence();
   }
