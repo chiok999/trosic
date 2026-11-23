@@ -1,0 +1,75 @@
+package app.trosic.core.lyrics
+
+/**
+ * The lyrics data model, ported from `lib/lyrics/models.dart`.
+ *
+ * The shape is deliberately close to the one used by Sonora
+ * (https://github.com/sonorahq/sonora, GPL-3.0-or-later), whose lyrics pipeline the Dart was
+ * itself ported from: a hit carries its *own* title/artist/album/duration, so the ranking code
+ * can reject a sheet that belongs to a different song.
+ *
+ * Times are `Long` milliseconds rather than a duration type, because that is what media3 and
+ * every player API in this app already speak.
+ */
+
+/** A single timed word or syllable inside a line. */
+data class LyricsWord(
+    val startMs: Long,
+    val endMs: Long? = null,
+    val text: String,
+)
+
+/**
+ * One lyric line. [words] is only filled when the provider handed over word timing (KuGou KRC,
+ * NetEase YRC, enhanced LRC, Apple TTML).
+ */
+data class LyricsLine(
+    val startMs: Long,
+    val endMs: Long? = null,
+    val text: String,
+    val words: List<LyricsWord> = emptyList(),
+    /**
+     * What a second voice sings *under* this line: Apple's `ttm:role="x-bg"` spans. It is kept
+     * out of [text] so the sung line still reads cleanly, and drawn as a smaller lane above it
+     * when the screen has room for one.
+     */
+    val background: String = "",
+) {
+    val wordTimed: Boolean get() = words.isNotEmpty()
+
+    val hasBackground: Boolean get() = background.trim().isNotEmpty()
+}
+
+/** What every provider is asked for. */
+data class LyricsQuery(
+    val title: String,
+    val artist: String,
+    val album: String? = null,
+    /** Track length when known: used both for the provider search and for ranking. */
+    val durationMs: Long? = null,
+    /** Deezer track id, when the query comes from the app's own catalogue. */
+    val trackId: String? = null,
+)
+
+/** One candidate sheet from one provider. */
+data class LyricsHit(
+    /** Provider name; also the key used for the per-provider preference order. */
+    val source: String,
+    /** Ranking bonus for sources the app trusts more than others. */
+    val trust: Int = 0,
+    val title: String = "",
+    val artist: String = "",
+    val album: String? = null,
+    val durationMs: Long? = null,
+    val lines: List<LyricsLine> = emptyList(),
+    val plain: String = "",
+    val instrumental: Boolean = false,
+    val writers: List<String> = emptyList(),
+) {
+    val synced: Boolean get() = lines.isNotEmpty()
+
+    val wordSynced: Boolean get() = lines.any { it.wordTimed }
+
+    /** Where the sheet stops, which is how a truncated sheet is caught. Zero when empty. */
+    val lastEndMs: Long get() = lines.maxOfOrNull { it.endMs ?: it.startMs } ?: 0L
+}
