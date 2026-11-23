@@ -22,6 +22,7 @@ import '../api/deezer.dart';
 import '../api/definitions.dart';
 import '../playback/just_audio_port.dart';
 import '../playback/media3_player_port.dart';
+import '../playback/native_stream_uri.dart';
 import '../playback/media_item_adapter.dart';
 import '../playback/playback.dart';
 import '../playback/player_port.dart';
@@ -551,14 +552,15 @@ class AudioPlayerHandler extends BaseAudioHandler
   }
 
   Future _getTrackUrl(MediaItem mediaItem) async {
+    final bool native = settings.nativePlayback == true;
+
     //Check if offline
     String offlinePath =
         p.join((await getExternalStorageDirectory())!.path, 'offline/');
     File f = File(p.join(offlinePath, mediaItem.id));
     if (await f.exists()) {
-      //return f.path;
-      //Stream server URL
-      return 'http://localhost:36958/?id=${mediaItem.id}';
+      // Downloaded files are already plaintext: media3 opens the file directly, no server.
+      return native ? Uri.file(f.path).toString() : 'http://localhost:36958/?id=${mediaItem.id}';
     }
 
     //Show episode direct link
@@ -583,6 +585,19 @@ class AudioPlayerHandler extends BaseAudioHandler
     }
 
     if ((streamPlaybackDetails ?? []).length < 3) return null;
+
+    if (native) {
+      // The media3 DeezerDataSource resolves and decrypts this itself; no socket in between.
+      return DeezerStreamFields(
+        quality: quality,
+        trackId: mediaItem.id,
+        streamTrackId: streamItemId,
+        trackToken: '${streamPlaybackDetails?[2]}',
+        mediaVersion: '${streamPlaybackDetails?[1]}',
+        md5Origin: '${streamPlaybackDetails?[0]}',
+      ).toUriString();
+    }
+
     String url =
         'http://localhost:36958/?q=$quality&id=${mediaItem.id}&streamTrackId=$streamItemId&trackToken=${streamPlaybackDetails?[2]}&mv=${streamPlaybackDetails?[1]}&md5origin=${streamPlaybackDetails?[0]}';
     return url;

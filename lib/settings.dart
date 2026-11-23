@@ -33,8 +33,8 @@ class Settings {
   late bool ignoreInterruptions;
   @JsonKey(defaultValue: false)
   late bool enableEqualizer;
-  //Playback: media3 instead of just_audio. Off by default; flipping it needs a restart.
-  @JsonKey(defaultValue: false)
+  //Playback: media3 instead of just_audio. On by default; the toggle is the fallback.
+  @JsonKey(defaultValue: true)
   late bool nativePlayback;
 
   //Account
