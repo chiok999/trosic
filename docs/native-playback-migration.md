@@ -575,9 +575,9 @@ yet navigate to the album the link points at.
 
 The last successful merged CI run (PR #67) compiled, linked, packaged and passed 283 JVM tests
 (14 crypto, 26 stream, 135 Deezer, 101 lyrics and 7 app tests). The current Settings/updater
-worktree brings the source count to 297; those new/updated tests have not been run in this
-sandbox because no JDK or Gradle installation is available. CI can verify compilation, R8 and
-packaging once this work is pushed to a pull request, but it cannot prove the app runs.
+worktree contains 297 test cases; they could not be run in this sandbox because no JDK or Gradle
+installation is available. PR #68 CI has now passed the Kotlin test/count checks, lint step,
+debug and R8 release APK builds, and the 16 KB alignment check. CI cannot prove the app runs.
 
 Sign-in and playback have been confirmed on a device. The new Settings screens and updater,
 queue restore, update notification, deep links, launcher aliases, gaplessness and the shrunk
