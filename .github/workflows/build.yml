@@ -139,6 +139,12 @@ jobs:
             [ -n "$lines" ] || lines=$(tail -n 30 "$f" | tr -d '\r' | tr '\n' '\t')
             echo "::error title=$name::$(echo "$lines" | cut -c1-20000)"
           done
+          # Kotlin compiler messages sit above "What went wrong" in the gradle log, so the
+          # window above never shows them. Surface those lines directly.
+          kotlin=$(grep -E '(^| )e: ' /tmp/build-apk.log 2>/dev/null | head -n 40 | tr -d '\r' | tr '\n' '\t')
+          if [ -n "$kotlin" ]; then
+            echo "::error title=kotlin::$(echo "$kotlin" | cut -c1-20000)"
+          fi
 
       - name: Upload workflow logs
         if: always()
@@ -371,6 +377,12 @@ jobs:
             [ -n "$lines" ] || lines=$(tail -n 30 "$f" | tr -d '\r' | tr '\n' '\t')
             echo "::error title=$(basename "$f")::$(echo "$lines" | cut -c1-20000)"
           done
+          # Kotlin compiler messages sit above "What went wrong" in the gradle log, so the
+          # window above never shows them. Surface the first few lines of them directly.
+          kotlin=$(grep -E '(^| )e: ' /tmp/build-release.log 2>/dev/null | head -n 40 | tr -d '\r' | tr '\n' '\t')
+          if [ -n "$kotlin" ]; then
+            echo "::error title=kotlin::$(echo "$kotlin" | cut -c1-20000)"
+          fi
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2

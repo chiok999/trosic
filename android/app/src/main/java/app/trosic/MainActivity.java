@@ -54,6 +54,10 @@ public class MainActivity extends AudioServiceActivity {
     //Data if started from intent
     String intentPreload;
 
+    // media3 playback bridge (P1 of docs/audio-migration.md). It only registers channels here;
+    // the session is not bound until Dart attaches, which happens when native playback is on.
+    app.trosic.playback.PlaybackBridge playbackBridge;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         Intent intent = getIntent();
@@ -64,6 +68,10 @@ public class MainActivity extends AudioServiceActivity {
     @Override
     public void configureFlutterEngine(@NonNull FlutterEngine flutterEngine) {
         super.configureFlutterEngine(flutterEngine);
+
+        // media3 playback channels, inert until Dart calls attach()
+        playbackBridge = new app.trosic.playback.PlaybackBridge(this, flutterEngine);
+        playbackBridge.registerChannels();
 
         // Initialize ChangeIconPlugin
         ChangeIconPlugin changeIconPlugin = new ChangeIconPlugin(this);
@@ -305,6 +313,10 @@ public class MainActivity extends AudioServiceActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (playbackBridge != null) {
+            playbackBridge.release();
+            playbackBridge = null;
+        }
         //Stop server
         if (streamServer != null)
             streamServer.stop();

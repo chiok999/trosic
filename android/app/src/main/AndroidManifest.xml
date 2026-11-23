@@ -201,6 +201,19 @@
             </intent-filter>
         </service>
 
+        <!-- media3 session (P1 of docs/audio-migration.md). It replaces
+             com.ryanheise.audioservice.AudioService above when native playback is on, and
+             both are registered meanwhile so the flag can be flipped at runtime. -->
+        <service
+            android:name="app.trosic.playback.PlaybackService"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="true"
+            tools:ignore="Instantiatable">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
+
         <!-- ADD THIS "RECEIVER" element -->
         <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"
             android:exported="true" tools:ignore="Instantiatable">
