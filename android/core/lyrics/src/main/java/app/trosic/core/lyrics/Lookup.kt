@@ -58,13 +58,17 @@ class LyricsLookup(
          * Musixmatch is deliberately absent even though the Dart ships it: its anonymous desktop
          * token stopped being honoured for search, so every query came back as the same canned
          * match which the ranker then threw away. A request per lookup for nothing is worse than
-         * not asking. The Apple/TTML source is absent because the TTML parser is not ported yet.
+         * not asking.
          */
         fun defaultProviders(http: Http, api: DeezerApi): List<LyricsProvider> =
             listOf(
                 // The app's own catalogue: the most trusted answer, and the only one that works
                 // from an id alone.
                 DeezerProvider(api),
+                // Apple's syllable-timed sheets. Ranked above Deezer's own catalogue on trust
+                // alone, because a word-timed sheet from a different master still beats a
+                // line-timed one from the right one.
+                BinimumProvider(http),
                 LrcLibProvider(http),
                 NeteaseProvider(http),
                 KugouProvider(http),
