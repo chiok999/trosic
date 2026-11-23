@@ -21,6 +21,7 @@ import '../api/cache.dart';
 import '../api/deezer.dart';
 import '../api/definitions.dart';
 import '../playback/just_audio_port.dart';
+import '../playback/media3_player_port.dart';
 import '../playback/media_item_adapter.dart';
 import '../playback/playback.dart';
 import '../playback/player_port.dart';
@@ -457,7 +458,10 @@ class AudioPlayerHandler extends BaseAudioHandler
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
 
-    if (settings.ignoreInterruptions == true) {
+    if (settings.nativePlayback == true) {
+      // media3 owns focus and noisy handling itself (PlaybackService).
+      _player = Media3PlayerPort();
+    } else if (settings.ignoreInterruptions == true) {
       _player = JustAudioPlayerPort(AudioPlayer(handleInterruptions: false));
       // Handle audio interruptions. (ignore)
       session.interruptionEventStream.listen((_) {});
