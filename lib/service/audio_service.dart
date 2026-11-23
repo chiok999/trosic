@@ -289,12 +289,14 @@ class AudioPlayerHandler extends BaseAudioHandler
     final res = await _itemToSource(mediaItem);
     if (res != null) {
       await _playlist.add(res);
+      await _player.playlistChanged();
     }
   }
 
   @override
   Future<void> addQueueItems(List<MediaItem> mediaItems) async {
     await _playlist.addAll(await _itemsToSources(mediaItems));
+    await _player.playlistChanged();
   }
 
   @override
@@ -304,6 +306,7 @@ class AudioPlayerHandler extends BaseAudioHandler
     final res = await _itemToSource(mediaItem);
     if (res != null) {
       await _playlist.insert(index, res);
+      await _player.playlistChanged();
     }
   }
 
@@ -312,6 +315,7 @@ class AudioPlayerHandler extends BaseAudioHandler
     await _playlist.clear();
     if (queue.isNotEmpty) {
       await _playlist.addAll(await _itemsToSources(queue));
+      await _player.playlistChanged();
     } else {
       if (mediaItem.hasValue) {
         mediaItem.add(null);
@@ -337,17 +341,20 @@ class AudioPlayerHandler extends BaseAudioHandler
     } else {
       await _playlist.removeAt(index);
     }
+    await _player.playlistChanged();
   }
 
   @override
   Future<void> removeQueueItemAt(int index) async {
     await _playlist.removeAt(index);
+    await _player.playlistChanged();
   }
 
   Future<void> moveQueueItem(int currentIndex, int newIndex) async {
     _rearranging = true;
     await _playlist.move(currentIndex, newIndex);
     _rearranging = false;
+    await _player.playlistChanged();
     playbackState.add(playbackState.value.copyWith());
   }
 
@@ -598,6 +605,7 @@ class AudioPlayerHandler extends BaseAudioHandler
 
     // Convert new queue to AudioSources playlist & add to just_audio (Concurrent approach)
     await _playlist.addAll(await _itemsToSources(newQueue));
+    await _player.playlistChanged();
 
     // Wait for player to be ready before seeking
     await _waitForPlayerReadiness();

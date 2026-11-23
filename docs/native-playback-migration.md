@@ -113,6 +113,19 @@ modes, no way to bisect a silent app.
 extraction by compiling the whole app against it. The media3 implementation is then a new file,
 and the swap is the two `_player = ...` lines in `_startSession`.
 
+Three semantic gaps found while starting the media3 port, all real:
+
+1. **The playlist is live-bound in just_audio.** The handler edits its `ConcatenatingAudioSource`
+   in place in eight places and expects the player to follow. media3's queue is a snapshot, not
+   a component, so `PlayerPort.playlistChanged()` exists and the media3 port will re-set the
+   queue preserving index and position.
+2. **Shuffle order is not exposed by media3.** just_audio publishes `shuffleIndices`; media3
+   keeps its order internal. The port will report an identity order and let media3 do the
+   shuffling, which changes one thing a user can see: the queue sheet will list queue order
+   rather than playback order while shuffled.
+3. **`ProcessingState.error` does not exist.** just_audio reports errors on
+   `playbackEventStream`; the port will do the same from `PlayerSnapshot.error`.
+
 ## 5c. The debug probe (how P2.5 is verified)
 
 Settings → **Native playback probe** (debug builds only) plays the track currently in the queue
