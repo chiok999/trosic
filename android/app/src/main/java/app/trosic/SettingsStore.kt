@@ -47,10 +47,11 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
             ?: return false
         val network = service.activeNetwork ?: return false
         val capabilities = service.getNetworkCapabilities(network) ?: return false
+        // The absence of NOT_METERED rather than the presence of a cellular transport, because
+        // a hotspot and a metered wifi network are metered too and neither is cellular.
         // `isValidated` is deliberately not part of this: a captive portal is still wifi, and
         // treating it as mobile data would stream 128 kbps to someone on their home network.
-        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
-            capabilities.isMetered
+        return !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
     override val arl: String?
