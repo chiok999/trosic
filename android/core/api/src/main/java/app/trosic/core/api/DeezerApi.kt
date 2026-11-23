@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonArray
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -68,7 +69,7 @@ class DeezerApi(
 
     fun album(id: Long): AlbumPage? {
         val root = get("album/$id") ?: return null
-        val albumObj = root["album"] ?: root
+        val albumObj = (root["album"] as? JsonObject) ?: root
         val album = Album(
             id = albumObj.long("id") ?: id,
             title = albumObj.str("title") ?: return null,
@@ -107,7 +108,7 @@ class DeezerApi(
 
     /** Builds the request URL. Exposed for tests, which is where encoding bugs are cheap. */
     fun url(path: String, params: Map<String, String> = emptyMap()): HttpUrl {
-        val builder = HttpUrl.get("$baseUrl/$path").newBuilder()
+        val builder = "$baseUrl/$path".toHttpUrl().newBuilder()
         params.forEach { (key, value) -> builder.addQueryParameter(key, value) }
         return builder.build()
     }
