@@ -3,6 +3,7 @@ package app.trosic
 import android.content.Context
 import android.net.Uri
 import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
@@ -107,7 +108,7 @@ class DeezerDataSource(
         val parsed = DeezerStreamUri.parse(dataSpec.uri.toString())
             ?: throw DataSourceException(
                 IllegalArgumentException("${dataSpec.uri} is not a ${DeezerStreamUri.SCHEME} URI"),
-                DataSourceException.IO_ERROR,
+                PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
             )
 
         listeners.forEach { it.onTransferInitializing(this, dataSpec, /* isNetwork = */ true) }
@@ -115,7 +116,7 @@ class DeezerDataSource(
         val resolved = try {
             resolver.resolve(parsed)
         } catch (e: IOException) {
-            throw DataSourceException(e, DataSourceException.IO_ERROR)
+            throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
         }
 
         val alignment = ChunkAlignment.of(dataSpec.position)
@@ -142,7 +143,7 @@ class DeezerDataSource(
         } catch (e: HttpDataSource.HttpDataSourceException) {
             source.close()
             http = null
-            throw DataSourceException(e, DataSourceException.IO_ERROR)
+            throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
         }
 
         // What the caller may read: the extent it asked for, else whatever the CDN says is
@@ -175,7 +176,7 @@ class DeezerDataSource(
         val body = stream ?: throw IllegalStateException("not open")
         val read = body.read(buffer, offset, length)
         if (read == -1) return C.RESULT_END_OF_INPUT
-        currentSpec?.let { spec -> listeners.forEach { it.onBytesTransferred(this, spec, read) } }
+        currentSpec?.let { spec -> listeners.forEach { it.onBytesTransferred(this, spec, /* isNetwork = */ true, read) } }
         return read
     }
 
@@ -250,7 +251,7 @@ class DeezerDataSource(
         override fun addTransferListener(transferListener: TransferListener) = Unit
         override fun open(dataSpec: DataSpec): Long = throw DataSourceException(
             IllegalStateException("no Deezer resolver installed"),
-            DataSourceException.IO_ERROR,
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
         )
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int = C.RESULT_END_OF_INPUT
         override fun getUri(): Uri? = null
