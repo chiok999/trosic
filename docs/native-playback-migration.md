@@ -56,10 +56,11 @@ release pipeline. No second app ID, no cutover cliff, no lost months of shippabi
 | **P0** | Dart seam frozen, unused deps removed, 16 KB check in CI, surface inventory | **done** (`docs/playback-surface.md`) |
 | **P1** | media3 `MediaSessionService` + ExoPlayer, channel bridge, `engine = Dart \| Native` flag | service + bridge merged and inert; flag pending |
 | **P1.5** | `:core:crypto` — key derivation, chunk decryption, URL signing, with golden vectors | **done** (PR #35) |
-| **P2** | decrypting `DataSource` in Kotlin, `:core:stream` range/chunk arithmetic | **done, inert** (this PR) — no URI produces `trosic-stream://` yet |
-| **P2.5** | cut over: ARL → resolver, engine flag on, Dart stops calling `startServer`, delete `StreamServer` + nanohttpd | next — first audible change, needs a device pass |
-| **P3** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | |
-| **P4** | `MediaLibraryService` (Android Auto), QS tile, widget | |
+| **P2** | decrypting `DataSource` in Kotlin, `:core:stream` range/chunk arithmetic | **done, inert** (PR #36) |
+| **P2.5** | ARL primes the native resolver, debug probe plays a real track through media3 | **done** (this PR) — evidence gathering, not a cutover |
+| **P3** | cut over: Dart stops calling `startServer`, engine flag on, delete `StreamServer` + nanohttpd, `getStreamInfo` replaced | next — first audible change for users |
+| **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | |
+| **P4.5** | `MediaLibraryService` (Android Auto), QS tile, widget | |
 | **P5** | Compose screens behind flags, foundations first, lyrics last after parity tests | |
 | **P6** | delete Flutter, Pigeon leftovers, just_audio, audio_service; R8, shrinking, ABI splits, Baseline Profiles | |
 
@@ -79,7 +80,7 @@ Known caveat, recorded because it cost time: OpenSSL pads Blowfish keys shorter 
 so 8-byte published vectors do not reproduce. Deezer keys are always 16 bytes and the
 generator asserts it.
 
-Still required before P2.5 ships: run the review's `Gen.java` against the **real**
+Still required before P3 ships: run the review's `Gen.java` against the **real**
 `DeezerDecryptor.getKey/decryptChunk/decryptFile` and `Deezer.generateTrackUrl` and diff it
 with `fixtures.properties`. Golden vectors generated from a *copy* of the algorithm prove the
 copy, not the app.
@@ -98,6 +99,21 @@ wrong chunk index produces wrong bytes.
 What is *not* proven: that a real CDN range response behaves like a byte array (HTTP 206,
 redirects, 403 on an expired URL), and that ExoPlayer seeks the way the tests assume. Those are
 device facts.
+
+## 5c. The debug probe (how P2.5 is verified)
+
+Settings → **Native playback probe** (debug builds only) plays the track currently in the queue
+through the media3 engine, using a real `trosic-stream://` URI, and prints a timestamped report:
+
+1. `resolver: state=ready` — the ARL primed an authorized client. A `failed` line means the
+   authorization, not the player, is the problem.
+2. Phase transitions with positions. `audio is flowing: 2100ms decoded` is the pass condition:
+   decrypted bytes reached the decoder. It says nothing about what they sounded like.
+3. Seeks to 50% and 90% with `advanced=` and `near=`, which is where the chunk arithmetic in
+   `:core:stream` either holds or produces noise.
+
+It pauses the normal player first, plays several seconds of real audio, and is not reachable in
+release builds.
 
 ## 6. Not verifiable here (device only)
 

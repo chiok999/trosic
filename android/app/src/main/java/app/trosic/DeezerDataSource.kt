@@ -19,6 +19,7 @@ import app.trosic.core.stream.ChunkedDecryptingStream
 import app.trosic.core.stream.DeezerStreamUri
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.Executors
 
 /** What the CDN answered with, before any decryption. */
 data class ResolvedStream(val url: String, val encrypted: Boolean)
@@ -66,12 +67,58 @@ class DeezerUrlResolver(private val deezer: Deezer, private val logger: Download
 }
 
 /**
- * Where the resolver for native playback lives. P3 fills it from the ARL the Dart side already
- * has; until then it stays null and no `trosic-stream://` URI is ever produced.
+ * Where the resolver for native playback lives, primed once the Dart side hands over the ARL.
+ *
+ * `authorize()` is a network call, so it runs on its own thread; a request that arrives before
+ * it finishes simply sees a null resolver. The state is exposed to Dart because a failed
+ * authorization is indistinguishable from "the track does not play" otherwise, and that costs
+ * a device round trip to discover.
  */
 object DeezerStreaming {
+
+    enum class State { idle, priming, ready, failed }
+
     @Volatile
     var resolver: StreamUrlResolver? = null
+        private set
+
+    @Volatile
+    var state: State = State.idle
+        private set
+
+    @Volatile
+    var error: String? = null
+        private set
+
+    private val worker = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "trosic-streaming").apply { isDaemon = true }
+    }
+
+    /** The ARL last primed, so repeated `startServer` calls do not re-authorize. */
+    @Volatile
+    private var primedFor: String? = null
+
+    fun prime(arl: String?) {
+        if (arl.isNullOrEmpty()) {
+            state = State.failed
+            error = "no arl"
+            return
+        }
+        if (primedFor == arl && (state == State.ready || state == State.priming)) return
+        primedFor = arl
+        state = State.priming
+        error = null
+        worker.execute {
+            try {
+                resolver = DeezerUrlResolver.authorized(arl)
+                state = State.ready
+            } catch (t: Throwable) {
+                resolver = null
+                state = State.failed
+                error = t.message ?: t.javaClass.simpleName
+            }
+        }
+    }
 }
 
 /**

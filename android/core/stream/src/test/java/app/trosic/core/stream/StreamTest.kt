@@ -62,10 +62,18 @@ class DeezerStreamUriTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun `an unknown quality is rejected rather than passed to the CDN`() {
+    fun `a quality outside the Deezer range is rejected`() {
         DeezerStreamUri.parse(
-            "trosic-stream://track?q=4&id=1&streamTrackId=1&trackToken=t&mv=5&md5origin=abc",
+            "trosic-stream://track?q=0&id=1&streamTrackId=1&trackToken=t&mv=5&md5origin=abc",
         )
+    }
+
+    @Test
+    fun `quality 8 - ask - is accepted, because it is the default setting`() {
+        // settings.getQualityInt returns 8 for AudioQuality.ASK via its default branch, and
+        // StreamServer always accepted it. A parser that only knows 1/3/9 would stop playback
+        // for every user who never changed the quality setting.
+        assertEquals(8, DeezerStreamUri.parse(uri.copy(quality = 8).toUriString())!!.quality)
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -76,8 +84,8 @@ class DeezerStreamUriTest {
     }
 
     @Test
-    fun `all three real qualities are accepted`() {
-        for (quality in listOf(1, 3, 9)) {
+    fun `every quality the app can send is accepted`() {
+        for (quality in listOf(1, 3, 8, 9)) {
             assertEquals(quality, DeezerStreamUri.parse(uri.copy(quality = quality).toUriString())!!.quality)
         }
     }
