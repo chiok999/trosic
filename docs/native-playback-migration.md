@@ -316,8 +316,10 @@ anything, and the service needs no `onAddMediaItems` hook. The cost is that a tr
 not serve tokens for is dropped from the tree - which is the right trade: a row that plays
 silence is worse than no row.
 
-Everything is verified against media3 **1.4.1** at its tag, not trunk: `MediaLibrarySession` is
-nested in `MediaLibraryService` (a top-level import of it does not compile), and
+Everything is verified against media3 **1.4.1** at its tag, not trunk. Two traps in that API,
+both of the same shape: `MediaLibrarySession` **and** `LibraryParams` are nested inside
+`MediaLibraryService`, so a top-level `androidx.media3.session.LibraryParams` import does not
+compile - inside a subclass they resolve unqualified, which is what makes the mistake easy. And
 `LibraryResult.ofItem`/`ofItemList` take a nullable `LibraryParams`.
 
 Still not done in P4.5: the QS tile and the home-screen widget.
