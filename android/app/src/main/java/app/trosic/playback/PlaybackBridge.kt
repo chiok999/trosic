@@ -2,11 +2,13 @@ package app.trosic.playback
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import io.flutter.embedding.engine.FlutterEngine
@@ -178,7 +180,23 @@ class PlaybackBridge(
                     return
                 }
 
-                // Visualizer (P2) and the equalizer intent (P3) are not wired yet. Answering
+                // The equalizer attaches to the Android audio session, which the controller
+                // API does not expose, so it is asked of the service as a custom command.
+                // Answered asynchronously; null means "no output yet, ask again later".
+                "audioSessionId" -> {
+                    val future = player.sendCustomCommand(
+                        SessionCommand(PlaybackService.ACTION_AUDIO_SESSION_ID, Bundle.EMPTY),
+                        Bundle.EMPTY,
+                    )
+                    future.addListener({
+                        val sessionResult = runCatching { future.get() }.getOrNull()
+                        val id = sessionResult?.extras?.getInt(PlaybackService.KEY_AUDIO_SESSION_ID, 0) ?: 0
+                        result.success(if (id == 0) null else id)
+                    }, ContextCompat.getMainExecutor(context))
+                    return
+                }
+
+                // The visualizer and the equalizer intent are still not wired. Answering
                 // "false" rather than throwing keeps the old engine's callers working.
                 "startVisualizer", "stopVisualizer", "openEqualizer" -> {
                     result.success(false)

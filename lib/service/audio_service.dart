@@ -20,7 +20,6 @@ import 'package:scrobblenaut/scrobblenaut.dart';
 import '../api/cache.dart';
 import '../api/deezer.dart';
 import '../api/definitions.dart';
-import '../playback/just_audio_port.dart';
 import '../playback/media3_player_port.dart';
 import '../playback/native_stream_uri.dart';
 import '../playback/media_item_adapter.dart';
@@ -459,18 +458,11 @@ class AudioPlayerHandler extends BaseAudioHandler
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
 
-    if (settings.nativePlayback == true) {
-      // media3 owns focus and noisy handling itself (PlaybackService).
-      _player = Media3PlayerPort();
-    } else if (settings.ignoreInterruptions == true) {
-      _player = JustAudioPlayerPort(AudioPlayer(handleInterruptions: false));
-      // Handle audio interruptions. (ignore)
-      session.interruptionEventStream.listen((_) {});
-      // Handle unplugged headphones. (ignore)
-      session.becomingNoisyEventStream.listen((_) {});
-    } else {
-      _player = JustAudioPlayerPort(AudioPlayer());
-    }
+    // media3 is the only engine now (P3.5). It owns audio focus and the becoming-noisy
+    // handling itself - `PlaybackService` sets `handleAudioFocus` and
+    // `setHandleAudioBecomingNoisy` - so there is no interruption setting left to honour and
+    // no second ExoPlayer to construct.
+    _player = Media3PlayerPort();
 
     _loadEmptyPlaylist()
         .then((_) => Logger.root.info('audio player initialized!'));
@@ -552,15 +544,13 @@ class AudioPlayerHandler extends BaseAudioHandler
   }
 
   Future _getTrackUrl(MediaItem mediaItem) async {
-    final bool native = settings.nativePlayback == true;
-
     //Check if offline
     String offlinePath =
         p.join((await getExternalStorageDirectory())!.path, 'offline/');
     File f = File(p.join(offlinePath, mediaItem.id));
     if (await f.exists()) {
-      // Downloaded files are already plaintext: media3 opens the file directly, no server.
-      return native ? Uri.file(f.path).toString() : 'http://localhost:36958/?id=${mediaItem.id}';
+      // Downloaded files are already plaintext: media3 opens the file directly.
+      return Uri.file(f.path).toString();
     }
 
     //Show episode direct link
@@ -568,8 +558,9 @@ class AudioPlayerHandler extends BaseAudioHandler
       return mediaItem.extras?['showUrl'];
     }
 
-    //Due to current limitations of just_audio, quality fallback moved to DeezerDataSource in ExoPlayer
-    //This just returns fake url that contains metadata
+    // The quality fallback ladder lives in the native `DeezerDataSource`, so this only has to
+    // say which quality was asked for. What is built below is metadata, not a location: the
+    // native side turns it into a signed CDN URL and decrypts it as the player reads.
     int quality = await getStreamQuality();
 
     List? streamPlaybackDetails =
@@ -586,21 +577,17 @@ class AudioPlayerHandler extends BaseAudioHandler
 
     if ((streamPlaybackDetails ?? []).length < 3) return null;
 
-    if (native) {
-      // The media3 DeezerDataSource resolves and decrypts this itself; no socket in between.
-      return DeezerStreamFields(
-        quality: quality,
-        trackId: mediaItem.id,
-        streamTrackId: streamItemId,
-        trackToken: '${streamPlaybackDetails?[2]}',
-        mediaVersion: '${streamPlaybackDetails?[1]}',
-        md5Origin: '${streamPlaybackDetails?[0]}',
-      ).toUriString();
-    }
-
-    String url =
-        'http://localhost:36958/?q=$quality&id=${mediaItem.id}&streamTrackId=$streamItemId&trackToken=${streamPlaybackDetails?[2]}&mv=${streamPlaybackDetails?[1]}&md5origin=${streamPlaybackDetails?[0]}';
-    return url;
+    // The media3 DeezerDataSource resolves the signed CDN URL and decrypts it as the player
+    // reads. There is no localhost proxy in between any more, so this URI is the whole
+    // contract between Dart and the native engine.
+    return DeezerStreamFields(
+      quality: quality,
+      trackId: mediaItem.id,
+      streamTrackId: streamItemId,
+      trackToken: '${streamPlaybackDetails?[2]}',
+      mediaVersion: '${streamPlaybackDetails?[1]}',
+      md5Origin: '${streamPlaybackDetails?[0]}',
+    ).toUriString();
   }
 
   /// Get requested stream quality based on connection and settings.

@@ -60,7 +60,7 @@ release pipeline. No second app ID, no cutover cliff, no lost months of shippabi
 | **P2** | decrypting `DataSource` in Kotlin, `:core:stream` range/chunk arithmetic | **done, inert** (PR #36) |
 | **P2.5** | ARL primes the native resolver, debug probe plays a real track through media3 | **done** (this PR) — evidence gathering, not a cutover |
 | **P3** | player port (`PlayerPort`), then a media3 implementation of it behind a setting | **port done** (this PR) — `JustAudioPlayerPort` keeps behaviour identical |
-| **P3.5** | flip to the media3 port, Dart stops calling `startServer`, delete `StreamServer` + nanohttpd, `getStreamInfo` replaced | next — first audible change for users |
+| **P3.5** | flip to the media3 port, Dart stops calling `startServer`, delete `StreamServer` + nanohttpd, `getStreamInfo` replaced | **done** (this PR) — the first audible change; media3 is the only engine |
 | **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | |
 | **P4a** | `:core:deezer` — the gateway client, the models and the ARL login in Kotlin | **done** (this PR) — the data half P5 needs; nothing in the Flutter app calls it yet |
 | **P4.5** | `MediaLibraryService` (Android Auto), QS tile, widget | |
@@ -142,6 +142,46 @@ through the media3 engine, using a real `trosic-stream://` URI, and prints a tim
 
 It pauses the normal player first, plays several seconds of real audio, and is not reachable in
 release builds.
+
+## 5f. P3.5: the cutover, and the three things it nearly broke
+
+Deleting a 315-line HTTP proxy is the easy part. What the cutover actually had to answer:
+
+**1. The ARL handover lived inside `startServer`.** `MainActivity` both started the proxy and
+called `DeezerStreaming.prime(arl)`; Dart's one call did both. The method is now
+`primeResolver`, which only authorizes the native resolver. Nothing else about the handover
+changed.
+
+**2. The equalizer would have gone silent.** `AudioPlayerHandler` attaches
+`equalizer_flutter` to whatever comes out of `androidAudioSessionIdStream`, and
+`Media3PlayerPort` answered that with `Stream.empty()` - a documented gap, and a real
+regression the moment just_audio stopped being the fallback. `MediaController` does not expose
+the session id, so the service now answers it as a **custom session command**
+(`app.trosic.audioSessionId`, advertised in `onConnect`, handled in `onCustomCommand`), the
+bridge turns it into an `audioSessionId` method call, and the port emits it on the stream when
+it changes. `AudioTrack` allocates the id on first output, so the port asks on every state
+change until it gets a non-zero answer. `test/native_port_test.dart` covers the Dart half,
+including "a repeated id is not re-emitted", because the handler re-opens the equalizer on
+every value it receives.
+
+**3. The quality chip's data source disappeared with the proxy.** `StreamServer` recorded
+format and size per track because every byte went through it. `StreamInfoLog` replaces it:
+`DeezerDataSource` records on open, using `upstreamPosition + sourceLength` - the same
+arithmetic the proxy used, and correct for a seek as well as for track start - and the format
+comes from the quality the resolver actually *served*, not the one the setting asked for.
+Downloaded tracks never reach a `DataSource` at all, so that answer is read off the file, with
+the format sniffed from the `fLaC` magic bytes exactly as the proxy did. The chip's 200 ms
+retry is now bounded, because a track that never plays would otherwise poll forever.
+
+Also removed, both obsolete rather than merely unused: the `nativePlayback` setting (there is
+no other engine to fall back to) and `ignoreInterruptions` (media3 sets `handleAudioFocus` and
+`setHandleAudioBecomingNoisy` itself, so the choice is no longer ours to offer). A stored value
+for either key is ignored.
+
+What CI proves and what it does not: compilation, the Dart test suite including the new port
+tests, and packaging. It does **not** prove audio. Seek behaviour, gaplessness, the equalizer
+actually attaching, and the notification surviving a background kill are device facts, and this
+is the first phase where a mistake is audible rather than visible.
 
 ## 5e. The native data layer (`:core:deezer`, P4a)
 

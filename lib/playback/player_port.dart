@@ -3,9 +3,10 @@
 //
 // Why this exists: the handler was written directly against just_audio's `AudioPlayer`, and
 // 57 call sites later that coupling is the only thing standing between the app and the media3
-// engine in `:app`. Extracting the port is a pure refactor - `JustAudioPlayerPort` delegates
-// member for member, so behaviour does not change - and after it the handler can run on either
-// engine without being touched again.
+// engine in `:app`. Extracting the port was a pure refactor - the just_audio implementation
+// delegated member for member, so behaviour did not change - and it let the engine be swapped
+// without touching the handler. That swap has now happened (P3.5): `Media3PlayerPort` is the
+// only implementation, and this file is the seam that made it a one-line change.
 //
 // The types are still just_audio's (`PlaybackEvent`, `SequenceState`, `ProcessingState`,
 // `LoopMode`). That is deliberate: they are plain data objects the handler already reasons

@@ -29,13 +29,11 @@ class Settings {
   String? language;
 
   //Main
-  @JsonKey(defaultValue: false)
-  late bool ignoreInterruptions;
+  //`ignoreInterruptions` and `nativePlayback` are gone (P3.5): media3 is the only engine and
+  //it handles audio focus and becoming-noisy itself, so neither choice is ours to offer any
+  // more. A stored value for either key is ignored.
   @JsonKey(defaultValue: false)
   late bool enableEqualizer;
-  //Playback: media3 instead of just_audio. On by default; the toggle is the fallback.
-  @JsonKey(defaultValue: true)
-  late bool nativePlayback;
 
   //Account
   String? arl;

@@ -231,7 +231,7 @@ class _MainScreenState extends State<MainScreen>
 
     _preloadFavoriteTracksToCache();
     _initDownloadManager();
-    _startStreamingServer();
+    _primeNativeResolver();
     await _setupServiceLocator();
 
     //Do on BG
@@ -265,9 +265,12 @@ class _MainScreenState extends State<MainScreen>
     await downloadManager.init();
   }
 
-  void _startStreamingServer() async {
+  /// Hands the ARL to the native stream resolver, which is what lets media3 fetch and decrypt
+  /// a track's bytes itself. This used to also start a localhost HTTP proxy for the audio
+  /// (`startServer`); the proxy is gone, the authorization handover is not.
+  void _primeNativeResolver() async {
     await DownloadManager.platform
-        .invokeMethod('startServer', {'arl': settings.arl});
+        .invokeMethod('primeResolver', {'arl': settings.arl});
   }
 
   Future<void> _setupServiceLocator() async {
