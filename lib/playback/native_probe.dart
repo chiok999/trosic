@@ -16,6 +16,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/services.dart';
 
 import 'media3_engine.dart';
+import 'native_channel.dart';
 import 'native_stream_uri.dart';
 import 'playback.dart';
 

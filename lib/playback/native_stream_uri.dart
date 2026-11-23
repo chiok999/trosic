@@ -11,6 +11,8 @@
 // decode as a space, or the CDN answers 403 for every seek). `native_stream_uri_test.dart`
 // pins the round trip.
 
+import 'dart:convert';
+
 class DeezerStreamFields {
   const DeezerStreamFields({
     required this.quality,
