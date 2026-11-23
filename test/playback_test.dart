@@ -80,6 +80,7 @@ void main() {
       expect(AudioProcessingState.buffering.toPlaybackPhase(), PlaybackPhase.buffering);
       expect(AudioProcessingState.ready.toPlaybackPhase(), PlaybackPhase.ready);
       expect(AudioProcessingState.completed.toPlaybackPhase(), PlaybackPhase.completed);
+      expect(AudioProcessingState.error.toPlaybackPhase(), PlaybackPhase.error);
     });
 
     test('repeat and shuffle map both ways', () {
@@ -111,6 +112,14 @@ void main() {
       expect(snapshot.duration, const Duration(minutes: 3));
       expect(snapshot.repeat, RepeatMode.all);
       expect(snapshot.shuffle, isTrue);
+    });
+
+    test('an engine error keeps its phase distinguishable from idle', () {
+      final snapshot = playbackStateToSnapshot(
+        PlaybackState(processingState: AudioProcessingState.error),
+      );
+      expect(snapshot.phase, PlaybackPhase.error);
+      expect(snapshot.phase, isNot(PlaybackPhase.idle));
     });
 
     test('shuffle none is not reported as enabled', () {

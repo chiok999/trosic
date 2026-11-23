@@ -86,6 +86,7 @@ extension AudioProcessingToPhase on AudioProcessingState {
         AudioProcessingState.buffering => PlaybackPhase.buffering,
         AudioProcessingState.ready => PlaybackPhase.ready,
         AudioProcessingState.completed => PlaybackPhase.completed,
+        AudioProcessingState.error => PlaybackPhase.error,
       };
 }
 
@@ -100,8 +101,7 @@ PlayerSnapshot playbackStateToSnapshot(PlaybackState state, {Duration? duration}
       buffered: state.bufferedPosition,
       speed: state.speed,
       repeat: state.repeatMode.toRepeatMode(),
-      shuffle: state.shuffleMode == AudioServiceShuffleMode.all ||
-          state.shuffleMode == AudioServiceShuffleMode.relative,
+      shuffle: state.shuffleMode == AudioServiceShuffleMode.all,
     );
 
 /// Built from the pieces rather than from the handler's `QueueState`, so this file never
@@ -116,6 +116,5 @@ QueueSnapshot queueSnapshotFrom({
       tracks: queue.map((item) => item.toTrackRef()).toList(growable: false),
       index: index,
       repeat: repeat.toRepeatMode(),
-      shuffle: shuffle == AudioServiceShuffleMode.all ||
-          shuffle == AudioServiceShuffleMode.relative,
+      shuffle: shuffle == AudioServiceShuffleMode.all,
     );

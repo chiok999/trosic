@@ -38,6 +38,10 @@ enum PlaybackPhase {
 
   /// Reached the end of the current item.
   completed,
+
+  /// The engine failed to load or play the current item. `PlayerSnapshot.error` carries
+  /// the message.
+  error,
 }
 
 /// One item the queue can play.
