@@ -73,5 +73,14 @@ abstract class PlayerPort {
   /// `MediaItem` for each track as their `tag`; a native port reads them from there.
   Future<void> setAudioSource(AudioSource source);
 
+  /// The handler mutates its playlist in place (add, insert, remove, move) and expects the
+  /// player to follow. just_audio does that implicitly: a `ConcatenatingAudioSource` stays
+  /// bound to the player and edits apply live. media3 has no such live component - the queue is
+  /// a snapshot - so a native port has to be told, and re-set the queue preserving the current
+  /// index and position.
+  ///
+  /// Called after every in-place edit. The just_audio implementation does nothing.
+  Future<void> playlistChanged();
+
   Future<void> dispose();
 }

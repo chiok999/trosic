@@ -112,6 +112,11 @@ class JustAudioPlayerPort implements PlayerPort {
   Future<void> setAudioSource(AudioSource source) =>
       _player.setAudioSource(source).then((_) {});
 
+  /// No-op on purpose: `ConcatenatingAudioSource` is bound to the player, so in-place edits
+  /// already took effect. See the member's doc in `player_port.dart`.
+  @override
+  Future<void> playlistChanged() async {}
+
   @override
   Future<void> dispose() => _player.dispose();
 }
