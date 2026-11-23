@@ -17,6 +17,9 @@ subprojects {
     afterEvaluate {
         // check if android block is available
         if (it.hasProperty('android')) {
+            // `it` is the project here, but inside the `android {}` block below it is the DSL
+            // extension, so keep a reference for plugin checks.
+            def subproject = it
 
             if (it.android.namespace == null) {
                 def manifest = groovy.xml.XmlSlurper.parse(file(it.android.sourceSets.main.manifest.srcFile))
@@ -31,8 +34,12 @@ subprojects {
             android {
                 def androidApiVersion = 35
                 compileSdk androidApiVersion
-                defaultConfig {
-                    targetSdk androidApiVersion
+                // targetSdk is an application concern; library modules (core:*) only need a
+                // compileSdk and would otherwise log a deprecation warning on every build.
+                if (subproject.plugins.hasPlugin('com.android.application')) {
+                    defaultConfig {
+                        targetSdk androidApiVersion
+                    }
                 }
                 compileOptions {
                     sourceCompatibility javaVersion
