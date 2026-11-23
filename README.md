@@ -81,8 +81,13 @@ is already logged in to Deezer:
 1. Sign in at <https://www.deezer.com> in a desktop browser.
 2. Open DevTools (F12) → **Application** → **Cookies** → `https://www.deezer.com`.
    (Firefox: Storage → Cookies.)
-3. Copy the value of the `arl` cookie. It is a long hex string.
+3. Copy the value of the `arl` cookie. It is a long hex string, around 192 characters.
 4. Paste it into the app's ARL field and tap **Use this ARL**.
+
+The bare value, a lone `arl=…` pair, or the whole `Cookie` header all work — whatever your cookie
+editor puts on the clipboard. Anything that is not a hex token of at least 32 characters is
+refused on the spot rather than sent, because a malformed ARL and an expired one get the same
+answer from Deezer and only one of them is fixed by pasting again.
 
 The app sends it to Deezer to exchange for a session; only once Deezer accepts it is it written to
 `settings.json`, so a rejected ARL leaves nothing behind. A bad or expired ARL returns you to the

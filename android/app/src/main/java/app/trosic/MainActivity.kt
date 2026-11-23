@@ -65,6 +65,11 @@ class MainActivity : ComponentActivity() {
      * Tied to the activity rather than `lifecycleScope` because a browse in flight should not be
      * cancelled by a rotation: the work belongs to the session the user is looking at, and the
      * state it produces is worth keeping when the composition is rebuilt.
+     *
+     * `Dispatchers.Main` here is only this scope's own default - it drives the `StreamQuality`
+     * refresh below. [BrowsePresenter] keeps the Job and replaces the dispatcher with its own
+     * `Dispatchers.IO`, because `DeezerApi` blocks on `HttpURLConnection` and a socket read on
+     * the main thread is a `NetworkOnMainThreadException`, not a slow call.
      */
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
