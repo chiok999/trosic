@@ -43,13 +43,13 @@ import coil.compose.SubcomposeAsyncImage
  * a blank square looks like a rendering bug, a note looks like a placeholder.
  */
 @Composable
-fun CoverArt(url: String?, size: Dp, modifier: Modifier = Modifier) {
+fun CoverArt(url: String?, size: Dp, modifier: Modifier = Modifier, cornerRadius: Dp? = null) {
     SubcomposeAsyncImage(
         model = url,
         contentDescription = null,
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.06f))
+            .clip(RoundedCornerShape(cornerRadius ?: size * 0.06f))
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentScale = ContentScale.Crop,
         loading = {
