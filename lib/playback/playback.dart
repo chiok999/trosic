@@ -247,13 +247,23 @@ abstract class PlaybackEngine {
   /// Player state: play/pause, phase, position, buffered, repeat and shuffle.
   Stream<PlayerSnapshot> get state;
 
+  /// The most recent value of [state]. For widgets that read the position inside `build`
+  /// rather than rebuilding on every event; engines must keep it current.
+  PlayerSnapshot get snapshot;
+
   /// The current item, or null when nothing is loaded.
   Stream<NowPlaying?> get nowPlaying;
+
+  /// The most recent value of [nowPlaying].
+  NowPlaying? get current;
 
   /// The queue and its current index. Named `queueStream` rather than `queue` because
   /// audio_service's own handler already owns a `queue` notifier and a member cannot
   /// shadow it; the name is the one deviation from the plan's sketch.
   Stream<QueueSnapshot> get queueStream;
+
+  /// The most recent value of [queueStream].
+  QueueSnapshot get currentQueue;
 
   /// FFT magnitudes, 0–1, one value per band. Emits nothing until [startVisualizer].
   Stream<List<double>> get visualizer;

@@ -965,7 +965,16 @@ class AudioPlayerHandler extends BaseAudioHandler
       );
 
   @override
+  PlayerSnapshot get snapshot => playbackStateToSnapshot(
+        playbackState.value,
+        duration: mediaItem.value?.duration,
+      );
+
+  @override
   Stream<NowPlaying?> get nowPlaying => mediaItem.map((item) => item?.toNowPlaying());
+
+  @override
+  NowPlaying? get current => mediaItem.value?.toNowPlaying();
 
   @override
   Stream<QueueSnapshot> get queueStream => queueStateStream.map(
@@ -975,6 +984,14 @@ class AudioPlayerHandler extends BaseAudioHandler
           repeat: queue.repeatMode,
           shuffle: queue.shuffleMode,
         ),
+      );
+
+  @override
+  QueueSnapshot get currentQueue => queueSnapshotFrom(
+        queue: queueState.queue,
+        index: queueState.queueIndex,
+        repeat: queueState.repeatMode,
+        shuffle: queueState.shuffleMode,
       );
 
   @override
