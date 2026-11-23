@@ -40,6 +40,39 @@ object SettingsFile {
     }
 
     /**
+     * The stream quality to ask for on a metered connection.
+     *
+     * MP3 128 when unset, which is the default `lib/settings.dart` writes for mobile data.
+     */
+    fun mobileQuality(json: String?): Int = quality(json, "mobileQuality", QUALITY_MP3_128)
+
+    /** The stream quality to ask for on wifi. MP3 320 when unset, as in the Dart. */
+    fun wifiQuality(json: String?): Int = quality(json, "wifiQuality", QUALITY_MP3_320)
+
+    /** Deezer's quality numbers, as `settings.getQualityInt` spells them. */
+    const val QUALITY_MP3_128 = 1
+    const val QUALITY_MP3_320 = 3
+    const val QUALITY_ASK = 8
+    const val QUALITY_FLAC = 9
+
+    /**
+     * A quality setting as Deezer's number.
+     *
+     * The Dart stores `AudioQuality` by name - `"MP3_320"`, not `3` - so this reads the name and
+     * maps it. Anything unrecognised falls back to the default rather than to a number nobody
+     * chose: a quality the account is not entitled to is not an error at this layer, it is a
+     * stream that refuses to resolve.
+     */
+    private fun quality(json: String?, key: String, default: Int): Int =
+        when (json.parseJson()?.optString(key)) {
+            "MP3_128" -> QUALITY_MP3_128
+            "MP3_320" -> QUALITY_MP3_320
+            "FLAC" -> QUALITY_FLAC
+            "ASK" -> QUALITY_ASK
+            else -> default
+        }
+
+    /**
      * The same document with `arl` set, or with it removed when [arl] is null.
      *
      * A missing or corrupt file yields a document containing only the ARL, which is what Dart's

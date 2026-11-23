@@ -7,6 +7,8 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
@@ -15,6 +17,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import app.trosic.DeezerDataSource
 import app.trosic.DeezerStreaming
+import app.trosic.QueueStore
 import app.trosic.SettingsStore
 import app.trosic.core.deezer.AutoLibrary
 import app.trosic.core.deezer.AutoTarget
@@ -28,8 +31,10 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -63,7 +68,7 @@ class PlaybackService : MediaLibraryService() {
      */
     private val api = DeezerApi()
 
-    private val settings by lazy { SettingsStore(filesDir) }
+    private val settings by lazy { SettingsStore(filesDir, this) }
 
     /**
      * Where the library's network calls run.
@@ -73,6 +78,51 @@ class PlaybackService : MediaLibraryService() {
      * these are blocking socket calls, and the main thread is the one the session runs on.
      */
     private val libraryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val queueStore by lazy { QueueStore(filesDir) }
+
+    /** The write in flight, so ten track skips in a row cost one trip to flash storage. */
+    private var saveJob: Job? = null
+
+    /**
+     * Saves the queue the way the Dart does, into the file the Dart reads.
+     *
+     * The snapshot is taken here, on the player's thread, and only the write moves to
+     * [libraryScope]: ExoPlayer checks the thread it was built on, and reading `mediaItemCount`
+     * from a background one is not a race you get to keep.
+     */
+    private fun saveQueue() {
+        val player = session?.player ?: return
+        val items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
+        val snapshot = QueueStore.snapshotOf(
+            items = items,
+            index = player.currentMediaItemIndex,
+            positionMs = player.currentPosition,
+            repeatMode = player.repeatMode,
+        ) ?: return
+        saveJob?.cancel()
+        saveJob = libraryScope.launch { queueStore.write(snapshot) }
+    }
+
+    /**
+     * What changed enough to be worth saving.
+     *
+     * Pausing is in the list because it is when a user leaves, and a process that is killed later
+     * gets no `onDestroy` to save from. The position is therefore as fresh as the last pause or
+     * the last track change - close enough to resume from, and the alternative is a write a
+     * second.
+     */
+    private val queueListener = object : Player.Listener {
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) = saveQueue()
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = saveQueue()
+
+        override fun onRepeatModeChanged(repeatMode: Int) = saveQueue()
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPlaying) saveQueue()
+        }
+    }
 
     private val authMutex = Mutex()
 
@@ -100,6 +150,8 @@ class PlaybackService : MediaLibraryService() {
             )
             .setHandleAudioBecomingNoisy(true)
             .build()
+
+        player.addListener(queueListener)
 
         session = MediaLibrarySession.Builder(this, player, LibraryCallback())
             .setId(SESSION_ID)
@@ -351,6 +403,19 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        // Written here rather than left to the debounce: this is the last moment the queue
+        // exists, and the file is the only copy of it that outlives the process.
+        saveJob?.cancel()
+        runCatching {
+            session?.player?.let { player ->
+                QueueStore.snapshotOf(
+                    items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) },
+                    index = player.currentMediaItemIndex,
+                    positionMs = player.currentPosition,
+                    repeatMode = player.repeatMode,
+                )?.let { queueStore.write(it) }
+            }
+        }
         libraryScope.cancel()
         session?.run {
             player.release()

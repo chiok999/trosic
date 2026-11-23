@@ -16,6 +16,10 @@
     <!-- Declared ahead of the DownloadService foreground fix; unused until then. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Which network the user is on, so the stream quality is the one they set for it: the
+         settings screen has separate choices for wifi and mobile data, and FLAC on a phone
+         network is a bill. Normal permission, no prompt. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!--<uses-permission android:name="android.permission.RECORD_AUDIO" /> Required for just_audio visualizer-->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Android 13+. main.dart already asks for it at launch; without this line the

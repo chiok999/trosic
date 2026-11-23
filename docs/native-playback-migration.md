@@ -61,7 +61,7 @@ release pipeline. No second app ID, no cutover cliff, no lost months of shippabi
 | **P2.5** | ARL primes the native resolver, debug probe plays a real track through media3 | **done** (this PR) — evidence gathering, not a cutover |
 | **P3** | player port (`PlayerPort`), then a media3 implementation of it behind a setting | **port done** (this PR) — `JustAudioPlayerPort` keeps behaviour identical |
 | **P3.5** | flip to the media3 port, Dart stops calling `startServer`, delete `StreamServer` + nanohttpd, `getStreamInfo` replaced | **done** (this PR) — the first audible change; media3 is the only engine |
-| **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | **lyrics done** — `:core:lyrics` carries the models, the ranking, the LRC/KRC/YRC parsers, four providers, the fan-out, the cache, and the player screen shows the sheet (§5i–§5k), pinned by 80 JVM tests. Musixmatch and Apple TTML still to add, and storage with them |
+| **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | **lyrics done** (§5i–§5k, 80 tests) **and the queue survives a restart** (§5l, 15 tests): `playback.json` and the quality settings are shared with the Dart, not duplicated. Musixmatch, Apple TTML, Room and WorkManager still to do |
 | **P4a** | `:core:deezer` — the gateway client, the models and the ARL login in Kotlin | **done** (this PR) — the data half P5 needs; nothing in the Flutter app calls it yet |
 | **P4.5** | `MediaLibraryService` (Android Auto), QS tile, widget | **Auto** (this PR) — `PlaybackService` is a media library: favourites, playlists, albums and artists, browsable and playable from a head unit. QS tile and widget still to do |
 | **P5** | Compose screens behind flags, foundations first, lyrics last after parity tests | **foundations + browse** (this PR) — sign in, home, search, library, album/playlist/artist, the player and its queue, on a presenter that is JVM-tested; still reached from Settings, not the launcher |
@@ -427,6 +427,47 @@ following off. A tap on a line seeks to it, which is the reason a synced sheet i
 over a plain one. Not ported from the Flutter lyrics screen: karaoke word highlighting, the
 share card, the palette derived from the artwork, and line selection. The word timing is already
 in the model (`LyricsLine.words`), so highlighting is drawing, not plumbing.
+
+## 5l. P4 storage: two files, two writers, and who decides the format
+
+The native side now reads and writes the two files the Flutter app already owned:
+`settings.json` for the stream quality, and `playback.json` for the queue. Neither gets a
+native twin, for the reason `SettingsFile` already gives — two stores means two places a
+signed-in user can be signed out of, and every migration ends with whichever one nobody updated.
+
+**The reader that was here first decides the format.** Dart's `MediaItemConverter` casts
+`duration`, `playable` and `extras` with no null check, and its loader answers a throw by
+*deleting* `playback.json`. So `QueueEntry.toJson` always writes a number, a boolean and an
+object, whether or not this side knows the value. A queue missing one of them passes every
+native test and silently empties the user's queue the next time they open the Flutter UI, which
+is the kind of bug that is invisible from the side that introduced it. `QueueFileTest` asserts
+exactly those three fields, field by field, the way the Dart reads them.
+
+Three more things worth writing down:
+
+* **The URI is not saved, and that is correct.** A `trosic-stream://` URI carries a Deezer track
+  token and those expire; a queue restored from yesterday's URIs resolves to nothing and plays
+  silence one track at a time. The Dart re-resolves on restore for the same reason, so the id is
+  the contract and the native restore fetches every track again.
+* **The restore runs only when the player is empty**, and it lives in the activity rather than
+  the service because a service cannot tell who is about to connect. A user who reaches the
+  native UI from the Flutter settings screen already has a queue the Flutter side restored, so
+  the native path does nothing and the two never race.
+* **A restored queue does not start playing.** It is a queue the user can press play on.
+
+`loopMode` is an index into `just_audio`'s `LoopMode.values`, which happens to be `[off, one,
+all]` — the same order as media3's `REPEAT_MODE_*`. That is a coincidence between two libraries
+and not a contract, so the test says so out loud rather than letting a future media3 quietly
+turn "repeat one" into "repeat all".
+
+The quality is read by *name* — `"MP3_320"`, not `3` — because that is how json_serializable
+writes the Dart's `AudioQuality` enum, and a port that guessed the wire format would read the
+default for every user. Which of the two settings applies depends on the connection, so
+`ACCESS_NETWORK_STATE` is now declared: streaming FLAC to someone who set MP3 128 for mobile
+data is a bill, and picking one setting for both is not a choice the user made.
+
+Still to do in P4: Room for `DownloadsDatabase`, and WorkManager for the download queue. Both
+are already native Java; neither is on the path to a native-only APK.
 
 ## 6. Not verifiable here (device only)
 
