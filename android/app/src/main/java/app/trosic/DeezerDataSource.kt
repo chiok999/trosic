@@ -21,8 +21,14 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.Executors
 
-/** What the CDN answered with, before any decryption. */
-data class ResolvedStream(val url: String, val encrypted: Boolean)
+/**
+ * What the CDN answered with, before any decryption.
+ *
+ * [quality] is the quality that was *served*, which is not necessarily the one asked for: the
+ * resolver walks the ladder, so a FLAC request on a non-premium account comes back as MP3 128.
+ * The quality chip on the player screen has to show the truth, not the setting.
+ */
+data class ResolvedStream(val url: String, val encrypted: Boolean, val quality: Int = 0)
 
 /** Turns a `trosic-stream://` URI into a CDN URL. Exists so tests and P4 can replace [Deezer]. */
 fun interface StreamUrlResolver {
@@ -51,7 +57,7 @@ class DeezerUrlResolver(private val deezer: Deezer, private val logger: Download
         )
         val url = info.fallback(deezer)
             ?: throw IOException("no playable quality for track ${uri.trackId}")
-        return ResolvedStream(url, info.encrypted)
+        return ResolvedStream(url, info.encrypted, info.quality)
     }
 
     companion object {
@@ -199,6 +205,13 @@ class DeezerDataSource(
             dataSpec.length != C.LENGTH_UNSET.toLong() -> dataSpec.length
             sourceLength == C.LENGTH_UNSET.toLong() -> ChunkedDecryptingStream.UNKNOWN_LENGTH
             else -> (sourceLength - skip).coerceAtLeast(0L)
+        }
+
+        // The quality chip on the player screen. `sourceLength` is what is left from the
+        // position we asked for, so adding that position back gives the whole file - the same
+        // arithmetic the localhost proxy did, and true for a seek as well as for track start.
+        if (sourceLength != C.LENGTH_UNSET.toLong()) {
+            StreamInfoLog.recordStream(parsed.trackId, resolved.quality, upstreamPosition + sourceLength)
         }
 
         stream = if (resolved.encrypted) {

@@ -1381,28 +1381,6 @@ class _GeneralSettingsState extends State<GeneralSettings> {
             //enabled: false,
           ),
           ListTile(
-            title: Text('Ignore interruptions'.i18n),
-            subtitle: Text('Requires app restart to apply!'.i18n),
-            leading: const Icon(Icons.not_interested),
-            trailing: Switch(
-              value: settings.ignoreInterruptions,
-              onChanged: (bool v) async {
-                setState(() => settings.ignoreInterruptions = v);
-                await settings.save();
-              },
-            ),
-          ),
-          SwitchListTile(
-            title: const Text('Native playback (experimental)'),
-            subtitle: Text('Requires app restart to apply!'.i18n),
-            secondary: const Icon(Icons.memory),
-            value: settings.nativePlayback,
-            onChanged: (bool v) async {
-              setState(() => settings.nativePlayback = v);
-              await settings.save();
-            },
-          ),
-          ListTile(
             title: Text('Application Log'.i18n),
             leading: const Icon(Icons.sticky_note_2),
             onTap: () => Navigator.of(context).push(MaterialPageRoute(

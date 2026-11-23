@@ -1,9 +1,7 @@
-// The media3-backed PlaybackEngine (P1 of docs/audio-migration.md).
+// The media3-backed PlaybackEngine.
 //
-// Not registered in GetIt yet and not reachable from the UI: until the `nativePlayback` flag
-// exists (P1b), the app runs on the just_audio engine exactly as before. Keeping the engine
-// separate means the switch is one line of dependency registration when the flag arrives,
-// and the rollback is that same line.
+// Since P3.5 this is the only engine: `AudioPlayerHandler` builds a `Media3PlayerPort` on top
+// of it and there is no just_audio player left to fall back to.
 //
 // The engine owns no player of its own. Kotlin owns the ExoPlayer inside the media3 session —
 // this class sends commands and turns the resulting events into seam value types.
@@ -108,6 +106,15 @@ class Media3PlaybackEngine implements PlaybackEngine {
 
   @override
   Future<void> skipToIndex(int index) => channel.invoke('skipToIndex', {'index': index});
+
+  /// The Android audio session the sound is going out on, or null while there is no output
+  /// yet. The equalizer plugin attaches to this id, and `MediaController` does not expose it -
+  /// the service answers it as a custom command (see `PlaybackService.SessionCallback`).
+  Future<int?> audioSessionId() async {
+    await _ensureAttached();
+    final dynamic id = await channel.invoke('audioSessionId');
+    return id is int ? id : null;
+  }
 
   // ------------------------------------------------------------------ queue
 

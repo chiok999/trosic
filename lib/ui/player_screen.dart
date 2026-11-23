@@ -466,6 +466,12 @@ class _QualityInfoWidgetState extends State<QualityInfoWidget> {
   String value = '';
   StreamSubscription? streamSubscription;
 
+  /// The native side only knows the format and size once the track has actually been opened,
+  /// so a blank answer is retried - but not forever: a show episode or a track that never
+  /// plays would otherwise poll every 200 ms for as long as the screen is open.
+  static const int _maxAttempts = 25;
+  int _attempts = 0;
+
   //Load data from native
   void _load() async {
     if (audioHandler.mediaItem.value == null) return;
@@ -475,7 +481,8 @@ class _QualityInfoWidgetState extends State<QualityInfoWidget> {
     if (data == null) {
       if (mounted) setState(() => value = '');
       //If not shown, try again later
-      if (audioHandler.mediaItem.value?.extras?['show'] == null) {
+      if (audioHandler.mediaItem.value?.extras?['show'] == null &&
+          _attempts++ < _maxAttempts) {
         Future.delayed(const Duration(milliseconds: 200), _load);
       }
 
@@ -495,6 +502,8 @@ class _QualityInfoWidgetState extends State<QualityInfoWidget> {
   void initState() {
     _load();
     streamSubscription ??= audioHandler.mediaItem.listen((event) async {
+      // A new track is a new answer to wait for.
+      _attempts = 0;
       _load();
     });
     super.initState();

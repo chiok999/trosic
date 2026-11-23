@@ -24,6 +24,7 @@ import androidx.annotation.Nullable;
 
 import com.ryanheise.audioservice.AudioServiceActivity;
 
+import java.io.File;
 import java.lang.ref.WeakReference;
 import java.security.KeyManagementException;
 import java.security.NoSuchAlgorithmException;
@@ -49,7 +50,6 @@ public class MainActivity extends AudioServiceActivity {
     Messenger serviceMessenger;
     Messenger activityMessenger;
     SQLiteDatabase db;
-    StreamServer streamServer;
 
     //Data if started from intent
     String intentPreload;
@@ -197,17 +197,11 @@ public class MainActivity extends AudioServiceActivity {
                 result.success(System.getProperty("os.arch"));
                 return;
             }
-            //Start streaming server
-            if (call.method.equals("startServer")) {
-                if (streamServer == null) {
-                    //Get offline path
-                    String offlinePath = getExternalFilesDir("offline").getAbsolutePath();
-                    //Start server
-                    streamServer = new StreamServer(call.argument("arl"), offlinePath);
-                    streamServer.start();
-                }
-                // The same ARL feeds the native path, so the media3 player can resolve and
-                // decrypt trosic-stream:// URIs without a second handover later.
+            // Hand the ARL to the native stream resolver. This used to be `startServer`, which
+            // also started a localhost HTTP proxy for the audio bytes; the proxy is gone (P3.5)
+            // and media3's DeezerDataSource fetches and decrypts the CDN directly, so all that
+            // is left to do here is the authorization handover.
+            if (call.method.equals("primeResolver")) {
                 DeezerStreaming.INSTANCE.prime(call.argument("arl"));
                 result.success(null);
                 return;
@@ -226,28 +220,24 @@ public class MainActivity extends AudioServiceActivity {
                 result.success(out);
                 return;
             }
-            //Get quality info from stream
+            // What the player's quality chip shows. Streamed tracks are reported by the
+            // DataSource as it opens them; a downloaded track never reaches one (media3 opens
+            // the file directly), so that answer comes off the file itself.
             if (call.method.equals("getStreamInfo")) {
-                if (streamServer == null) {
-                    result.success(null);
-                    return;
+                String id = String.valueOf(call.argument("id"));
+                StreamInfoLog.StreamInfo info = StreamInfoLog.INSTANCE.get(id);
+                if (info == null) {
+                    info = StreamInfoLog.INSTANCE.forOfflineFile(new File(getExternalFilesDir("offline"), id));
                 }
-                StreamServer.StreamInfo info = streamServer.streams.get(call.argument("id").toString());
-                if (info != null)
-                    result.success(info.toJSON());
-                else
-                    result.success(null);
+                result.success(info == null ? null : info.toMap());
                 return;
             }
             //Stop services
             if (call.method.equals("kill")) {
                 Intent intent = new Intent(this, DownloadService.class);
                 stopService(intent);
-                if (streamServer != null) {
-                    streamServer.stop();
-                    streamServer = null;
-                }
-                //System.exit(0);
+                // Nothing else to stop: playback lives in the media3 session, which the OS
+                // tears down when its notification is dismissed.
                 result.success(null);
                 return;
             }
@@ -334,10 +324,6 @@ public class MainActivity extends AudioServiceActivity {
             playbackBridge.release();
             playbackBridge = null;
         }
-        //Stop server
-        if (streamServer != null)
-            streamServer.stop();
-
         //Unbind service on exit
         if (serviceBound) {
             unbindService(connection);

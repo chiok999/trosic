@@ -11,8 +11,11 @@
 //    sheet lists queue order while shuffled.
 //  * **Errors**: `ProcessingState` has no error value, so player errors go out on
 //    `playbackEventStream`, exactly where the handler already listens for them.
-//  * **Equalizer**: the Android audio session id is not exposed over the session yet, so
-//    `androidAudioSessionIdStream` never emits and the equalizer stays inert in this mode.
+//  * **Equalizer**: `MediaController` does not expose the Android audio session id, so it is
+//    asked of the service as a custom command (`PlaybackService.SessionCallback`) and emitted
+//    on `androidAudioSessionIdStream` when it changes - which is what the equalizer plugin
+//    attaches to. It is null until the player has produced output, because `AudioTrack`
+//    allocates the id then.
 //
 // Still imports audio_service (`MediaItem`) and just_audio (value types + `AudioSource`): the
 // handler hands over its playlist, and those types are the playlist's language. Both imports go
@@ -55,6 +58,11 @@ class Media3PlayerPort implements PlayerPort {
       StreamController<SequenceState?>.broadcast();
   final StreamController<bool> _shuffleEvents = StreamController<bool>.broadcast();
   final StreamController<LoopMode> _loopEvents = StreamController<LoopMode>.broadcast();
+  final StreamController<int?> _sessionEvents = StreamController<int?>.broadcast();
+
+  /// The Android audio session id the equalizer is attached to, or null while unknown.
+  int? _audioSessionId;
+  bool _askingForSession = false;
 
   /// The playlist children in queue order, kept for `SequenceState`.
   List<IndexedAudioSource> _sources = <IndexedAudioSource>[];
@@ -90,9 +98,11 @@ class Media3PlayerPort implements PlayerPort {
   @override
   Stream<LoopMode> get loopModeStream => _loopEvents.stream;
 
-  /// See the class doc: not exposed by the media3 session yet.
+  /// The audio session id, asked of the service whenever playback state or the current item
+  /// changes. `AudioTrack` allocates it on first output, so the first few asks answer "not
+  /// yet" and the value arrives with the first `ready`.
   @override
-  Stream<int?> get androidAudioSessionIdStream => const Stream<int?>.empty();
+  Stream<int?> get androidAudioSessionIdStream => _sessionEvents.stream;
 
   // ------------------------------------------------------------------ state
 
@@ -218,6 +228,7 @@ class Media3PlayerPort implements PlayerPort {
       _sequenceEvents,
       _shuffleEvents,
       _loopEvents,
+      _sessionEvents,
     ]) {
       await controller.close();
     }
@@ -279,6 +290,12 @@ class Media3PlayerPort implements PlayerPort {
       _events.addError(Exception(snapshot.error));
     }
     _events.add(playbackEvent);
+    // The id only exists once something has been played, so every state change is a chance to
+    // find out. Cheap: one channel call, and only while the answer is still unknown or the
+    // player has just started.
+    if (snapshot.playing || snapshot.phase == PlaybackPhase.ready) {
+      _refreshAudioSession();
+    }
   }
 
   void _onQueue(QueueSnapshot queue) {
@@ -286,6 +303,24 @@ class Media3PlayerPort implements PlayerPort {
     _currentIndex = queue.index;
     _indexEvents.add(_currentIndex);
     _emitSequence();
+    _refreshAudioSession();
+  }
+
+  /// Asks the service for the audio session id and emits it, but only when it changed.
+  Future<void> _refreshAudioSession() async {
+    if (_askingForSession || _sessionEvents.isClosed) return;
+    _askingForSession = true;
+    try {
+      final int? id = await _engine.audioSessionId();
+      if (id != null && id != _audioSessionId && !_sessionEvents.isClosed) {
+        _audioSessionId = id;
+        _sessionEvents.add(id);
+      }
+    } catch (_) {
+      // The session is not bound yet; the next state change asks again.
+    } finally {
+      _askingForSession = false;
+    }
   }
 
   void _emitSequence() {
