@@ -344,7 +344,11 @@ private fun HomeScreen(
                 Icon(IconRefresh, contentDescription = "Refresh")
             }
             IconButton(onClick = onSettings) {
-                Icon(IconSettings, contentDescription = "Settings")
+                Icon(
+                    imageVector = IconSettings,
+                    contentDescription = "Settings",
+                    tint = MaterialTheme.colorScheme.onBackground,
+                )
             }
             TextButton(onClick = onSignOut) {
                 Text("Sign out", style = MaterialTheme.typography.bodySmall)
