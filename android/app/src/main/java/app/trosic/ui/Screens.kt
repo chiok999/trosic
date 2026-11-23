@@ -38,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -83,8 +82,6 @@ fun BrowseApp(
                     is BrowseState.SignedOut -> LoginScreen(
                         error = current.error,
                         onSignInWithArl = presenter::signInWithArl,
-                        onSignInWithPassword = presenter::signInWithPassword,
-                        canSignInWithPassword = presenter.canSignInWithPassword,
                     )
 
                     is BrowseState.Home -> HomeScreen(
@@ -196,13 +193,25 @@ private fun CenteredSpinner() {
 private fun LoginScreen(
     error: String?,
     onSignInWithArl: (String) -> Unit,
-    onSignInWithPassword: (String, String) -> Unit,
-    canSignInWithPassword: Boolean,
 ) {
     var arl by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var usePassword by remember { mutableStateOf(false) }
+    // The browser is the way in; the text field is the escape hatch beside it, the same split
+    // the reference makes. Requiring a pasted cookie as the only route meant understanding what
+    // an ARL is, opening devtools on a desktop, and copying a 192-character hex string - which
+    // is a lot to ask before someone can hear a song.
+    var showBrowser by remember { mutableStateOf(false) }
+    var pasteManually by remember { mutableStateOf(false) }
+
+    if (showBrowser) {
+        DeezerBrowserSignIn(
+            onArl = { captured ->
+                showBrowser = false
+                onSignInWithArl(captured)
+            },
+            onCancel = { showBrowser = false },
+        )
+        return
+    }
 
     Column(
         modifier = Modifier
@@ -216,31 +225,20 @@ private fun LoginScreen(
         Text("Sign in to Deezer to start listening.", style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(24.dp))
 
-        if (usePassword) {
-            OutlinedTextField(
-                value = email,
-                onValueChange = { email = it },
-                label = { Text("Email") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("Password") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(16.dp))
-            PrimaryButton(
-                label = "Sign in",
-                enabled = email.isNotBlank() && password.isNotBlank(),
-                onClick = { onSignInWithPassword(email.trim(), password) },
-            )
-            TextButton(onClick = { usePassword = false }) { Text("Paste an ARL instead") }
-        } else {
+        PrimaryButton(
+            label = "Sign in with Deezer",
+            enabled = true,
+            onClick = { showBrowser = true },
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "Opens Deezer's own login page. Nothing is stored but the session the app " +
+                "needs to play your music.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Spacer(Modifier.height(16.dp))
+
+        if (pasteManually) {
             OutlinedTextField(
                 value = arl,
                 onValueChange = { arl = it },
@@ -250,23 +248,19 @@ private fun LoginScreen(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "The `arl` cookie from a browser session that is already signed in. " +
-                    "The bare value, an `arl=…` pair or the whole Cookie header all work.",
+                text = "The `arl` cookie from a browser that is already signed in. The bare " +
+                    "value, an `arl=…` pair or the whole Cookie header all work.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
             PrimaryButton(
                 label = "Use this ARL",
                 enabled = arl.isNotBlank(),
                 onClick = { onSignInWithArl(arl) },
             )
-            // Only offered when it can work. Turning an email and password into an ARL needs
-            // Deezer client credentials this build does not ship, so on a normal install the
-            // form would only ever answer with an error about a client id - and an option that
-            // cannot succeed is worse than no option, because it implies the paste failed.
-            if (canSignInWithPassword) {
-                TextButton(onClick = { usePassword = true }) { Text("Sign in with a password") }
-            }
+            TextButton(onClick = { pasteManually = false }) { Text("Back") }
+        } else {
+            TextButton(onClick = { pasteManually = true }) { Text("Paste cookies manually") }
         }
 
         if (error != null) {
