@@ -11,12 +11,18 @@ import 'playback.dart';
 
 // ---------------------------------------------------------------- engine -> seam
 
+// A missing title or album comes back as '' because MediaItem's are non-nullable, so the
+// seam folds the empty string back to null. That keeps TrackRef canonical: one built from a
+// MediaItem and one built by hand with no title compare equal, which queue diffing in P1
+// depends on.
+String? _absentWhenEmpty(String value) => value.isEmpty ? null : value;
+
 extension MediaItemToSeam on MediaItem {
   TrackRef toTrackRef() => TrackRef(
         id: id,
-        title: title,
+        title: _absentWhenEmpty(title),
         artist: artist,
-        album: album,
+        album: _absentWhenEmpty(album),
         duration: duration,
         artUri: artUri,
         extras: Map<String, Object?>.from(extras ?? const {}),
@@ -24,9 +30,9 @@ extension MediaItemToSeam on MediaItem {
 
   NowPlaying toNowPlaying() => NowPlaying(
         id: id,
-        title: title,
+        title: _absentWhenEmpty(title),
         artist: artist,
-        album: album,
+        album: _absentWhenEmpty(album),
         duration: duration,
         artUri: artUri,
         extras: Map<String, Object?>.from(extras ?? const {}),
