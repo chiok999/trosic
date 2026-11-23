@@ -158,6 +158,8 @@ class QueueFileTest {
         assertEquals(1, root.optInt("index"))
         assertEquals(12_345L, root.optLong("position"))
         assertEquals(2, root.optInt("loopMode"))
-        assertFalse(root.has("queueSource"))
+        // `get` rather than `has`, which this Gson does not expose: null is "absent" here,
+        // and `present()` is what the reader uses to tell absent from an explicit null.
+        assertNull(root.get("queueSource").present())
     }
 }
