@@ -64,7 +64,7 @@ release pipeline. No second app ID, no cutover cliff, no lost months of shippabi
 | **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | |
 | **P4a** | `:core:deezer` — the gateway client, the models and the ARL login in Kotlin | **done** (this PR) — the data half P5 needs; nothing in the Flutter app calls it yet |
 | **P4.5** | `MediaLibraryService` (Android Auto), QS tile, widget | |
-| **P5** | Compose screens behind flags, foundations first, lyrics last after parity tests | |
+| **P5** | Compose screens behind flags, foundations first, lyrics last after parity tests | **foundations** (this PR) — sign in, home, album/playlist/artist and the player, on a presenter that is JVM-tested; still reached from Settings, not the launcher |
 | **P6** | delete Flutter, Pigeon leftovers, just_audio, audio_service; R8, shrinking, ABI splits, Baseline Profiles | |
 
 ## 5. How crypto is verified (the P1.5 exit criteria)
@@ -233,6 +233,59 @@ the Dart reads, written by hand, plus MD5 vectors from `hashlib` for the login. 
 port mis-reads shows up as a null on a device, not as a red CI — which is the same caveat
 `docs/audio-migration.md` §5 records for the crypto, and the reason P4a is not a cutover:
 `lib/api/deezer.dart` is untouched and still what the shipping app uses.
+
+## 5g. P5 foundations: the presenter, the shared settings file, and the first real screens
+
+P5 is the biggest phase in the plan and it is not one PR. This one is the part that has to be
+right before any screen is worth looking at, and it is the part that can be tested: a state
+machine, a file contract, and screens thin enough that reading them is checking them.
+
+**`BrowsePresenter` (`:core:deezer`) owns every decision the UI would otherwise make.** It is
+Android-free — no `Context`, no Compose — so `BrowsePresenterTest` (14 tests) drives it on the
+JVM with the same `FakeHttp` the client is tested with, and asserts on the things a person
+tapping a phone would not think to check:
+
+| Question | Answer it pins |
+|---|---|
+| What does a rejected ARL show? | `SignedOut(error)`, and the ARL is **not** stored — storing it would make every later launch fail before the user could correct it |
+| What does a failed home page do? | keeps the sections that were already on screen and sets `error`; an empty home screen reads as a logged-out account |
+| What does `back` cost? | nothing: it restores the cached home state and issues no request |
+| What does a failed album do? | `Detail(error)`, not an exception — no call here is worth a crash |
+| What does a tap on a flow tile do? | nothing, because there is no flow screen yet; navigating somewhere empty is worse |
+
+The Compose layer above it (`ui/Screens.kt`) is a `when` over `BrowseState` plus
+`PlayerSnapshot`, and holds no logic of its own beyond "tap the playing row to pause it, tap
+any other row to queue the list from there".
+
+**One settings file, two writers, one key changed at a time.** `lib/settings.dart:556` writes
+`settings.json` into the documents directory, which on Android *is* `filesDir`, so the native
+UI can read the ARL the Flutter app already saved — nobody logs in twice. The danger is the
+write: a Kotlin `{"arl":"…"}` would delete the user's language, cache flags and download
+folder, and Dart would silently reset them on next launch. `SettingsFile.withArl` therefore
+parses the document, changes exactly one key and re-serialises, and `SettingsFileTest` pins
+that a field it has never heard of — nested ones included — survives the round trip. It is
+pure string handling, so the `Context`-holding half (`app.trosic.SettingsStore`) is five lines
+that cannot get the contract wrong.
+
+**Two things are deliberately stubbed, and both say so out loud:**
+
+* Password login needs the app's Deezer client id and secret, which live in `lib/.env` behind
+  envied's codegen. There is no native equivalent and no codegen can run here, so
+  `NativeUiActivity` passes `login = null` and the login screen answers *"This build has no
+  Deezer client id, so paste an ARL instead."* An ARL is the only credential the rest of the
+  app needs anyway.
+* The requested quality is a constant (`REQUESTED_QUALITY = 3`, MP3 320 — what the Dart UI
+  picks unless the user changes it). Reading it from `settings.json` belongs with the storage
+  port, and until then a constant is the only choice that cannot silently disagree with Dart.
+
+The glyphs are hand-drawn `ImageVector`s rather than `material-icons-extended`. That library
+carries several thousand vectors and the debug APK is a number this plan tracks; it would have
+added more weight than the whole `:core:deezer` module to save forty lines.
+
+What CI proves here is compilation plus the 68 `:core:deezer` tests. What it cannot prove is
+anything about the screens: layout, the coil cache, whether a home page renders in a second,
+whether the seek bar tracks. That is §6's list, and it now includes "the native UI is usable",
+which no test in this repo can answer.
 
 ## 6. Not verifiable here (device only)
 
