@@ -282,6 +282,76 @@ class DeezerApi(
             json("playlist_id" to id, "lang" to locale.language, "nb" to nb, "tags" to true, "start" to start),
         ).objects("results", "SONGS", "data").map { Track.fromPrivateJson(it) }
 
+    /**
+     * The lyrics for a track, from whichever of Deezer's two endpoints has them.
+     *
+     * The pipe API is tried first because it is the only one that carries real synchronised
+     * lines; the legacy gateway is the fallback, and its answer is unsynchronised more often
+     * than not. A track with no lyrics is the common case and comes back as an unloaded sheet
+     * rather than an exception, because the caller's answer to it is to show nothing.
+     */
+    suspend fun lyrics(trackId: String): LyricsSheet {
+        val fromPipe = lyricsFull(trackId)
+        if (fromPipe.errorMessage == null && fromPipe.isLoaded) return fromPipe
+
+        val fromLegacy = lyricsLegacy(trackId)
+        if (fromLegacy.errorMessage == null && fromLegacy.isLoaded) return fromLegacy
+
+        // Neither answered: keep the pipe error, which is the more specific of the two.
+        return fromPipe
+    }
+
+    /** `song.getLyrics` on the legacy gateway. */
+    suspend fun lyricsLegacy(trackId: String): LyricsSheet {
+        val response = callGwApi("song.getLyrics", json("sng_id" to trackId))
+        val errors = response.optArray("error")
+        if (errors != null && errors.size() > 0) {
+            return LyricsSheet(errorMessage = errors.firstObject()?.optString("DATA_ERROR"))
+        }
+        return LyricsSheet.fromClassicJson(response.optObject("results"))
+    }
+
+    /** The GraphQL query on `pipe.deezer.com` that returns synchronised lines. */
+    suspend fun lyricsFull(trackId: String): LyricsSheet {
+        // The dollar signs are GraphQL's variable sigil, not a Kotlin template - the escapes
+        // are what keeps this compiling as a raw string.
+        val query = """
+            query SynchronizedTrackLyrics(${'$'}trackId: String!) {
+              track(trackId: ${'$'}trackId) {
+                id
+                isExplicit
+                lyrics {
+                  id
+                  copyright
+                  text
+                  writers
+                  synchronizedLines {
+                    lrcTimestamp
+                    line
+                    milliseconds
+                    duration
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val params = JsonObject().apply {
+            addProperty("operationName", "SynchronizedTrackLyrics")
+            add("variables", JsonObject().apply { addProperty("trackId", trackId) })
+            addProperty("query", query)
+        }
+
+        val data = callPipeApi(params)
+        val errors = data.optArray("errors")
+        if (errors != null && errors.size() > 0) {
+            // The Dart indexed the error list with the key "message", which throws; the
+            // message lives on the first element.
+            return LyricsSheet(errorMessage = errors.firstObject()?.optString("message"))
+        }
+        return LyricsSheet.fromFullJson(data.optObject("data"))
+    }
+
     suspend fun smartTrackList(id: String): SmartTrackList {
         val results = callGwApi("deezer.pageSmartTracklist", json("smarttracklist_id" to id)).optObject("results")
         return SmartTrackList.fromPrivateJson(results?.optObject("DATA"), results?.optObject("SONGS"))

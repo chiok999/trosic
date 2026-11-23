@@ -8,7 +8,9 @@ plugins {
 //
 // It is its own module rather than part of :core:deezer because most of it has nothing to do
 // with Deezer - Musixmatch, LRCLIB, NetEase and KuGou answer for the same song in parallel, and
-// the interesting logic is choosing between them. Same rule as the other native modules: no
+// the interesting logic is choosing between them. It still leans on :core:deezer for two
+// things: the Deezer provider asks its own catalogue for lyrics, and every provider goes out
+// through the same `Http` interface, which is what lets all of them be tested with a fake. Same rule as the other native modules: no
 // Android APIs, so all of it is exercised by JVM unit tests, which is the only kind of test
 // this project can run in CI.
 android {
@@ -26,6 +28,12 @@ android {
 }
 
 dependencies {
+    // `Http` (the network seam every provider is written against) and the Deezer client the
+    // Deezer provider asks. `api` because `Http` appears in this module's own constructors.
+    api project(':core:deezer')
+    // suspend providers, and the fan-out that asks all of them at once.
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0'
+
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0'
 }

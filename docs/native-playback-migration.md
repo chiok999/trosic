@@ -61,7 +61,7 @@ release pipeline. No second app ID, no cutover cliff, no lost months of shippabi
 | **P2.5** | ARL primes the native resolver, debug probe plays a real track through media3 | **done** (this PR) — evidence gathering, not a cutover |
 | **P3** | player port (`PlayerPort`), then a media3 implementation of it behind a setting | **port done** (this PR) — `JustAudioPlayerPort` keeps behaviour identical |
 | **P3.5** | flip to the media3 port, Dart stops calling `startServer`, delete `StreamServer` + nanohttpd, `getStreamInfo` replaced | **done** (this PR) — the first audible change; media3 is the only engine |
-| **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | **lyrics half** (this PR) — `:core:lyrics` carries the models, the ranking that picks one sheet out of several providers, and the LRC parser with its word stamps, ported rule-for-rule and pinned by 30 parity tests. Storage still to do |
+| **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | **lyrics half** — `:core:lyrics` carries the models, the ranking that picks one sheet out of several providers, the LRC/KRC/YRC parsers with their word stamps, four providers and the fan-out that asks them (§5i, §5j), pinned by 65 JVM tests. Musixmatch, Apple TTML and the cache still to do, and storage with them |
 | **P4a** | `:core:deezer` — the gateway client, the models and the ARL login in Kotlin | **done** (this PR) — the data half P5 needs; nothing in the Flutter app calls it yet |
 | **P4.5** | `MediaLibraryService` (Android Auto), QS tile, widget | **Auto** (this PR) — `PlaybackService` is a media library: favourites, playlists, albums and artists, browsable and playable from a head unit. QS tile and widget still to do |
 | **P5** | Compose screens behind flags, foundations first, lyrics last after parity tests | **foundations + browse** (this PR) — sign in, home, search, library, album/playlist/artist, the player and its queue, on a presenter that is JVM-tested; still reached from Settings, not the launcher |
@@ -357,9 +357,46 @@ one-, two- or three-digit fractions (read by digit count, not as a decimal — t
 way to parse LRC wrongly), `.` or `:` before them, several stamps on one line for a repeated
 hook, and `[offset:±n]`.
 
-Not in this PR: the five providers (Musixmatch, LRCLIB, NetEase, KuGou, Deezer), the TTML
-parser for Apple's word timing, and the cache. Those are network and storage, and the ranking
-above is what decides what any of them are worth.
+The providers that feed this ranking, and the fan-out that asks them, are §5j.
+
+## 5j. P4c: the lyrics providers, and why a failing one is an empty answer
+
+`:core:lyrics` now also carries `Source.kt` (the provider seam), `Krc.kt` (KuGou KRC, NetEase
+YRC and the packed wrapper KuGou serves them in), `Providers.kt` (LRCLIB, NetEase, KuGou,
+Deezer) and `Lookup.kt` (the fan-out), plus `DeezerApi.lyrics()` in `:core:deezer` for the two
+endpoints that serve the catalogue's own sheets. 35 more JVM tests.
+
+**Every provider is a `suspend` function over `:core:deezer`'s `Http`.** That is the one
+structural decision here: it is why all four can be tested with a fake that answers by URL, and
+why no test in this module can pass because the machine running it happens to have a route to
+`lrclib.net`. The fake is routed rather than queued on purpose — the providers ask several hosts
+concurrently, so a queue would make every test depend on the order coroutines finish in.
+
+**A provider that fails, times out, throws or answers nonsense is an empty answer, never a
+failed lookup.** One host being down, one 429, one HTML error page where JSON was expected: all
+of them have to leave the other providers' sheets on screen. The alternative — the lookup
+propagating the first exception — blanks the lyrics screen for a song that three other sources
+had, and looks to the user like a song with no lyrics. The whole fan-out is bounded (9 s per
+provider) so a slow source cannot hold the screen hostage either; the timeout is a constructor
+parameter only so a test can watch that path.
+
+Two things the port fixes rather than reproduces:
+
+* `LyricsFull` read the pipe API's error as `errors['message']`, indexing a *list* with a key,
+  which throws. The message is on the first element.
+* `SynchronizedLyric` read `int.parse(json['duration'].toString())` unconditionally, so a line
+  Deezer sent without a duration threw while the sheet was being built — and a sheet that fails
+  to parse looks exactly like a song with no lyrics. A missing duration is ordinary: the line
+  runs until the next one starts.
+
+Musixmatch is **not** ported and the default list leaves it out, for the reason the Dart gives:
+its anonymous desktop token stopped being honoured for search, so every query came back as the
+same canned match which the ranker then threw away. A request per lookup for nothing is worse
+than not asking. The Apple/Binimum TTML source waits on the TTML parser; both are additive,
+because a provider is one class and one line in `defaultProviders`.
+
+Also not here: the cache (`lib/lyrics/cache.dart` needs a file, and files belong to the app) and
+the screen itself. `LyricsLookup.best()` is the whole contract the UI will need.
 
 ## 6. Not verifiable here (device only)
 

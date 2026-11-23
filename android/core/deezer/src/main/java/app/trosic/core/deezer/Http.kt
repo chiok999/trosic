@@ -54,7 +54,7 @@ data class HttpResponse(
 }
 
 /** The body as JSON, or null when it is blank or malformed. */
-internal fun HttpResponse.json(): JsonElement? = body.parseJson()
+fun HttpResponse.json(): JsonElement? = body.parseJson()
 
 /**
  * Keeps the cookies one flow collects, so the next request can send them back.
@@ -173,9 +173,10 @@ private fun java.io.InputStream.readFully(): ByteArray {
  *
  * Not `URLEncoder`: that one encodes for `application/x-www-form-urlencoded`, so a space
  * becomes `+` and `*` survives. A search query or an email address has to reach Deezer as
- * `%20`/`%2B`, or the gateway sees a different string than the user typed.
+ * `%20`/`%2B`, or the gateway sees a different string than the user typed. Public because
+ * `:core:lyrics` builds search URLs for four other hosts under the same rule.
  */
-internal fun encodeQueryComponent(value: String): String {
+fun encodeQueryComponent(value: String): String {
     val out = StringBuilder(value.length)
     for (byte in value.toByteArray(Charsets.UTF_8)) {
         val code = byte.toInt() and 0xFF
