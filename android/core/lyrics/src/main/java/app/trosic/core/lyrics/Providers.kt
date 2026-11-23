@@ -58,9 +58,7 @@ class LrcLibProvider(private val http: Http) : LyricsProvider {
                 title = entry.optString("trackName") ?: query.title,
                 artist = entry.optString("artistName") ?: query.artist,
                 album = entry.optString("albumName"),
-                // LRCLIB reports seconds, like the `duration` it is asked for; the model
-                // speaks milliseconds everywhere else.
-                durationMs = entry.number("duration")?.let { it * 1000 },
+                durationMs = entry.secondsAsMs("duration"),
                 lines = lines,
                 plain = entry.optString("plainLyrics") ?: "",
                 instrumental = entry.optBoolean("instrumental") == true,
@@ -245,7 +243,7 @@ class KugouProvider(private val http: Http) : LyricsProvider {
 
     private suspend fun hitsFor(song: JsonObject, wantedTitle: String): List<LyricsHit> {
         val hash = song.optString("hash")?.takeIf { it.isNotEmpty() } ?: return emptyList()
-        val seconds = song.number("duration") ?: 0L
+        val millis = song.secondsAsMs("duration") ?: 0L
 
         val candidates = http.getOrNull(
             queryUrl(
@@ -256,7 +254,7 @@ class KugouProvider(private val http: Http) : LyricsProvider {
                     "man" to "yes",
                     "client" to "mobi",
                     "hash" to hash,
-                    "duration" to (seconds * 1000).toString(),
+                    "duration" to millis.toString(),
                 ),
             ),
         )?.json()?.optArray("candidates") ?: return emptyList()
@@ -301,7 +299,6 @@ class KugouProvider(private val http: Http) : LyricsProvider {
         lines = normalizeLines(lines)
         if (lines.isEmpty() && !quiet) return null
 
-        val seconds = song.number("duration") ?: 0L
         val album = song.optString("album_name")
         return LyricsHit(
             source = name,
@@ -311,7 +308,7 @@ class KugouProvider(private val http: Http) : LyricsProvider {
             // An empty album name is no album; the ranking treats one as a miss either way,
             // but a caption reading "Late Roads" vs "" is the difference a user sees.
             album = album?.takeIf { it.isNotEmpty() },
-            durationMs = if (seconds > 0) seconds * 1000 else null,
+            durationMs = song.secondsAsMs("duration")?.takeIf { it > 0 },
             lines = if (quiet) emptyList() else lines,
             plain = "",
             instrumental = quiet,
@@ -387,3 +384,14 @@ class DeezerProvider(private val api: DeezerApi) : LyricsProvider {
  */
 private fun JsonObject.number(vararg path: String): Long? =
     optString(*path)?.trim()?.toDoubleOrNull()?.roundToLong()
+
+/**
+ * A length the host reports in **seconds**, as the milliseconds this model speaks.
+ *
+ * Multiplied before it is rounded, which is the only order that keeps the fraction: a 193.5 s
+ * track is 193 500 ms, and rounding the seconds first makes it 194 000. Half a second changes
+ * nothing for the ranking's 10 s tolerance, but a duration that reads a second long is a duration
+ * that is wrong, and the next field to use this helper will not be as forgiving.
+ */
+private fun JsonObject.secondsAsMs(vararg path: String): Long? =
+    optString(*path)?.trim()?.toDoubleOrNull()?.let { (it * 1000).roundToLong() }
