@@ -143,7 +143,7 @@ class BrowsePresenter(
         api.locale = settings.locale
         scope.launch {
             _state.value = BrowseState.Loading
-            if (api.authorize()) loadHome() else _state.value = BrowseState.SignedOut()
+            if (api.authorize()) loadHome() else _state.value = BrowseState.SignedOut(arlRefused())
         }
     }
 
@@ -397,11 +397,25 @@ class BrowsePresenter(
         api.locale = settings.locale
         if (!api.authorize()) {
             api.arl = null
-            _state.value = BrowseState.SignedOut("Deezer did not accept that ARL.")
+            _state.value = BrowseState.SignedOut(arlRefused())
             return
         }
         settings.saveArl(arl)
         loadHome()
+    }
+
+    /**
+     * What the login screen says when an ARL is turned away.
+     *
+     * Carries the gateway's own reason when it gave one. The bare sentence is a guess that the
+     * credential is bad, and the guess is wrong often enough to be expensive: a refused
+     * *session* looks exactly the same from here and has nothing to do with the ARL the user
+     * just pasted.
+     */
+    private fun arlRefused(): String {
+        val reason = api.lastAuthError
+        return if (reason.isNullOrEmpty()) "Deezer did not accept that ARL."
+        else "Deezer did not accept that ARL - $reason."
     }
 
     private fun describe(e: Exception): String = e.message ?: e.javaClass.simpleName
