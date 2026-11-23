@@ -29,9 +29,9 @@ import app.trosic.core.stream.DeezerStreamUri
 /**
  * The quality new `trosic-stream://` URIs are built with.
  *
- * Set from `settings.json` when the UI starts, because that is where the user's choice lives and
- * the Flutter settings screen that writes it is still on screen: a constant here would stream
- * MP3 320 to someone who asked for FLAC, and 128 kbps to nobody at all.
+ * Set from `settings.json` when the UI starts, because that is where the user's choice lives.
+ * A constant here would stream MP3 320 to someone who asked for FLAC, and 128 kbps to nobody at
+ * all.
  *
  * A `var` rather than a parameter threaded through every call site because the value is decided
  * once, at startup, by something a composable has no business knowing about - and because the
@@ -59,7 +59,7 @@ data class PlayerSnapshot(
  * One queue entry.
  *
  * The URI is a `trosic-stream://` one, so the bytes are fetched and decrypted inside the app by
- * `DeezerDataSource` — the same source the Flutter UI's queue already uses. A track with no
+ * `DeezerDataSource`. A track with no
  * playback details cannot be resolved into a URI; callers filter those out rather than queueing
  * something that would fail at playback time.
  */

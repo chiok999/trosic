@@ -2,30 +2,21 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!--
-     io.flutter.app.FlutterApplication is an android.app.Application that
-         calls FlutterMain.startInitialization(this); in its onCreate method.
-         In most cases you can leave this as-is, but you if you want to provide
-         additional functionality it is fine to subclass or reimplement
-         FlutterApplication and put your custom class here.
-    -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <!-- Declared ahead of the DownloadService foreground fix; unused until then. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Which network the user is on, so the stream quality is the one they set for it: the
          settings screen has separate choices for wifi and mobile data, and FLAC on a phone
          network is a bill. Normal permission, no prompt. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!--<uses-permission android:name="android.permission.RECORD_AUDIO" /> Required for just_audio visualizer-->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- Android 13+. main.dart already asks for it at launch; without this line the
-         request is auto-denied and download notifications silently never appear. -->
+    <!-- Android 13+. Without it the request is auto-denied and download and playback
+         notifications silently never appear. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" 
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
@@ -45,7 +36,6 @@
         android:required="false" />
 
     <application
-        android:name="${applicationName}"
         android:enableOnBackInvokedCallback="true"
         android:logo="@mipmap/ic_launcher"
         android:banner="@mipmap/ic_launcher"
@@ -55,8 +45,8 @@
         android:requestLegacyExternalStorage="true"
         android:usesCleartextTraffic="true">
 
-        <!-- DownloadService is marked as exported=false to restrict access to
-        only the current app. Was originally exported=true -->
+        <!-- Downloads, in its own process: a stalled network call or a runaway progress loop
+             in there should not be able to stop the music. -->
         <service
             android:name=".DownloadService"
             android:enabled="true"
@@ -65,41 +55,29 @@
             android:foregroundServiceType="dataSync"
             android:process=":TrosicDownloadService" />
 
-                <!-- The native UI (P5). Not exported and not the launcher: the Flutter activity stays
-             the entry point until a screen group has parity. -->
+        <!-- The app. LAUNCHER is deliberately absent here and lives on the three aliases below
+             instead: switching icons means enabling one alias and disabling the others, and an
+             alias can only point at an activity that is not itself a launcher. This activity is
+             singleTop so a deezer.com link opened from a browser lands on the running instance
+             rather than stacking a second copy of the app on top of it. -->
         <activity
-            android:name=".ui.NativeUiActivity"
-            android:exported="false"
-            android:label="Trosic (native)" />
-
-<activity
             android:name=".MainActivity"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
             android:launchMode="singleTop"
-            android:theme="@style/LaunchTheme"
+            android:theme="@style/AppTheme"
             android:banner="@mipmap/ic_launcher"
             android:logo="@mipmap/ic_launcher"
             android:windowSoftInputMode="adjustResize"
-            android:exported = "true">
-
-            <!--
-                 Specifies an Android theme to apply to this Activity as soon as
-                 the Android process has started. This theme is visible to the user
-                 while the Flutter UI initializes. After that, this theme continues
-                 to determine the Window background behind the Flutter UI.
-            -->
-            <meta-data
-                android:name="io.flutter.embedding.android.NormalTheme"
-                android:resource="@style/NormalTheme" />
+            android:exported="true">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-                <!--<category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />-->
             </intent-filter>
 
-            <!-- Deep Links -->
+            <!-- Deezer share links. Both the long domains and the two short ones Deezer has
+                 used; a link from any of them is a deezer:// URI once resolved, which is what
+                 the browse screen's search box also accepts. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -132,7 +110,6 @@
                     android:scheme="https"
                     android:host="www.deezer.page.link" />
             </intent-filter>
-            <!-- New short domain -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -151,6 +128,8 @@
             </intent-filter>
         </activity>
 
+        <!-- The launcher-icon switcher. Exactly one of these is enabled at a time; the system
+             remembers which across updates, so a user who picked Aurora keeps Aurora. -->
         <activity-alias
             android:name="app.trosic.DefaultIconActivity"
             android:enabled="true"
@@ -196,25 +175,10 @@
             </intent-filter>
         </activity-alias>
 
-        <!--
-			Don't delete the meta-data below.
-            This is used by the Flutter tool to generate GeneratedPluginRegistrant.java
-        -->
-        <meta-data
-            android:name="flutterEmbedding"
-            android:value="2" />
-
-        <service android:name="com.ryanheise.audioservice.AudioService"
-                android:foregroundServiceType="mediaPlayback"
-                android:exported="true" tools:ignore="Instantiatable">
-            <intent-filter>
-                <action android:name="android.media.browse.MediaBrowserService" />
-            </intent-filter>
-        </service>
-
-        <!-- media3 session (P1 of docs/audio-migration.md). It replaces
-             com.ryanheise.audioservice.AudioService above when native playback is on, and
-             both are registered meanwhile so the flag can be flipped at runtime. -->
+        <!-- media3's session service: playback, the notification, Android Auto and any app that
+             asks "what can this play". Both filters are needed - the first is what a
+             MediaController binds with, the second what a media browser (Auto, Wear) binds
+             with. -->
         <service
             android:name="app.trosic.playback.PlaybackService"
             android:foregroundServiceType="mediaPlayback"
@@ -223,20 +187,10 @@
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
-            <!-- What a media browser binds with: Android Auto, Wear, and any app that asks
-                 "what can this play". Without it the library service is invisible to them. -->
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
-
-        <!-- ADD THIS "RECEIVER" element -->
-        <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"
-            android:exported="true" tools:ignore="Instantiatable">
-            <intent-filter>
-                <action android:name="android.intent.action.MEDIA_BUTTON" />
-            </intent-filter>
-        </receiver> 
 
         <meta-data
             android:name="com.google.android.gms.car.application"

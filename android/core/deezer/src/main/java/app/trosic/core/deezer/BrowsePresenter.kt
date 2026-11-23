@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
  * Compose layer above it only renders the result.
  */
 interface AppSettings {
-    /** The signed-in account, or null. Shared with the Flutter app: see [SettingsFile]. */
+    /** The signed-in account, or null. Read from `settings.json`: see [SettingsFile]. */
     val arl: String?
     val locale: DeezerLocale
     fun saveArl(arl: String?)

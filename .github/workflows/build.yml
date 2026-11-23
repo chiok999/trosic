@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   apk:
-    name: Analyze & build debug APK
+    name: Test & build APKs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,104 +25,10 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.32.2'
-          channel: stable
-          cache: true
-
-      # `envied` generates lib/utils/env.g.dart from lib/.env; the real file holds
-      # Deezer/Last.fm credentials and is never committed, so CI uses placeholders.
-      - name: Create placeholder credentials
-        run: cp lib/.env.example lib/.env
-
-      - name: Pub get
-        run: |
-          set -eux
-          flutter pub get
-          for p in custom_navigator equalizer_flutter external_path move_to_background scrobblenaut; do
-            (cd "$p" && flutter pub get)
-          done
-
-      - name: Code generation
-        run: |
-          set -euxo pipefail
-          (cd scrobblenaut && dart run build_runner build --delete-conflicting-outputs) 2>&1 | tee /tmp/codegen-scrobblenaut.log
-          dart run build_runner build --delete-conflicting-outputs 2>&1 | tee /tmp/codegen-app.log
-
-      # Analyzer findings are reported but don't gate the build yet: this tree inherits
-      # a lot of upstream lints. Dart compile errors still fail `flutter build` below.
-      - name: Unit tests (lyrics pipeline)
-        run: |
-          set -o pipefail
-          if flutter test test/ 2>&1 | tee /tmp/test.log; then
-            exit 0
-          fi
-          # Step logs are not reachable from outside the run, annotations are.
-          detail=$(grep -E 'Expected:|Actual:|Which:|\[E\]|Some tests failed' /tmp/test.log | head -c 1400 | tr '\n' '|')
-          tail_detail=$(tail -c 1400 /tmp/test.log | tr '\n' '|')
-          echo "::error title=lyrics tests failed::$detail"
-          echo "::error title=lyrics tests tail::$tail_detail"
-          exit 1
-
-      # Hits the real providers. Informational only: a provider being down is not a reason
-      # to fail a build, but the summary has to land in an annotation because step logs are
-      # not reachable from the outside.
-      - name: Live lyrics check (informational)
-        continue-on-error: true
-        run: |
-          set +e
-          LIVE_SUMMARY=/tmp/live_lyrics_summary.txt \
-            flutter test test/live_lyrics_test.dart --dart-define=LIVE=true 2>&1 | tee /tmp/live.log
-          detail=$(grep -E '^(RESULT|WINNER|MXM)' /tmp/live_lyrics_summary.txt 2>/dev/null | head -c 3500 | tr '\n' '|')
-          [ -n "$detail" ] || detail=$(tail -c 1200 /tmp/live.log | tr '\n' '|')
-          echo "::notice title=live lyrics::$detail"
-
-      - name: Analyze (informational)
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee /tmp/analyze.log || true
-
-      - name: Flutter doctor (informational)
-        run: flutter doctor -v 2>&1 | tee /tmp/doctor.log || true
-
-      - name: Build debug APK
-        run: set -o pipefail; flutter build apk --debug 2>&1 | tee /tmp/build-apk.log
-
-      - name: Report APK size
-        run: |
-          cd build/app/outputs/flutter-apk
-          ls -l *.apk
-          echo "::notice title=debug apk::$(stat -c '%n %s bytes' app-debug.apk)"
-
-      # Android 15 introduced 16 KB page devices and Play requires 16 KB support for apps
-      # targeting 15+. What that demands of a 64-bit .so is ELF PT_LOAD alignment inside the
-      # library; packaging only matters when the library is stored uncompressed (it must then
-      # also be 16 KB aligned in the zip), because compressed libraries are extracted at
-      # install and are the configuration Android documents as the safe alternative.
-      # ELF half only, and blocking: a debug APK is not the shipped artifact (it also carries
-      # Impeller's Vulkan validation layer), so hold the PR to the part that no packaging
-      # choice can excuse and let the release job judge the rest.
-      - name: 16 KB page alignment (ELF)
-        run: |
-          set +e
-          python3 tools/check_16kb.py --elf-only build/app/outputs/flutter-apk/app-debug.apk > /tmp/page16.log 2>&1
-          rc=$?
-          cat /tmp/page16.log
-          if [ $rc -ne 0 ]; then
-            echo "::error title=16 KB page alignment failed::$(grep -E '^ +- ' /tmp/page16.log | head -c 1200 | tr '\n' '|')"
-          else
-            echo "::notice title=16 KB ELF alignment::every 64-bit library is 16 KB aligned"
-          fi
-          exit $rc
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: trosic-debug-apk
-          path: build/app/outputs/flutter-apk/app-debug.apk
-          if-no-files-found: error
-
-      # Kotlin core modules ship inside this APK, so their logic is proven here rather than
-      # on a device. Pure JVM tests: no emulator, no live Deezer.
+      # The Kotlin core modules hold the parts of this app that are pure logic - the Blowfish
+      # key derivation, the chunking arithmetic, the gateway signing, the lyrics ranking - so
+      # they are proven here rather than on a device. Plain JVM tests: no emulator, no network,
+      # no live Deezer.
       - name: Kotlin core unit tests
         run: |
           set +e
@@ -142,7 +48,6 @@ jobs:
           fi
           # "The task succeeded" also happens when zero tests run, which would make this step
           # decorative. Count the JUnit results and fail if the suite shrank unexpectedly.
-          # The gradle call above runs in a subshell, so this step is still at the repo root.
           # Per module, so a module that disappears from the build cannot be hidden by the other.
           count_crypto=$(cat $(find build -name 'TEST-*.xml' -path '*/crypto/*') 2>/dev/null | grep -c '<testcase')
           count_stream=$(cat $(find build -name 'TEST-*.xml' -path '*/stream/*') 2>/dev/null | grep -c '<testcase')
@@ -159,6 +64,65 @@ jobs:
           done
           echo "::notice title=kotlin tests::${count_crypto} :core:crypto, ${count_stream} :core:stream, ${count_deezer} :core:deezer and ${count_lyrics} :core:lyrics tests passed"
 
+      # Lint over the app module. Not fatal: this project has a lot of legacy Java in
+      # DownloadService, and a lint opinion is not a reason to hold a PR. Real errors (missing
+      # resources, unresolved manifest references) still fail the assemble steps below.
+      - name: Lint (informational)
+        continue-on-error: true
+        run: |
+          set +e
+          ( cd android && ./gradlew :app:lintDebug --console=plain ) 2>&1 | tee /tmp/lint.log | tail -n 40
+
+      - name: Build debug APK
+        run: set -o pipefail; ( cd android && ./gradlew :app:assembleDebug --console=plain ) 2>&1 | tee /tmp/build-apk.log
+
+      # R8 only runs for the release build type, so a PR that would ship a broken shrunk APK
+      # (a keep rule missing, a library stripped out from under reflection) would otherwise not
+      # be caught until a tag. Building it here makes that a PR failure instead.
+      # Unsigned in CI: android/key.properties is absent, so build.gradle falls back to the
+      # debug key. The `release` job does the signed one.
+      - name: Build release APK (R8)
+        run: set -o pipefail; ( cd android && ./gradlew :app:assembleRelease --console=plain ) 2>&1 | tee /tmp/build-release.log
+
+      - name: Report APK sizes
+        run: |
+          cd build/app/outputs/apk
+          ls -l debug/*.apk release/*.apk
+          echo "::notice title=debug apk::$(stat -c '%n %s bytes' debug/app-debug.apk)"
+          echo "::notice title=release apk::$(stat -c '%n %s bytes' release/app-release.apk)"
+
+      # Android 15 introduced 16 KB page devices and Play requires 16 KB support for apps
+      # targeting 15+. This APK currently ships no native code at all - the Flutter engine's
+      # .so files were the only ones, and they were the reason the app was 122 MB - so this
+      # check passes trivially today. It stays because it is the thing that fails loudly the
+      # day a dependency adds a 4 KB aligned library back.
+      - name: 16 KB page alignment (debug)
+        run: |
+          set +e
+          python3 tools/check_16kb.py build/app/outputs/apk/debug/app-debug.apk > /tmp/page16.log 2>&1
+          rc=$?
+          cat /tmp/page16.log
+          if [ $rc -ne 0 ]; then
+            echo "::error title=16 KB page alignment failed::$(grep -E '^ +- ' /tmp/page16.log | head -c 1200 | tr '\n' '|')"
+          else
+            echo "::notice title=16 KB ELF alignment::no misaligned 64-bit libraries"
+          fi
+          exit $rc
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: trosic-debug-apk
+          path: build/app/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Upload release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: trosic-release-apk-unsigned
+          path: build/app/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
       # Workflow logs are not always reachable from outside (the signed log URL lives on
       # results-receiver.actions.githubusercontent.com), so failing steps also report into
       # annotations, which `gh run view` does show.
@@ -166,7 +130,7 @@ jobs:
         if: failure()
         run: |
           set +e
-          for f in /tmp/build-apk.log /tmp/test.log /tmp/page16.log /tmp/kotlin-test.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log /tmp/analyze.log /tmp/doctor.log; do
+          for f in /tmp/build-apk.log /tmp/build-release.log /tmp/page16.log /tmp/kotlin-test.log /tmp/lint.log; do
             [ -f "$f" ] || continue
             name=$(basename "$f")
             # gradle puts the real cause just after "What went wrong:"; dump that window
@@ -178,10 +142,11 @@ jobs:
             echo "::error title=$name::$(echo "$lines" | cut -c1-20000)"
           done
           # Kotlin compiler messages sit above "What went wrong" in the gradle log, so the
-          # window above never shows them. Surface those lines directly.
-          kotlin=$(grep -E '(^| )e: ' /tmp/build-apk.log 2>/dev/null | head -n 40 | tr -d '\r' | tr '\n' '\t')
+          # window above never shows them. Surface those lines directly. R8 warnings are the
+          # same shape (`Warning:` / `Missing class`) and matter just as much.
+          kotlin=$(grep -hE '(^| )(e: |Warning: |Missing class )' /tmp/build-apk.log /tmp/build-release.log 2>/dev/null | head -n 40 | tr -d '\r' | tr '\n' '\t')
           if [ -n "$kotlin" ]; then
-            echo "::error title=kotlin::$(echo "$kotlin" | cut -c1-20000)"
+            echo "::error title=kotlin/r8::$(echo "$kotlin" | cut -c1-20000)"
           fi
 
       - name: Upload workflow logs
@@ -193,7 +158,7 @@ jobs:
           if-no-files-found: ignore
 
   release:
-    name: Release APKs (tag push)
+    name: Release APK (tag push)
     if: startsWith(github.ref, 'refs/tags/')
     needs: apk
     runs-on: ubuntu-latest
@@ -307,44 +272,24 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.32.2'
-          channel: stable
-          cache: true
-
-      - name: Create placeholder credentials
-        run: cp lib/.env.example lib/.env
-
       # Release signing. The keystore lives in repository secrets, never in git:
       #   KEYSTORE_BASE64   base64 of the .p12/.jks
       #   KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
       # Without them a tag build stops here rather than publishing debug-signed APKs
       # that nobody can update over later.
-      - name: Pub get
-        run: |
-          set -eux
-          flutter pub get
-          for p in custom_navigator equalizer_flutter external_path move_to_background scrobblenaut; do
-            (cd "$p" && flutter pub get)
-          done
+      #
+      # One APK, not three: `--split-per-abi` existed to keep each device from downloading the
+      # other architectures' native libraries, and this app has no native libraries.
+      - name: Build signed release APK
+        run: set -o pipefail; ( cd android && ./gradlew :app:assembleRelease --console=plain ) 2>&1 | tee /tmp/build-release.log
 
-      - name: Code generation
-        run: |
-          set -euxo pipefail
-          (cd scrobblenaut && dart run build_runner build --delete-conflicting-outputs) 2>&1 | tee /tmp/codegen-scrobblenaut.log
-          dart run build_runner build --delete-conflicting-outputs 2>&1 | tee /tmp/codegen-app.log
-
-      - name: Build split-per-abi release APKs
-        run: set -o pipefail; flutter build apk --split-per-abi --release 2>&1 | tee /tmp/build-release.log
-
-      # Proves which key actually signed the APKs: the SHA-256 of the signing cert is
-      # printed for every artifact so a release can be checked against the keystore.
-      - name: Verify APK signatures
+      # Proves which key actually signed the APK: the SHA-256 of the signing cert is printed
+      # so a release can be checked against the keystore.
+      - name: Verify APK signature
         if: success()
         env:
           # SHA-256 of the release certificate's DER encoding (also recorded in the README).
-          # A mismatch means the APKs came out with a different key than the project's.
+          # A mismatch means the APK came out with a different key than the project's.
           EXPECTED_CERT_SHA256: 8b13d9f56694d2996b6946dccd85090b5b531f89d314ca513f8e720348638d5a
         run: |
           set -u
@@ -354,7 +299,7 @@ jobs:
             exit 1
           fi
           rc=0
-          for f in build/app/outputs/flutter-apk/*-release.apk; do
+          for f in build/app/outputs/apk/release/*-release.apk; do
             name=$(basename "$f")
             out=$("$apksigner" verify --print-certs "$f" 2>&1 || true)
             # Pull the values out by shape rather than by prefix: apksigner's wording has
@@ -380,28 +325,26 @@ jobs:
           done
           exit $rc
 
-      - name: Report release APK sizes
+      - name: Report release APK size
         if: success()
         run: |
-          cd build/app/outputs/flutter-apk
+          cd build/app/outputs/apk/release
           ls -l *-release.apk
-          echo "::notice title=release apks::$(stat -c '%n=%s' *-release.apk | tr '\n' ' ')"
+          echo "::notice title=release apk::$(stat -c '%n=%s' *-release.apk | tr '\n' ' ')"
 
-      # Full check (ELF + packaging) on the real artifacts, and blocking. This APK compresses
-      # its libraries on purpose (see the packaging block in android/app/build.gradle), which
-      # makes zip alignment moot; the check keeps covering the uncompressed case so the choice
-      # can be flipped either way without losing the guard.
+      # Blocking, on the real artifact. There are no libraries in this APK today, so the check
+      # passes by having nothing to inspect; it is here for the next dependency that adds one.
       - name: 16 KB page alignment
         if: success()
         run: |
           set +e
-          python3 tools/check_16kb.py build/app/outputs/flutter-apk/*-release.apk > /tmp/page16-release.log 2>&1
+          python3 tools/check_16kb.py build/app/outputs/apk/release/*-release.apk > /tmp/page16-release.log 2>&1
           rc=$?
           cat /tmp/page16-release.log
           if [ $rc -ne 0 ]; then
             echo "::error title=16 KB page alignment failed::$(grep -E '^ +- ' /tmp/page16-release.log | head -c 1200 | tr '\n' '|')"
           else
-            echo "::notice title=16 KB page alignment::release APKs are 16 KB compatible"
+            echo "::notice title=16 KB page alignment::release APK is 16 KB compatible"
           fi
           exit $rc
 
@@ -409,29 +352,30 @@ jobs:
         if: failure()
         run: |
           set +e
-          for f in /tmp/build-release.log /tmp/page16-release.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log; do
+          for f in /tmp/build-release.log /tmp/page16-release.log; do
             [ -f "$f" ] || continue
             lines=$(sed -n '/What went wrong/,+30p' "$f" | tr -d '\r' | tr '\n' '\t')
             [ -n "$lines" ] || lines=$(tail -n 30 "$f" | tr -d '\r' | tr '\n' '\t')
             echo "::error title=$(basename "$f")::$(echo "$lines" | cut -c1-20000)"
           done
-          # Kotlin compiler messages sit above "What went wrong" in the gradle log, so the
-          # window above never shows them. Surface the first few lines of them directly.
-          kotlin=$(grep -E '(^| )e: ' /tmp/build-release.log 2>/dev/null | head -n 40 | tr -d '\r' | tr '\n' '\t')
+          # Kotlin compiler messages and R8 warnings sit above "What went wrong" in the gradle
+          # log, so the window above never shows them. Surface them directly.
+          kotlin=$(grep -hE '(^| )(e: |Warning: |Missing class )' /tmp/build-release.log 2>/dev/null | head -n 40 | tr -d '\r' | tr '\n' '\t')
           if [ -n "$kotlin" ]; then
-            echo "::error title=kotlin::$(echo "$kotlin" | cut -c1-20000)"
+            echo "::error title=kotlin/r8::$(echo "$kotlin" | cut -c1-20000)"
           fi
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: build/app/outputs/flutter-apk/*-release.apk
+          files: build/app/outputs/apk/release/*-release.apk
           generate_release_notes: true
           body: |
             Automated build of Trosic ${{ github.ref_name }}.
 
-            These APKs are signed with the CI debug key, so they install fine but are not
-            store-ready. Rebuild locally with `android/key.properties` for a properly signed
-            release.
+            This is the native Kotlin build: one APK, no Flutter engine, no per-ABI split.
+            It is signed with the project key when the repository secrets are present, and
+            with the CI debug key otherwise - check the `signed:` annotation above to see
+            which.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

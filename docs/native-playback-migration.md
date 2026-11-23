@@ -65,7 +65,7 @@ release pipeline. No second app ID, no cutover cliff, no lost months of shippabi
 | **P4a** | `:core:deezer` — the gateway client, the models and the ARL login in Kotlin | **done** (this PR) — the data half P5 needs; nothing in the Flutter app calls it yet |
 | **P4.5** | `MediaLibraryService` (Android Auto), QS tile, widget | **Auto** (this PR) — `PlaybackService` is a media library: favourites, playlists, albums and artists, browsable and playable from a head unit. QS tile and widget still to do |
 | **P5** | Compose screens behind flags, foundations first, lyrics last after parity tests | **foundations + browse** (this PR) — sign in, home, search, library, album/playlist/artist, the player and its queue, on a presenter that is JVM-tested; still reached from Settings, not the launcher |
-| **P6** | delete Flutter, Pigeon leftovers, just_audio, audio_service; R8, shrinking, ABI splits, Baseline Profiles | |
+| **P6** | delete Flutter, Pigeon leftovers, just_audio, audio_service; R8, shrinking, ABI splits, Baseline Profiles | **done** (this PR) — see §5m. Flutter deleted, R8 on, ABI splits and Baseline Profiles deliberately skipped |
 
 ## 5. How crypto is verified (the P1.5 exit criteria)
 
@@ -469,11 +469,105 @@ data is a bill, and picking one setting for both is not a choice the user made.
 Still to do in P4: Room for `DownloadsDatabase`, and WorkManager for the download queue. Both
 are already native Java; neither is on the path to a native-only APK.
 
+## 5m. P6: deleting Flutter, and the three things it does not get
+
+**555 files and 60,409 lines left the tree, 49,612 of them Dart** (`lib/` 36,590, `test/` 2,103,
+the five vendored Flutter packages the rest). What is left in `android/` is 14,131 lines of Kotlin
+and Java. The Dart was not ported first: the decision was to take the fast path and lean on git
+history for reference, because 13,639 lines of Flutter UI against 2,122 lines of Compose is not a
+gap that closes by itself, and every day the two UIs coexist is a day the shared files
+(`settings.json`, `playback.json`) need a compatibility story.
+
+It is all still readable, which is what "for reference" actually required:
+
+```
+git ls-tree -r --name-only f249c38 lib/     # what was there
+git show f249c38:lib/service/audio_service.dart
+```
+
+### The cut itself
+
+Only three native files referenced Flutter at all — `MainActivity.java`, `playback/PlaybackBridge.kt`
+and `ChangeIconPlugin.java` — and all three were deleted rather than edited. Everything else that
+matched "flutter" was either a comment or build plumbing.
+
+`NativeUiActivity` became `MainActivity`, in package `app.trosic`, **keeping the old class's fully
+qualified name**. That is not tidiness: the manifest's six deep-link `intent-filter`s and all three
+launcher-icon `activity-alias` entries point at `app.trosic.MainActivity`, and an alias whose
+`targetActivity` resolves to nothing is an app with no launcher icon. Renaming would have compiled
+cleanly and shipped an app that does not appear in the drawer.
+
+`${applicationName}` in `<application>` went with it. That is a manifest placeholder the Flutter
+Gradle plugin resolves; without the plugin it is an unresolved placeholder and the build fails, not
+a warning.
+
+### What P6 promised and does not deliver
+
+The phase row says "ABI splits, Baseline Profiles". Neither is in this PR, for different reasons:
+
+- **ABI splits are pointless now, not deferred.** This APK contains no native code. There is not a
+  single `.so`, `.aar`, `jniLibs/` directory or native build file under `android/` — the Flutter
+  engine's libraries were the only ones, and they were the entire reason the debug APK was
+  122,303,406 bytes. `splits { abi {} }` exists so a device does not download other architectures'
+  libraries; with no libraries it would emit three byte-identical APKs with different names. If
+  native code comes back, so does the block.
+- **Baseline Profiles need a device.** Recording one means running the app on hardware or an
+  emulator and capturing the hot path. That has never been available here, and a profile written by
+  hand is worse than none.
+
+`tools/check_16kb.py` still runs in CI and now prints `no native libraries (nothing to check)`,
+exit 0 — verified against a synthetic APK with no `.so` in it, not assumed. The 16 KB question
+evaporated with the engine, but the guard is cheap and it is what fails loudly the first day a
+dependency ships a 4 KB aligned library.
+
+### R8
+
+On for `release` only, with `shrinkResources`. `android/app/proguard-rules.pro` is short, and the
+reasons it is short are the interesting part:
+
+- **jaudiotagger is kept whole.** It resolves tag and frame-body classes by name out of a table of
+  strings, so R8 cannot see the references and would strip them. The failure mode is the worst
+  available one: it compiles, it links, and it throws on the first MP3 whose tags are read — which
+  is the library scanner, i.e. the first thing a new user touches.
+- **Gson needs nothing.** This codebase never binds JSON to a class: `core/deezer/Json.kt` walks a
+  `JsonElement` tree by key, and `JsonParser.parseString` is the only entry point. Keeping model
+  fields "just in case" would cost kilobytes for nothing.
+
+CI now builds `:app:assembleRelease` on every pull request, so a missing keep rule is a PR failure
+rather than a broken tag build. What CI *cannot* prove is that the shrunk APK still behaves — see
+below.
+
+### What was lost, and what is now unreachable
+
+Deleted with the Dart and **not** replaced:
+
+- **142 Dart tests and the live lyrics probe.** The Kotlin core has 231 tests (14 crypto, 26 stream,
+  111 deezer, 80 lyrics) and CI still gates on those counts, but the probe that hit real LRCLIB,
+  NetEase, KuGou and Apple Music endpoints on every build is gone. Provider drift is now something
+  you find out about from a user.
+- Settings (1,960 lines), context menu (857), importer (710), share card (542), updater (383), the
+  downloads screen (366, over a 971-line `DownloadService` that is still there).
+- `translations/` and the i18n plumbing. The native app is English-only.
+- `POST_NOTIFICATIONS` used to be requested by `main.dart`. `MainActivity` asks for it now; without
+  that, Android 13+ silently denies it and both notifications just stop appearing.
+
+Still in the manifest but with no screen to reach them: the three launcher-icon aliases (switchable
+only with `adb shell pm enable`), and the six Deezer deep links, which will open the app but do not
+yet navigate to the album the link points at.
+
+### What this PR proves and what it does not
+
+CI proves the Kotlin compiles, links, survives R8, packages, and passes 231 JVM tests. It does not
+prove the app runs. **Nothing in this build has ever been launched.** The queue restore, the
+notification, the deep links, the icon aliases, gaplessness and the Compose layout are all
+unobserved on a phone — and the shrunk release build has never been installed anywhere either.
+
 ## 6. Not verifiable here (device only)
 
 Audio feel, silence at track start, seek accuracy, gapless, Bluetooth handoff, headphone
-unplug, audio focus, background kill/resume, battery, Android Auto. CI proves compilation,
-unit logic and packaging only.
+unplug, audio focus, background kill/resume, battery, Android Auto, and — since P6 — cold start,
+the notification permission prompt, the deep links and anything R8 may have stripped. CI proves
+compilation, unit logic and packaging only.
 
 ## 7. Definition of done
 

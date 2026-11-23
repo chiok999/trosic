@@ -6,15 +6,10 @@ android/key.properties
 
 android/local.properties
 
-scrobblenaut/.idea
-scrobblenaut/.dart_tool
-
 .gradle/
 android/.gradle
 android/.idea
 
-.flutter-plugins
-.flutter-plugins-dependencies
 
 # Miscellaneous
 *.class
@@ -42,21 +37,12 @@ android/local.properties
 
 android/app/.cxx
 
-# Flutter/Dart/Pub related
-**/doc/api/
-.dart_tool/
-.flutter-plugins
-.flutter-plugins-dependencies
-.packages
-.pub-cache/
-.pub/
+# Build output. android/build.gradle points the Gradle build directory at the repository
+# root, so this is one entry rather than one per module.
 /build/
 coverage/
-pubspec.lock
-devtools_options.yaml
 
 # Web related
-lib/generated_plugin_registrant.dart
 
 # Symbolication related
 app.*.symbols
@@ -65,15 +51,10 @@ app.*.symbols
 app.*.map.json
 
 # Exceptions to above rules.
-!/packages/flutter_tools/test/data/dart_dependencies_test/**/.packages
 
-# Envied
+# Credentials. The Dart build read these from lib/.env via envied codegen; that is gone, and
+# nothing in the native build reads a credentials file. Kept so a stray local file stays out of git.
 .env
-lib/utils/env.g.dart
-
-# Possible translations remnants
-translations/trosic.zip
-translations/Trosic (translations).zip
 
 # Release signing material (keystores live in CI secrets, never in git)
 android/keystore/

@@ -3,16 +3,30 @@
 Trosic is a derivative of **ReFreezer**, imported as a vendored source tree and then rebranded.
 This file records what came from where, and exactly what we changed.
 
+> **Everything below describes a tree that no longer exists as such.** The Dart implementation was
+> removed in the native rewrite (`docs/native-playback-migration.md`, phase P6): `lib/`, `test/`,
+> `pubspec.yaml`, `translations/` and the five vendored Flutter packages are gone, and the app is
+> Kotlin under `android/`. This file is kept because it is the provenance record, and because the
+> Kotlin is a *translation* of that Dart — so Trosic remains a derivative work of ReFreezer under
+> GPL-3.0 and the attribution obligations have not changed.
+>
+> The removed Dart is still readable at its last commit:
+> `git show f249c38:lib/ui/settings.dart`, `git ls-tree -r --name-only f249c38 lib/`.
+
 ## Imported sources
 
-| Path | Upstream repository | Commit | Upstream license |
-|---|---|---|---|
-| `/` (app) | https://github.com/DJDoubleD/refreezer (`master`) | `2bb8009` | GPL-3.0 (`LICENSE`) |
-| `custom_navigator/` | https://github.com/DJDoubleD/custom_navigator (`master`) | `37f9fc5` | MIT |
-| `equalizer_flutter/` | https://github.com/DJDoubleD/equalizer_flutter (`main`) | `dc9b3e2` | MIT |
-| `external_path/` | https://github.com/DJDoubleD/external_path (`main`) | `c26cfcc` | MIT |
-| `move_to_background/` | https://github.com/DJDoubleD/move_to_background (`master`) | `600f91b` | MIT |
-| `scrobblenaut/` | https://github.com/DJDoubleD/Scrobblenaut (`main`) | `6966422` | Nebulino Public License |
+Paths marked *removed* were deleted in P6; the upstream commit is recorded so the original can be
+fetched if a behaviour ever needs checking against it.
+
+| Path | Upstream repository | Commit | Upstream license | |
+|---|---|---|---|---|
+| `/` (app, `lib/` `test/` `pubspec.yaml`) | https://github.com/DJDoubleD/refreezer (`master`) | `2bb8009` | GPL-3.0 (`LICENSE`) | removed |
+| `custom_navigator/` | https://github.com/DJDoubleD/custom_navigator (`master`) | `37f9fc5` | MIT | removed |
+| `equalizer_flutter/` | https://github.com/DJDoubleD/equalizer_flutter (`main`) | `dc9b3e2` | MIT | removed |
+| `external_path/` | https://github.com/DJDoubleD/external_path (`main`) | `c26cfcc` | MIT | removed |
+| `move_to_background/` | https://github.com/DJDoubleD/move_to_background (`master`) | `600f91b` | MIT | removed |
+| `scrobblenaut/` | https://github.com/DJDoubleD/Scrobblenaut (`main`) | `6966422` | Nebulino Public License | removed |
+| `android/`, `assets/`, `docs/`, `tools/` | this project | — | GPL-3.0 | present |
 
 Import method: `git archive` of the upstream `HEAD` tree, plus a checkout of each submodule at the
 commit recorded in upstream's index. Only tracked files were imported — no `.git` directories,
@@ -70,5 +84,9 @@ in each package directory). The Trosic brand assets are original to this project
 
 ## Updating
 
-Re-import from upstream (see [README](./README.md#syncing-with-upstream)), then re-apply the renames
-above and regenerate icons with `python3 tools/brand/build_icons.py`.
+Upstream ReFreezer is still a Flutter app and this tree no longer is, so the old "rsync the upstream
+tree over ours" procedure would restore the deleted Dart and undo the native rewrite. Clone upstream
+somewhere else and port by hand — see [README](./README.md#syncing-with-upstream).
+
+Icons are still regenerated with `python3 tools/brand/build_icons.py`; the rebrand renames above are
+history now rather than a checklist to re-apply.

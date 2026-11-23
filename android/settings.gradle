@@ -1,15 +1,4 @@
 pluginManagement {
-    def flutterSdkPath = {
-        def properties = new Properties()
-        file("local.properties").withInputStream { properties.load(it) }
-        def flutterSdkPath = properties.getProperty("flutter.sdk")
-        assert flutterSdkPath != null, "flutter.sdk not set in local.properties"
-        return flutterSdkPath
-    }
-    settings.ext.flutterSdkPath = flutterSdkPath()
-
-    includeBuild("${settings.ext.flutterSdkPath}/packages/flutter_tools/gradle")
-
     repositories {
         google()
         mavenCentral()
@@ -18,7 +7,6 @@ pluginManagement {
 }
 
 plugins {
-    id "dev.flutter.flutter-plugin-loader" version "1.0.0"
     id "com.android.application" version '8.10.0' apply false
     id "com.android.library" version '8.10.0' apply false
     id "org.jetbrains.kotlin.android" version "2.1.20" apply false
@@ -27,10 +15,8 @@ plugins {
 
 include ":app"
 
-// Kotlin core modules live inside the existing Android project on purpose: they compile into
-// the same APK the Flutter UI ships in, so each one can be released and device-tested on its
-// own instead of waiting for a greenfield rewrite to reach parity. See
-// docs/native-playback-migration.md.
+// The Kotlin core modules are their own Gradle projects so each one can be unit-tested and
+// reasoned about on its own - `./gradlew :core:deezer:test` needs no Android SDK and no device.
 include ":core:crypto"
 project(":core:crypto").projectDir = file("core/crypto")
 include ":core:stream"

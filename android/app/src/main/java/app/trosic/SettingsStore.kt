@@ -11,15 +11,16 @@ import java.io.File
 /**
  * The app's side of the shared settings contract.
  *
- * `settings.json` is written by `lib/settings.dart`, so until Flutter is deleted this file has
- * two writers. Every write here goes through [SettingsFile.withArl], which re-serialises the
- * parsed document after changing exactly one key: writing a fresh `{"arl":"…"}` would delete
- * the user's language, cache flags and download folder, and the Dart side would silently reset
- * them on next launch.
+ * `settings.json` is a file this app inherited. It was written by `lib/settings.dart` in the
+ * Flutter build, and anyone upgrading from that build arrives with one already on disk, holding
+ * keys nothing here knows about - language, cache flags, the download folder. Every write
+ * therefore goes through [SettingsFile.withArl], which re-serialises the *parsed* document after
+ * changing exactly one key. Writing a fresh `{"arl":"…"}` would be a one-line function and would
+ * delete all of it.
  *
- * Reads are cheap and unconditional rather than cached. The file is a few hundred bytes, the
- * reads happen on a background dispatcher at sign-in, and a cache would go stale the moment
- * the Dart side saves something.
+ * Reads are cheap and unconditional rather than cached. The file is a few hundred bytes and the
+ * reads happen on a background dispatcher at sign-in, so a cache would buy nothing and could
+ * only go stale.
  */
 class SettingsStore(private val dir: File, private val context: Context? = null) : AppSettings {
 
