@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import app.trosic.core.deezer.AutoLibrary
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.DeezerApi
 import app.trosic.core.deezer.UrlConnectionHttp
@@ -197,8 +198,6 @@ class MainActivity : ComponentActivity() {
         if (connected.mediaItemCount > 0) return
         val saved = withContext(Dispatchers.IO) { queueStore.read() } ?: return
 
-        StreamQuality.value = settings.streamQuality
-
         val (resolved, index) = withContext(Dispatchers.IO) {
             // One shared authorization: the client single-flights it, so this and the
             // presenter's sign-in cannot end up invalidating each other's token.
@@ -225,6 +224,31 @@ class MainActivity : ComponentActivity() {
         connected.repeatMode = saved.repeatMode
         connected.setMediaItems(resolved, index.coerceIn(0, resolved.size - 1), saved.positionMs)
         connected.prepare()
+    }
+
+    /**
+     * Re-reads the stream quality.
+     *
+     * On resume rather than once in `onCreate`, because the answer depends on things that
+     * change while the app is open: which network the phone is on (the setting has separate
+     * values for wifi and metered, and a user who walks out of the house changes networks
+     * without restarting anything), and a settings file another screen may have rewritten.
+     *
+     * It used to be one line inside [restoreQueue], which meant it only ran when a saved queue
+     * existed. A fresh install - or an upgrade from the Flutter app, which has `settings.json`
+     * but no `playback.json` - fell through the restore's early return and streamed at
+     * [AutoLibrary.DEFAULT_QUALITY] regardless of what the user had chosen. Reading FLAC and
+     * getting MP3 is a mystery; reading MP3 128 for mobile data and getting 320 on cellular is
+     * a phone bill.
+     *
+     * On the IO dispatcher: `streamQuality` opens and parses a file, and `onResume` is the main
+     * thread.
+     */
+    override fun onResume() {
+        super.onResume()
+        uiScope.launch {
+            StreamQuality.value = withContext(Dispatchers.IO) { settings.streamQuality }
+        }
     }
 
     override fun onDestroy() {
