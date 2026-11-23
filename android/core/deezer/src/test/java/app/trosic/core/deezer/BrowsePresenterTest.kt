@@ -486,7 +486,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         val presenter = signedInPresenter(http)
         advanceUntilIdle()
-        http.enqueueResults("""{"data":[{"ALB_ID":"302127","ALB_TITLE":"Discovery"}]}""")
+        http.enqueueResults(profileAlbums("Discovery"))
         presenter.showLibrary(LibrarySection.ALBUMS)
         advanceUntilIdle()
 
