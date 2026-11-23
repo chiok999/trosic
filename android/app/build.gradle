@@ -94,6 +94,12 @@ android {
     // Compress the native libraries inside the APK. AGP stores them uncompressed by
     // default (faster startup, ~39 MB APK); compressing costs a little install-time
     // extraction and brings the arm64 APK down to ~19 MB, matching what upstream shipped.
+    // This is also one of the two supported answers to 16 KB page sizes: libraries that are
+    // compressed are extracted at install, so they never have to be zip-aligned
+    // (https://developer.android.com/guide/practices/page-sizes#update-packaging). What is
+    // *not* optional is ELF alignment *inside* each library, which tools/check_16kb.py
+    // enforces in both CI jobs. Flipping this to false requires the uncompressed libraries to
+    // be 16 KB aligned in the zip, which AGP 8.5.1+ does for us.
     packaging {
         jniLibs {
             useLegacyPackaging = true
