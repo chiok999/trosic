@@ -221,13 +221,16 @@ internal fun describePlaybackError(error: PlaybackException?): String? =
  * being checked by installing an APK and breaking something on purpose.
  */
 internal fun describeFailure(summary: String?, code: Int, cause: Throwable?): String {
-    val reason = generateSequence(cause) { it.cause }
-        .firstOrNull { !it.message.isNullOrBlank() }
-        ?.message
     val headline = summary?.takeIf { it.isNotBlank() } ?: "Playback failed"
+    // Skip anything that only repeats the headline. media3's ExoPlaybackException routinely
+    // carries the same text as its own cause, so taking the first non-blank message reports the
+    // generic one and throws away the specific text underneath it - which is the only part worth
+    // reading. Walking past duplicates is what surfaces "no Deezer resolver installed".
+    val reason = generateSequence(cause) { it.cause }
+        .mapNotNull { throwable -> throwable.message?.takeIf { it.isNotBlank() } }
+        .firstOrNull { message -> message != headline }
     return when {
         reason == null -> "$headline (code $code)"
-        reason == headline -> "$headline (code $code)"
         else -> "$reason - $headline (code $code)"
     }
 }
