@@ -23,6 +23,7 @@ plugins {
     id "com.android.library" version '8.10.0' apply false
     id "org.jetbrains.kotlin.android" version "2.1.20" apply false
     id "org.jetbrains.kotlin.plugin.compose" version "2.1.20" apply false
+    id "org.jetbrains.kotlin.plugin.serialization" version "2.1.20" apply false
 }
 
 include ":app"
@@ -35,3 +36,5 @@ include ":core:crypto"
 project(":core:crypto").projectDir = file("core/crypto")
 include ":core:stream"
 project(":core:stream").projectDir = file("core/stream")
+include ":core:api"
+project(":core:api").projectDir = file("core/api")

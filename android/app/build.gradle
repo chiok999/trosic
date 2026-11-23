@@ -134,6 +134,8 @@ dependencies {
     // client for URL resolution.
     implementation project(':core:stream')
     implementation project(':core:crypto')
+    // Public-API metadata for the Compose screens.
+    implementation project(':core:api')
     // Native UI (P5). Compose is the target UI toolkit; the first screen is the now-playing
     // one, which is also the smallest possible proof that Compose + media3 + the session
     // work together inside this APK.

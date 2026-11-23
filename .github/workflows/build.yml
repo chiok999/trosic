@@ -127,6 +127,7 @@ jobs:
         run: |
           set +e
           ( cd android && ./gradlew :core:crypto:testDebugUnitTest :core:stream:testDebugUnitTest \
+              :core:api:testDebugUnitTest \
               --console=plain ) > /tmp/kotlin-test.log 2>&1
           rc=$?
           grep -E "FAILED|passed|e: |tests? completed" /tmp/kotlin-test.log | head -n 40
@@ -140,7 +141,8 @@ jobs:
           # Per module, so a module that disappears from the build cannot be hidden by the other.
           count_crypto=$(cat $(find build -name 'TEST-*.xml' -path '*/crypto/*') 2>/dev/null | grep -c '<testcase')
           count_stream=$(cat $(find build -name 'TEST-*.xml' -path '*/stream/*') 2>/dev/null | grep -c '<testcase')
-          for pair in "core:crypto:${count_crypto:-0}:14" "core:stream:${count_stream:-0}:26"; do
+          count_api=$(cat $(find build -name 'TEST-*.xml' -path '*/api/*') 2>/dev/null | grep -c '<testcase')
+          for pair in "core:crypto:${count_crypto:-0}:14" "core:stream:${count_stream:-0}:26" "core:api:${count_api:-0}:7"; do
             module=$(echo "$pair" | cut -d: -f1-2)
             found=$(echo "$pair" | cut -d: -f3)
             least=$(echo "$pair" | cut -d: -f4)
@@ -149,7 +151,7 @@ jobs:
               exit 1
             fi
           done
-          echo "::notice title=kotlin tests::${count_crypto} :core:crypto and ${count_stream} :core:stream tests passed"
+          echo "::notice title=kotlin tests::${count_crypto} :core:crypto, ${count_stream} :core:stream, ${count_api} :core:api tests passed"
 
       # Workflow logs are not always reachable from outside (the signed log URL lives on
       # results-receiver.actions.githubusercontent.com), so failing steps also report into
@@ -422,8 +424,7 @@ jobs:
           body: |
             Automated build of Trosic ${{ github.ref_name }}.
 
-            These APKs are signed with the CI debug key, so they install fine but are not
-            store-ready. Rebuild locally with `android/key.properties` for a properly signed
-            release.
+            Signed with the project's release keystore; the signature step above verifies the
+            certificate SHA-256 against the value pinned in this workflow.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,29 @@
+plugins {
+    id 'com.android.library'
+    id 'kotlin-android'
+    id 'org.jetbrains.kotlin.plugin.serialization'
+}
+
+// The network layer for the native UI: Deezer's public API, parsed with kotlinx.serialization
+// so it is testable on the JVM. The private gateway (ARL, track tokens, license) still lives in
+// :app's Java client for now - it is the piece that needs a live account to exercise, and
+// moving it is a separate step with its own parity risk.
+android {
+    namespace 'app.trosic.core.api'
+    defaultConfig {
+        minSdk 26
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+dependencies {
+    api 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    testImplementation 'junit:junit:4.13.2'
+}
