@@ -61,7 +61,14 @@
             android:foregroundServiceType="dataSync"
             android:process=":TrosicDownloadService" />
 
+                <!-- The native UI (P5). Not exported and not the launcher: the Flutter activity stays
+             the entry point until a screen group has parity. -->
         <activity
+            android:name=".ui.NativeUiActivity"
+            android:exported="false"
+            android:label="Trosic (native)" />
+
+<activity
             android:name=".MainActivity"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
