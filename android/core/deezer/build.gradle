@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.library'
+    id 'kotlin-android'
+}
+
+// The native Deezer client: the private gw-light gateway, the public REST API, the pipe
+// GraphQL endpoint and the models they return. This is the data half of what
+// docs/native-playback-migration.md P5 (Compose screens) needs - a Compose screen cannot be
+// written until something in Kotlin can answer "give me the home page".
+//
+// Same rule as :core:crypto and :core:stream: no Android APIs, so all of it is exercised by
+// JVM unit tests, which is the only kind of test this project can run in CI. The HTTP client
+// is an interface for exactly that reason - the tests hand it a fake and never touch a socket.
+android {
+    namespace 'app.trosic.core.deezer'
+    defaultConfig {
+        minSdk 26
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+dependencies {
+    // A parsed track has to become a trosic-stream:// URI, which is :core:stream's job; this is
+    // the one place the two native halves of the app meet before the UI exists. `api`, not
+    // `implementation`, because DeezerStreamUri appears in this module's own signatures.
+    api project(':core:stream')
+    // JSON. Gson rather than org.json because org.json is provided by the Android platform and
+    // a second copy of it in the APK fails dexing; Gson also runs unchanged on the JVM, so the
+    // unit tests parse exactly the same way the app does.
+    implementation 'com.google.code.gson:gson:2.11.0'
+    // suspend functions and the single-flight authorize(); media3 already pulls coroutines
+    // into the app, so this does not add a runtime the APK does not already ship.
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0'
+}

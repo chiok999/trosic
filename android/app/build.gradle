@@ -134,6 +134,10 @@ dependencies {
     // client for URL resolution.
     implementation project(':core:stream')
     implementation project(':core:crypto')
+    // The native Deezer client (models, gateway, login). Nothing in the Flutter app calls it
+    // yet: it is in the APK so that it compiles and ships from the start, and so the Compose
+    // screens have something to ask for data when they land.
+    implementation project(':core:deezer')
     // Native UI (P5). Compose is the target UI toolkit; the first screen is the now-playing
     // one, which is also the smallest possible proof that Compose + media3 + the session
     // work together inside this APK.

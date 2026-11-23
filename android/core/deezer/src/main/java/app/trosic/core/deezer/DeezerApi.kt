@@ -1,0 +1,549 @@
+package app.trosic.core.deezer
+
+import com.google.gson.JsonObject
+import java.net.URI
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.random.Random
+
+/** What the gateway localises results with. Sent as `Content-Language`/`Accept-Language`. */
+data class DeezerLocale(val language: String = "en", val country: String = "US")
+
+/**
+ * Deezer's private API, ported from `lib/api/deezer.dart`.
+ *
+ * Three endpoints, because Deezer has three:
+ *  * **gw-light** (`www.deezer.com/ajax/gw-light.php`) - almost everything. Needs an ARL in a
+ *    cookie and a CSRF token that is only obtained by asking for the user data first.
+ *  * **public** (`api.deezer.com`) - no auth, and missing most of what this app needs.
+ *  * **pipe** (`pipe.deezer.com`) - GraphQL, JWT instead of the CSRF token, and the only source
+ *    of synchronised lyrics.
+ *
+ * State that has to survive between calls - `arl`, `token`, `sid`, `userId` - lives on this
+ * object, exactly as it did in Dart. It is not thread-safe by construction: one client per
+ * signed-in account, which is the only shape the app has.
+ */
+class DeezerApi(
+    private val http: Http = UrlConnectionHttp(),
+    var locale: DeezerLocale = DeezerLocale(),
+    private val nonce: () -> Int = { Random.nextInt(1_000_000_000) },
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    /** Authorization failures are reported here and return false, as they did in Dart. */
+    private val onError: ((Throwable) -> Unit)? = null,
+) {
+
+    /** The account cookie. Everything else is derived from it by [authorize]. */
+    var arl: String? = null
+
+    var token: String? = null
+        private set
+
+    /** Session cookie, picked up from the first `deezer.getUserData` answer. */
+    var sid: String? = null
+        private set
+
+    var userId: String? = null
+        private set
+    var userName: String? = null
+        private set
+    var favoritesPlaylistId: String? = null
+        private set
+    var licenseToken: String? = null
+        private set
+
+    val isAuthorized: Boolean get() = !userId.isNullOrEmpty() && userId != "0"
+
+    /** Drop everything derived from the ARL. The ARL itself is the caller's to clear. */
+    fun clearSession() {
+        token = null
+        sid = null
+        userId = null
+        userName = null
+        favoritesPlaylistId = null
+        licenseToken = null
+    }
+
+    private val headers: Map<String, String>
+        get() = linkedMapOf(
+            "User-Agent" to USER_AGENT,
+            "Content-Language" to "${locale.language}-${locale.country}",
+            "Content-Type" to "text/plain;charset=UTF-8",
+            "Accept" to "*/*",
+            "Accept-Charset" to "utf-8,ISO-8859-1;q=0.7,*;q=0.3",
+            "Accept-Language" to
+                "${locale.language}-${locale.country},${locale.language};q=0.9,en-US;q=0.8,en;q=0.7",
+            "Connection" to "keep-alive",
+            // Hand-built, not a CookieJar: the ARL is the credential and the sid is the only
+            // other cookie the gateway cares about, and both are already fields here.
+            "Cookie" to buildString {
+                append("arl=")
+                append(arl.orEmpty())
+                sid?.let { append("; sid=").append(it) }
+            },
+        )
+
+    // ------------------------------------------------------------------------- gateway
+
+    /**
+     * Calls gw-light, refreshing the CSRF token once if Deezer rejects it.
+     *
+     * The retry is the reason a caller cannot just read `results`: an expired `checkForm`
+     * answers with `VALID_TOKEN_REQUIRED` rather than a 401, and every endpoint can return it.
+     * Dart retried by recursing, so a token Deezer kept rejecting looped forever; this retries
+     * once and hands the error back.
+     */
+    suspend fun callGwApi(
+        method: String,
+        params: JsonObject? = null,
+        gatewayInput: String? = null,
+    ): JsonObject {
+        val body = postGateway(method, params, gatewayInput)
+        if (method != METHOD_USER_DATA && body.hasError("VALID_TOKEN_REQUIRED") && rawAuthorize()) {
+            return postGateway(method, params, gatewayInput)
+        }
+        return body
+    }
+
+    private suspend fun postGateway(
+        method: String,
+        params: JsonObject?,
+        gatewayInput: String?,
+    ): JsonObject {
+        val query = mutableListOf(
+            "api_version" to "1.0",
+            // The literal string "null" before the first getUserData, which is what the web
+            // client sends and what the gateway expects.
+            "api_token" to (token ?: "null"),
+            "input" to "3",
+            "method" to method,
+            "cid" to nonce().toString(),
+        )
+        if (gatewayInput != null) query.add("gateway_input" to gatewayInput)
+
+        val response = http.execute(
+            HttpRequest(
+                method = "POST",
+                url = "$GW_LIGHT?" + buildQuery(query),
+                headers = headers,
+                // A gw-light call always has a body; an endpoint with no parameters gets "null".
+                body = params?.toString() ?: "null",
+            ),
+        )
+        if (method == METHOD_USER_DATA) captureSid(response)
+        return response.json() as? JsonObject ?: throw DeezerApiException(
+            "$method returned ${response.status} with a body that is not a JSON object",
+        )
+    }
+
+    private fun captureSid(response: HttpResponse) {
+        for (setCookie in response.setCookies) {
+            for (segment in setCookie.split(';')) {
+                val trimmed = segment.trim()
+                if (trimmed.startsWith("sid=")) sid = trimmed.substring("sid=".length)
+            }
+        }
+    }
+
+    /** `https://api.deezer.com/…`. No auth, no cookies. */
+    suspend fun callPublicApi(path: String): JsonObject {
+        val response = http.execute(HttpRequest("GET", "$PUBLIC_API/$path"))
+        return response.json() as? JsonObject ?: throw DeezerApiException(
+            "api.deezer.com/$path returned ${response.status}",
+        )
+    }
+
+    /** The JWT the pipe endpoint wants. Short-lived; fetched per pipe call, as in Dart. */
+    suspend fun getJsonWebToken(): String {
+        val response = http.execute(
+            HttpRequest("POST", "https://auth.deezer.com/login/arl?jo=p&rto=c&i=c", headers = headers),
+        )
+        return response.json()?.optString("jwt").orEmpty()
+    }
+
+    suspend fun callPipeApi(params: JsonObject?): JsonObject {
+        val jwt = getJsonWebToken()
+        val pipeHeaders = LinkedHashMap(headers)
+        pipeHeaders["Authorization"] = "Bearer $jwt"
+        pipeHeaders["Content-Type"] = "application/json"
+        val response = http.execute(
+            HttpRequest("POST", "https://pipe.deezer.com/api/", headers = pipeHeaders, body = params?.toString() ?: "null"),
+        )
+        return response.json() as? JsonObject ?: throw DeezerApiException(
+            "pipe.deezer.com returned ${response.status}",
+        )
+    }
+
+    // ------------------------------------------------------------------------- authorization
+
+    private val authorizeMutex = Mutex()
+    private var authorizing: Deferred<Boolean>? = null
+
+    /**
+     * Authorizes, or returns the result of the authorization already in flight.
+     *
+     * A cold start asks from three places at once - the app, the queue restore and the home
+     * screen - and without the single-flight they would each run `getUserData` and each grab a
+     * different CSRF token, so the last one to finish would invalidate the others.
+     */
+    suspend fun authorize(): Boolean = coroutineScope {
+        val inflight = authorizeMutex.withLock {
+            authorizing ?: async { rawAuthorize() }.also { authorizing = it }
+        }
+        try {
+            inflight.await()
+        } finally {
+            authorizeMutex.withLock { if (authorizing === inflight) authorizing = null }
+        }
+    }
+
+    /**
+     * Exchanges the ARL for a session: CSRF token, user id, name, favourites playlist and the
+     * licence token FLAC needs.
+     *
+     * False - never a throw - when the ARL is missing, expired or not an account, because a bad
+     * ARL is the ordinary case: it is what sends the user to the login screen. The underlying
+     * error still reaches [onError] so it can be logged.
+     */
+    suspend fun rawAuthorize(): Boolean {
+        return try {
+            val results = callGwApi(METHOD_USER_DATA).optObject("results") ?: return false
+            val id = results.optLong("USER", "USER_ID") ?: return false
+            if (id == 0L) return false
+            token = results.optString("checkForm")
+            userId = id.toString()
+            userName = results.optString("USER", "BLOG_NAME")
+            favoritesPlaylistId = results.optString("USER", "LOVEDTRACKS_ID")
+            licenseToken = results.optString("USER", "OPTIONS", "license_token")
+            true
+        } catch (e: Exception) {
+            onError?.invoke(e)
+            false
+        }
+    }
+
+    // ------------------------------------------------------------------------- endpoints
+
+    suspend fun search(query: String): SearchResults =
+        SearchResults.fromPrivateJson(
+            callGwApi("deezer.pageSearch", json("nb" to 128, "query" to query, "start" to 0)).optObject("results"),
+        )
+
+    suspend fun track(id: String): Track {
+        val data = callGwApi("song.getListData", json("sng_ids" to listOf(id)))
+            .optObject("results")?.firstObject("data")
+            ?: throw DeezerApiException("song.getListData returned no track for $id")
+        return Track.fromPrivateJson(data)
+    }
+
+    suspend fun album(id: String): Album {
+        val results = callGwApi(
+            "deezer.pageAlbum",
+            json("alb_id" to id, "header" to true, "lang" to locale.language),
+        ).optObject("results")
+        return Album.fromPrivateJson(
+            results?.optObject("DATA") ?: JsonObject(),
+            songsJson = results?.optObject("SONGS"),
+        )
+    }
+
+    suspend fun artist(id: String): Artist {
+        val results = callGwApi(
+            "deezer.pageArtist",
+            json("art_id" to id, "lang" to locale.language),
+        ).optObject("results")
+        return Artist.fromPrivateJson(
+            results?.optObject("DATA") ?: JsonObject(),
+            albumsJson = results?.optObject("ALBUMS"),
+            topJson = results?.optObject("TOP"),
+            highlight = results?.optObject("HIGHLIGHT"),
+        )
+    }
+
+    suspend fun playlist(id: String, nb: Int = 100): Playlist {
+        val results = callGwApi(
+            "deezer.pagePlaylist",
+            json("playlist_id" to id, "lang" to locale.language, "nb" to nb, "tags" to true, "start" to 0),
+        ).optObject("results")
+        return Playlist.fromPrivateJson(
+            results?.optObject("DATA") ?: JsonObject(),
+            songsJson = results?.optObject("SONGS"),
+        )
+    }
+
+    /** The whole playlist. Deezer caps a page at 100, so this asks for more than any playlist has. */
+    suspend fun fullPlaylist(id: String): Playlist = playlist(id, nb = 100_000)
+
+    suspend fun playlistTracksPage(id: String, start: Int, nb: Int = 50): List<Track> =
+        callGwApi(
+            "deezer.pagePlaylist",
+            json("playlist_id" to id, "lang" to locale.language, "nb" to nb, "tags" to true, "start" to start),
+        ).objects("results", "SONGS", "data").map { Track.fromPrivateJson(it) }
+
+    suspend fun smartTrackList(id: String): SmartTrackList {
+        val results = callGwApi("deezer.pageSmartTracklist", json("smarttracklist_id" to id)).optObject("results")
+        return SmartTrackList.fromPrivateJson(results?.optObject("DATA"), results?.optObject("SONGS"))
+    }
+
+    /** @param type a flow config id from the home screen's filterable grid; null for the default. */
+    suspend fun flow(type: String? = null): List<Track> =
+        callGwApi("radio.getUserRadio", json("user_id" to userId, "config_id" to type))
+            .objects("results", "data").map { Track.fromPrivateJson(it) }
+
+    suspend fun homePage(): HomePage = page("home")
+
+    suspend fun getChannel(target: String): HomePage = page(target)
+
+    private suspend fun page(target: String): HomePage = HomePage.fromPrivateJson(
+        callGwApi(
+            "page.get",
+            gatewayInput = json(
+                "PAGE" to target,
+                "VERSION" to "2.5",
+                "SUPPORT" to json(
+                    "filterable-grid" to listOf("flow"),
+                    "grid" to GRID_TYPES,
+                    "horizontal-grid" to GRID_TYPES,
+                    "item-highlight" to listOf("radio"),
+                    "large-card" to listOf("album", "playlist", "show", "video-link"),
+                    // Ads are requested as nothing: Deezer sends whatever is listed here.
+                    "ads" to emptyList<String>(),
+                ),
+                "LANG" to locale.language,
+                "OPTIONS" to emptyList<String>(),
+            ).toString(),
+        ).optObject("results"),
+    )
+
+    suspend fun playMix(trackId: String): List<Track> =
+        callGwApi("song.getSearchTrackMix", json("sng_id" to trackId, "start_with_input_track" to "true"))
+            .objects("results", "data").map { Track.fromPrivateJson(it) }
+
+    suspend fun smartRadio(artistId: String): List<Track> =
+        callGwApi("smart.getSmartRadio", json("art_id" to (artistId.toIntOrNull() ?: 0)))
+            .objects("results", "data").map { Track.fromPrivateJson(it) }
+
+    suspend fun libraryShuffle(start: Int = 0): List<Track> =
+        callGwApi("tracklist.getShuffledCollection", json("nb" to 50, "start" to start))
+            .objects("results", "data").map { Track.fromPrivateJson(it) }
+
+    suspend fun discographyPage(artistId: String, start: Int = 0, nb: Int = 50): List<Album> =
+        callGwApi(
+            "album.getDiscography",
+            json(
+                "art_id" to (artistId.toIntOrNull() ?: 0),
+                "discography_mode" to "all",
+                "nb" to nb,
+                "start" to start,
+                "nb_songs" to 30,
+            ),
+        ).objects("results", "data").map { Album.fromPrivateJson(it) }
+
+    suspend fun searchSuggestions(query: String): List<String> =
+        callGwApi("search_getSuggestedQueries", json("QUERY" to query))
+            .objects("results", "SUGGESTION").mapNotNull { it.optString("QUERY") }
+
+    suspend fun allShowEpisodes(showId: String): List<ShowEpisode> =
+        callGwApi(
+            "deezer.pageShow",
+            json(
+                "country" to locale.country,
+                "lang" to locale.language,
+                "nb" to 1000,
+                "show_id" to showId,
+                "start" to 0,
+                "user_id" to (userId?.toLongOrNull() ?: 0L),
+            ),
+        ).objects("results", "EPISODES", "data").map { ShowEpisode.fromPrivateJson(it) }
+
+    // ------------------------------------------------------------------------- library
+
+    suspend fun getPlaylists(): List<Playlist> =
+        callGwApi("deezer.pageProfile", json("nb" to 100, "tab" to "playlists", "user_id" to userId))
+            .objects("results", "TAB", "playlists", "data")
+            .map { Playlist.fromPrivateJson(it, library = true) }
+
+    suspend fun getAlbums(): List<Album> =
+        callGwApi("deezer.pageProfile", json("nb" to 50, "tab" to "albums", "user_id" to userId))
+            .objects("results", "TAB", "albums", "data")
+            .map { Album.fromPrivateJson(it, library = true) }
+
+    suspend fun getArtists(): List<Artist> =
+        callGwApi("deezer.pageProfile", json("nb" to 40, "tab" to "artists", "user_id" to userId))
+            .objects("results", "TAB", "artists", "data")
+            .map { Artist.fromPrivateJson(it, library = true) }
+
+    /** The id of every favourited track, for the heart on a tile. Null when Deezer omits the block. */
+    suspend fun getFavoriteTrackIds(): List<String>? {
+        val results = callGwApi("user.getAllFeedbacks", json("checksums" to null)).optObject("results")
+        val songs = results?.optArray("FAVORITES", "SONGS", "data") ?: return null
+        return songs.mapNotNull { element -> (element as? JsonObject)?.optString("SNG_ID") }
+    }
+
+    suspend fun addFavoriteTrack(id: String) {
+        callGwApi("favorite_song.add", json("SNG_ID" to id))
+    }
+
+    suspend fun removeFavorite(id: String) {
+        callGwApi("favorite_song.remove", json("SNG_ID" to id))
+    }
+
+    suspend fun dislikeTrack(id: String) {
+        callGwApi("favorite_dislike.add", json("ID" to id, "TYPE" to "song"))
+    }
+
+    suspend fun addFavoriteAlbum(id: String) {
+        callGwApi("album.addFavorite", json("ALB_ID" to id))
+    }
+
+    suspend fun removeAlbum(id: String) {
+        callGwApi("album.deleteFavorite", json("ALB_ID" to id))
+    }
+
+    suspend fun addFavoriteArtist(id: String) {
+        callGwApi("artist.addFavorite", json("ART_ID" to id))
+    }
+
+    suspend fun removeArtist(id: String) {
+        callGwApi("artist.deleteFavorite", json("ART_ID" to id))
+    }
+
+    suspend fun addToPlaylist(trackId: String, playlistId: String, offset: Int = -1) {
+        callGwApi(
+            "playlist.addSongs",
+            json("offset" to offset, "playlist_id" to playlistId, "songs" to listOf(listOf(trackId, 0))),
+        )
+    }
+
+    suspend fun removeFromPlaylist(trackId: String, playlistId: String) {
+        callGwApi(
+            "playlist.deleteSongs",
+            json("playlist_id" to playlistId, "songs" to listOf(listOf(trackId, 0))),
+        )
+    }
+
+    suspend fun addPlaylist(id: String) {
+        callGwApi("playlist.addFavorite", json("parent_playlist_id" to (id.toLongOrNull() ?: 0L)))
+    }
+
+    suspend fun removePlaylist(id: String) {
+        callGwApi("playlist.deleteFavorite", json("playlist_id" to (id.toLongOrNull() ?: 0L)))
+    }
+
+    suspend fun deletePlaylist(id: String) {
+        callGwApi("playlist.delete", json("playlist_id" to id))
+    }
+
+    /** @param status 1 = private, 2 = collaborative. @return the new playlist's id. */
+    suspend fun createPlaylist(
+        title: String,
+        description: String = "",
+        status: Int = 1,
+        trackIds: List<String> = emptyList(),
+    ): String {
+        val songs = trackIds.mapIndexed { index, id -> listOf<Any>(id.toLongOrNull() ?: 0L, index) }
+        val results = callGwApi(
+            "playlist.create",
+            json("title" to title, "description" to description, "songs" to songs, "status" to status),
+        ).walk("results")
+        return results?.let { if (it.isJsonPrimitive) it.asString else it.toString() }.orEmpty()
+    }
+
+    suspend fun updatePlaylist(id: String, title: String, description: String, status: Int = 1) {
+        callGwApi(
+            "playlist.update",
+            json(
+                "description" to description,
+                "title" to title,
+                "playlist_id" to (id.toLongOrNull() ?: 0L),
+                "status" to status,
+                "songs" to emptyList<String>(),
+            ),
+        )
+    }
+
+    /**
+     * Reports a listen, which is what feeds Flow and the listening history on the account.
+     * Fire and forget: a failure here must never stop playback.
+     */
+    suspend fun logListen(trackId: String) {
+        val now = clock()
+        callGwApi(
+            "log.listen",
+            json(
+                "params" to json(
+                    "timestamp" to now,
+                    "ts_listen" to now,
+                    "type" to 1,
+                    "stat" to json("seek" to 0, "pause" to 0, "sync" to 1),
+                    "media" to json("id" to trackId, "type" to "song", "format" to "MP3_128"),
+                ),
+            ),
+        )
+    }
+
+    /** True when Deezer is available in the current country. Null when the check itself failed. */
+    suspend fun checkAvailability(): Boolean? = try {
+        callPublicApi("infos").optBoolean("open")
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * Resolves a pasted deezer.com or dzr.page.link URL to something the app can open.
+     *
+     * Spotify links are not resolved here: that needs `SpotifyScrapper`'s token exchange, which
+     * is a separate port.
+     */
+    suspend fun parseLink(url: String, redirectsLeft: Int = 3): DeezerLinkResponse? {
+        val uri = try {
+            URI(url.trim())
+        } catch (e: Exception) {
+            return null
+        }
+        val host = uri.host?.lowercase() ?: return null
+
+        if (host == "www.deezer.com" || host == "deezer.com") {
+            val segments = uri.path?.split('/')?.filter { it.isNotEmpty() } ?: return null
+            if (segments.size < 2) return null
+            return DeezerLinkResponse(
+                type = DeezerLinkResponse.typeFromString(segments[segments.size - 2]),
+                id = segments[segments.size - 1],
+            )
+        }
+
+        // A share link is a 302 to the real URL; the redirect target is the whole answer.
+        if (host == "dzr.page.link" || host == "www.dzr.page.link") {
+            if (redirectsLeft <= 0) return null
+            val response = http.execute(HttpRequest("HEAD", url, headers = headers, followRedirects = false))
+            val location = response.headersNamed("Location").firstOrNull() ?: return null
+            return parseLink(location, redirectsLeft - 1)
+        }
+
+        return null
+    }
+
+    companion object {
+        const val USER_AGENT =
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/96.0.4664.110 Safari/537.36"
+
+        const val GW_LIGHT = "https://www.deezer.com/ajax/gw-light.php"
+        const val PUBLIC_API = "https://api.deezer.com"
+        const val METHOD_USER_DATA = "deezer.getUserData"
+
+        /** The item types this app can draw in a grid; anything else Deezer keeps to itself. */
+        private val GRID_TYPES =
+            listOf("album", "artist", "channel", "flow", "playlist", "radio", "show", "smarttracklist", "track", "user")
+    }
+}
+
+/** Deezer answered with something this client could not use. */
+class DeezerApiException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/** True when the gateway's `error` block carries [code], e.g. `VALID_TOKEN_REQUIRED`. */
+internal fun JsonObject.hasError(code: String): Boolean {
+    val error = optObject("error") ?: return false
+    return error.keySet().isNotEmpty() && error.has(code)
+}
