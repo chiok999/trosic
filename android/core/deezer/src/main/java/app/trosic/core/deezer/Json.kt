@@ -21,13 +21,17 @@ import com.google.gson.JsonPrimitive
  * `JsonNull` is treated as absent everywhere. That is the single most important rule in this
  * file: `JsonObject.get` returns a `JsonNull` instance for an explicit null, and calling
  * `asString` on it throws.
+ *
+ * These are public rather than `internal` because the lyrics providers in `:core:lyrics` read
+ * the same kind of untyped third-party JSON and want the same discipline; a second copy of
+ * them would drift.
  */
 
 /** This element, or null when it is missing or JSON null. */
-internal fun JsonElement?.present(): JsonElement? = if (this == null || this is JsonNull) null else this
+fun JsonElement?.present(): JsonElement? = if (this == null || this is JsonNull) null else this
 
 /** Follows [path] through nested objects; null if any step is missing, null or not an object. */
-internal fun JsonElement?.walk(vararg path: String): JsonElement? {
+fun JsonElement?.walk(vararg path: String): JsonElement? {
     var current: JsonElement? = this.present()
     for (key in path) {
         val obj = current as? JsonObject ?: return null
@@ -36,9 +40,9 @@ internal fun JsonElement?.walk(vararg path: String): JsonElement? {
     return current
 }
 
-internal fun JsonElement?.optObject(vararg path: String): JsonObject? = walk(*path) as? JsonObject
+fun JsonElement?.optObject(vararg path: String): JsonObject? = walk(*path) as? JsonObject
 
-internal fun JsonElement?.optArray(vararg path: String): JsonArray? = walk(*path) as? JsonArray
+fun JsonElement?.optArray(vararg path: String): JsonArray? = walk(*path) as? JsonArray
 
 /**
  * The value as text, for the fields Dart reads with `toString()`.
@@ -46,7 +50,7 @@ internal fun JsonElement?.optArray(vararg path: String): JsonArray? = walk(*path
  * Numbers keep their JSON spelling, so a song id that arrives as `3135556` becomes
  * `"3135556"` and never `"3135556.0"`: Gson renders integral primitives without a fraction.
  */
-internal fun JsonElement?.optString(vararg path: String): String? {
+fun JsonElement?.optString(vararg path: String): String? {
     return when (val value = walk(*path)) {
         null -> null
         is JsonPrimitive -> value.asString
@@ -55,12 +59,12 @@ internal fun JsonElement?.optString(vararg path: String): String? {
 }
 
 /** `int.parse(...)` on the text form; null when absent or not a number. */
-internal fun JsonElement?.optInt(vararg path: String): Int? = optString(*path)?.trim()?.toIntOrNull()
+fun JsonElement?.optInt(vararg path: String): Int? = optString(*path)?.trim()?.toIntOrNull()
 
-internal fun JsonElement?.optLong(vararg path: String): Long? = optString(*path)?.trim()?.toLongOrNull()
+fun JsonElement?.optLong(vararg path: String): Long? = optString(*path)?.trim()?.toLongOrNull()
 
 /** Deezer spells booleans `true`, `1` and `"1"` in different endpoints. All three are true. */
-internal fun JsonElement?.optBoolean(vararg path: String): Boolean? {
+fun JsonElement?.optBoolean(vararg path: String): Boolean? {
     val value = walk(*path) ?: return null
     if (value is JsonPrimitive && value.isBoolean) return value.asBoolean
     return when (optString(*path)?.trim()?.lowercase()) {
@@ -71,7 +75,7 @@ internal fun JsonElement?.optBoolean(vararg path: String): Boolean? {
 }
 
 /** The objects in an array, skipping nulls; empty when the array is missing. */
-internal fun JsonElement?.objects(vararg path: String): List<JsonObject> =
+fun JsonElement?.objects(vararg path: String): List<JsonObject> =
     optArray(*path)?.mapNotNull { element -> element as? JsonObject } ?: emptyList()
 
 /**
@@ -80,16 +84,16 @@ internal fun JsonElement?.objects(vararg path: String): List<JsonObject> =
  * `JsonArray.get(0)` throws on an empty array, and Deezer sends `"pictures": []` for items
  * whose artwork has not been generated yet.
  */
-internal fun JsonElement?.firstObject(vararg path: String): JsonObject? =
+fun JsonElement?.firstObject(vararg path: String): JsonObject? =
     optArray(*path)?.takeIf { it.size() > 0 }?.get(0) as? JsonObject
 
 /** The texts in an array, skipping nulls. */
-internal fun JsonElement?.strings(vararg path: String): List<String> =
+fun JsonElement?.strings(vararg path: String): List<String> =
     optArray(*path)?.mapNotNull { element -> element.present()?.let { (it as? JsonPrimitive)?.asString ?: it.toString() } }
         ?: emptyList()
 
 /** Parses [this] as JSON, or null when it is blank or malformed. A bad body is never a crash. */
-internal fun String?.parseJson(): JsonElement? {
+fun String?.parseJson(): JsonElement? {
     val text = this?.trim().orEmpty()
     if (text.isEmpty()) return null
     return try {
