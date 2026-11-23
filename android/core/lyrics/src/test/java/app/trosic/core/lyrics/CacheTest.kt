@@ -3,6 +3,7 @@ package app.trosic.core.lyrics
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -211,6 +212,7 @@ class CacheTest {
         private val answer: List<LyricsHit> = emptyList(),
     ) : LyricsProvider {
         override val name = "Counting"
+        override val trust = 0
         var asked = 0
             private set
 
