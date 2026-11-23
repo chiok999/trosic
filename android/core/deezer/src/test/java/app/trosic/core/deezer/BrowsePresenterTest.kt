@@ -3,7 +3,6 @@ package app.trosic.core.deezer
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlin.coroutines.CoroutineContext
@@ -98,7 +97,7 @@ class BrowsePresenterTest {
     @Test
     fun `no stored ARL shows the login screen without touching the network`() = runTest {
         val http = FakeHttp()
-        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings(null), io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings(null), io = StandardTestDispatcher(testScheduler))
 
         presenter.start()
         advanceUntilIdle()
@@ -112,7 +111,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
-        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
 
         presenter.start()
         advanceUntilIdle()
@@ -132,7 +131,7 @@ class BrowsePresenterTest {
         // Deezer answers a dead ARL with USER_ID 0 rather than an HTTP error.
         http.enqueueResults("""{"USER":{"USER_ID":0},"checkForm":"x"}""")
         val settings = FakeSettings("expired-arL")
-        val presenter = BrowsePresenter(this, DeezerApi(http), settings, io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, DeezerApi(http), settings, io = StandardTestDispatcher(testScheduler))
 
         presenter.start()
         advanceUntilIdle()
@@ -156,7 +155,7 @@ class BrowsePresenterTest {
         // fine - which is the case that sent the login screen blaming a perfectly good ARL.
         http.enqueueResults("{}", error = """{"VALID_TOKEN_REQUIRED":{"MESSAGE":"Invalid CSRF token"}}""")
         val settings = FakeSettings(validArl)
-        val presenter = BrowsePresenter(this, DeezerApi(http), settings, io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, DeezerApi(http), settings, io = StandardTestDispatcher(testScheduler))
 
         presenter.signInWithArl(validArl)
         advanceUntilIdle()
@@ -180,7 +179,7 @@ class BrowsePresenterTest {
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
         val settings = FakeSettings(null)
-        val presenter = BrowsePresenter(this, DeezerApi(http), settings, io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, DeezerApi(http), settings, io = StandardTestDispatcher(testScheduler))
 
         // Pasted with the whitespace a clipboard usually brings.
         presenter.signInWithArl("  $validArl  ")
@@ -195,7 +194,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults("""{"USER":{"USER_ID":0}}""")
         val settings = FakeSettings(null)
-        val presenter = BrowsePresenter(this, DeezerApi(http), settings, io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, DeezerApi(http), settings, io = StandardTestDispatcher(testScheduler))
 
         // Well-formed, so it gets as far as Deezer; it is Deezer that turns it down here.
         presenter.signInWithArl(validArl)
@@ -212,7 +211,7 @@ class BrowsePresenterTest {
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
         val settings = FakeSettings(null)
-        val presenter = BrowsePresenter(this, DeezerApi(http), settings, io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, DeezerApi(http), settings, io = StandardTestDispatcher(testScheduler))
 
         // What a cookie extension actually puts on the clipboard. Sent verbatim it would reach
         // Deezer as `Cookie: arl=arl=…` and be refused as a bad credential.
@@ -226,7 +225,7 @@ class BrowsePresenterTest {
     @Test
     fun `something that is not an ARL is refused without a round trip`() = runTest {
         val http = FakeHttp()
-        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings(null), io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings(null), io = StandardTestDispatcher(testScheduler))
 
         presenter.signInWithArl("arl=not-hex-at-all")
 
@@ -239,7 +238,7 @@ class BrowsePresenterTest {
     @Test
     fun `an empty ARL is refused without a round trip`() = runTest {
         val http = FakeHttp()
-        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings(null), io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings(null), io = StandardTestDispatcher(testScheduler))
 
         presenter.signInWithArl("   ")
 
@@ -260,7 +259,7 @@ class BrowsePresenterTest {
 
         val settings = FakeSettings(null)
         val login = DeezerLogin("client-id", "client-secret", http)
-        val presenter = BrowsePresenter(this, DeezerApi(http), settings, login, io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, DeezerApi(http), settings, login, io = StandardTestDispatcher(testScheduler))
 
         presenter.signInWithPassword("user@example.com", "hunter2")
         advanceUntilIdle()
@@ -275,7 +274,7 @@ class BrowsePresenterTest {
         http.enqueueBody("", headers = mapOf("Set-Cookie" to listOf("sid=s1")))
         http.enqueueBody("""{"error":{"type":"PARAMETER_ERROR","message":"Wrong password"}}""")
         val settings = FakeSettings(null)
-        val presenter = BrowsePresenter(this, DeezerApi(http), settings, DeezerLogin("cid", "csec", http), io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, DeezerApi(http), settings, DeezerLogin("cid", "csec", http), io = StandardTestDispatcher(testScheduler))
 
         presenter.signInWithPassword("user@example.com", "wrong")
         advanceUntilIdle()
@@ -287,7 +286,7 @@ class BrowsePresenterTest {
     @Test
     fun `a build without credentials says to paste an ARL instead`() = runTest {
         val http = FakeHttp()
-        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings(null), io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings(null), io = StandardTestDispatcher(testScheduler))
 
         presenter.signInWithPassword("user@example.com", "hunter2")
 
@@ -305,7 +304,7 @@ class BrowsePresenterTest {
         http.enqueueResults(homeResults)
         val settings = FakeSettings("the-arL")
         val api = DeezerApi(http)
-        val presenter = BrowsePresenter(this, api, settings, io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, api, settings, io = StandardTestDispatcher(testScheduler))
         presenter.start()
         advanceUntilIdle()
         assertTrue(api.isAuthorized)
@@ -326,7 +325,7 @@ class BrowsePresenterTest {
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
         http.enqueueResults(albumResults)
-        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
         presenter.start()
         advanceUntilIdle()
 
@@ -355,7 +354,7 @@ class BrowsePresenterTest {
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
         http.enqueueResults(albumResults)
-        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
         presenter.start()
         advanceUntilIdle()
 
@@ -370,7 +369,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
-        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
         presenter.start()
         advanceUntilIdle()
         assertEquals(1, home(presenter.state.value).sections.size)
@@ -417,7 +416,7 @@ class BrowsePresenterTest {
     private fun TestScope.signedInPresenter(http: FakeHttp): BrowsePresenter {
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
-        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
         presenter.start()
         return presenter
     }
@@ -557,7 +556,7 @@ class BrowsePresenterTest {
         // A user with no LOVEDTRACKS_ID.
         http.enqueueResults("""{"USER":{"USER_ID":123456},"checkForm":"csrf"}""")
         http.enqueueResults(homeResults)
-        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
         presenter.start()
         advanceUntilIdle()
 
@@ -609,7 +608,7 @@ class BrowsePresenterTest {
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
         http.enqueueGarbage()
-        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = UnconfinedTestDispatcher(testScheduler))
+        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
         presenter.start()
         advanceUntilIdle()
 
