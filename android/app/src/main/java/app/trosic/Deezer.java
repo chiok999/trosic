@@ -65,6 +65,25 @@ public class Deezer {
     // Method for when using c libraries for decryption
     //public native void decryptFile(String trackId, String inputFilename, String outputFilename);
 
+    /**
+     * Adopts a session that is already authorized instead of performing its own handshake.
+     *
+     * The app has exactly one authorized Deezer session, held by the Kotlin client. Letting this
+     * class authorize separately means two handshakes, and Deezer rotates the sid and the CSRF
+     * token: the second handshake retires the first, which turns a working browse screen into a
+     * wall of CSRF errors the moment a track plays. Called before every resolve so a rotation
+     * the browse client has already picked up is seen here too.
+     */
+    void adoptSession(String arl, String sid, String token, String licenseToken) {
+        this.arl = arl;
+        this.sid = sid;
+        this.token = token;
+        this.licenseToken = licenseToken;
+        // A token is what makes callGWAPI skip its own getUserData; without this it would
+        // re-authorize anyway and undo the whole point.
+        this.authorized = token != null && !token.equals("null");
+    }
+
     //Authorize GWLight API
     public void authorize() {
         if (!authorized || sid == null || token == null) {
