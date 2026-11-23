@@ -209,16 +209,29 @@ private fun snapshotOf(player: Player): PlayerSnapshot {
  * to be a generic "Playback error" plus a code. Both are shown when they differ, because
  * "SOURCE: CODE 2000" and "no Deezer resolver installed" answer different questions.
  */
-private fun describePlaybackError(error: PlaybackException?): String? {
-    if (error == null) return null
-    val cause = generateSequence<Throwable>(error.cause) { it.cause }
-        .firstOrNull { !it.message.isNullOrBlank() }
-        ?.message
-    val summary = error.message?.takeIf { it.isNotBlank() } ?: "Playback failed"
+internal fun describePlaybackError(error: PlaybackException?): String? =
+    error?.let { describeFailure(it.message, it.errorCode, it.cause) }
+
+/**
+ * The wording, kept apart from the media3 type on purpose.
+ *
+ * [PlaybackException] lives in an Android library, so a test that touched it would need the
+ * framework on the classpath and would not run as a plain JVM test. This takes only a string, an
+ * int and a [Throwable], which means the branching below is actually covered in CI instead of
+ * being checked by installing an APK and breaking something on purpose.
+ */
+internal fun describeFailure(summary: String?, code: Int, cause: Throwable?): String {
+    val headline = summary?.takeIf { it.isNotBlank() } ?: "Playback failed"
+    // Skip anything that only repeats the headline. media3's ExoPlaybackException routinely
+    // carries the same text as its own cause, so taking the first non-blank message reports the
+    // generic one and throws away the specific text underneath it - which is the only part worth
+    // reading. Walking past duplicates is what surfaces "no Deezer resolver installed".
+    val reason = generateSequence(cause) { it.cause }
+        .mapNotNull { throwable -> throwable.message?.takeIf { it.isNotBlank() } }
+        .firstOrNull { message -> message != headline }
     return when {
-        cause == null -> "$summary (code ${error.errorCode})"
-        cause == summary -> "$summary (code ${error.errorCode})"
-        else -> "$cause - $summary (code ${error.errorCode})"
+        reason == null -> "$headline (code $code)"
+        else -> "$reason - $headline (code $code)"
     }
 }
 

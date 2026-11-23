@@ -33,7 +33,8 @@ jobs:
         run: |
           set +e
           ( cd android && ./gradlew :core:crypto:testDebugUnitTest :core:stream:testDebugUnitTest \
-              :core:deezer:testDebugUnitTest :core:lyrics:testDebugUnitTest --console=plain ) > /tmp/kotlin-test.log 2>&1
+              :core:deezer:testDebugUnitTest :core:lyrics:testDebugUnitTest \
+              :app:testDebugUnitTest --console=plain ) > /tmp/kotlin-test.log 2>&1
           rc=$?
           grep -E "FAILED|passed|e: |tests? completed" /tmp/kotlin-test.log | head -n 40
           if [ $rc -ne 0 ]; then
@@ -53,7 +54,8 @@ jobs:
           count_stream=$(cat $(find build -name 'TEST-*.xml' -path '*/stream/*') 2>/dev/null | grep -c '<testcase')
           count_deezer=$(cat $(find build -name 'TEST-*.xml' -path '*/deezer/*') 2>/dev/null | grep -c '<testcase')
           count_lyrics=$(cat $(find build -name 'TEST-*.xml' -path '*/lyrics/*') 2>/dev/null | grep -c '<testcase')
-          for pair in "core:crypto:${count_crypto:-0}:14" "core:stream:${count_stream:-0}:26" "core:deezer:${count_deezer:-0}:111" "core:lyrics:${count_lyrics:-0}:80"; do
+          count_app=$(cat $(find build -name 'TEST-*.xml' -path '*/app/*') 2>/dev/null | grep -c '<testcase')
+          for pair in "core:crypto:${count_crypto:-0}:14" "core:stream:${count_stream:-0}:26" "core:deezer:${count_deezer:-0}:111" "core:lyrics:${count_lyrics:-0}:80" "app:${count_app:-0}:7"; do
             module=$(echo "$pair" | cut -d: -f1-2)
             found=$(echo "$pair" | cut -d: -f3)
             least=$(echo "$pair" | cut -d: -f4)
@@ -62,7 +64,7 @@ jobs:
               exit 1
             fi
           done
-          echo "::notice title=kotlin tests::${count_crypto} :core:crypto, ${count_stream} :core:stream, ${count_deezer} :core:deezer and ${count_lyrics} :core:lyrics tests passed"
+          echo "::notice title=kotlin tests::${count_crypto} :core:crypto, ${count_stream} :core:stream, ${count_deezer} :core:deezer, ${count_lyrics} :core:lyrics and ${count_app} :app tests passed"
 
       # Lint over the app module. Not fatal: this project carries a lot of legacy Java in
       # DownloadService, and 84 lint errors predate the native rewrite - a lint opinion is not
