@@ -114,9 +114,10 @@ class DeezerApi(
     ): JsonObject {
         val query = mutableListOf(
             "api_version" to "1.0",
-            // The literal string "null" before the first getUserData, which is what the web
-            // client sends and what the gateway expects.
-            "api_token" to (token ?: "null"),
+            // Empty while there is no CSRF token yet, which is exactly the two bootstrap calls.
+            // The Dart sent the literal "null" here; the gateway does not want a token on the
+            // call that is about to hand one out, and Sonora - which works - sends nothing.
+            "api_token" to (if (method == METHOD_USER_DATA) "" else token.orEmpty()),
             "input" to "3",
             "method" to method,
             "cid" to nonce().toString(),
@@ -209,6 +210,7 @@ class DeezerApi(
      */
     suspend fun rawAuthorize(): Boolean {
         return try {
+            ping()
             val results = callGwApi(METHOD_USER_DATA).optObject("results") ?: return false
             val id = results.optLong("USER", "USER_ID") ?: return false
             if (id == 0L) return false
@@ -222,6 +224,40 @@ class DeezerApi(
             onError?.invoke(e)
             false
         }
+    }
+
+    /**
+     * Opens the session: `deezer.ping` answers a `SESSION` id that goes out as the `sid` cookie
+     * on every call after it.
+     *
+     * This is not a courtesy call and it is not optional. The `checkForm` CSRF token that
+     * `deezer.getUserData` hands back is bound to that session, so a `getUserData` made without
+     * a `sid` comes back with no usable results - and because a missing `results` block is also
+     * what an expired ARL looks like, the app reported "Deezer did not accept that ARL" for an
+     * ARL that had been minted seconds earlier. Verified against Sonora
+     * (`crates/music/src/deezer/client.rs`), which pings first and says why in its own comment.
+     *
+     * A ping with no `SESSION` in it is not an error: the sid stays as it was and `getUserData`
+     * gets to be the judge, the way Sonora's `unwrap_or_default()` does. A ping that cannot
+     * reach the network propagates, and `rawAuthorize` turns that into false.
+     */
+    private suspend fun ping() {
+        val response = http.execute(
+            HttpRequest(
+                method = "GET",
+                url = "$GW_LIGHT?" + buildQuery(
+                    listOf(
+                        "method" to METHOD_PING,
+                        "input" to "3",
+                        "api_version" to "1.0",
+                        "api_token" to "",
+                    ),
+                ),
+                headers = headers,
+            ),
+        )
+        val session = (response.json() as? JsonObject)?.optString("results", "SESSION")
+        if (!session.isNullOrEmpty()) sid = session
     }
 
     // ------------------------------------------------------------------------- endpoints
@@ -602,6 +638,9 @@ class DeezerApi(
         const val GW_LIGHT = "https://www.deezer.com/ajax/gw-light.php"
         const val PUBLIC_API = "https://api.deezer.com"
         const val METHOD_USER_DATA = "deezer.getUserData"
+
+        /** The bootstrap call that mints the session id. See [ping]. */
+        const val METHOD_PING = "deezer.ping"
 
         /** The item types this app can draw in a grid; anything else Deezer keeps to itself. */
         private val GRID_TYPES =

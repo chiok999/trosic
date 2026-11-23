@@ -17,6 +17,34 @@ class FakeHttp : Http {
     /** Answered when the queue runs dry, so a test does not have to predict every call. */
     var fallback: HttpResponse = HttpResponse(200, """{"results":{},"error":[]}""", emptyMap())
 
+    /**
+     * The session id `deezer.ping` answers with.
+     *
+     * Served *without* consuming [queue], because the ping is a fixed part of the handshake
+     * rather than a response a test is arranging: every authorization makes one, and making
+     * each test queue it would shift every request index in the file by one and say nothing
+     * new. Set to null to model a gateway that will not open a session.
+     */
+    var pingSession: String? = "session-id"
+
+    /** How many pings have been served, for the tests that assert the handshake itself. */
+    var pingCount: Int = 0
+        private set
+
+    /**
+     * Requests that are not the session bootstrap.
+     *
+     * What most tests actually want to know is "did anything else go out", and counting raw
+     * requests ties that to how many steps the handshake happens to have. This does not: adding
+     * a call to the handshake leaves every one of these assertions alone.
+     */
+    val callCount: Int
+        get() {
+            var total = 0
+            for (index in requests.indices) if (methodOf(index) != DeezerApi.METHOD_PING) total++
+            return total
+        }
+
     /** Queues a gateway answer: `{"results":…,"error":[]}`, the shape gw-light always uses. */
     fun enqueueResults(results: String, error: String = "[]", status: Int = 200, headers: Map<String, List<String>> = emptyMap()) {
         queue.addLast(HttpResponse(status, """{"results":$results,"error":$error}""", headers))
@@ -36,6 +64,15 @@ class FakeHttp : Http {
 
     override fun execute(request: HttpRequest): HttpResponse {
         requests.add(request)
+        // Matched on the method, not on whether a session is configured: a ping is answered by
+        // the gateway either way, and letting one fall through to the queue would eat the
+        // response the test arranged for the call after it.
+        if (methodOf(requests.size - 1) == DeezerApi.METHOD_PING) {
+            pingCount++
+            val session = pingSession
+            val results = if (session == null) "{}" else """{"SESSION":"$session"}"""
+            return HttpResponse(200, """{"results":$results,"error":[]}""", emptyMap())
+        }
         return queue.removeFirstOrNull() ?: fallback
     }
 
@@ -48,5 +85,21 @@ class FakeHttp : Http {
     /** The gateway method of the [index]th request, read back out of its query string. */
     fun methodOf(index: Int): String? = request(index).url.substringAfter("method=", "").substringBefore('&')
 
-    fun tokenOf(index: Int): String? = request(index).url.substringAfter("api_token=", "").substringBefore('&')
+    fun tokenOf(index: Int): String? = apiTokenOf(request(index))
+
+    /** The `api_token` query value of [request], which is empty for the bootstrap calls. */
+    fun apiTokenOf(request: HttpRequest): String? =
+        request.url.substringAfter("api_token=", "").substringBefore('&')
+
+    /**
+     * Every request whose gateway method is [method], in order.
+     *
+     * Prefer this to counting indices: the handshake makes more than one call before the call a
+     * test actually cares about, and a hardcoded index goes quietly wrong when that changes.
+     */
+    fun callsTo(method: String): List<HttpRequest> {
+        val out = mutableListOf<HttpRequest>()
+        for (index in requests.indices) if (methodOf(index) == method) out.add(requests[index])
+        return out
+    }
 }

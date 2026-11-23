@@ -240,13 +240,13 @@ class BrowsePresenterTest {
         assertEquals("Discovery", detail.title)
         assertEquals("Daft Punk", detail.subtitle)
         assertEquals(2, detail.tracks.size)
-        assertEquals(3, http.requests.size)
+        assertEquals(3, http.callCount)
 
         presenter.back()
 
         home(presenter.state.value)
         // `back` must not refetch: it is a navigation, not a refresh.
-        assertEquals(3, http.requests.size)
+        assertEquals(3, http.callCount)
     }
 
     @Test
@@ -355,7 +355,7 @@ class BrowsePresenterTest {
 
         assertTrue(search(presenter.state.value).results.isEmpty)
         // Deezer answers an empty query with the charts, which is not what an empty box means.
-        assertEquals(3, http.requests.size)
+        assertEquals(3, http.callCount)
     }
 
     @Test
@@ -403,13 +403,13 @@ class BrowsePresenterTest {
         http.enqueueResults(searchResults("One"))
         presenter.search("daft")
         advanceUntilIdle()
-        assertEquals(3, http.requests.size)
+        assertEquals(3, http.callCount)
 
         presenter.showHome()
         presenter.showSearch()
 
         assertEquals("daft", search(presenter.state.value).query)
-        assertEquals(3, http.requests.size)
+        assertEquals(3, http.callCount)
     }
 
     @Test
@@ -465,7 +465,7 @@ class BrowsePresenterTest {
         advanceUntilIdle()
 
         assertEquals("This account has no favourites playlist.", library(presenter.state.value).error)
-        assertEquals(2, http.requests.size)
+        assertEquals(2, http.callCount)
     }
 
     @Test
