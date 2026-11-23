@@ -13,6 +13,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import app.trosic.core.deezer.AutoLibrary
 import app.trosic.core.deezer.Track
 import app.trosic.core.stream.DeezerStreamUri
 
@@ -33,7 +34,7 @@ import app.trosic.core.stream.DeezerStreamUri
  * then a constant here is honest, and a constant is the only choice that does not silently
  * disagree with the Dart default.
  */
-const val REQUESTED_QUALITY = 3
+const val REQUESTED_QUALITY: Int = AutoLibrary.DEFAULT_QUALITY
 
 /** A read-only view of the session, rebuilt whenever the player emits an event. */
 data class PlayerSnapshot(

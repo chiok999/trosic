@@ -63,7 +63,7 @@ release pipeline. No second app ID, no cutover cliff, no lost months of shippabi
 | **P3.5** | flip to the media3 port, Dart stops calling `startServer`, delete `StreamServer` + nanohttpd, `getStreamInfo` replaced | **done** (this PR) — the first audible change; media3 is the only engine |
 | **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | |
 | **P4a** | `:core:deezer` — the gateway client, the models and the ARL login in Kotlin | **done** (this PR) — the data half P5 needs; nothing in the Flutter app calls it yet |
-| **P4.5** | `MediaLibraryService` (Android Auto), QS tile, widget | |
+| **P4.5** | `MediaLibraryService` (Android Auto), QS tile, widget | **Auto** (this PR) — `PlaybackService` is a media library: favourites, playlists, albums and artists, browsable and playable from a head unit. QS tile and widget still to do |
 | **P5** | Compose screens behind flags, foundations first, lyrics last after parity tests | **foundations + browse** (this PR) — sign in, home, search, library, album/playlist/artist, the player and its queue, on a presenter that is JVM-tested; still reached from Settings, not the launcher |
 | **P6** | delete Flutter, Pigeon leftovers, just_audio, audio_service; R8, shrinking, ABI splits, Baseline Profiles | |
 
@@ -294,6 +294,33 @@ What CI proves here is compilation plus the 78 `:core:deezer` tests. What it can
 anything about the screens: layout, the coil cache, whether a home page renders in a second,
 whether the seek bar tracks. That is §6's list, and it now includes "the native UI is usable",
 which no test in this repo can answer.
+
+## 5h. P4.5: Android Auto, and why the browse tree is in `:core:deezer`
+
+Auto is an acceptance criterion, and it is the first native surface that does not need the
+Flutter app to be running at all: a head unit binds the service directly, browses, and plays.
+
+`PlaybackService` is now a `MediaLibraryService`. The tree it serves is favourites, playlists,
+albums and artists; a folder asks for children, a track plays.
+
+The id scheme and the row mapping live in `:core:deezer` (`AutoLibrary`, 13 tests) rather than
+in the service, because the part that breaks in front of a user is not the fetching - it is an
+id. A head unit holds on to ids across process restarts and asks for them again, so
+`parse("album:")` (a truncated id, the kind a log line produces) has to be a null that becomes
+`RESULT_ERROR_BAD_VALUE`, not an exception in the service that is also making sound. That is
+testable on a JVM; the service above it is then only "ask Deezer, map the rows".
+
+**Playable rows carry their `StreamSource`.** A track that reaches a browser already has its
+`trosic-stream://` URI, so tapping it in a car plays it with no second round trip to resolve
+anything, and the service needs no `onAddMediaItems` hook. The cost is that a track Deezer will
+not serve tokens for is dropped from the tree - which is the right trade: a row that plays
+silence is worse than no row.
+
+Everything is verified against media3 **1.4.1** at its tag, not trunk: `MediaLibrarySession` is
+nested in `MediaLibraryService` (a top-level import of it does not compile), and
+`LibraryResult.ofItem`/`ofItemList` take a nullable `LibraryParams`.
+
+Still not done in P4.5: the QS tile and the home-screen widget.
 
 ## 6. Not verifiable here (device only)
 
