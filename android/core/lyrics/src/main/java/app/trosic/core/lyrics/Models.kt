@@ -22,11 +22,15 @@ data class LyricsWord(
 /**
  * One lyric line. [words] is only filled when the provider handed over word timing (KuGou KRC,
  * NetEase YRC, enhanced LRC, Apple TTML).
+ *
+ * [text] comes before [endMs] even though the Dart declares them the other way round, because
+ * Dart's parameters are named and Kotlin's are positional: with the optional one second,
+ * `LyricsLine(0, "One")` silently binds the text to `endMs`. Required parameters first.
  */
 data class LyricsLine(
     val startMs: Long,
-    val endMs: Long? = null,
     val text: String,
+    val endMs: Long? = null,
     val words: List<LyricsWord> = emptyList(),
     /**
      * What a second voice sings *under* this line: Apple's `ttm:role="x-bg"` spans. It is kept
