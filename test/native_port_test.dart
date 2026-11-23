@@ -77,6 +77,9 @@ void main() {
       final emitted = <int?>[];
       final subscription = port.androidAudioSessionIdStream.listen(emitted.add);
 
+      // The engine binds the session on the first playback command; before that it is not
+      // listening to the channel at all, so nothing emitted would arrive.
+      await port.play();
       channel.emit(stateEvent());
       await settle();
 
@@ -93,6 +96,7 @@ void main() {
       final emitted = <int?>[];
       final subscription = port.androidAudioSessionIdStream.listen(emitted.add);
 
+      await port.play();
       channel.emit(stateEvent());
       await settle();
       channel.emit(stateEvent(positionMs: 2000));
@@ -114,6 +118,7 @@ void main() {
       final emitted = <int?>[];
       final subscription = port.androidAudioSessionIdStream.listen(emitted.add);
 
+      await port.play();
       channel.emit(stateEvent(phase: 'loading', playing: false));
       await settle();
 
@@ -129,9 +134,11 @@ void main() {
       final emitted = <int?>[];
       final subscription = port.androidAudioSessionIdStream.listen(emitted.add);
 
+      await port.play();
       channel.emit(stateEvent());
       await settle();
       expect(emitted, isEmpty);
+      expect(channel.calls, contains('audioSessionId'), reason: 'it must have been asked');
 
       channel.fail = false;
       channel.responses['audioSessionId'] = 99;
@@ -156,9 +163,14 @@ class FailingChannel implements PlaybackChannel {
   @override
   Future<void> attach() async {}
 
+  final List<String> calls = [];
+
   @override
   Future<dynamic> invoke(String method, [Map<String, Object?>? args]) async {
-    if (fail) throw StateError('not attached');
+    calls.add(method);
+    // Only the session-id ask fails: that is what the service does when it is not bound yet.
+    // Failing every command would stop the port binding at all and prove nothing.
+    if (fail && method == 'audioSessionId') throw StateError('not attached');
     return responses[method];
   }
 
