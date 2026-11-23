@@ -158,8 +158,8 @@ class QueueFileTest {
         assertEquals(1, root.optInt("index"))
         assertEquals(12_345L, root.optLong("position"))
         assertEquals(2, root.optInt("loopMode"))
-        // `get` rather than `has`, which this Gson does not expose: null is "absent" here,
-        // and `present()` is what the reader uses to tell absent from an explicit null.
-        assertNull(root.get("queueSource").present())
+        // `walk` rather than `get`: the parsed document is a JsonElement, and this module's
+        // helper is the one that treats a JSON null the same as an absent key.
+        assertNull(root.walk("queueSource"))
     }
 }
