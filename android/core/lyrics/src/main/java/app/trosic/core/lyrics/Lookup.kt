@@ -50,7 +50,7 @@ class LyricsLookup(
          */
         fun keyFor(query: LyricsQuery): String =
             query.trackId?.takeIf { it.isNotEmpty() }?.let { "$it:lyrics" }
-                ?: "${'$'}{fold(query.artist)}/${'$'}{fold(query.title)}"
+                ?: "${fold(query.artist)}/${fold(query.title)}"
 
         /**
          * The providers this app asks by default.
