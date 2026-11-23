@@ -52,14 +52,24 @@ class DeezerApiTest {
         assertEquals("777", api.favoritesPlaylistId)
         assertEquals("license-token", api.licenseToken)
 
-        val request = http.request(0)
+        // The ping goes first, on its own, carrying nothing but the ARL.
+        assertEquals(1, http.pingCount)
+        val ping = http.callsTo(DeezerApi.METHOD_PING).single()
+        assertEquals("GET", ping.method)
+        assertEquals("arl=arl-value", ping.headers["Cookie"])
+        assertEquals("", http.apiTokenOf(ping))
+
+        val request = http.callsTo(DeezerApi.METHOD_USER_DATA).single()
         assertEquals("POST", request.method)
         assertTrue(request.url.startsWith(DeezerApi.GW_LIGHT + "?"))
-        assertEquals("deezer.getUserData", http.methodOf(0))
-        // Before the first answer there is no CSRF token, and the gateway wants the literal.
-        assertEquals("null", http.tokenOf(0))
-        assertEquals("arl=arl-value", request.headers["Cookie"])
+        // No CSRF token yet, so the query value is empty - not the literal "null" the Dart sent.
+        assertEquals("", http.apiTokenOf(request))
+        // The session the ping opened rides along on the call that mints the CSRF token, which
+        // is the whole reason the ping exists: the token is bound to that session.
+        assertEquals("arl=arl-value; sid=session-id", request.headers["Cookie"])
         assertEquals("en-US", request.headers["Content-Language"])
+        // The gateway's own Set-Cookie then replaces the session id with the one it chose.
+        assertEquals("abc123", api.sid)
     }
 
     @Test
@@ -71,8 +81,38 @@ class DeezerApiTest {
 
         api.authorize()
         api.flow()
-        assertEquals("arl=arl-value; sid=abc123", http.request(1).headers["Cookie"])
-        assertEquals("csrf-token", http.tokenOf(1))
+        val flow = http.callsTo("radio.getUserRadio").single()
+        assertEquals("arl=arl-value; sid=abc123", flow.headers["Cookie"])
+        assertEquals("csrf-token", http.apiTokenOf(flow))
+    }
+
+    @Test
+    fun `the session id the ping mints is what makes a fresh ARL work`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults)
+
+        assertTrue(api.authorize())
+
+        // The ping is the first thing on the wire, before anything asks for user data. This is
+        // the regression: without it, getUserData goes out with no sid, the gateway answers with
+        // no results, and an ARL minted seconds ago is reported as refused.
+        assertEquals(DeezerApi.METHOD_PING, http.methodOf(0))
+        assertEquals("session-id", http.callsTo(DeezerApi.METHOD_USER_DATA).single()
+            .headers["Cookie"]!!.substringAfter("sid="))
+    }
+
+    @Test
+    fun `a gateway that will not open a session still lets getUserData be the judge`() = runTest {
+        val http = FakeHttp()
+        http.pingSession = null
+        val api = api(http)
+        http.enqueueResults(userResults)
+
+        // A ping that answers no SESSION is not an error of its own; the ARL is still worth
+        // trying, and it is getUserData that decides.
+        assertTrue(api.authorize())
+        assertEquals(1, http.callsTo(DeezerApi.METHOD_USER_DATA).size)
     }
 
     @Test
@@ -120,7 +160,8 @@ class DeezerApiTest {
 
         assertEquals(5, results.size)
         assertTrue(results.all { it })
-        assertEquals(1, http.requests.size)
+        assertEquals(1, http.callsTo(DeezerApi.METHOD_USER_DATA).size)
+        assertEquals(1, http.pingCount)
     }
 
     @Test
@@ -132,7 +173,8 @@ class DeezerApiTest {
 
         assertTrue(api.authorize())
         assertTrue(api.authorize())
-        assertEquals(2, http.requests.size)
+        assertEquals(2, http.callsTo(DeezerApi.METHOD_USER_DATA).size)
+        assertEquals(2, http.pingCount)
     }
 
     // ------------------------------------------------------------------ CSRF handling
@@ -148,11 +190,13 @@ class DeezerApiTest {
         val tracks = api.flow()
 
         assertEquals(1, tracks.size)
-        assertEquals(3, http.requests.size)
-        assertEquals("deezer.getUserData", http.methodOf(1))
+        // Rejected call, ping, getUserData, retry - four, and no more.
+        assertEquals(4, http.requests.size)
+        assertEquals(1, http.callsTo(DeezerApi.METHOD_USER_DATA).size)
+        val radio = http.callsTo("radio.getUserRadio")
+        assertEquals(2, radio.size)
         // The retry carries the token the refresh just handed out, not the stale one.
-        assertEquals("csrf-token", http.tokenOf(2))
-        assertEquals("radio.getUserRadio", http.methodOf(2))
+        assertEquals("csrf-token", http.apiTokenOf(radio[1]))
     }
 
     @Test
@@ -167,7 +211,9 @@ class DeezerApiTest {
 
         val body = api.callGwApi("song.getListData")
 
-        assertEquals(3, http.requests.size)
+        // Rejected call, ping, getUserData, one retry - and then it stops.
+        assertEquals(4, http.requests.size)
+        assertEquals(2, http.callsTo("song.getListData").size)
         assertTrue(body.hasError("VALID_TOKEN_REQUIRED"))
     }
 
@@ -179,7 +225,8 @@ class DeezerApiTest {
         http.fallback = rejectedResponse()
 
         assertFalse(api.rawAuthorize())
-        assertEquals(1, http.requests.size)
+        assertEquals(1, http.callsTo(DeezerApi.METHOD_USER_DATA).size)
+        assertEquals(1, http.pingCount)
     }
 
     /** A gateway answer that keeps rejecting the token, whatever is asked of it. */
