@@ -121,6 +121,21 @@ jobs:
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
 
+      # Kotlin core modules ship inside this APK, so their logic is proven here rather than
+      # on a device. Pure JVM tests: no emulator, no live Deezer.
+      - name: Kotlin core unit tests
+        run: |
+          set +e
+          ( cd android && ./gradlew :core:crypto:testDebugUnitTest --console=plain ) > /tmp/crypto-test.log 2>&1
+          rc=$?
+          grep -E "FAILED|passed|e: |tests? completed" /tmp/crypto-test.log | head -n 40
+          if [ $rc -ne 0 ]; then
+            echo "::error title=kotlin tests::$(grep -E 'FAILED|e: ' /tmp/crypto-test.log | head -n 20 | tr '\n' '|' | cut -c1-20000)"
+          else
+            echo "::notice title=kotlin tests::core:crypto unit tests passed"
+          fi
+          exit $rc
+
       # Workflow logs are not always reachable from outside (the signed log URL lives on
       # results-receiver.actions.githubusercontent.com), so failing steps also report into
       # annotations, which `gh run view` does show.
@@ -128,7 +143,7 @@ jobs:
         if: failure()
         run: |
           set +e
-          for f in /tmp/build-apk.log /tmp/test.log /tmp/page16.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log /tmp/analyze.log /tmp/doctor.log; do
+          for f in /tmp/build-apk.log /tmp/test.log /tmp/page16.log /tmp/crypto-test.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log /tmp/analyze.log /tmp/doctor.log; do
             [ -f "$f" ] || continue
             name=$(basename "$f")
             # gradle puts the real cause just after "What went wrong:"; dump that window

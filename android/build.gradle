@@ -31,8 +31,12 @@ subprojects {
             android {
                 def androidApiVersion = 35
                 compileSdk androidApiVersion
-                defaultConfig {
-                    targetSdk androidApiVersion
+                // targetSdk is an application concern; library modules (core:*) only need a
+                // compileSdk and would otherwise log a deprecation warning on every build.
+                if (it.plugins.hasPlugin('com.android.application')) {
+                    defaultConfig {
+                        targetSdk androidApiVersion
+                    }
                 }
                 compileOptions {
                     sourceCompatibility javaVersion
