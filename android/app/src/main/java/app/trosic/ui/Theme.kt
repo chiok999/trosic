@@ -11,6 +11,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import app.trosic.core.deezer.SettingsTheme
 
 /**
  * The native app's colours.
@@ -75,9 +76,17 @@ private val TrosicTypography = Typography(
 )
 
 @Composable
-fun TrosicTheme(content: @Composable () -> Unit) {
+fun TrosicTheme(
+    theme: SettingsTheme = SettingsTheme.SYSTEM,
+    content: @Composable () -> Unit,
+) {
+    val dark = when (theme) {
+        SettingsTheme.SYSTEM -> isSystemInDarkTheme()
+        SettingsTheme.DARK -> true
+        SettingsTheme.LIGHT -> false
+    }
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
+        colorScheme = if (dark) DarkColors else LightColors,
         typography = TrosicTypography,
         content = content,
     )

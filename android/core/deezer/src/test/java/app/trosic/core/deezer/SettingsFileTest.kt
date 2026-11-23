@@ -74,6 +74,49 @@ class SettingsFileTest {
         assertEquals("""{"arl":"x"}""", SettingsFile.withArl("garbage", "x"))
         assertTrue(SettingsFile.withArl("[1,2]", "x").startsWith("{"))
     }
+
+    @Test
+    fun `quality setters use the Dart enum names and preserve unrelated settings`() {
+        val withMobile = SettingsFile.withMobileQuality(document, SettingsFile.QUALITY_FLAC)
+        val withWifi = SettingsFile.withWifiQuality(withMobile, SettingsFile.QUALITY_MP3_128)
+
+        assertEquals(9, SettingsFile.mobileQuality(withWifi))
+        assertEquals(1, SettingsFile.wifiQuality(withWifi))
+        assertEquals("de", withWifi.parseJson()?.optString("deezerLanguage"))
+        assertEquals("stored-arL", SettingsFile.arl(withWifi))
+        assertEquals(listOf("1", "2", "3"), withWifi.parseJson()?.strings("nested", "a"))
+    }
+
+    @Test
+    fun `theme mode reads the existing Flutter keys and defaults to System for a fresh native file`() {
+        assertEquals(SettingsTheme.SYSTEM, SettingsFile.themeMode("{}"))
+        assertEquals(
+            SettingsTheme.SYSTEM,
+            SettingsFile.themeMode("""{"theme":"Light","useSystemTheme":true}"""),
+        )
+        assertEquals(
+            SettingsTheme.LIGHT,
+            SettingsFile.themeMode("""{"theme":"Light","useSystemTheme":false}"""),
+        )
+        assertEquals(
+            SettingsTheme.DARK,
+            SettingsFile.themeMode("""{"theme":"Black","useSystemTheme":false}"""),
+        )
+    }
+
+    @Test
+    fun `theme setter keeps the Dart-compatible fields and other settings`() {
+        val system = SettingsFile.withThemeMode(document, SettingsTheme.SYSTEM)
+        val light = SettingsFile.withThemeMode(system, SettingsTheme.LIGHT)
+        val dark = SettingsFile.withThemeMode(light, SettingsTheme.DARK)
+
+        assertEquals(true, system.parseJson()?.optBoolean("useSystemTheme"))
+        assertEquals("Light", light.parseJson()?.optString("theme"))
+        assertEquals(false, light.parseJson()?.optBoolean("useSystemTheme"))
+        assertEquals("Dark", dark.parseJson()?.optString("theme"))
+        assertEquals("stored-arL", SettingsFile.arl(dark))
+        assertEquals("DE", dark.parseJson()?.optString("deezerCountry"))
+    }
 }
 
 /**

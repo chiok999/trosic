@@ -55,7 +55,7 @@ jobs:
           count_deezer=$(cat $(find build -name 'TEST-*.xml' -path '*/deezer/*') 2>/dev/null | grep -c '<testcase')
           count_lyrics=$(cat $(find build -name 'TEST-*.xml' -path '*/lyrics/*') 2>/dev/null | grep -c '<testcase')
           count_app=$(cat $(find build -name 'TEST-*.xml' -path '*/app/*') 2>/dev/null | grep -c '<testcase')
-          for pair in "core:crypto:${count_crypto:-0}:14" "core:stream:${count_stream:-0}:26" "core:deezer:${count_deezer:-0}:111" "core:lyrics:${count_lyrics:-0}:80" "app:${count_app:-0}:7"; do
+          for pair in "core:crypto:${count_crypto:-0}:14" "core:stream:${count_stream:-0}:26" "core:deezer:${count_deezer:-0}:138" "core:lyrics:${count_lyrics:-0}:101" "app:${count_app:-0}:18"; do
             module=$(echo "$pair" | cut -d: -f1-2)
             found=$(echo "$pair" | cut -d: -f3)
             least=$(echo "$pair" | cut -d: -f4)
@@ -175,6 +175,17 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+
+      - name: Ensure the tag matches the APK version
+        run: |
+          set -eu
+          tag="${GITHUB_REF_NAME#v}"
+          version=$(sed -n 's/^[[:space:]]*versionName "\([^"]*\)"/\1/p' android/app/build.gradle | head -n 1)
+          if [ -z "$version" ] || [ "$tag" != "$version" ]; then
+            echo "::error title=release version mismatch::tag $GITHUB_REF_NAME must match android/app/build.gradle versionName (found ${version:-missing})"
+            exit 1
+          fi
+          echo "Release tag and APK version both name $version. Bump versionCode too before tagging."
 
       - uses: actions/setup-java@v4
         with:

@@ -2,6 +2,9 @@ package app.trosic.core.deezer
 
 import com.google.gson.JsonObject
 
+/** The three theme modes supported by the current native UI. */
+enum class SettingsTheme { SYSTEM, DARK, LIGHT }
+
 /**
  * The one file both UIs share: `settings.json`, written by `lib/settings.dart` into the app's
  * documents directory (`context.filesDir` on Android).
@@ -11,10 +14,10 @@ import com.google.gson.JsonObject
  * reads the ARL the Flutter app already saved - a user who logged in once does not log in
  * twice - and writes back through the same file when it signs in itself.
  *
- * Only the fields the native side needs are understood here. Everything else is preserved
- * byte for byte, because [withArl] parses the document, changes one key and re-serialises it:
- * a field this file has never heard of survives the round trip, which is the property that
- * makes it safe to write from two codebases.
+ * Only the fields the native side needs are understood here. Every write parses the document,
+ * changes only the field(s) owned by that setting, and re-serialises it. Unknown key/value pairs
+ * survive the round trip (JSON whitespace and formatting may be normalised), which is the
+ * property that makes it safe to write from two codebases.
  *
  * Pure functions on strings, no file access - the file lives in `:app`, where a `Context` does.
  */
@@ -71,6 +74,61 @@ object SettingsFile {
             "ASK" -> QUALITY_ASK
             else -> default
         }
+
+    /**
+     * The display theme selected by the native UI, read from the keys the Dart app already
+     * writes. A fresh Kotlin install keeps the current System default; a Flutter user's saved
+     * Light/Dark choice continues to win after the migration.
+     */
+    fun themeMode(json: String?): SettingsTheme {
+        val root = json.parseJson()
+        if (root.optBoolean("useSystemTheme") == true) return SettingsTheme.SYSTEM
+        return when (root.optString("theme")) {
+            "Light" -> SettingsTheme.LIGHT
+            "Dark", "Deezer", "Black" -> SettingsTheme.DARK
+            else -> SettingsTheme.SYSTEM
+        }
+    }
+
+    /** Write a quality using the enum names the Flutter app expects, not Deezer's integer IDs. */
+    fun withWifiQuality(json: String?, quality: Int): String =
+        withQuality(json, "wifiQuality", quality)
+
+    fun withMobileQuality(json: String?, quality: Int): String =
+        withQuality(json, "mobileQuality", quality)
+
+    /**
+     * Store the theme in the existing Dart shape. `System` is `useSystemTheme=true`; Light and
+     * Dark set the existing enum plus `useSystemTheme=false`, so an older build can still read it.
+     */
+    fun withThemeMode(json: String?, theme: SettingsTheme): String {
+        val root = json.parseJson() as? JsonObject ?: JsonObject()
+        when (theme) {
+            SettingsTheme.SYSTEM -> root.addProperty("useSystemTheme", true)
+            SettingsTheme.LIGHT -> {
+                root.addProperty("theme", "Light")
+                root.addProperty("useSystemTheme", false)
+            }
+            SettingsTheme.DARK -> {
+                root.addProperty("theme", "Dark")
+                root.addProperty("useSystemTheme", false)
+            }
+        }
+        return root.toString()
+    }
+
+    private fun withQuality(json: String?, key: String, quality: Int): String {
+        val name = when (quality) {
+            QUALITY_MP3_128 -> "MP3_128"
+            QUALITY_MP3_320 -> "MP3_320"
+            QUALITY_FLAC -> "FLAC"
+            QUALITY_ASK -> "ASK"
+            else -> throw IllegalArgumentException("Unsupported Deezer quality: $quality")
+        }
+        val root = json.parseJson() as? JsonObject ?: JsonObject()
+        root.addProperty(key, name)
+        return root.toString()
+    }
 
     /**
      * The same document with `arl` set, or with it removed when [arl] is null.

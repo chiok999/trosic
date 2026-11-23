@@ -147,6 +147,22 @@ val IconRefresh: ImageVector by lazy {
     }
 }
 
+/** Three adjustable sliders: a compact, legible Settings control without another icon pack. */
+val IconSettings: ImageVector by lazy {
+    vector("Settings") {
+        path(stroke = black, strokeLineWidth = 2f) {
+            moveTo(4f, 6f); lineTo(20f, 6f)
+            moveTo(4f, 12f); lineTo(20f, 12f)
+            moveTo(4f, 18f); lineTo(20f, 18f)
+        }
+        path(fill = black) {
+            moveTo(8f, 3f); lineTo(11f, 3f); lineTo(11f, 9f); lineTo(8f, 9f); close()
+            moveTo(14f, 9f); lineTo(17f, 9f); lineTo(17f, 15f); lineTo(14f, 15f); close()
+            moveTo(6f, 15f); lineTo(9f, 15f); lineTo(9f, 21f); lineTo(6f, 21f); close()
+        }
+    }
+}
+
 /**
  * Two lines of text under a bar: the material "lyrics" shape.
  *
