@@ -131,7 +131,13 @@ jobs:
           rc=$?
           grep -E "FAILED|passed|e: |tests? completed" /tmp/kotlin-test.log | head -n 40
           if [ $rc -ne 0 ]; then
-            echo "::error title=kotlin tests::$(grep -E 'FAILED|e: ' /tmp/kotlin-test.log | head -n 20 | tr '\n' '|' | cut -c1-20000)"
+            # Gradle names the test that failed and not why. The assertion message only exists
+            # in the JUnit XML and in this log file, both of which live on the runner, so dump
+            # the failures into the annotation - without it, a red Kotlin test means another
+            # full CI cycle spent guessing.
+            python3 tools/show_test_failures.py build android > /tmp/kotlin-failures.txt 2>&1
+            cat /tmp/kotlin-failures.txt
+            echo "::error title=kotlin tests::$( (grep -E 'FAILED|e: ' /tmp/kotlin-test.log | head -n 20; cat /tmp/kotlin-failures.txt) | tr '\n' '|' | cut -c1-20000)"
             exit $rc
           fi
           # "The task succeeded" also happens when zero tests run, which would make this step
