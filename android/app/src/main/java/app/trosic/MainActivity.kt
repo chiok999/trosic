@@ -20,13 +20,14 @@ import androidx.compose.ui.Modifier
 import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import app.trosic.core.deezer.AutoLibrary
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.DeezerApi
+import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.UrlConnectionHttp
 import app.trosic.core.lyrics.LyricsCache
 import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.playback.PlaybackService
+import app.trosic.updates.AppUpdateNotifier
 import app.trosic.ui.BrowseApp
 import app.trosic.ui.FileLyricsCacheStore
 import app.trosic.ui.PlayerActions
@@ -41,6 +42,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -54,8 +56,8 @@ import kotlinx.coroutines.withContext
  * that does not appear in the drawer.
  *
  * The screen itself is [BrowseApp]. This class owns only what a composable cannot: the
- * controller connection, the presenter's coroutine scope, and the one runtime permission the
- * media notification needs on Android 13+.
+ * controller connection, the presenter's coroutine scope, and the runtime notification permission
+ * used by media controls and app-update notices on Android 13+.
  */
 class MainActivity : ComponentActivity() {
 
@@ -109,19 +111,22 @@ class MainActivity : ComponentActivity() {
      *
      * Registered unconditionally as a property, because `registerForActivityResult` only works
      * before the activity reaches STARTED, and Android 13 made the notification permission a
-     * runtime one. Without a prompt the permission is simply never granted: the media
-     * notification and the download progress both go quiet with no error anywhere, which is the
-     * kind of bug that reads as "the app stopped showing notifications" and costs an evening.
+     * runtime one. Without a prompt the permission is simply never granted: playback controls,
+     * download progress and app-update notices go quiet, which reads as "the app stopped showing
+     * notifications" with no obvious cause.
      *
      * The old Flutter app asked for this in `main.dart`; the question now has to be asked here.
      *
      * The result is deliberately ignored. A "no" means no notifications, and the app has to
-     * work either way - there is nothing to retry and nothing to disable.
+     * work either way; update checks and playback continue without a notification prompt.
      */
     private val notificationsPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     private val settings by lazy { SettingsStore(filesDir, this) }
+
+    /** Loaded off Main from the shared settings file and passed to the Settings composables. */
+    private var userSettings by mutableStateOf(SettingsPreferences())
 
     private val queueStore by lazy { QueueStore(filesDir) }
 
@@ -173,9 +178,11 @@ class MainActivity : ComponentActivity() {
         }
 
         presenter.start()
+        scheduleUpdateCheck()
 
         setContent {
-            TrosicTheme {
+            LaunchedEffect(Unit) { refreshUserSettings() }
+            TrosicTheme(theme = userSettings.theme) {
                 val connected = controller
                 if (connected == null) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -192,6 +199,10 @@ class MainActivity : ComponentActivity() {
                         snapshot = snapshot,
                         actions = actions,
                         lyrics = lyrics,
+                        settings = userSettings,
+                        onWifiQuality = ::saveWifiQuality,
+                        onMobileQuality = ::saveMobileQuality,
+                        onTheme = ::saveTheme,
                     )
                 }
             }
@@ -245,29 +256,53 @@ class MainActivity : ComponentActivity() {
         connected.prepare()
     }
 
+    /** Delay the daily network check so it never competes with sign-in or the first browse. */
+    private fun scheduleUpdateCheck() {
+        uiScope.launch {
+            delay(5_000L)
+            withContext(Dispatchers.IO) {
+                runCatching { AppUpdateNotifier(this@MainActivity).checkIfDue() }
+            }
+        }
+    }
+
     /**
-     * Re-reads the stream quality.
-     *
-     * On resume rather than once in `onCreate`, because the answer depends on things that
-     * change while the app is open: which network the phone is on (the setting has separate
-     * values for wifi and metered, and a user who walks out of the house changes networks
-     * without restarting anything), and a settings file another screen may have rewritten.
-     *
-     * It used to be one line inside [restoreQueue], which meant it only ran when a saved queue
-     * existed. A fresh install - or an upgrade from the Flutter app, which has `settings.json`
-     * but no `playback.json` - fell through the restore's early return and streamed at
-     * [AutoLibrary.DEFAULT_QUALITY] regardless of what the user had chosen. Reading FLAC and
-     * getting MP3 is a mystery; reading MP3 128 for mobile data and getting 320 on cellular is
-     * a phone bill.
-     *
-     * On the IO dispatcher: `streamQuality` opens and parses a file, and `onResume` is the main
-     * thread.
+     * Loads the shared settings file away from Main and updates both the screen and player.
+     * The active stream quality depends on the current network, so it is refreshed on resume;
+     * appearance and quality choices also refresh immediately after a successful settings write.
      */
+    private suspend fun refreshUserSettings() {
+        val (preferences, streamQuality) = withContext(Dispatchers.IO) {
+            settings.readPreferences() to settings.streamQuality
+        }
+        userSettings = preferences
+        StreamQuality.value = streamQuality
+    }
+
+    private fun saveWifiQuality(quality: Int) {
+        uiScope.launch {
+            val saved = withContext(Dispatchers.IO) { settings.saveWifiQuality(quality) }
+            if (saved) refreshUserSettings()
+        }
+    }
+
+    private fun saveMobileQuality(quality: Int) {
+        uiScope.launch {
+            val saved = withContext(Dispatchers.IO) { settings.saveMobileQuality(quality) }
+            if (saved) refreshUserSettings()
+        }
+    }
+
+    private fun saveTheme(theme: SettingsTheme) {
+        uiScope.launch {
+            val saved = withContext(Dispatchers.IO) { settings.saveTheme(theme) }
+            if (saved) refreshUserSettings()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
-        uiScope.launch {
-            StreamQuality.value = withContext(Dispatchers.IO) { settings.streamQuality }
-        }
+        uiScope.launch { refreshUserSettings() }
     }
 
     override fun onDestroy() {

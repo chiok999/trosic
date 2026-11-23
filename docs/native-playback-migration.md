@@ -61,10 +61,10 @@ release pipeline. No second app ID, no cutover cliff, no lost months of shippabi
 | **P2.5** | ARL primes the native resolver, debug probe plays a real track through media3 | **done** (this PR) — evidence gathering, not a cutover |
 | **P3** | player port (`PlayerPort`), then a media3 implementation of it behind a setting | **port done** (this PR) — `JustAudioPlayerPort` keeps behaviour identical |
 | **P3.5** | flip to the media3 port, Dart stops calling `startServer`, delete `StreamServer` + nanohttpd, `getStreamInfo` replaced | **done** (this PR) — the first audible change; media3 is the only engine |
-| **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | **lyrics done** (§5i–§5k, 80 tests) **and the queue survives a restart** (§5l, 15 tests): `playback.json` and the quality settings are shared with the Dart, not duplicated. Musixmatch, Room and WorkManager still to do |
+| **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | **Apple Music/Binimum + TTML done** (§5i–§5k, 101 lyrics tests) **and the queue survives a restart** (§5l): `playback.json` and the quality settings are shared with the Dart, not duplicated. Musixmatch, Room and WorkManager still to do |
 | **P4a** | `:core:deezer` — the gateway client, the models and the ARL login in Kotlin | **done** (this PR) — the data half P5 needs; nothing in the Flutter app calls it yet |
 | **P4.5** | `MediaLibraryService` (Android Auto), QS tile, widget | **Auto** (this PR) — `PlaybackService` is a media library: favourites, playlists, albums and artists, browsable and playable from a head unit. QS tile and widget still to do |
-| **P5** | Compose screens behind flags, foundations first, lyrics last after parity tests | **foundations + browse** (this PR) — sign in, home, search, library, album/playlist/artist, the player and its queue, on a presenter that is JVM-tested; still reached from Settings, not the launcher |
+| **P5** | Compose screens behind flags, foundations first, lyrics last after parity tests | Native sign-in, browse, player and lyrics are reached from `MainActivity`. The Settings page is now reachable from Home and covers account, Wi-Fi/mobile quality, theme, app updates and About; broader settings parity remains open. |
 | **P6** | delete Flutter, Pigeon leftovers, just_audio, audio_service; R8, shrinking, ABI splits, Baseline Profiles | **done** (this PR) — see §5m. Flutter deleted, R8 on, ABI splits and Baseline Profiles deliberately skipped |
 
 ## 5. How crypto is verified (the P1.5 exit criteria)
@@ -257,26 +257,31 @@ The Compose layer above it (`ui/Screens.kt`) is a `when` over `BrowseState` plus
 `PlayerSnapshot`, and holds no logic of its own beyond "tap the playing row to pause it, tap
 any other row to queue the list from there".
 
-**One settings file, two writers, one key changed at a time.** `lib/settings.dart:556` writes
+**One settings file, two writers, unknown keys preserved.** `lib/settings.dart:556` writes
 `settings.json` into the documents directory, which on Android *is* `filesDir`, so the native
-UI can read the ARL the Flutter app already saved — nobody logs in twice. The danger is the
-write: a Kotlin `{"arl":"…"}` would delete the user's language, cache flags and download
-folder, and Dart would silently reset them on next launch. `SettingsFile.withArl` therefore
-parses the document, changes exactly one key and re-serialises, and `SettingsFileTest` pins
-that a field it has never heard of — nested ones included — survives the round trip. It is
-pure string handling, so the `Context`-holding half (`app.trosic.SettingsStore`) is five lines
-that cannot get the contract wrong.
+UI can read the ARL and quality choices the Flutter app already saved. A fresh `{"arl":"…"}`
+object would delete the user's language, cache flags and download folder, so every write goes
+through a `SettingsFile.with…` function which changes the relevant existing key(s) and
+re-serialises the parsed document. JVM tests pin that nested and unrecognised fields survive.
+The native Settings page now writes the existing `wifiQuality`, `mobileQuality`, `theme` and
+`useSystemTheme` keys, so the old Dart build can still read them.
 
-**Two things are deliberately stubbed, and both say so out loud:**
+**The first native Settings page.** Home's sliders button opens a reachable page with the
+Deezer account/sign-out action, Wi-Fi and mobile stream quality, System/Dark/Light theme,
+App updates and About. It deliberately does not expose a switch for an unimplemented effect.
+Quality changes apply to the next queue, matching the existing `StreamQuality` behavior.
 
-* Password login needs the app's Deezer client id and secret, which live in `lib/.env` behind
-  envied's codegen. There is no native equivalent and no codegen can run here, so
-  `NativeUiActivity` passes `login = null` and the login screen answers *"This build has no
-  Deezer client id, so paste an ARL instead."* An ARL is the only credential the rest of the
-  app needs anyway.
-* The requested quality is a constant (`REQUESTED_QUALITY = 3`, MP3 320 — what the Dart UI
-  picks unless the user changes it). Reading it from `settings.json` belongs with the storage
-  port, and until then a constant is the only choice that cannot silently disagree with Dart.
+App updates now match the old app's GitHub release flow: a manual check/download/install page,
+plus a once-a-day startup check that posts a notification when a newer compatible release is
+available. Downloads are restricted to this repository's HTTPS release assets. Trosic checks the APK's
+package identity and that its `versionCode` is higher; Android's package installer verifies the
+signing certificate before an update can replace the installed app. Debug builds are identified
+as such and cannot pretend a stable release will replace their separate `.debug` package. The
+tagged release workflow now requires the tag to match `versionName`; maintainers must also bump
+`versionCode` before publishing, or the installer will correctly refuse the downgrade.
+
+The existing manual Deezer sign-in paths remain: browser capture is primary and pasting a
+session cookie remains available beneath it. The page does not prune the easier sign-in route.
 
 The glyphs are hand-drawn `ImageVector`s rather than `material-icons-extended`. That library
 carries several thousand vectors and the debug APK is a number this plan tracks; it would have
@@ -551,12 +556,13 @@ below.
 
 Deleted with the Dart and **not** replaced:
 
-- **142 Dart tests and the live lyrics probe.** The Kotlin core has 231 tests (14 crypto, 26 stream,
-  111 deezer, 80 lyrics) and CI still gates on those counts, but the probe that hit real LRCLIB,
-  NetEase, KuGou and Apple Music endpoints on every build is gone. Provider drift is now something
-  you find out about from a user.
-- Settings (1,960 lines), context menu (857), importer (710), share card (542), updater (383), the
-  downloads screen (366, over a 971-line `DownloadService` that is still there).
+- **142 Dart tests and the live lyrics probe.** The Kotlin build currently has 297 JVM tests
+  (14 crypto, 26 stream, 138 Deezer, 101 lyrics, 18 app tests). The probe that hit live lyrics
+  providers on every build is gone; provider drift is now something you find out about from a user.
+- The full Settings implementation (1,960 Dart lines) is only partially ported: account, quality,
+  theme, updates and About are present, while download settings, lyrics-source controls, language,
+  cache management and other preferences remain. The context menu (857), importer (710), share
+  card (542) and downloads screen (366) are still missing; the 971-line `DownloadService` remains.
 - `translations/` and the i18n plumbing. The native app is English-only.
 - `POST_NOTIFICATIONS` used to be requested by `main.dart`. `MainActivity` asks for it now; without
   that, Android 13+ silently denies it and both notifications just stop appearing.
@@ -565,12 +571,17 @@ Still in the manifest but with no screen to reach them: the three launcher-icon 
 only with `adb shell pm enable`), and the six Deezer deep links, which will open the app but do not
 yet navigate to the album the link points at.
 
-### What this PR proves and what it does not
+### What CI proves and what it does not
 
-CI proves the Kotlin compiles, links, survives R8, packages, and passes 231 JVM tests. It does not
-prove the app runs. **Nothing in this build has ever been launched.** The queue restore, the
-notification, the deep links, the icon aliases, gaplessness and the Compose layout are all
-unobserved on a phone — and the shrunk release build has never been installed anywhere either.
+The last successful merged CI run (PR #67) compiled, linked, packaged and passed 283 JVM tests
+(14 crypto, 26 stream, 135 Deezer, 101 lyrics and 7 app tests). The current Settings/updater
+worktree contains 297 test cases; they could not be run in this sandbox because no JDK or Gradle
+installation is available. PR #68 CI has now passed the Kotlin test/count checks, lint step,
+debug and R8 release APK builds, and the 16 KB alignment check. CI cannot prove the app runs.
+
+Sign-in and playback have been confirmed on a device. The new Settings screens and updater,
+queue restore, update notification, deep links, launcher aliases, gaplessness and the shrunk
+release build still need their respective device checks.
 
 ## 6. Not verifiable here (device only)
 

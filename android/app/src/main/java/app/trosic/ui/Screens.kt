@@ -41,10 +41,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.trosic.BuildConfig
+import app.trosic.SettingsPreferences
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
 import app.trosic.core.deezer.HomePageItem
 import app.trosic.core.deezer.LibrarySection
+import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Track
 import app.trosic.core.lyrics.LyricsLookup
 
@@ -63,9 +66,14 @@ fun BrowseApp(
     actions: PlayerActions?,
     /** Null until the activity has one; the player's lyrics tab then says it has nothing. */
     lyrics: LyricsLookup? = null,
+    settings: SettingsPreferences,
+    onWifiQuality: (Int) -> Unit,
+    onMobileQuality: (Int) -> Unit,
+    onTheme: (SettingsTheme) -> Unit,
 ) {
     val state by presenter.state.collectAsStateWithLifecycle()
     var playerOpen by remember { mutableStateOf(false) }
+    var settingsPage by remember { mutableStateOf(SettingsPage.NONE) }
 
     // The full player is an overlay, not a screen in the column: the mini player and the
     // content underneath stay composed, so closing it is instant and the queue is untouched.
@@ -76,58 +84,81 @@ fun BrowseApp(
                 .background(MaterialTheme.colorScheme.background),
         ) {
             Box(modifier = Modifier.weight(1f)) {
-                when (val current = state) {
-                    is BrowseState.Loading -> CenteredSpinner()
-
-                    is BrowseState.SignedOut -> LoginScreen(
-                        error = current.error,
-                        onSignInWithArl = presenter::signInWithArl,
-                    )
-
-                    is BrowseState.Home -> HomeScreen(
-                        state = current,
-                        onOpen = { presenter.open(it) },
-                        onRefresh = presenter::refresh,
-                        onSignOut = presenter::signOut,
-                    )
-
-                    is BrowseState.Detail -> DetailScreen(
-                        state = current,
-                        activeTrackId = snapshot.nowPlaying.trackId,
-                        busy = current.busy,
-                        onBack = presenter::back,
-                        onToggleTrack = { track -> toggleTrack(track, current.tracks, snapshot, actions) },
-                    )
-
-                    is BrowseState.Search -> SearchScreen(
-                        state = current,
-                        onQuery = presenter::search,
-                        activeTrackId = snapshot.nowPlaying.trackId,
-                        onToggleTrack = { track ->
-                            toggleTrack(track, current.results.tracks, snapshot, actions)
+                when (settingsPage) {
+                    SettingsPage.ROOT -> SettingsScreen(
+                        preferences = settings,
+                        signedIn = state !is BrowseState.SignedOut,
+                        appVersion = BuildConfig.VERSION_NAME,
+                        onBack = { settingsPage = SettingsPage.NONE },
+                        onOpenUpdates = { settingsPage = SettingsPage.UPDATES },
+                        onSignOut = {
+                            settingsPage = SettingsPage.NONE
+                            presenter.signOut()
                         },
-                        onOpenAlbum = { id -> presenter.openAlbum(id) },
-                        onOpenArtist = { id -> presenter.openArtist(id) },
-                        onOpenPlaylist = { id -> presenter.openPlaylist(id) },
+                        onWifiQuality = onWifiQuality,
+                        onMobileQuality = onMobileQuality,
+                        onTheme = onTheme,
                     )
 
-                    is BrowseState.Library -> LibraryScreen(
-                        state = current,
-                        onSection = presenter::showLibrary,
-                        activeTrackId = snapshot.nowPlaying.trackId,
-                        onToggleTrack = { track ->
-                            toggleTrack(track, current.tracks, snapshot, actions)
-                        },
-                        onOpenAlbum = { id -> presenter.openAlbum(id) },
-                        onOpenArtist = { id -> presenter.openArtist(id) },
-                        onOpenPlaylist = { id -> presenter.openPlaylist(id) },
+                    SettingsPage.UPDATES -> AppUpdatesScreen(
+                        onBack = { settingsPage = SettingsPage.ROOT },
                     )
+
+                    SettingsPage.NONE -> when (val current = state) {
+                        is BrowseState.Loading -> CenteredSpinner()
+
+                        is BrowseState.SignedOut -> LoginScreen(
+                            error = current.error,
+                            onSignInWithArl = presenter::signInWithArl,
+                        )
+
+                        is BrowseState.Home -> HomeScreen(
+                            state = current,
+                            onOpen = { presenter.open(it) },
+                            onRefresh = presenter::refresh,
+                            onSignOut = presenter::signOut,
+                            onSettings = { settingsPage = SettingsPage.ROOT },
+                        )
+
+                        is BrowseState.Detail -> DetailScreen(
+                            state = current,
+                            activeTrackId = snapshot.nowPlaying.trackId,
+                            busy = current.busy,
+                            onBack = presenter::back,
+                            onToggleTrack = { track -> toggleTrack(track, current.tracks, snapshot, actions) },
+                        )
+
+                        is BrowseState.Search -> SearchScreen(
+                            state = current,
+                            onQuery = presenter::search,
+                            activeTrackId = snapshot.nowPlaying.trackId,
+                            onToggleTrack = { track ->
+                                toggleTrack(track, current.results.tracks, snapshot, actions)
+                            },
+                            onOpenAlbum = { id -> presenter.openAlbum(id) },
+                            onOpenArtist = { id -> presenter.openArtist(id) },
+                            onOpenPlaylist = { id -> presenter.openPlaylist(id) },
+                        )
+
+                        is BrowseState.Library -> LibraryScreen(
+                            state = current,
+                            onSection = presenter::showLibrary,
+                            activeTrackId = snapshot.nowPlaying.trackId,
+                            onToggleTrack = { track ->
+                                toggleTrack(track, current.tracks, snapshot, actions)
+                            },
+                            onOpenAlbum = { id -> presenter.openAlbum(id) },
+                            onOpenArtist = { id -> presenter.openArtist(id) },
+                            onOpenPlaylist = { id -> presenter.openPlaylist(id) },
+                        )
+                    }
                 }
             }
 
-            // The tab bar is the same three tabs the Flutter UI has. It stays hidden while
-            // signed out, where there is nothing to switch between.
-            if (state !is BrowseState.SignedOut && state !is BrowseState.Loading) {
+            // Settings is a page above the three browse tabs, not a fourth browse destination.
+            if (settingsPage == SettingsPage.NONE &&
+                state !is BrowseState.SignedOut && state !is BrowseState.Loading
+            ) {
                 TabBar(
                     current = state,
                     onHome = presenter::showHome,
@@ -136,7 +167,8 @@ fun BrowseApp(
                 )
             }
 
-            // Nothing to resume from the login screen, so the bar stays out of its way.
+            // Playback stays available while settings are open; signing out still removes it
+            // from the signed-out screen, just as before.
             if (snapshot.hasItem && state !is BrowseState.SignedOut) {
                 MiniPlayer(item = snapshot.nowPlaying, onExpand = { playerOpen = true })
             }
@@ -152,10 +184,17 @@ fun BrowseApp(
         }
     }
 
-    // Consumes back while the player is up, so one press closes it instead of also popping
-    // whatever screen is underneath.
-    BackHandler(enabled = playerOpen) { playerOpen = false }
+    // Back first closes the player overlay, then the updates subpage, then Settings itself.
+    BackHandler(enabled = playerOpen || settingsPage != SettingsPage.NONE) {
+        when {
+            playerOpen -> playerOpen = false
+            settingsPage == SettingsPage.UPDATES -> settingsPage = SettingsPage.ROOT
+            else -> settingsPage = SettingsPage.NONE
+        }
+    }
 }
+
+private enum class SettingsPage { NONE, ROOT, UPDATES }
 
 /**
  * Tap a row: resume it if it is the current track, otherwise start the list from there.
@@ -287,6 +326,7 @@ private fun HomeScreen(
     onOpen: (HomePageItem) -> Unit,
     onRefresh: () -> Unit,
     onSignOut: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -302,6 +342,9 @@ private fun HomeScreen(
             )
             IconButton(onClick = onRefresh) {
                 Icon(IconRefresh, contentDescription = "Refresh")
+            }
+            IconButton(onClick = onSettings) {
+                Icon(IconSettings, contentDescription = "Settings")
             }
             TextButton(onClick = onSignOut) {
                 Text("Sign out", style = MaterialTheme.typography.bodySmall)
