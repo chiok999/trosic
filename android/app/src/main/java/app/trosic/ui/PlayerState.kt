@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import app.trosic.core.deezer.AutoLibrary
@@ -57,6 +58,15 @@ data class PlayerSnapshot(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val shuffle: Boolean = false,
     val hasItem: Boolean = false,
+    /**
+     * Why playback stopped, when it stopped for a reason.
+     *
+     * Without this a failed stream and a paused one look identical: the transport sits still and
+     * nothing on screen says anything happened. That is how "the resolver was never installed"
+     * reached a device as an infinite spinner and cost a round trip to diagnose - the exception
+     * was thrown, media3 caught it, and the UI dropped it.
+     */
+    val error: String? = null,
 )
 
 /**
@@ -187,7 +197,29 @@ private fun snapshotOf(player: Player): PlayerSnapshot {
         repeatMode = player.repeatMode,
         shuffle = player.shuffleModeEnabled,
         hasItem = item != null,
+        error = describePlaybackError(player.playerError),
     )
+}
+
+/**
+ * Turns a media3 failure into something worth reading.
+ *
+ * The interesting text is usually on the cause, not the wrapper: `DeezerDataSource` throws a
+ * `DataSourceException` around the real reason, and `PlaybackException.message` on its own tends
+ * to be a generic "Playback error" plus a code. Both are shown when they differ, because
+ * "SOURCE: CODE 2000" and "no Deezer resolver installed" answer different questions.
+ */
+private fun describePlaybackError(error: PlaybackException?): String? {
+    if (error == null) return null
+    val cause = generateSequence<Throwable>(error.cause) { it.cause }
+        .firstOrNull { !it.message.isNullOrBlank() }
+        ?.message
+    val summary = error.message?.takeIf { it.isNotBlank() } ?: "Playback failed"
+    return when {
+        cause == null -> "$summary (code ${error.errorCode})"
+        cause == summary -> "$summary (code ${error.errorCode})"
+        else -> "$cause - $summary (code ${error.errorCode})"
+    }
 }
 
 /**

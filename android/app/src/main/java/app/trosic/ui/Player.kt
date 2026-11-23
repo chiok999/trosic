@@ -111,6 +111,19 @@ internal fun NowPlayingScreen(
 
         TrackInfo(nowPlaying = snapshot.nowPlaying, hasTrack = snapshot.hasItem)
 
+        // A failed stream and a paused one are otherwise identical: the transport sits still and
+        // nothing says why. This is the line that would have named "no Deezer resolver
+        // installed" on the device instead of leaving an infinite spinner to guess at.
+        snapshot.error?.let { message ->
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = message,
+                color = FailureText,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+        }
+
         Spacer(Modifier.height(16.dp))
         SeekBar(
             positionMs = positionMs,
@@ -643,6 +656,12 @@ private val OnArtwork = Color(0xFFFFFFFF)
 private val OnArtworkMuted = Color(0xB3FFFFFF)
 private val OnArtworkDisabled = Color(0x59FFFFFF)
 private val SeekTrack = Color(0x4DFFFFFF)
+
+/**
+ * Readable over an arbitrary artwork gradient, which is why this is not the app's error red:
+ * `#FF6B6B` disappears against a warm sleeve.
+ */
+private val FailureText = Color(0xFFFFD9A0)
 
 /** The reference's teal, used until the artwork has loaded or when there is none. */
 private val FallbackGradient = listOf(Color(0xFF246F6A), Color(0xFF1F3A3A), Color(0xFF152E2B))
