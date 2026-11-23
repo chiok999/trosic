@@ -1,34 +1,83 @@
 package app.trosic.playback
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.exoplayer.ExoPlayer
-import app.trosic.DeezerDataSource
-import app.trosic.DeezerStreaming
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
+import app.trosic.DeezerDataSource
+import app.trosic.DeezerStreaming
+import app.trosic.SettingsStore
+import app.trosic.core.deezer.AutoLibrary
+import app.trosic.core.deezer.AutoTarget
+import app.trosic.core.deezer.BrowseRow
+import app.trosic.core.deezer.BrowseRowKind
+import app.trosic.core.deezer.DeezerApi
+import app.trosic.core.stream.DeezerStreamUri
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
- * The media3 playback service. Since P3.5 it is the only thing in this app that makes sound.
+ * The media3 playback service. Since P3.5 it is the only thing in this app that makes sound,
+ * and since P4.5 it is also a media *library*: a browser - Android Auto, a Wear watch, another
+ * app - can ask it what this account has and play what it finds.
  *
- * It owns an ExoPlayer and a session; the queue still arrives from Dart over [PlaybackBridge],
- * because the app logic around it - history, scrobbling, lyrics hooks - has not been ported
- * yet. What it replaced is just_audio's ExoPlayer instance and audio_service's foreground
- * service, so the notification, the lock screen, Bluetooth controls, audio focus and the
- * headphone-unplug pause now come from media3.
+ * It owns an ExoPlayer and a session; the queue still arrives from Dart over [PlaybackBridge]
+ * when the Flutter UI is driving, because the app logic around it - history, scrobbling, lyrics
+ * hooks - has not been ported yet. What Auto adds is a second way in that does not go through
+ * Flutter at all: browse the tree in [AutoLibrary], tap a track, and the item it gets back
+ * already carries a `trosic-stream://` URI, so playback needs no second round trip to resolve
+ * anything.
  *
- * It is bound when [PlaybackBridge] connects a MediaController, which happens on the first
- * playback command of the session's life.
+ * It is bound when [PlaybackBridge] connects a MediaController, or when a media browser
+ * connects - whichever happens first.
  */
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
 
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
+
+    /**
+     * The gateway client the library browses with.
+     *
+     * Its own instance rather than a shared one: the Flutter UI's client lives in the Flutter
+     * isolate's process memory and this one is native, and sharing state across that line is
+     * what P4's storage port is for. Both read the same ARL from `settings.json`, so they are
+     * the same account.
+     */
+    private val api = DeezerApi()
+
+    private val settings by lazy { SettingsStore(filesDir) }
+
+    /**
+     * Where the library's network calls run.
+     *
+     * A browser callback has to return a `ListenableFuture` immediately and cannot suspend, so
+     * the work is launched here and the answer is set on the future when it lands. `IO` because
+     * these are blocking socket calls, and the main thread is the one the session runs on.
+     */
+    private val libraryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val authMutex = Mutex()
+
+    @Volatile
+    private var authorized = false
 
     override fun onCreate() {
         super.onCreate()
@@ -37,7 +86,6 @@ class PlaybackService : MediaSessionService() {
         // audio_service was doing for us until now.
         // trosic-stream:// URIs are decrypted by our own DataSource; file:// and https:// (the
         // offline files and the podcast show links) still go through media3's default sources.
-        // Nothing produces trosic-stream:// until P3, so this changes nothing that is audible.
         val mediaSourceFactory = DeezerDataSource.Factory(this) { DeezerStreaming.resolver }
             .mediaSourceFactory()
 
@@ -53,20 +101,39 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
 
-        session = MediaSession.Builder(this, player).setCallback(SessionCallback()).build()
+        session = MediaLibrarySession.Builder(this, player, LibraryCallback())
+            .setId(SESSION_ID)
+            .build()
     }
 
     /**
-     * Answers the one question a `MediaController` cannot ask its own player: which Android
-     * audio session the sound is going out on.
+     * Authorizes against the shared settings file, once.
      *
-     * The equalizer plugin needs that id to attach to the output, and `MediaController` does
-     * not expose it - so before this, switching to media3 silently made the equalizer setting
-     * do nothing. A custom command is the platform's own answer for "the session knows
-     * something the controller API does not carry".
+     * Guarded by a mutex because a browser asks for the root and the first folder at almost the
+     * same moment, and two concurrent `authorize()` calls would each fetch a CSRF token and
+     * invalidate the other - the same single-flight problem the client already solves for
+     * callers inside one process.
      */
-    private class SessionCallback : MediaSession.Callback {
+    private suspend fun signedIn(): Boolean = authMutex.withLock {
+        if (authorized && api.isAuthorized) return@withLock true
+        val arl = settings.arl ?: return@withLock false
+        api.arl = arl
+        api.locale = settings.locale
+        authorized = api.authorize()
+        authorized
+    }
 
+    private inner class LibraryCallback : MediaLibrarySession.Callback {
+
+        /**
+         * Answers the one question a `MediaController` cannot ask its own player: which Android
+         * audio session the sound is going out on.
+         *
+         * The equalizer plugin needs that id to attach to the output, and `MediaController` does
+         * not expose it - so before this, switching to media3 silently made the equalizer
+         * setting do nothing. A custom command is the platform's own answer for "the session
+         * knows something the controller API does not carry".
+         */
         override fun onConnect(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -99,14 +166,180 @@ class PlaybackService : MediaSessionService() {
             val extras = Bundle().apply { putInt(KEY_AUDIO_SESSION_ID, id) }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, extras))
         }
+
+        // `LibraryParams`, like `MediaLibrarySession`, is nested in `MediaLibraryService` and
+        // resolves unqualified here because this class extends it - it is not a top-level type.
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<MediaItem>> = Futures.immediateFuture(
+            LibraryResult.ofItem(
+                MediaItem.Builder()
+                    .setMediaId(AutoLibrary.ROOT)
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle("Trosic")
+                            .setIsBrowsable(true)
+                            .setIsPlayable(false)
+                            .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                            .build(),
+                    )
+                    .build(),
+                params,
+            ),
+        )
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val target = AutoLibrary.parse(parentId)
+                ?: return Futures.immediateFuture(
+                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
+                )
+            val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+            libraryScope.launch {
+                future.set(
+                    try {
+                        if (!signedIn()) {
+                            LibraryResult.ofError(
+                                LibraryResult.RESULT_ERROR_SESSION_AUTHENTICATION_EXPIRED,
+                            )
+                        } else {
+                            LibraryResult.ofItemList(
+                                ImmutableList.copyOf(
+                                    AutoLibrary.page(rowsFor(target), page, pageSize)
+                                        .mapNotNull { row -> mediaItemFor(row) },
+                                ),
+                                params,
+                            )
+                        }
+                    } catch (e: Exception) {
+                        // A browser shows "cannot play right now" for this. The alternative -
+                        // letting it escape - would kill the service that is also playing audio.
+                        LibraryResult.ofError(LibraryResult.RESULT_ERROR_IO)
+                    },
+                )
+            }
+            return future
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val trackId = (AutoLibrary.parse(mediaId) as? AutoTarget.Track)?.id
+                ?: return Futures.immediateFuture(
+                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
+                )
+            val future = SettableFuture.create<LibraryResult<MediaItem>>()
+            libraryScope.launch {
+                future.set(
+                    try {
+                        when {
+                            !signedIn() -> LibraryResult.ofError(
+                                LibraryResult.RESULT_ERROR_SESSION_AUTHENTICATION_EXPIRED,
+                            )
+
+                            else -> {
+                                val item = AutoLibrary.trackRows(listOf(api.track(trackId)))
+                                    .firstOrNull()
+                                    ?.let { row -> mediaItemFor(row) }
+                                if (item == null) {
+                                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+                                } else {
+                                    LibraryResult.ofItem(item, null)
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        LibraryResult.ofError(LibraryResult.RESULT_ERROR_IO)
+                    },
+                )
+            }
+            return future
+        }
+    }
+
+    /** What a folder contains. Folders return rows; a track has no children. */
+    private suspend fun rowsFor(target: AutoTarget): List<BrowseRow> = when (target) {
+        AutoTarget.Root -> AutoLibrary.rootRows()
+
+        AutoTarget.Favourites -> {
+            val id = api.favoritesPlaylistId
+            if (id.isNullOrEmpty()) emptyList() else AutoLibrary.trackRows(api.playlist(id).tracks)
+        }
+
+        AutoTarget.Playlists -> AutoLibrary.playlistRows(api.getPlaylists())
+        AutoTarget.Albums -> AutoLibrary.albumRows(api.getAlbums())
+        AutoTarget.Artists -> AutoLibrary.artistRows(api.getArtists())
+        is AutoTarget.Playlist -> AutoLibrary.trackRows(api.fullPlaylist(target.id).tracks)
+        is AutoTarget.Album -> AutoLibrary.trackRows(api.album(target.id).tracks)
+        is AutoTarget.Artist -> AutoLibrary.trackRows(api.artist(target.id).topTracks)
+        is AutoTarget.Track -> emptyList()
+    }
+
+    /**
+     * A row as a browser sees it.
+     *
+     * A playable row gets its `trosic-stream://` URI here, which is why tapping a track in a
+     * car plays it: the item is complete, so ExoPlayer needs nothing else. Folders get no URI
+     * and are marked browsable instead, which is how a browser knows to ask for children rather
+     * than to play.
+     */
+    private fun mediaItemFor(row: BrowseRow): MediaItem? {
+        val builder = MediaItem.Builder()
+            .setMediaId(row.id)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(row.title)
+                    .setSubtitle(row.subtitle)
+                    .setArtworkUri(row.imageUrl?.let { Uri.parse(it) })
+                    .setIsBrowsable(row.browsable)
+                    .setIsPlayable(row.playable)
+                    .setMediaType(row.kind.mediaType())
+                    .build(),
+            )
+        if (row.playable) {
+            val source = row.source ?: return null
+            if (!source.isComplete) return null
+            val trackId = (AutoLibrary.parse(row.id) as? AutoTarget.Track)?.id ?: return null
+            builder.setUri(
+                DeezerStreamUri(
+                    quality = AutoLibrary.DEFAULT_QUALITY,
+                    trackId = trackId,
+                    streamTrackId = trackId,
+                    trackToken = source.trackToken ?: "",
+                    mediaVersion = source.mediaVersion ?: "",
+                    md5Origin = source.md5Origin ?: "",
+                ).toUriString(),
+            )
+        }
+        return builder.build()
+    }
+
+    private fun BrowseRowKind.mediaType(): Int = when (this) {
+        BrowseRowKind.FOLDER -> MediaMetadata.MEDIA_TYPE_FOLDER_MIXED
+        BrowseRowKind.PLAYLIST -> MediaMetadata.MEDIA_TYPE_PLAYLIST
+        BrowseRowKind.ALBUM -> MediaMetadata.MEDIA_TYPE_ALBUM
+        BrowseRowKind.ARTIST -> MediaMetadata.MEDIA_TYPE_ARTIST
+        BrowseRowKind.TRACK -> MediaMetadata.MEDIA_TYPE_MUSIC
     }
 
     companion object {
         const val ACTION_AUDIO_SESSION_ID = "app.trosic.audioSessionId"
         const val KEY_AUDIO_SESSION_ID = "audioSessionId"
+        const val SESSION_ID = "app.trosic.playback"
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
+        session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Keep playing when the user swipes the app away only if something is actually
@@ -118,6 +351,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        libraryScope.cancel()
         session?.run {
             player.release()
             release()
