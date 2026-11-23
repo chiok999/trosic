@@ -55,8 +55,9 @@ release pipeline. No second app ID, no cutover cliff, no lost months of shippabi
 |---|---|---|
 | **P0** | Dart seam frozen, unused deps removed, 16 KB check in CI, surface inventory | **done** (`docs/playback-surface.md`) |
 | **P1** | media3 `MediaSessionService` + ExoPlayer, channel bridge, `engine = Dart \| Native` flag | service + bridge merged and inert; flag pending |
-| **P1.5** | `:core:crypto` — key derivation, chunk decryption, URL signing, with golden vectors | **done** (this PR) |
-| **P2** | decrypting `DataSource` in Kotlin; delete `StreamServer`/nanohttpd | next |
+| **P1.5** | `:core:crypto` — key derivation, chunk decryption, URL signing, with golden vectors | **done** (PR #35) |
+| **P2** | decrypting `DataSource` in Kotlin, `:core:stream` range/chunk arithmetic | **done, inert** (this PR) — no URI produces `trosic-stream://` yet |
+| **P2.5** | cut over: ARL → resolver, engine flag on, Dart stops calling `startServer`, delete `StreamServer` + nanohttpd | next — first audible change, needs a device pass |
 | **P3** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | |
 | **P4** | `MediaLibraryService` (Android Auto), QS tile, widget | |
 | **P5** | Compose screens behind flags, foundations first, lyrics last after parity tests | |
@@ -78,10 +79,25 @@ Known caveat, recorded because it cost time: OpenSSL pads Blowfish keys shorter 
 so 8-byte published vectors do not reproduce. Deezer keys are always 16 bytes and the
 generator asserts it.
 
-Still required before P2 ships: run the review's `Gen.java` against the **real**
+Still required before P2.5 ships: run the review's `Gen.java` against the **real**
 `DeezerDecryptor.getKey/decryptChunk/decryptFile` and `Deezer.generateTrackUrl` and diff it
 with `fixtures.properties`. Golden vectors generated from a *copy* of the algorithm prove the
 copy, not the app.
+
+## 5b. How the streaming path is verified (the P2 exit criteria)
+
+`StreamServer` was 315 lines of HTTP proxy whose delicate part was arithmetic: which 2048-byte
+chunk a seek lands in, whether that chunk is one of the encrypted ones, and how many bytes of it
+belong to before the requested position. That arithmetic is now `:core:stream`
+(`ChunkAlignment`, `ChunkedDecryptingStream`) with JVM tests that read from offsets on both
+sides of a chunk boundary (0, 1, 2047, 2048, 2049, 4095, 4096, 4097, 5000, and two that land in
+the middle of an encrypted chunk), with buffer sizes from 1 byte to 4096 and short upstream
+reads of 61 bytes, comparing against the original plaintext - plus a negative test that shows a
+wrong chunk index produces wrong bytes.
+
+What is *not* proven: that a real CDN range response behaves like a byte array (HTTP 206,
+redirects, 403 on an expired URL), and that ExoPlayer seeks the way the tests assume. Those are
+device facts.
 
 ## 6. Not verifiable here (device only)
 

@@ -123,6 +123,11 @@ dependencies {
     // transitively; declaring both here makes the API this app compiles against explicit and
     // keeps Gradle resolving a single version. P5 removes just_audio, not these.
     implementation "androidx.media3:media3-exoplayer:1.4.1"
+    // P2: the chunking and byte-range rules for the decrypting DataSource. Pure logic, unit
+    // tested on the JVM; the DataSource itself lives in app/ because it needs the Java Deezer
+    // client for URL resolution.
+    implementation project(':core:stream')
+    implementation project(':core:crypto')
     implementation "androidx.media3:media3-session:1.4.1"
     //implementation group: 'net.jthink', name: 'jaudiotagger', version: '3.0.1' // requires java 8 so no android 6
     implementation group: 'net.jthink', name: 'jaudiotagger', version: '2.2.5'

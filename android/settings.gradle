@@ -32,3 +32,5 @@ include ":app"
 // docs/native-playback-migration.md.
 include ":core:crypto"
 project(":core:crypto").projectDir = file("core/crypto")
+include ":core:stream"
+project(":core:stream").projectDir = file("core/stream")

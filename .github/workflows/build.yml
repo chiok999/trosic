@@ -126,22 +126,30 @@ jobs:
       - name: Kotlin core unit tests
         run: |
           set +e
-          ( cd android && ./gradlew :core:crypto:testDebugUnitTest --console=plain ) > /tmp/crypto-test.log 2>&1
+          ( cd android && ./gradlew :core:crypto:testDebugUnitTest :core:stream:testDebugUnitTest \
+              --console=plain ) > /tmp/kotlin-test.log 2>&1
           rc=$?
-          grep -E "FAILED|passed|e: |tests? completed" /tmp/crypto-test.log | head -n 40
+          grep -E "FAILED|passed|e: |tests? completed" /tmp/kotlin-test.log | head -n 40
           if [ $rc -ne 0 ]; then
-            echo "::error title=kotlin tests::$(grep -E 'FAILED|e: ' /tmp/crypto-test.log | head -n 20 | tr '\n' '|' | cut -c1-20000)"
+            echo "::error title=kotlin tests::$(grep -E 'FAILED|e: ' /tmp/kotlin-test.log | head -n 20 | tr '\n' '|' | cut -c1-20000)"
             exit $rc
           fi
           # "The task succeeded" also happens when zero tests run, which would make this step
           # decorative. Count the JUnit results and fail if the suite shrank unexpectedly.
           # The gradle call above runs in a subshell, so this step is still at the repo root.
-          count=$(cat $(find build -name 'TEST-*.xml' -path '*crypto*') 2>/dev/null | grep -c '<testcase')
-          if [ "${count:-0}" -lt 14 ]; then
-            echo "::error title=kotlin tests::expected at least 14 :core:crypto tests, found ${count:-0}"
-            exit 1
-          fi
-          echo "::notice title=kotlin tests::${count} :core:crypto tests passed"
+          # Per module, so a module that disappears from the build cannot be hidden by the other.
+          count_crypto=$(cat $(find build -name 'TEST-*.xml' -path '*/crypto/*') 2>/dev/null | grep -c '<testcase')
+          count_stream=$(cat $(find build -name 'TEST-*.xml' -path '*/stream/*') 2>/dev/null | grep -c '<testcase')
+          for pair in "core:crypto:${count_crypto:-0}:14" "core:stream:${count_stream:-0}:25"; do
+            module=$(echo "$pair" | cut -d: -f1-2)
+            found=$(echo "$pair" | cut -d: -f3)
+            least=$(echo "$pair" | cut -d: -f4)
+            if [ "$found" -lt "$least" ]; then
+              echo "::error title=kotlin tests::expected at least $least $module tests, found $found"
+              exit 1
+            fi
+          done
+          echo "::notice title=kotlin tests::${count_crypto} :core:crypto and ${count_stream} :core:stream tests passed"
 
       # Workflow logs are not always reachable from outside (the signed log URL lives on
       # results-receiver.actions.githubusercontent.com), so failing steps also report into
@@ -150,7 +158,7 @@ jobs:
         if: failure()
         run: |
           set +e
-          for f in /tmp/build-apk.log /tmp/test.log /tmp/page16.log /tmp/crypto-test.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log /tmp/analyze.log /tmp/doctor.log; do
+          for f in /tmp/build-apk.log /tmp/test.log /tmp/page16.log /tmp/kotlin-test.log /tmp/codegen-app.log /tmp/codegen-scrobblenaut.log /tmp/analyze.log /tmp/doctor.log; do
             [ -f "$f" ] || continue
             name=$(basename "$f")
             # gradle puts the real cause just after "What went wrong:"; dump that window

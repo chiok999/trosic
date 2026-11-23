@@ -4,6 +4,8 @@ import android.content.Intent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
+import app.trosic.DeezerDataSource
+import app.trosic.DeezerStreaming
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
@@ -28,7 +30,14 @@ class PlaybackService : MediaSessionService() {
 
         // handleAudioFocus: media3 pauses and ducks for calls and other apps, which is what
         // audio_service was doing for us until now.
+        // trosic-stream:// URIs are decrypted by our own DataSource; file:// and https:// (the
+        // offline files and the podcast show links) still go through media3's default sources.
+        // Nothing produces trosic-stream:// until P3, so this changes nothing that is audible.
+        val mediaSourceFactory = DeezerDataSource.Factory(this) { DeezerStreaming.resolver }
+            .mediaSourceFactory()
+
         val player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
