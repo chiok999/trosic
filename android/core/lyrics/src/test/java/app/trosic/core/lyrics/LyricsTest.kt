@@ -24,7 +24,10 @@ class RankTest {
 
     private fun line(at: Long, text: String) = LyricsLine(startMs = at, text = text)
 
-    /** A sheet that runs to 190 s of a 200 s track, i.e. not truncated. */
+    /**
+     * A sheet that runs to 190 s of a 200 s track, i.e. past the 60 % line, so it is graded
+     * complete rather than truncated.
+     */
     private fun fullSheet(source: String, trust: Int = 0, plain: Boolean = false): LyricsHit =
         if (plain) {
             LyricsHit(
@@ -44,7 +47,7 @@ class RankTest {
                 artist = "The Weeknd",
                 album = "After Hours",
                 durationMs = 200_000,
-                lines = listOf(line(0, "I said ooh ooh"), line(10_000, "I'm blinded by the lights")),
+                lines = listOf(line(0, "I said ooh ooh"), line(190_000, "I'm blinded by the lights")),
             )
         }
 
@@ -222,16 +225,24 @@ class TextTest {
 
     @Test
     fun `a sheet of shouts looks instrumental`() {
-        assertTrue(
-            looksInstrumental(
-                listOf(LyricsLine(0, "AHHH"), LyricsLine(1, "OHHH"), LyricsLine(2, "YEAH")),
-            ),
-        )
-        assertFalse(
-            looksInstrumental(
-                listOf(LyricsLine(0, "I said ooh"), LyricsLine(1, "OHHH"), LyricsLine(2, "YEAH")),
-            ),
-        )
+        val shouts = (0 until 7).map { LyricsLine(it * 1_000L, "AHHH") }
+        assertTrue(looksInstrumental(shouts))
+
+        // The threshold is one shouting line in six, so a single shout in a real-length sheet
+        // does not condemn the whole thing - which is the point: a "woah" is not a placeholder.
+        val mostlyLyrics = (0 until 7).map { i ->
+            LyricsLine(i * 1_000L, if (i == 3) "OHHH" else "I said ooh ooh")
+        }
+        assertFalse(looksInstrumental(mostlyLyrics))
+
+        // Two in seven is over the line.
+        val twoShouts = mostlyLyrics.mapIndexed { i, l ->
+            if (i == 5) l.copy(text = "YEAH") else l
+        }
+        assertTrue(looksInstrumental(twoShouts))
+
+        // Under three lines is never called instrumental, whatever it says.
+        assertFalse(looksInstrumental(listOf(LyricsLine(0, "AHHH"), LyricsLine(1, "OHHH"))))
     }
 
     @Test
@@ -311,9 +322,12 @@ class LrcTest {
         assertEquals(2, lines.size)
         assertEquals(1_000L, lines[0].startMs)
         assertEquals(30_000L, lines[1].startMs)
-        // Word stamps are absolute to the first timestamp; reusing them on the repeat would
-        // place every word at the wrong offset.
-        assertEquals(1, lines[0].words.size)
+        assertEquals("La la la", lines[0].text)
+        assertEquals("La la la", lines[1].text)
+        // Word stamps are absolute to the first timestamp, so reusing them on the repeat would
+        // place every word at the wrong offset. Neither copy keeps them, not just the second:
+        // the stamps belong to the line as it was written, and there is only one of those.
+        assertEquals(0, lines[0].words.size)
         assertEquals(0, lines[1].words.size)
     }
 
