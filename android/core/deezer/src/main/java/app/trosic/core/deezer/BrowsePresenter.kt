@@ -1,6 +1,8 @@
 package app.trosic.core.deezer
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -96,11 +98,32 @@ enum class LibrarySection { TRACKS, ALBUMS, ARTISTS, PLAYLISTS }
  * there.
  */
 class BrowsePresenter(
-    private val scope: CoroutineScope,
+    scope: CoroutineScope,
     private val api: DeezerApi,
     private val settings: AppSettings,
     private val login: DeezerLogin? = null,
+    io: CoroutineDispatcher = Dispatchers.IO,
 ) {
+
+    /**
+     * The scope every call into [api] runs on.
+     *
+     * The caller's Job is kept, so cancelling the activity still cancels a browse in flight,
+     * but the dispatcher is *replaced* rather than inherited. [DeezerApi] blocks - it is
+     * `HttpURLConnection` underneath - and on Android a blocking socket read on the main thread
+     * is not merely slow, it throws `NetworkOnMainThreadException`.
+     *
+     * That exception is a `RuntimeException`, so `rawAuthorize`'s catch turned it into `false`,
+     * and the login screen reported "Deezer did not accept that ARL" for an ARL that had never
+     * been sent. Two device round trips went into hunting the credential because the real
+     * answer - the thread - was caught and thrown away. Deriving the dispatcher here instead of
+     * trusting the caller is what makes that unrepeatable: there is no scope a caller can pass
+     * that puts a socket read on the main thread.
+     *
+     * `_state` is a `MutableStateFlow`, so writing it from a background thread is safe and the
+     * UI still reads it on the main one.
+     */
+    private val scope: CoroutineScope = CoroutineScope(scope.coroutineContext + io)
 
     private val _state = MutableStateFlow<BrowseState>(BrowseState.Loading)
     val state: StateFlow<BrowseState> = _state.asStateFlow()
@@ -134,14 +157,16 @@ class BrowsePresenter(
 
     /** Reads the stored ARL and either lands on the home page or asks for one. */
     fun start() {
-        val arl = settings.arl
-        if (arl.isNullOrEmpty()) {
-            _state.value = BrowseState.SignedOut()
-            return
-        }
-        api.arl = arl
-        api.locale = settings.locale
         scope.launch {
+            // Inside the launch, not before it: `settings.arl` opens and parses a file, and
+            // `start` is called from `onCreate` on the main thread.
+            val arl = settings.arl
+            if (arl.isNullOrEmpty()) {
+                _state.value = BrowseState.SignedOut()
+                return@launch
+            }
+            api.arl = arl
+            api.locale = settings.locale
             _state.value = BrowseState.Loading
             if (api.authorize()) loadHome() else _state.value = BrowseState.SignedOut(arlRefused())
         }
@@ -149,12 +174,17 @@ class BrowsePresenter(
 
     /** Signs in with a pasted ARL. Stored only once Deezer has accepted it. */
     fun signInWithArl(arl: String) {
-        val trimmed = arl.trim()
-        if (trimmed.isEmpty()) {
-            _state.value = BrowseState.SignedOut("That ARL is empty.")
+        val parsed = arlFromInput(arl)
+        if (parsed == null) {
+            // Said here rather than sent to Deezer: a malformed ARL produces the same refusal
+            // as an expired one, and only one of those is fixed by pasting it again.
+            _state.value = BrowseState.SignedOut(
+                "That does not look like an ARL. Paste the value of the arl cookie - a long hex " +
+                    "string - or the whole Cookie header.",
+            )
             return
         }
-        scope.launch { signInNow(trimmed) }
+        scope.launch { signInNow(parsed) }
     }
 
     /**

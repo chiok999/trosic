@@ -251,7 +251,8 @@ private fun LoginScreen(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "The `arl` cookie from a browser session that is already signed in.",
+                text = "The `arl` cookie from a browser session that is already signed in. " +
+                    "The bare value, an `arl=…` pair or the whole Cookie header all work.",
                 style = MaterialTheme.typography.bodySmall,
             )
             Spacer(Modifier.height(16.dp))
