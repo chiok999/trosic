@@ -1,5 +1,6 @@
 package app.trosic.core.deezer
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -283,6 +284,223 @@ class BrowsePresenterTest {
         // The sections survive the blip; an empty home screen looks like a logged-out account.
         assertEquals(1, state.sections.size)
         assertTrue(!state.busy)
+    }
+
+    // ------------------------------------------------------------------ search
+
+    private fun searchResults(title: String) = """
+        {"TRACK":{"data":[{"SNG_ID":"1","SNG_TITLE":"$title"}]},
+         "ARTIST":{"data":[{"ART_ID":"27","ART_NAME":"$title artist"}]},
+         "ALBUM":{"data":[{"ALB_ID":"302127","ALB_TITLE":"$title album"}]},
+         "PLAYLIST":{"data":[{"PLAYLIST_ID":"908622995","TITLE":"$title playlist"}]}}
+    """.trimIndent()
+
+    /** `deezer.pageProfile` nests a tab's list two levels deeper than the other endpoints. */
+    private fun profileAlbums(vararg titles: String): String {
+        val items = titles.joinToString(",") { title ->
+            "{\"ALB_ID\":\"302127\",\"ALB_TITLE\":\"$title\"}"
+        }
+        return "{\"TAB\":{\"albums\":{\"data\":[$items]}}}"
+    }
+
+    private fun search(state: BrowseState): BrowseState.Search {
+        assertTrue("expected the search screen, got $state", state is BrowseState.Search)
+        return state as BrowseState.Search
+    }
+
+    private fun library(state: BrowseState): BrowseState.Library {
+        assertTrue("expected the library, got $state", state is BrowseState.Library)
+        return state as BrowseState.Library
+    }
+
+    /** A presenter that is signed in and sitting on the home page. */
+    private fun CoroutineScope.signedInPresenter(http: FakeHttp): BrowsePresenter {
+        http.enqueueResults(userResults)
+        http.enqueueResults(homeResults)
+        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"))
+        presenter.start()
+        return presenter
+    }
+
+    @Test
+    fun `a search fills every section it is given`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        http.enqueueResults(searchResults("One"))
+
+        presenter.search("daft punk")
+        advanceUntilIdle()
+
+        val state = search(presenter.state.value)
+        assertEquals("daft punk", state.query)
+        assertEquals("One", state.results.tracks[0].title)
+        assertEquals("One artist", state.results.artists[0].name)
+        assertEquals(1, state.results.albums.size)
+        assertEquals(1, state.results.playlists.size)
+        assertTrue(!state.busy)
+    }
+
+    @Test
+    fun `an empty query clears the results instead of searching for nothing`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        http.enqueueResults(searchResults("One"))
+        presenter.search("daft")
+        advanceUntilIdle()
+        assertEquals(1, search(presenter.state.value).results.tracks.size)
+
+        presenter.search("   ")
+
+        assertTrue(search(presenter.state.value).results.isEmpty)
+        // Deezer answers an empty query with the charts, which is not what an empty box means.
+        assertEquals(3, http.requests.size)
+    }
+
+    @Test
+    fun `the last search wins, even when an earlier one answers later`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        http.enqueueResults(searchResults("Stale"))
+        http.enqueueResults(searchResults("Fresh"))
+
+        // Two keystrokes, both fired before either has answered.
+        presenter.search("d")
+        presenter.search("da")
+        advanceUntilIdle()
+
+        val state = search(presenter.state.value)
+        assertEquals("da", state.query)
+        assertEquals("Fresh", state.results.tracks[0].title)
+    }
+
+    @Test
+    fun `a failed search keeps the results that were on screen`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        http.enqueueResults(searchResults("One"))
+        presenter.search("daft")
+        advanceUntilIdle()
+
+        http.enqueueGarbage()
+        presenter.search("punk")
+        advanceUntilIdle()
+
+        val state = search(presenter.state.value)
+        assertNotNull(state.error)
+        assertEquals("One", state.results.tracks[0].title)
+        assertEquals("punk", state.query)
+    }
+
+    @Test
+    fun `returning to the search tab does not search again`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        http.enqueueResults(searchResults("One"))
+        presenter.search("daft")
+        advanceUntilIdle()
+        assertEquals(3, http.requests.size)
+
+        presenter.showHome()
+        presenter.showSearch()
+
+        assertEquals("daft", search(presenter.state.value).query)
+        assertEquals(3, http.requests.size)
+    }
+
+    @Test
+    fun `back from an album found by search returns to the search, not the home page`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        http.enqueueResults(searchResults("One"))
+        http.enqueueResults(albumResults)
+        presenter.search("discovery")
+        advanceUntilIdle()
+
+        presenter.openAlbum("302127")
+        advanceUntilIdle()
+        assertTrue(presenter.state.value is BrowseState.Detail)
+
+        presenter.back()
+
+        assertEquals("discovery", search(presenter.state.value).query)
+    }
+
+    // ------------------------------------------------------------------ library
+
+    @Test
+    fun `favourite tracks come from the account's favourites playlist`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        http.enqueueResults(
+            """{"DATA":{"PLAYLIST_ID":"777"},
+               "SONGS":{"total":1,"data":[{"SNG_ID":"1","SNG_TITLE":"Loved"}]}}""".trimIndent(),
+        )
+
+        presenter.showLibrary(LibrarySection.TRACKS)
+        advanceUntilIdle()
+
+        assertEquals("deezer.pagePlaylist", http.methodOf(http.requests.size - 1))
+        assertEquals(1, library(presenter.state.value).tracks.size)
+        assertEquals("Loved", library(presenter.state.value).tracks[0].title)
+    }
+
+    @Test
+    fun `an account with no favourites playlist is an error, not a request for an empty id`() = runTest {
+        val http = FakeHttp()
+        // A user with no LOVEDTRACKS_ID.
+        http.enqueueResults("""{"USER":{"USER_ID":123456},"checkForm":"csrf"}""")
+        http.enqueueResults(homeResults)
+        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"))
+        presenter.start()
+        advanceUntilIdle()
+
+        presenter.showLibrary(LibrarySection.TRACKS)
+        advanceUntilIdle()
+
+        assertEquals("This account has no favourites playlist.", library(presenter.state.value).error)
+        assertEquals(2, http.requests.size)
+    }
+
+    @Test
+    fun `each library tab loads its own list`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        http.enqueueResults(profileAlbums("Discovery"))
+
+        presenter.showLibrary(LibrarySection.ALBUMS)
+        advanceUntilIdle()
+
+        assertEquals("Discovery", library(presenter.state.value).albums[0].title)
+    }
+
+    @Test
+    fun `switching back to a library tab shows what it had while it refreshes`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        http.enqueueResults("""{"data":[{"ALB_ID":"302127","ALB_TITLE":"Discovery"}]}""")
+        presenter.showLibrary(LibrarySection.ALBUMS)
+        advanceUntilIdle()
+
+        http.enqueueResults(profileAlbums("Discovery", "Homework"))
+        presenter.showHome()
+        presenter.showLibrary(LibrarySection.ALBUMS)
+
+        // Before the refresh lands the tab is not blank: the cached list is still there.
+        val showing = library(presenter.state.value)
+        assertEquals(1, showing.albums.size)
+        assertTrue(showing.busy)
+
+        advanceUntilIdle()
+        assertEquals(2, library(presenter.state.value).albums.size)
     }
 
     @Test

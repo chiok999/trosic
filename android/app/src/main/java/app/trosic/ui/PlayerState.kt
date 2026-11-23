@@ -98,6 +98,19 @@ class PlayerActions(val controller: MediaController) {
 
     fun next() = controller.seekToNext()
 
+    /** Jump to a queue entry. `play` because tapping something in "up next" means hear it. */
+    fun jumpTo(index: Int) {
+        if (index < 0 || index >= controller.mediaItemCount) return
+        controller.seekToDefaultPosition(index)
+        controller.play()
+    }
+
+    /** Take an entry out of the queue. Removing the playing one moves on to the next. */
+    fun removeAt(index: Int) {
+        if (index < 0 || index >= controller.mediaItemCount) return
+        controller.removeMediaItem(index)
+    }
+
     fun previous() = controller.seekToPrevious()
 
     fun seekTo(positionMs: Long) = controller.seekTo(positionMs)
