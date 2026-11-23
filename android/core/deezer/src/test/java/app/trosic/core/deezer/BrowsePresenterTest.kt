@@ -99,8 +99,38 @@ class BrowsePresenterTest {
         presenter.start()
         advanceUntilIdle()
 
-        assertEquals(BrowseState.SignedOut(), presenter.state.value)
+        val state = presenter.state.value
+        assertTrue(state is BrowseState.SignedOut)
+        // The gateway's own reason comes through, rather than a bare "it did not work".
+        assertEquals(
+            "Deezer did not accept that ARL - Deezer answered with user id 0, " +
+                "which is what an expired or revoked ARL looks like.",
+            (state as BrowseState.SignedOut).error,
+        )
         // It is not deleted here: only an explicit sign-out clears it.
+        assertNull(settings.saved)
+    }
+
+    @Test
+    fun `a refused session says so instead of blaming the ARL`() = runTest {
+        val http = FakeHttp()
+        // The shape the gateway answers with when the session is wrong but the credential is
+        // fine - which is the case that sent the login screen blaming a perfectly good ARL.
+        http.enqueueResults("{}", error = """{"VALID_TOKEN_REQUIRED":{"MESSAGE":"Invalid CSRF token"}}""")
+        val settings = FakeSettings("brand-new-arL")
+        val presenter = BrowsePresenter(this, DeezerApi(http), settings)
+
+        presenter.signInWithArl("brand-new-arL")
+        advanceUntilIdle()
+
+        val state = presenter.state.value
+        assertTrue(state is BrowseState.SignedOut)
+        assertEquals(
+            "Deezer did not accept that ARL - the gateway refused the call " +
+                "(VALID_TOKEN_REQUIRED: Invalid CSRF token).",
+            (state as BrowseState.SignedOut).error,
+        )
+        // And the ARL is not stored: it was never accepted.
         assertNull(settings.saved)
     }
 

@@ -116,6 +116,36 @@ class DeezerApiTest {
     }
 
     @Test
+    fun `a refused authorization records the reason and clears it on success`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("{}", error = """{"VALID_TOKEN_REQUIRED":{"MESSAGE":"Invalid CSRF token"}}""")
+
+        assertFalse(api.authorize())
+        assertEquals(
+            "the gateway refused the call (VALID_TOKEN_REQUIRED: Invalid CSRF token)",
+            api.lastAuthError,
+        )
+
+        // A later success has to wipe it, or the login screen would keep quoting a stale reason.
+        http.enqueueResults(userResults)
+        assertTrue(api.authorize())
+        assertNull(api.lastAuthError)
+    }
+
+    @Test
+    fun `an answer with no error block still says something useful`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        // No results and an empty error object: the shape that gives the caller nothing to go on,
+        // which is exactly when a generic message is least acceptable.
+        http.enqueueResults("null")
+
+        assertFalse(api.authorize())
+        assertEquals("the gateway answered with no results and named no error", api.lastAuthError)
+    }
+
+    @Test
     fun `a logged out account is reported as such, not as an error`() = runTest {
         val http = FakeHttp()
         val api = api(http)

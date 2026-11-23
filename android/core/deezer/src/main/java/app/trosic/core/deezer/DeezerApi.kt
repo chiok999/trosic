@@ -54,6 +54,20 @@ class DeezerApi(
     var licenseToken: String? = null
         private set
 
+    /**
+     * Why the last [rawAuthorize] failed, in the gateway's own words, or null when it has not
+     * been tried or it succeeded.
+     *
+     * It exists because "Deezer did not accept that ARL" is a *guess* about the credential, and
+     * the guess is wrong often enough to matter: a missing `results` block is what an expired
+     * ARL looks like, but it is equally what a refused session looks like, and the second one
+     * has nothing to do with the ARL. Cost a device round trip and a read of Sonora's client to
+     * tell those apart; the gateway had been saying which one it was all along, into a log
+     * nobody reads.
+     */
+    var lastAuthError: String? = null
+        private set
+
     val isAuthorized: Boolean get() = !userId.isNullOrEmpty() && userId != "0"
 
     /** Drop everything derived from the ARL. The ARL itself is the caller's to clear. */
@@ -209,11 +223,34 @@ class DeezerApi(
      * error still reaches [onError] so it can be logged.
      */
     suspend fun rawAuthorize(): Boolean {
+        lastAuthError = null
         return try {
             ping()
-            val results = callGwApi(METHOD_USER_DATA).optObject("results") ?: return false
-            val id = results.optLong("USER", "USER_ID") ?: return false
-            if (id == 0L) return false
+            val answer = callGwApi(METHOD_USER_DATA)
+            // The gateway's named reason wins over anything inferred from the shape of the
+            // answer. A refusal still carries `results: {}`, so reading results first would
+            // report "no USER block" - true, and completely useless - over the error code that
+            // says what actually went wrong. Found by a test, not by a device: the expectation
+            // and the code disagreed about which branch a refusal takes.
+            val error = answer.optObject("error")
+            if (error != null && error.size() > 0) {
+                lastAuthError = describeRefusal(error)
+                return false
+            }
+            val results = answer.optObject("results")
+            if (results == null) {
+                lastAuthError = "the gateway answered with no results and named no error"
+                return false
+            }
+            val id = results.optLong("USER", "USER_ID")
+            if (id == null) {
+                lastAuthError = "the answer carried no USER block"
+                return false
+            }
+            if (id == 0L) {
+                lastAuthError = "Deezer answered with user id 0, which is what an expired or revoked ARL looks like"
+                return false
+            }
             token = results.optString("checkForm")
             userId = id.toString()
             userName = results.optString("USER", "BLOG_NAME")
@@ -221,9 +258,26 @@ class DeezerApi(
             licenseToken = results.optString("USER", "OPTIONS", "license_token")
             true
         } catch (e: Exception) {
+            lastAuthError = e.message ?: e.javaClass.simpleName
             onError?.invoke(e)
             false
         }
+    }
+
+    /**
+     * The gateway's own reason, for the login screen.
+     *
+     * Deezer's block is `{"VALID_TOKEN_REQUIRED":{"MESSAGE":"Invalid CSRF token","CODE":100}}`,
+     * or an empty object when it has nothing to add. Naming the code is the whole point: it is
+     * what separates "the credential is bad" from "the session was refused", which are different
+     * bugs with different fixes and look identical from the outside.
+     */
+    private fun describeRefusal(error: JsonObject): String {
+        val named = error.entrySet().joinToString(", ") { (code, detail) ->
+            val message = (detail as? JsonObject)?.optString("MESSAGE")
+            if (message.isNullOrEmpty()) code else "$code: $message"
+        }
+        return "the gateway refused the call ($named)"
     }
 
     /**
