@@ -94,12 +94,13 @@ jobs:
           echo "::notice title=debug apk::$(stat -c '%n %s bytes' app-debug.apk)"
 
       # Android 15 introduced 16 KB page devices and Play requires 16 KB support for apps
-      # targeting 15+. Two independent things must hold: ELF PT_LOAD alignment inside each
-      # 64-bit .so, and 16 KB-aligned uncompressed storage in the zip. Checking both here
-      # means a regression is caught on a PR rather than at a store review.
-      # ELF half only, and blocking: a debug APK compresses its native libraries on purpose
-      # (they are extracted at install) and ships Impeller's Vulkan validation layer, so the
-      # packaging checks would be noise here. Alignment is the part a PR can be held to.
+      # targeting 15+. What that demands of a 64-bit .so is ELF PT_LOAD alignment inside the
+      # library; packaging only matters when the library is stored uncompressed (it must then
+      # also be 16 KB aligned in the zip), because compressed libraries are extracted at
+      # install and are the configuration Android documents as the safe alternative.
+      # ELF half only, and blocking: a debug APK is not the shipped artifact (it also carries
+      # Impeller's Vulkan validation layer), so hold the PR to the part that no packaging
+      # choice can excuse and let the release job judge the rest.
       - name: 16 KB page alignment (ELF)
         run: |
           set +e
@@ -342,9 +343,10 @@ jobs:
           ls -l *-release.apk
           echo "::notice title=release apks::$(stat -c '%n=%s' *-release.apk | tr '\n' ' ')"
 
-      # Full check (ELF + packaging) on the real artifacts, and blocking: a release APK has
-      # to store its libraries uncompressed and 16 KB aligned to be mmapped on a 16 KB page
-      # device.
+      # Full check (ELF + packaging) on the real artifacts, and blocking. This APK compresses
+      # its libraries on purpose (see the packaging block in android/app/build.gradle), which
+      # makes zip alignment moot; the check keeps covering the uncompressed case so the choice
+      # can be flipped either way without losing the guard.
       - name: 16 KB page alignment
         if: success()
         run: |
