@@ -13,13 +13,13 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.trosic.core.crypto.DeezerCrypto
+import app.trosic.core.deezer.DeezerApi
 import app.trosic.core.stream.ByteSource
 import app.trosic.core.stream.ChunkAlignment
 import app.trosic.core.stream.ChunkedDecryptingStream
 import app.trosic.core.stream.DeezerStreamUri
 import java.io.IOException
 import java.io.InputStream
-import java.util.concurrent.Executors
 
 /**
  * What the CDN answered with, before any decryption.
@@ -44,9 +44,17 @@ fun interface StreamUrlResolver {
  * answer is encrypted. Keeping it here means the fallback logic is not duplicated while the
  * API client is still Java; P4 moves it to `:core:api` with the rest of the network layer.
  */
-class DeezerUrlResolver(private val deezer: Deezer, private val logger: DownloadLog) : StreamUrlResolver {
+class DeezerUrlResolver(private val api: DeezerApi) : StreamUrlResolver {
+
+    private val logger = DownloadLog()
+    private val deezer = Deezer().also { it.init(logger, api.arl.orEmpty()) }
 
     override fun resolve(uri: DeezerStreamUri): ResolvedStream {
+        // Borrow the app's one authorized session rather than opening a second one. Read fresh
+        // on every resolve: the ARL can rotate mid-session and the CSRF token is refreshed by
+        // the browse client, and a stale copy here surfaces as a CSRF error rather than
+        // anything that names the real cause.
+        deezer.adoptSession(api.arl, api.sid, api.token, api.licenseToken)
         val info = Deezer.QualityInfo(
             uri.quality,
             uri.streamTrackId,
@@ -59,30 +67,23 @@ class DeezerUrlResolver(private val deezer: Deezer, private val logger: Download
             ?: throw IOException("no playable quality for track ${uri.trackId}")
         return ResolvedStream(url, info.encrypted, info.quality)
     }
-
-    companion object {
-        /** Builds an authorized client. Network, so call it off the main thread. */
-        fun authorized(arl: String): DeezerUrlResolver {
-            val logger = DownloadLog()
-            val deezer = Deezer()
-            deezer.init(logger, arl)
-            deezer.authorize()
-            return DeezerUrlResolver(deezer, logger)
-        }
-    }
 }
 
 /**
- * Where the resolver for native playback lives, primed once the Dart side hands over the ARL.
+ * Where the resolver for native playback lives.
  *
- * `authorize()` is a network call, so it runs on its own thread; a request that arrives before
- * it finishes simply sees a null resolver. The state is exposed to Dart because a failed
- * authorization is indistinguishable from "the track does not play" otherwise, and that costs
- * a device round trip to discover.
+ * [attach] is synchronous and does no network: it hands the resolver the shared [DeezerApi],
+ * which authorizes when the browse tree first needs it. There is no priming window to lose a
+ * request in, and no second handshake to retire the first client's CSRF token.
+ *
+ * It used to authorize its own client on a worker thread and be primed from the Dart side. That
+ * caller went away with the Flutter app, and nothing replaced it - so the resolver was never
+ * installed and every stream failed with "no Deezer resolver installed", which the player shows
+ * as a spinner that never stops. This is what makes it reachable from native code.
  */
 object DeezerStreaming {
 
-    enum class State { idle, priming, ready, failed }
+    enum class State { idle, ready }
 
     @Volatile
     var resolver: StreamUrlResolver? = null
@@ -92,38 +93,10 @@ object DeezerStreaming {
     var state: State = State.idle
         private set
 
-    @Volatile
-    var error: String? = null
-        private set
-
-    private val worker = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "trosic-streaming").apply { isDaemon = true }
-    }
-
-    /** The ARL last primed, so repeated `startServer` calls do not re-authorize. */
-    @Volatile
-    private var primedFor: String? = null
-
-    fun prime(arl: String?) {
-        if (arl.isNullOrEmpty()) {
-            state = State.failed
-            error = "no arl"
-            return
-        }
-        if (primedFor == arl && (state == State.ready || state == State.priming)) return
-        primedFor = arl
-        state = State.priming
-        error = null
-        worker.execute {
-            try {
-                resolver = DeezerUrlResolver.authorized(arl)
-                state = State.ready
-            } catch (t: Throwable) {
-                resolver = null
-                state = State.failed
-                error = t.message ?: t.javaClass.simpleName
-            }
-        }
+    /** Points playback at the app's shared, authorized Deezer session. */
+    fun attach(api: DeezerApi) {
+        resolver = DeezerUrlResolver(api)
+        state = State.ready
     }
 }
 

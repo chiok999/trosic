@@ -150,6 +150,12 @@ class MainActivity : ComponentActivity() {
             uiScope.launch { withContext(Dispatchers.IO) { settings.saveArl(rotated) } }
         }
 
+        // Point playback at the same session. Until this existed the resolver was installed by
+        // the Dart side, which is gone, so nothing ever installed it and every stream failed -
+        // the player just spun forever with no error on screen. No network here: the shared
+        // client authorizes when the browse tree first needs it.
+        DeezerStreaming.attach(api)
+
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         controllerFuture = MediaController.Builder(this, token).buildAsync()
         controllerFuture.addListener(
