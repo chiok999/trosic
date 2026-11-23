@@ -2,6 +2,7 @@ package app.trosic.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -36,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,6 +48,7 @@ import androidx.media3.common.Player
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
 import app.trosic.core.deezer.HomePageItem
+import app.trosic.core.deezer.LibrarySection
 import app.trosic.core.deezer.Track
 
 /**
@@ -95,7 +100,42 @@ fun BrowseApp(
                         onBack = presenter::back,
                         onToggleTrack = { track -> toggleTrack(track, current.tracks, snapshot, actions) },
                     )
+
+                    is BrowseState.Search -> SearchScreen(
+                        state = current,
+                        onQuery = presenter::search,
+                        activeTrackId = snapshot.nowPlaying.trackId,
+                        onToggleTrack = { track ->
+                            toggleTrack(track, current.results.tracks, snapshot, actions)
+                        },
+                        onOpenAlbum = { id -> presenter.openAlbum(id) },
+                        onOpenArtist = { id -> presenter.openArtist(id) },
+                        onOpenPlaylist = { id -> presenter.openPlaylist(id) },
+                    )
+
+                    is BrowseState.Library -> LibraryScreen(
+                        state = current,
+                        onSection = presenter::showLibrary,
+                        activeTrackId = snapshot.nowPlaying.trackId,
+                        onToggleTrack = { track ->
+                            toggleTrack(track, current.tracks, snapshot, actions)
+                        },
+                        onOpenAlbum = { id -> presenter.openAlbum(id) },
+                        onOpenArtist = { id -> presenter.openArtist(id) },
+                        onOpenPlaylist = { id -> presenter.openPlaylist(id) },
+                    )
                 }
+            }
+
+            // The tab bar is the same three tabs the Flutter UI has. It stays hidden while
+            // signed out, where there is nothing to switch between.
+            if (state !is BrowseState.SignedOut && state !is BrowseState.Loading) {
+                TabBar(
+                    current = state,
+                    onHome = presenter::showHome,
+                    onSearch = presenter::showSearch,
+                    onLibrary = { presenter.showLibrary(LibrarySection.TRACKS) },
+                )
             }
 
             // Nothing to resume from the login screen, so the bar stays out of its way.
@@ -488,6 +528,9 @@ private fun NowPlayingScreen(
                 )
             }
         }
+
+        Spacer(Modifier.height(12.dp))
+        QueueList(snapshot = snapshot, actions = actions)
     }
 }
 
@@ -530,6 +573,309 @@ private fun ProgressRow(positionMs: Long, durationMs: Long, onSeek: (Long) -> Un
                 text = formatClock(durationMs / 1000),
                 style = MaterialTheme.typography.bodySmall,
             )
+        }
+    }
+}
+
+
+// --------------------------------------------------------------------------- search
+
+@Composable
+private fun SearchScreen(
+    state: BrowseState.Search,
+    onQuery: (String) -> Unit,
+    activeTrackId: String,
+    onToggleTrack: (Track) -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenPlaylist: (String) -> Unit,
+) {
+    // The box holds what the user typed, which is not always what is on screen: while a search
+    // is in flight the results are still the previous ones, and the two diverge for the length
+    // of a round trip. Binding the field to state.query would fight the keyboard over that.
+    var query by remember { mutableStateOf(state.query) }
+    val results = state.results
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("Search") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onQuery(query) }),
+            trailingIcon = {
+                IconButton(onClick = { onQuery(query) }) {
+                    Icon(IconSearch, contentDescription = "Search")
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+        )
+
+        val error = state.error
+        if (error != null) {
+            Text(
+                text = error,
+                style = MaterialTheme.typography.bodySmall,
+                color = ErrorText,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+
+        when {
+            state.busy && results.isEmpty -> CenteredSpinner()
+
+            results.isEmpty -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = if (state.query.isEmpty()) {
+                        "Search for tracks, albums, artists or playlists."
+                    } else {
+                        "Nothing found for “${state.query}”."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+
+            else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(results.tracks) { track ->
+                    TrackRow(
+                        track = track,
+                        active = track.id != null && track.id == activeTrackId,
+                        busy = false,
+                        onToggle = { onToggleTrack(track) },
+                    )
+                }
+                items(results.albums) { album ->
+                    ResultRow(
+                        title = album.title,
+                        subtitle = album.artistString,
+                        imageUrl = album.art?.full,
+                        onClick = { album.id?.let(onOpenAlbum) },
+                    )
+                }
+                items(results.artists) { artist ->
+                    ResultRow(
+                        title = artist.name,
+                        subtitle = null,
+                        imageUrl = artist.picture?.full,
+                        onClick = { artist.id?.let(onOpenArtist) },
+                    )
+                }
+                items(results.playlists) { playlist ->
+                    ResultRow(
+                        title = playlist.title,
+                        subtitle = playlist.user?.name,
+                        imageUrl = playlist.image?.full,
+                        onClick = { playlist.id?.let(onOpenPlaylist) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+// --------------------------------------------------------------------------- library
+
+/** Tab names live here rather than on the enum, which stays free of anything to do with a UI. */
+private val LibrarySection.label: String
+    get() = when (this) {
+        LibrarySection.TRACKS -> "Favourites"
+        LibrarySection.ALBUMS -> "Albums"
+        LibrarySection.ARTISTS -> "Artists"
+        LibrarySection.PLAYLISTS -> "Playlists"
+    }
+
+@Composable
+private fun LibraryScreen(
+    state: BrowseState.Library,
+    onSection: (LibrarySection) -> Unit,
+    activeTrackId: String,
+    onToggleTrack: (Track) -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenPlaylist: (String) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            LibrarySection.entries.forEach { section ->
+                TextButton(
+                    onClick = { onSection(section) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = section.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (section == state.section) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+
+        val error = state.error
+        if (error != null) {
+            Text(
+                text = error,
+                style = MaterialTheme.typography.bodySmall,
+                color = ErrorText,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+
+        val empty = state.tracks.isEmpty() && state.albums.isEmpty() &&
+            state.artists.isEmpty() && state.playlists.isEmpty()
+
+        when {
+            empty && state.busy -> CenteredSpinner()
+
+            empty -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "Nothing saved here yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+
+            else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(state.tracks) { track ->
+                    TrackRow(
+                        track = track,
+                        active = track.id != null && track.id == activeTrackId,
+                        busy = false,
+                        onToggle = { onToggleTrack(track) },
+                    )
+                }
+                items(state.albums) { album ->
+                    ResultRow(
+                        title = album.title,
+                        subtitle = album.artistString,
+                        imageUrl = album.art?.full,
+                        onClick = { album.id?.let(onOpenAlbum) },
+                    )
+                }
+                items(state.artists) { artist ->
+                    ResultRow(
+                        title = artist.name,
+                        subtitle = null,
+                        imageUrl = artist.picture?.full,
+                        onClick = { artist.id?.let(onOpenArtist) },
+                    )
+                }
+                items(state.playlists) { playlist ->
+                    ResultRow(
+                        title = playlist.title,
+                        subtitle = playlist.user?.name,
+                        imageUrl = playlist.image?.full,
+                        onClick = { playlist.id?.let(onOpenPlaylist) },
+                    )
+                }
+                if (state.busy) {
+                    item { CenteredSpinner() }
+                }
+            }
+        }
+    }
+}
+
+// --------------------------------------------------------------------------- tab bar
+
+@Composable
+private fun TabBar(
+    current: BrowseState,
+    onHome: () -> Unit,
+    onSearch: () -> Unit,
+    onLibrary: () -> Unit,
+) {
+    // A detail screen opened from search belongs to search, which is what the Flutter UI's
+    // bottom bar does too: it highlights the tab the stack came from.
+    val selected = when (current) {
+        is BrowseState.Search -> 1
+        is BrowseState.Library -> 2
+        else -> 0
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface),
+    ) {
+        TabItem("Home", selected == 0, onHome, Modifier.weight(1f))
+        TabItem("Search", selected == 1, onSearch, Modifier.weight(1f))
+        TabItem("Library", selected == 2, onLibrary, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun TabItem(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    TextButton(onClick = onClick, modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+// --------------------------------------------------------------------------- queue
+
+/**
+ * "Up next", straight from the session's playlist.
+ *
+ * It reads the controller on every recomposition rather than keeping a copy: [PlayerSnapshot]
+ * changes when the queue does, and that change is what brings this back, so a copy would only
+ * be a second thing to keep in step.
+ */
+@Composable
+private fun QueueList(snapshot: PlayerSnapshot, actions: PlayerActions?) {
+    val controller = actions?.controller ?: return
+    val count = controller.mediaItemCount
+    if (count == 0) return
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text("Up next", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(12.dp))
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) {
+            items(count) { index ->
+                val item = controller.getMediaItemAt(index)
+                val metadata = item.mediaMetadata
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = { actions?.jumpTo(index) })
+                        .padding(vertical = 6.dp, horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CoverArt(url = metadata?.artworkUri?.toString(), size = 36.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = metadata?.title?.toString() ?: "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (index == snapshot.currentIndex) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        )
+                        Text(
+                            text = metadata?.artist?.toString() ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(onClick = { actions?.removeAt(index) }) {
+                        Icon(IconClose, contentDescription = "Remove from queue")
+                    }
+                }
+            }
         }
     }
 }

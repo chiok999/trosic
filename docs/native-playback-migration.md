@@ -64,7 +64,7 @@ release pipeline. No second app ID, no cutover cliff, no lost months of shippabi
 | **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | |
 | **P4a** | `:core:deezer` — the gateway client, the models and the ARL login in Kotlin | **done** (this PR) — the data half P5 needs; nothing in the Flutter app calls it yet |
 | **P4.5** | `MediaLibraryService` (Android Auto), QS tile, widget | |
-| **P5** | Compose screens behind flags, foundations first, lyrics last after parity tests | **foundations** (this PR) — sign in, home, album/playlist/artist and the player, on a presenter that is JVM-tested; still reached from Settings, not the launcher |
+| **P5** | Compose screens behind flags, foundations first, lyrics last after parity tests | **foundations + browse** (this PR) — sign in, home, search, library, album/playlist/artist, the player and its queue, on a presenter that is JVM-tested; still reached from Settings, not the launcher |
 | **P6** | delete Flutter, Pigeon leftovers, just_audio, audio_service; R8, shrinking, ABI splits, Baseline Profiles | |
 
 ## 5. How crypto is verified (the P1.5 exit criteria)
@@ -282,7 +282,15 @@ The glyphs are hand-drawn `ImageVector`s rather than `material-icons-extended`. 
 carries several thousand vectors and the debug APK is a number this plan tracks; it would have
 added more weight than the whole `:core:deezer` module to save forty lines.
 
-What CI proves here is compilation plus the 68 `:core:deezer` tests. What it cannot prove is
+Search and the library arrived on the same shape. Both are states the presenter publishes
+(`BrowseState.Search`, `BrowseState.Library`), and the decisions around them are the ones that
+are easy to get subtly wrong: an empty query clears the results instead of asking Deezer, which
+would answer with the charts; every request carries a generation number, so typing "daft" ends
+with the results for "daft" even when the reply for "d" lands last; a failed search keeps the
+results that were on screen; `back` is a stack, so back from an album found by search returns
+to the search and not to the home page. Ten more tests cover that, and `:core:deezer` is at 78.
+
+What CI proves here is compilation plus the 78 `:core:deezer` tests. What it cannot prove is
 anything about the screens: layout, the coil cache, whether a home page renders in a second,
 whether the seek bar tracks. That is §6's list, and it now includes "the native UI is usable",
 which no test in this repo can answer.

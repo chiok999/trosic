@@ -154,6 +154,40 @@ fun TrackRow(track: Track, active: Boolean, busy: Boolean, onToggle: () -> Unit)
     }
 }
 
+/**
+ * One search or library row: art, two lines, and a tap.
+ *
+ * Deliberately not [Tile] - a grid of 150dp squares is right for a home page and hopeless for
+ * a list of fifty results, where the user is scanning titles rather than covers.
+ */
+@Composable
+fun ResultRow(title: String?, subtitle: String?, imageUrl: String?, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CoverArt(url = imageUrl, size = 48.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title ?: "",
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle ?: "",
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 /** What the player and the mini player show, read from the media item so it survives a reload. */
 data class NowPlaying(
     val trackId: String = "",

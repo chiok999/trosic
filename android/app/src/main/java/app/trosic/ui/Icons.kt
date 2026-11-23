@@ -97,6 +97,29 @@ val IconShuffle: ImageVector by lazy {
     }
 }
 
+val IconClose: ImageVector by lazy {
+    vector("Close") {
+        path(stroke = black, strokeLineWidth = 2f) {
+            moveTo(6f, 6f); lineTo(18f, 18f)
+            moveTo(18f, 6f); lineTo(6f, 18f)
+        }
+    }
+}
+
+val IconSearch: ImageVector by lazy {
+    vector("Search") {
+        path(stroke = black, strokeLineWidth = 2f) {
+            // The lens, as two half arcs, and then the handle.
+            moveTo(17f, 10.5f)
+            arcTo(6.5f, 6.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 4f, 10.5f)
+            arcTo(6.5f, 6.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, 17f, 10.5f)
+            close()
+            moveTo(15.5f, 15.5f)
+            lineTo(20.5f, 20.5f)
+        }
+    }
+}
+
 val IconBack: ImageVector by lazy {
     vector("Back") {
         path(fill = black) {
