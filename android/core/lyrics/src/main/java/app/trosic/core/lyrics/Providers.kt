@@ -58,7 +58,9 @@ class LrcLibProvider(private val http: Http) : LyricsProvider {
                 title = entry.optString("trackName") ?: query.title,
                 artist = entry.optString("artistName") ?: query.artist,
                 album = entry.optString("albumName"),
-                durationMs = entry.number("duration"),
+                // LRCLIB reports seconds, like the `duration` it is asked for; the model
+                // speaks milliseconds everywhere else.
+                durationMs = entry.number("duration")?.let { it * 1000 },
                 lines = lines,
                 plain = entry.optString("plainLyrics") ?: "",
                 instrumental = entry.optBoolean("instrumental") == true,
