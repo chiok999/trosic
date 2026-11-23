@@ -68,8 +68,10 @@ object PlaybackMessages {
 
     fun queueToMap(player: Player): Map<String, Any?> = mapOf(
         "items" to (0 until player.mediaItemCount).map { toMap(player.getMediaItemAt(it)) },
-        "index" to if (player.currentMediaItemIndex == Player.INDEX_UNSET) null
-        else player.currentMediaItemIndex,
+        "index" to (
+            if (player.currentMediaItemIndex == Player.INDEX_UNSET) null
+            else player.currentMediaItemIndex
+            ),
     )
 
     /**
@@ -85,8 +87,10 @@ object PlaybackMessages {
         "durationMs" to (player.duration.takeIf { it != C_TIME_UNSET }),
         "repeat" to repeatOf(player.repeatMode),
         "shuffle" to player.shuffleModeEnabled,
-        "index" to if (player.currentMediaItemIndex == Player.INDEX_UNSET) null
-        else player.currentMediaItemIndex,
+        "index" to (
+            if (player.currentMediaItemIndex == Player.INDEX_UNSET) null
+            else player.currentMediaItemIndex
+            ),
     )
 
     fun repeatToPlayerMode(mode: String?): Int = when (mode) {

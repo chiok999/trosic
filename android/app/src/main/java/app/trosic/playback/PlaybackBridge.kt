@@ -45,7 +45,7 @@ class PlaybackBridge(private val engine: FlutterEngine) :
     fun release() {
         stopTicker()
         controller?.removeListener(this)
-        controllerFuture?.let(MediaController::releaseFuture)
+        controllerFuture?.let { MediaController.releaseFuture(it) }
         controller = null
         controllerFuture = null
         attached = false
