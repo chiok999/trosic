@@ -128,6 +128,19 @@ class BrowsePresenter(
     private val _state = MutableStateFlow<BrowseState>(BrowseState.Loading)
     val state: StateFlow<BrowseState> = _state.asStateFlow()
 
+    /**
+     * Whether this build can turn an email and password into an ARL.
+     *
+     * The login screen asks before offering the option, because the exchange needs Deezer
+     * client credentials that this build does not ship. Offering a form that can only ever
+     * answer "no client id" is worse than not offering it: the user types a password, gets an
+     * error about a configuration file, and has no idea whether the fault is theirs. Sonora
+     * does not offer a password path for Deezer either - its `SignIn::Secret` is the ARL and
+     * nothing else - so this matches the reference rather than falling short of it.
+     */
+    val canSignInWithPassword: Boolean
+        get() = login != null
+
     /** The home page, kept so `back` from a detail screen does not refetch it. */
     private var home: BrowseState.Home? = null
 
