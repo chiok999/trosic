@@ -64,14 +64,21 @@ jobs:
           done
           echo "::notice title=kotlin tests::${count_crypto} :core:crypto, ${count_stream} :core:stream, ${count_deezer} :core:deezer and ${count_lyrics} :core:lyrics tests passed"
 
-      # Lint over the app module. Not fatal: this project has a lot of legacy Java in
-      # DownloadService, and a lint opinion is not a reason to hold a PR. Real errors (missing
-      # resources, unresolved manifest references) still fail the assemble steps below.
+      # Lint over the app module. Not fatal: this project carries a lot of legacy Java in
+      # DownloadService, and 84 lint errors predate the native rewrite - a lint opinion is not
+      # a reason to hold a PR. Real problems (missing resources, unresolved manifest
+      # references) still fail the assemble steps below, which is where they should fail.
+      # The count is always reported, because a number that only appears on a red build is a
+      # number nobody tracks.
       - name: Lint (informational)
         continue-on-error: true
         run: |
           set +e
           ( cd android && ./gradlew :app:lintDebug --console=plain ) 2>&1 | tee /tmp/lint.log | tail -n 40
+          summary=$(grep -oE 'Lint found [0-9]+ errors?, [0-9]+ warnings?' /tmp/lint.log | head -1)
+          [ -n "$summary" ] || summary="lint clean, or the task did not run"
+          first=$(grep -m1 -oE '[A-Za-z]+\.xml:[0-9]+: Error: .*\[[A-Za-z]+\]' /tmp/lint.log | head -1)
+          echo "::notice title=lint::$summary | first: ${first:-none}"
 
       - name: Build debug APK
         run: set -o pipefail; ( cd android && ./gradlew :app:assembleDebug --console=plain ) 2>&1 | tee /tmp/build-apk.log

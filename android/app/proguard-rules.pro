@@ -32,9 +32,23 @@
 -dontwarn kotlin.reflect.**
 -dontwarn kotlinx.coroutines.debug.**
 
-# jaudiotagger reaches for AWT classes that do not exist on Android and has always handled
-# their absence at runtime. Without this R8 fails the build on the missing references rather
-# than leaving them to the library's own try/catch.
+# jaudiotagger was written for the desktop JVM and reaches for classes that do not exist on
+# Android. It has always handled their absence at runtime; what it cannot handle is R8, which
+# fails the *build* on an unresolvable reference instead of leaving it to the library.
+#
+# The one CI actually hit: `org.jaudiotagger.logging.LogFormatter.<init>` reads the line
+# separator through `sun.security.action.GetPropertyAction`, a JDK-internal class with no
+# Android equivalent. R8 reported
+#   Missing class sun.security.action.GetPropertyAction
+# and stopped the release build.
+#
+# These are `-dontwarn`, not `-keep`: the classes are genuinely absent and keeping them is not
+# possible. That is safe only because the code paths are unreachable here - `LogFormatter` is
+# jaudiotagger's own console logger, which this app never configures, and the AWT/Swing paths
+# are its image handling, which is not how cover art gets decoded on a phone. If that ever
+# changes, this is where the crash would come from.
+-dontwarn sun.security.**
+-dontwarn sun.misc.**
 -dontwarn java.awt.**
 -dontwarn javax.swing.**
 -dontwarn javax.imageio.**
