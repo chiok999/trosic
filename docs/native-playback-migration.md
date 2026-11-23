@@ -13,6 +13,7 @@ Every number in the facts section was measured in this repo, not estimated.
 | Dart | 36,774 lines in `lib/`, of which 11,176 are `languages/crowdin.dart` → **25,598 lines of real Dart** |
 | Biggest Dart files | settings_screen 1952, library 1373, definitions 1337, details_screens 1288, player_screen 1200, blowfish 1170, audio_service 1106, search 1018 |
 | Java/Kotlin today | `Deezer` (728), `DownloadService` (971), `MainActivity` (420), `StreamServer` (315), `DeezerDecryptor` (129), `DownloadsDatabase`, `ChangeIconPlugin`, `Download`, `DownloadLog` + `playback/*.kt` |
+| Kotlin core modules | `:core:crypto` (191), `:core:stream` (301), `:core:deezer` (1,662 — gateway client, models, ARL login) |
 | Tests | 127 Flutter tests in 10 files; 16 KB native-lib CI check; release APKs published per tag |
 | Playback | Dart `AudioPlayerHandler` + just_audio, `StreamServer` on `localhost:36958` decrypting in-flight, media3 service already built but inert |
 | Storage | `sqflite` + JSON files (`settings.json`, saved queue) + Java `DownloadsDatabase` (SQLite). **No Hive.** |
@@ -61,6 +62,7 @@ release pipeline. No second app ID, no cutover cliff, no lost months of shippabi
 | **P3** | player port (`PlayerPort`), then a media3 implementation of it behind a setting | **port done** (this PR) — `JustAudioPlayerPort` keeps behaviour identical |
 | **P3.5** | flip to the media3 port, Dart stops calling `startServer`, delete `StreamServer` + nanohttpd, `getStreamInfo` replaced | next — first audible change for users |
 | **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | |
+| **P4a** | `:core:deezer` — the gateway client, the models and the ARL login in Kotlin | **done** (this PR) — the data half P5 needs; nothing in the Flutter app calls it yet |
 | **P4.5** | `MediaLibraryService` (Android Auto), QS tile, widget | |
 | **P5** | Compose screens behind flags, foundations first, lyrics last after parity tests | |
 | **P6** | delete Flutter, Pigeon leftovers, just_audio, audio_service; R8, shrinking, ABI splits, Baseline Profiles | |
@@ -140,6 +142,57 @@ through the media3 engine, using a real `trosic-stream://` URI, and prints a tim
 
 It pauses the normal player first, plays several seconds of real audio, and is not reachable in
 release builds.
+
+## 5e. The native data layer (`:core:deezer`, P4a)
+
+P5 cannot start with a screen: a Compose screen is the last thing to write, because it needs
+something in Kotlin to ask for data. `lib/api/deezer.dart` (601 lines) and
+`lib/api/definitions.dart` (1337 lines) are that something, and they are now
+`android/core/deezer/` — 1,662 lines of Kotlin, 48 JVM tests.
+
+| Kotlin | Dart it replaces |
+|---|---|
+| `DeezerApi` | `DeezerAPI` — gw-light, the public API, the pipe GraphQL endpoint, the CSRF refresh, the single-flight `authorize()`, link parsing |
+| `DeezerLogin` | `DeezerLogin.getArlByEmailAndPassword` — the three-hop ARL exchange and its cookie chain |
+| `Models.kt`, `Home.kt` | `Track`, `Album`, `Artist`, `Playlist`, `SearchResults`, `Show`, `ShowEpisode`, `SmartTrackList`, `HomePage` and friends |
+| `Http`, `Json`, `CookieJar` | `package:http`, Dart's `dynamic` map access, `lib/utils/cookie_manager.dart` |
+
+Design points that are worth knowing before reading the code:
+
+* **`Http` is an interface with one `HttpURLConnection` implementation.** That is what makes
+  the client testable on the JVM at all — the tests hand it a `FakeHttp` and assert on the URL,
+  headers and body that went out, which is the half of this client that fails silently. Swapping
+  in OkHttp later is one file.
+* **Nothing throws on a missing field.** The Dart read `json['SNG_TITLE']` into a non-nullable
+  `String`, so a key Deezer omitted was a `TypeError` in the middle of building a list. Here
+  every read goes through `optString`/`optInt`/`objects`, which treat JSON null and absent the
+  same way and return null.
+* **`playbackDetails` is a typed `StreamSource`**, not a `List<String>` whose index 0 is the md5
+  origin, 1 the media version and 2 the token. Those indices were read in four places in Dart.
+  `Track.deezerStreamUri(quality)` is the only place that builds a playback URI, and it uses
+  `:core:stream`'s `DeezerStreamUri`, including the fallback rule from
+  `AudioPlayerHandler._getTrackUrl` (when Deezer offers a fallback, its id and its tokens are
+  what get played).
+* **Durations are `Int` seconds**, not `Duration`. Same number, and it is what a media3
+  `MediaItem` takes.
+* **No serialisation yet.** `toJson`/`toSQL` twins would be a second thing to keep in step with
+  `sqflite` and the JSON files while the storage port has not happened.
+
+Deliberate behaviour changes, all of them fixes:
+
+| Was | Now |
+|---|---|
+| `callGwApi` recursed on `VALID_TOKEN_REQUIRED` | one refresh and one retry, then the error is handed back — a token Deezer keeps rejecting was an infinite loop |
+| `SearchResults.fromPrivateJson` indexed `json['SHOW']['data']` unconditionally | a section Deezer omitted is an empty list |
+| `ImageDetails.fromPrivateString(null)` threw | no hash means no URLs, not a URL containing "null" |
+| `CookieManager` skipped `path`/`expires`/`domain`/`sameSite` by exact name | attribute matching is case-insensitive and includes `Max-Age`, so attributes are no longer sent back as cookies |
+| `Set-Cookie` read as `headers['set-cookie']` | matched case-insensitively, and repeated values stay a list |
+
+What is **not** verified: nothing here has spoken to a real Deezer. The fixtures are the shapes
+the Dart reads, written by hand, plus MD5 vectors from `hashlib` for the login. A field this
+port mis-reads shows up as a null on a device, not as a red CI — which is the same caveat
+`docs/audio-migration.md` §5 records for the crypto, and the reason P4a is not a cutover:
+`lib/api/deezer.dart` is untouched and still what the shipping app uses.
 
 ## 6. Not verifiable here (device only)
 

@@ -1,0 +1,440 @@
+package app.trosic.core.deezer
+
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+/**
+ * The client's protocol, tested against [FakeHttp].
+ *
+ * What is covered is the part that is invisible until it breaks in front of a user: which token
+ * goes on which call, when the CSRF token is refreshed, that a bad ARL reports false instead of
+ * throwing, that one authorization is shared by three callers, and that a rejected token cannot
+ * loop. The MD5 vectors in the login tests are `hashlib` output, not this code's.
+ */
+class DeezerApiTest {
+
+    private val userResults = """
+        {"USER":{"USER_ID":123456,"BLOG_NAME":"listener","LOVEDTRACKS_ID":"777",
+                 "OPTIONS":{"license_token":"license-token"}},
+         "checkForm":"csrf-token"}
+    """.trimIndent()
+
+    private val sidCookie = mapOf("Set-Cookie" to listOf("sid=abc123; path=/; domain=.deezer.com; Max-Age=3600"))
+
+    private fun api(http: FakeHttp, arl: String? = "arl-value"): DeezerApi {
+        val api = DeezerApi(http)
+        api.arl = arl
+        return api
+    }
+
+    // ------------------------------------------------------------------ authorization
+
+    @Test
+    fun `authorize turns an ARL into a session and keeps the sid`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults, headers = sidCookie)
+
+        assertTrue(api.authorize())
+        assertTrue(api.isAuthorized)
+        assertEquals("csrf-token", api.token)
+        assertEquals("abc123", api.sid)
+        assertEquals("123456", api.userId)
+        assertEquals("listener", api.userName)
+        assertEquals("777", api.favoritesPlaylistId)
+        assertEquals("license-token", api.licenseToken)
+
+        val request = http.request(0)
+        assertEquals("POST", request.method)
+        assertTrue(request.url.startsWith(DeezerApi.GW_LIGHT + "?"))
+        assertEquals("deezer.getUserData", http.methodOf(0))
+        // Before the first answer there is no CSRF token, and the gateway wants the literal.
+        assertEquals("null", http.tokenOf(0))
+        assertEquals("arl=arl-value", request.headers["Cookie"])
+        assertEquals("en-US", request.headers["Content-Language"])
+    }
+
+    @Test
+    fun `the sid travels on the calls after the one that set it`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults, headers = sidCookie)
+        http.enqueueResults("""{"data":[]}""")
+
+        api.authorize()
+        api.flow()
+        assertEquals("arl=arl-value; sid=abc123", http.request(1).headers["Cookie"])
+        assertEquals("csrf-token", http.tokenOf(1))
+    }
+
+    @Test
+    fun `a logged out account is reported as such, not as an error`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        // Deezer answers an anonymous getUserData with USER_ID 0 rather than an HTTP error.
+        http.enqueueResults("""{"USER":{"USER_ID":0},"checkForm":"x"}""")
+
+        assertFalse(api.authorize())
+        assertFalse(api.isAuthorized)
+        assertNull(api.userId)
+    }
+
+    @Test
+    fun `a missing or expired ARL reports false instead of throwing`() = runTest {
+        val http = FakeHttp()
+        val api = api(http, arl = null)
+        http.enqueueGarbage()
+
+        assertFalse(api.authorize())
+        assertNull(api.token)
+    }
+
+    @Test
+    fun `a body that is not an object reports false`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueBody("[]")
+
+        assertFalse(api.authorize())
+    }
+
+    @Test
+    fun `concurrent authorizations share one request`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults, headers = sidCookie)
+
+        // A cold start asks from the app, the queue restore and the home screen at once. Three
+        // getUserData calls would mean three CSRF tokens, and the last one invalidates the rest.
+        val results = coroutineScope {
+            List(5) { async { api.authorize() } }.awaitAll()
+        }
+
+        assertEquals(5, results.size)
+        assertTrue(results.all { it })
+        assertEquals(1, http.requests.size)
+    }
+
+    @Test
+    fun `the next authorization after one finishes is a fresh request`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults)
+        http.enqueueResults(userResults)
+
+        assertTrue(api.authorize())
+        assertTrue(api.authorize())
+        assertEquals(2, http.requests.size)
+    }
+
+    // ------------------------------------------------------------------ CSRF handling
+
+    @Test
+    fun `an expired CSRF token is refreshed and the call retried once`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("{}", error = """{"VALID_TOKEN_REQUIRED":{"MESSAGE":"Invalid CSRF token"}}""")
+        http.enqueueResults(userResults, headers = sidCookie)
+        http.enqueueResults("""{"data":[{"SNG_ID":"1","DURATION":"10"}]}""")
+
+        val tracks = api.flow()
+
+        assertEquals(1, tracks.size)
+        assertEquals(3, http.requests.size)
+        assertEquals("deezer.getUserData", http.methodOf(1))
+        // The retry carries the token the refresh just handed out, not the stale one.
+        assertEquals("csrf-token", http.tokenOf(2))
+        assertEquals("radio.getUserRadio", http.methodOf(2))
+    }
+
+    @Test
+    fun `a token that keeps being rejected gives up instead of looping`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("{}", error = """{"VALID_TOKEN_REQUIRED":{}}""")
+        http.enqueueResults(userResults)
+        http.enqueueResults("{}", error = """{"VALID_TOKEN_REQUIRED":{}}""")
+        // Anything further would mean the retry recursed, which is what the Dart did.
+        http.fallback = rejectedResponse()
+
+        val body = api.callGwApi("song.getListData")
+
+        assertEquals(3, http.requests.size)
+        assertTrue(body.hasError("VALID_TOKEN_REQUIRED"))
+    }
+
+    @Test
+    fun `getUserData itself is never retried`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("{}", error = """{"VALID_TOKEN_REQUIRED":{}}""")
+        http.fallback = rejectedResponse()
+
+        assertFalse(api.rawAuthorize())
+        assertEquals(1, http.requests.size)
+    }
+
+    /** A gateway answer that keeps rejecting the token, whatever is asked of it. */
+    private fun rejectedResponse() =
+        HttpResponse(200, """{"results":{},"error":{"VALID_TOKEN_REQUIRED":{}}}""", emptyMap())
+
+    // ------------------------------------------------------------------ endpoints
+
+    @Test
+    fun `search posts its query in the body and parses every section`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(
+            """
+            {"TRACK":{"data":[{"SNG_ID":"1","SNG_TITLE":"One"}]},
+             "ARTIST":{"data":[{"ART_ID":"27","ART_NAME":"Daft Punk"}]},
+             "ALBUM":{"data":[{"ALB_ID":"302127","ALB_TITLE":"Discovery"}]}}
+            """.trimIndent(),
+        )
+
+        val results = api.search("daft punk")
+
+        assertEquals("deezer.pageSearch", http.methodOf(0))
+        assertEquals("""{"nb":128,"query":"daft punk","start":0}""", http.request(0).body)
+        assertEquals("One", results.tracks[0].title)
+        assertEquals("Daft Punk", results.artists[0].name)
+        assertEquals("Discovery", results.albums[0].title)
+    }
+
+    @Test
+    fun `the home page says which layouts the app can draw`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("""{"sections":[{"title":"Mixes","layout":"grid","items":[]}]}""")
+
+        val home = api.homePage()
+
+        assertEquals(1, home.sections.size)
+        val url = http.request(0).url
+        assertEquals("page.get", http.methodOf(0))
+        // The gateway input is a JSON document in a query value, so it is percent-encoded.
+        assertTrue(url.contains("gateway_input=%7B%22PAGE%22%3A%22home%22"))
+        // Ads are requested as an empty list, which is the only way to not be sent any.
+        assertTrue(url.contains("%22ads%22%3A%5B%5D"))
+        assertFalse(url.contains("deeplink-list"))
+    }
+
+    @Test
+    fun `an album request asks for the header and the songs`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(
+            """{"DATA":{"ALB_ID":"302127","ALB_TITLE":"Discovery","TYPE":"1"},
+                "SONGS":{"total":2,"data":[{"SNG_ID":"1","DURATION":"60"},{"SNG_ID":"2","DURATION":"90"}]}}""",
+        )
+
+        val album = api.album("302127")
+
+        assertEquals("""{"alb_id":"302127","header":true,"lang":"en"}""", http.request(0).body)
+        assertEquals("Discovery", album.title)
+        assertEquals(2, album.tracks.size)
+        assertEquals(150, album.durationSeconds)
+    }
+
+    @Test
+    fun `a full playlist asks for more tracks than any playlist has`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("""{"DATA":{"PLAYLIST_ID":"9","TITLE":"Flow"},"SONGS":{"total":0,"data":[]}}""")
+
+        api.fullPlaylist("9")
+        assertTrue(http.request(0).body!!.contains("\"nb\":100000"))
+    }
+
+    @Test
+    fun `creating a playlist sends pairs of id and position and returns the new id`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("908622995")
+
+        val id = api.createPlaylist("Mix", trackIds = listOf("3135556", "916424"))
+
+        assertEquals("908622995", id)
+        assertEquals(
+            """{"title":"Mix","description":"","songs":[[3135556,0],[916424,1]],"status":1}""",
+            http.request(0).body,
+        )
+    }
+
+    @Test
+    fun `favourite ids come back as a list, or null when Deezer omits the block`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("""{"FAVORITES":{"SONGS":{"data":[{"SNG_ID":"1"},{"SNG_ID":"2"}]}}}""")
+        assertEquals(listOf("1", "2"), api.getFavoriteTrackIds())
+
+        http.enqueueResults("{}")
+        assertNull(api.getFavoriteTrackIds())
+    }
+
+    @Test
+    fun `the locale is sent on every call`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        api.locale = DeezerLocale("de", "DE")
+        http.enqueueResults("""{"data":[]}""")
+
+        api.flow()
+
+        val headers = http.request(0).headers
+        assertEquals("de-DE", headers["Content-Language"])
+        assertTrue(headers["Accept-Language"]!!.startsWith("de-DE,de;q=0.9"))
+    }
+
+    @Test
+    fun `a listen is logged with the track id`() = runTest {
+        val http = FakeHttp()
+        val api = DeezerApi(http, clock = { 1700000000000L })
+        http.enqueueResults("{}")
+
+        api.logListen("3135556")
+
+        assertEquals("log.listen", http.methodOf(0))
+        val body = http.request(0).body!!
+        assertTrue(body.contains("\"timestamp\":1700000000000"))
+        assertTrue(body.contains("\"id\":\"3135556\""))
+        assertTrue(body.contains("\"format\":\"MP3_128\""))
+    }
+
+    // ------------------------------------------------------------------ links
+
+    @Test
+    fun `a deezer link is parsed without going to the network`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+
+        val album = api.parseLink("https://www.deezer.com/fr/album/302127")
+        assertEquals(DeezerLinkType.ALBUM, album?.type)
+        assertEquals("302127", album?.id)
+
+        val track = api.parseLink("https://deezer.com/track/3135556")
+        assertEquals(DeezerLinkType.TRACK, track?.type)
+        assertEquals("3135556", track?.id)
+
+        assertNull(api.parseLink("https://deezer.com/fr"))
+        assertNull(api.parseLink("https://example.com/album/1"))
+        assertNull(api.parseLink("not a url at all"))
+        assertEquals(0, http.requests.size)
+    }
+
+    @Test
+    fun `a share link is followed to the real url`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueBody("", status = 302, headers = mapOf("Location" to listOf("https://www.deezer.com/en/playlist/908622995")))
+
+        val link = api.parseLink("https://dzr.page.link/AbCdEf")
+
+        assertEquals(DeezerLinkType.PLAYLIST, link?.type)
+        assertEquals("908622995", link?.id)
+        // A HEAD that does not follow redirects: the Location header is the answer.
+        assertEquals(1, http.requests.size)
+        assertEquals("HEAD", http.request(0).method)
+        assertFalse(http.request(0).followRedirects)
+    }
+
+    @Test
+    fun `a share link that redirects in a circle stops`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        // Every hop points back at another share link.
+        http.fallback = HttpResponse(302, "", mapOf("Location" to listOf("https://dzr.page.link/loop")))
+
+        assertNull(api.parseLink("https://dzr.page.link/AbCdEf"))
+        assertTrue(http.requests.size <= 3)
+    }
+
+    // ------------------------------------------------------------------ encoding
+
+    @Test
+    fun `query values are encoded the way dart encodes them`() {
+        // Not URLEncoder: a space must be %20, not '+', or the gateway reads a different query.
+        assertEquals("harder%20better", encodeQueryComponent("harder better"))
+        assertEquals("a%2Bb", encodeQueryComponent("a+b"))
+        assertEquals("user%40example.com", encodeQueryComponent("user@example.com"))
+        assertEquals("caf%C3%A9", encodeQueryComponent("café"))
+        assertEquals("-_.!~*'()", encodeQueryComponent("-_.!~*'()"))
+        assertEquals("a%3Db", encodeQueryComponent("a=b"))
+    }
+
+    // ------------------------------------------------------------------ login
+
+    @Test
+    fun `the ARL login walks three hops and keeps the cookies between them`() = runTest {
+        val http = FakeHttp()
+        val login = DeezerLogin("client-id", "client-secret", http)
+        http.enqueueBody("", headers = mapOf("Set-Cookie" to listOf("sid=firstsid; path=/")))
+        http.enqueueBody("""{"access_token":"tok"}""", headers = mapOf("Set-Cookie" to listOf("dzr_login=me; path=/")))
+        http.enqueueBody("""{"results":"the-arL"}""")
+
+        val arl = login.getArlByEmailAndPassword("user@example.com", "hunter2")
+
+        assertEquals("the-arL", arl)
+        assertEquals(3, http.requests.size)
+        assertTrue(http.request(0).url.contains("method=deezer.getUserData"))
+        assertTrue(http.request(2).url.contains("method=user.getArl"))
+        // Hop 2 needs the sid from hop 1; hop 3 needs the auth cookie from hop 2.
+        assertEquals("sid=firstsid", http.request(1).headers["Cookie"])
+        assertEquals("sid=firstsid;dzr_login=me", http.request(2).headers["Cookie"])
+    }
+
+    @Test
+    fun `the password is hashed, not sent, and the hash is what deezer signs`() = runTest {
+        val http = FakeHttp()
+        val login = DeezerLogin("client-id", "client-secret", http)
+        http.enqueueBody("", headers = mapOf("Set-Cookie" to listOf("sid=firstsid")))
+        http.enqueueBody("""{"access_token":"tok"}""")
+        http.enqueueBody("""{"results":"arl"}""")
+
+        login.getArlByEmailAndPassword("user@example.com", "hunter2")
+
+        val url = http.request(1).url
+        // Vectors from hashlib, not from this implementation.
+        assertTrue(url.contains("password=2ab96390c7dbe3439de74d0c9b0b1767"))
+        assertTrue(url.contains("hash=ccefe73ecbebb022a0afd989a9b246e4"))
+        assertTrue(url.contains("app_id=client-id"))
+        assertTrue(url.contains("login=user%40example.com"))
+        assertFalse(url.contains("hunter2"))
+    }
+
+    @Test
+    fun `a rejected login says why`() = runTest {
+        val http = FakeHttp()
+        val login = DeezerLogin("client-id", "client-secret", http)
+        http.enqueueBody("", headers = mapOf("Set-Cookie" to listOf("sid=firstsid")))
+        http.enqueueBody("""{"error":{"type":"PARAMETER_ERROR","message":"Login or password is incorrect"}}""")
+
+        try {
+            login.getArlByEmailAndPassword("user@example.com", "wrong")
+            fail("expected a DeezerLoginException")
+        } catch (e: DeezerLoginException) {
+            assertEquals("PARAMETER_ERROR", e.type)
+        }
+        // No ARL request is made with no access token.
+        assertEquals(2, http.requests.size)
+    }
+
+    @Test
+    fun `a login that returns no token yields no ARL`() = runTest {
+        val http = FakeHttp()
+        val login = DeezerLogin("client-id", "client-secret", http)
+        http.enqueueBody("")
+        http.enqueueBody("""{"status":"weird"}""")
+
+        assertNull(login.getArlByEmailAndPassword("user@example.com", "hunter2"))
+        assertEquals(2, http.requests.size)
+    }
+}

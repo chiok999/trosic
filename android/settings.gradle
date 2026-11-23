@@ -35,3 +35,5 @@ include ":core:crypto"
 project(":core:crypto").projectDir = file("core/crypto")
 include ":core:stream"
 project(":core:stream").projectDir = file("core/stream")
+include ":core:deezer"
+project(":core:deezer").projectDir = file("core/deezer")
