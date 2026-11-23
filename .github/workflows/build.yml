@@ -131,10 +131,16 @@ jobs:
           grep -E "FAILED|passed|e: |tests? completed" /tmp/crypto-test.log | head -n 40
           if [ $rc -ne 0 ]; then
             echo "::error title=kotlin tests::$(grep -E 'FAILED|e: ' /tmp/crypto-test.log | head -n 20 | tr '\n' '|' | cut -c1-20000)"
-          else
-            echo "::notice title=kotlin tests::core:crypto unit tests passed"
+            exit $rc
           fi
-          exit $rc
+          # "The task succeeded" also happens when zero tests run, which would make this step
+          # decorative. Count the JUnit results and fail if the suite shrank unexpectedly.
+          count=$(cat $(find ../build -name 'TEST-*.xml' -path '*crypto*') 2>/dev/null | grep -c '<testcase')
+          if [ "${count:-0}" -lt 14 ]; then
+            echo "::error title=kotlin tests::expected at least 14 :core:crypto tests, found ${count:-0}"
+            exit 1
+          fi
+          echo "::notice title=kotlin tests::${count} :core:crypto tests passed"
 
       # Workflow logs are not always reachable from outside (the signed log URL lives on
       # results-receiver.actions.githubusercontent.com), so failing steps also report into
