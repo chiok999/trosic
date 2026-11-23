@@ -70,7 +70,7 @@ public class MainActivity extends AudioServiceActivity {
         super.configureFlutterEngine(flutterEngine);
 
         // media3 playback channels, inert until Dart calls attach()
-        playbackBridge = new app.trosic.playback.PlaybackBridge(flutterEngine);
+        playbackBridge = new app.trosic.playback.PlaybackBridge(this, flutterEngine);
         playbackBridge.registerChannels();
 
         // Initialize ChangeIconPlugin

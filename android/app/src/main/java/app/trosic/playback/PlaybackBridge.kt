@@ -1,6 +1,7 @@
 package app.trosic.playback
 
 import android.content.ComponentName
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
@@ -24,7 +25,10 @@ import io.flutter.plugin.common.MethodChannel
  * The controller connects lazily. Nothing binds the service until [attach], which the Dart
  * side only calls once native playback is switched on, so a normal launch is unaffected.
  */
-class PlaybackBridge(private val engine: FlutterEngine) :
+class PlaybackBridge(
+    private val context: Context,
+    private val engine: FlutterEngine,
+) :
     MethodChannel.MethodCallHandler,
     EventChannel.StreamHandler,
     Player.Listener {
@@ -90,10 +94,10 @@ class PlaybackBridge(private val engine: FlutterEngine) :
         }
         attached = true
         val token = SessionToken(
-            engine.applicationContext,
-            ComponentName(engine.applicationContext, PlaybackService::class.java),
+            context,
+            ComponentName(context, PlaybackService::class.java),
         )
-        val future = MediaController.Builder(engine.applicationContext, token).buildAsync()
+        val future = MediaController.Builder(context, token).buildAsync()
         controllerFuture = future
         future.addListener({
             val player = runCatching { future.get() }.getOrNull()
@@ -110,7 +114,7 @@ class PlaybackBridge(private val engine: FlutterEngine) :
             emitNowPlaying()
             emitQueue()
             result.success(null)
-        }, ContextCompat.getMainExecutor(engine.applicationContext))
+        }, ContextCompat.getMainExecutor(context))
     }
 
     private fun dispatch(player: MediaController, call: MethodCall, result: MethodChannel.Result) {

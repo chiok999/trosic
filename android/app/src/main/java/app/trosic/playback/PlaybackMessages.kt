@@ -2,6 +2,7 @@ package app.trosic.playback
 
 import android.net.Uri
 import android.os.Bundle
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -69,7 +70,7 @@ object PlaybackMessages {
     fun queueToMap(player: Player): Map<String, Any?> = mapOf(
         "items" to (0 until player.mediaItemCount).map { toMap(player.getMediaItemAt(it)) },
         "index" to (
-            if (player.currentMediaItemIndex == Player.INDEX_UNSET) null
+            if (player.currentMediaItemIndex == C.INDEX_UNSET) null
             else player.currentMediaItemIndex
             ),
     )
@@ -88,7 +89,7 @@ object PlaybackMessages {
         "repeat" to repeatOf(player.repeatMode),
         "shuffle" to player.shuffleModeEnabled,
         "index" to (
-            if (player.currentMediaItemIndex == Player.INDEX_UNSET) null
+            if (player.currentMediaItemIndex == C.INDEX_UNSET) null
             else player.currentMediaItemIndex
             ),
     )
