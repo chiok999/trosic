@@ -209,16 +209,26 @@ private fun snapshotOf(player: Player): PlayerSnapshot {
  * to be a generic "Playback error" plus a code. Both are shown when they differ, because
  * "SOURCE: CODE 2000" and "no Deezer resolver installed" answer different questions.
  */
-private fun describePlaybackError(error: PlaybackException?): String? {
-    if (error == null) return null
-    val cause = generateSequence<Throwable>(error.cause) { it.cause }
+internal fun describePlaybackError(error: PlaybackException?): String? =
+    error?.let { describeFailure(it.message, it.errorCode, it.cause) }
+
+/**
+ * The wording, kept apart from the media3 type on purpose.
+ *
+ * [PlaybackException] lives in an Android library, so a test that touched it would need the
+ * framework on the classpath and would not run as a plain JVM test. This takes only a string, an
+ * int and a [Throwable], which means the branching below is actually covered in CI instead of
+ * being checked by installing an APK and breaking something on purpose.
+ */
+internal fun describeFailure(summary: String?, code: Int, cause: Throwable?): String {
+    val reason = generateSequence(cause) { it.cause }
         .firstOrNull { !it.message.isNullOrBlank() }
         ?.message
-    val summary = error.message?.takeIf { it.isNotBlank() } ?: "Playback failed"
+    val headline = summary?.takeIf { it.isNotBlank() } ?: "Playback failed"
     return when {
-        cause == null -> "$summary (code ${error.errorCode})"
-        cause == summary -> "$summary (code ${error.errorCode})"
-        else -> "$cause - $summary (code ${error.errorCode})"
+        reason == null -> "$headline (code $code)"
+        reason == headline -> "$headline (code $code)"
+        else -> "$reason - $headline (code $code)"
     }
 }
 

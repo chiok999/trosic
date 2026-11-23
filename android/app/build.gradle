@@ -122,4 +122,10 @@ dependencies {
     implementation group: 'net.jthink', name: 'jaudiotagger', version: '2.2.5'
     implementation 'androidx.documentfile:documentfile:1.1.0'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
+
+    // Plain JVM tests over the logic in this module that does not need a screen. Until now
+    // :app had no test source set at all, so every rule in it was device-only - which is how a
+    // resolver that was never installed, and a stream-quality read placed after an early return,
+    // both reached a phone before anyone noticed.
+    testImplementation 'junit:junit:4.13.2'
 }
