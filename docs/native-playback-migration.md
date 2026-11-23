@@ -61,7 +61,7 @@ release pipeline. No second app ID, no cutover cliff, no lost months of shippabi
 | **P2.5** | ARL primes the native resolver, debug probe plays a real track through media3 | **done** (this PR) — evidence gathering, not a cutover |
 | **P3** | player port (`PlayerPort`), then a media3 implementation of it behind a setting | **port done** (this PR) — `JustAudioPlayerPort` keeps behaviour identical |
 | **P3.5** | flip to the media3 port, Dart stops calling `startServer`, delete `StreamServer` + nanohttpd, `getStreamInfo` replaced | **done** (this PR) — the first audible change; media3 is the only engine |
-| **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | |
+| **P4** | queue/download parity, `DownloadsDatabase` → Room, WorkManager, lyrics models unified | **lyrics half** (this PR) — `:core:lyrics` carries the models, the ranking that picks one sheet out of several providers, and the LRC parser with its word stamps, ported rule-for-rule and pinned by 30 parity tests. Storage still to do |
 | **P4a** | `:core:deezer` — the gateway client, the models and the ARL login in Kotlin | **done** (this PR) — the data half P5 needs; nothing in the Flutter app calls it yet |
 | **P4.5** | `MediaLibraryService` (Android Auto), QS tile, widget | **Auto** (this PR) — `PlaybackService` is a media library: favourites, playlists, albums and artists, browsable and playable from a head unit. QS tile and widget still to do |
 | **P5** | Compose screens behind flags, foundations first, lyrics last after parity tests | **foundations + browse** (this PR) — sign in, home, search, library, album/playlist/artist, the player and its queue, on a presenter that is JVM-tested; still reached from Settings, not the launcher |
@@ -323,6 +323,43 @@ compile - inside a subclass they resolve unqualified, which is what makes the mi
 `LibraryResult.ofItem`/`ofItemList` take a nullable `LibraryParams`.
 
 Still not done in P4.5: the QS tile and the home-screen widget.
+
+## 5i. P4b: the lyrics pipeline, and why it is ported rule-for-rule
+
+`:core:lyrics` is the models, the text matching, the ranking and the LRC parser from
+`lib/lyrics/{models,text,rank,lrc}.dart` — 4 files, 30 JVM tests.
+
+Ported **rule-for-rule rather than rewritten**. The ranking constants are not independent
+tunables but an equilibrium: a word-timed sheet scores +400, a synced one +200, a sheet that
+stops before 60 % of the track is demoted −500, a title match is +40, an artist match +30, an
+album match +15. Change one and a different provider wins on real songs. So the port changes no
+number, and `LyricsTest` pins the *outcomes* — which source wins, what grade a truncated sheet
+gets, when two sheets collapse into one — rather than restating the arithmetic.
+
+Two deliberate deviations, both of them the safe direction:
+
+* **The normalisation sort is stable.** Dart's `List.sort` is not, so two lines starting at the
+  same instant with different text came back in an arbitrary order. Stable keeps them in the
+  order the provider sent, which is the only order that means anything. Nothing in the ranking
+  depends on it.
+* **Times are `Long` milliseconds**, not a duration type, because that is what media3 and every
+  other player API here already speaks.
+
+One behaviour worth knowing, found by writing the tests rather than by reading the code:
+Sonora's `alike` accepts a same-stem sequel. Its rule is "the shorter string is at least half
+the longer one and is contained in it", so `"Song"` matches `"Song II"` (4 × 2 ≥ 6). The Dart
+file's comment claims it does not; the code says it does, and the port follows the code and
+says so in the test. Duration is what actually keeps a wrong song out.
+
+The LRC parser keeps every dialect in the wild, because a sheet that is a quarter second early
+on every line is the difference between lyrics that feel synced and lyrics that feel broken:
+one-, two- or three-digit fractions (read by digit count, not as a decimal — the most common
+way to parse LRC wrongly), `.` or `:` before them, several stamps on one line for a repeated
+hook, and `[offset:±n]`.
+
+Not in this PR: the five providers (Musixmatch, LRCLIB, NetEase, KuGou, Deezer), the TTML
+parser for Apple's word timing, and the cache. Those are network and storage, and the ranking
+above is what decides what any of them are worth.
 
 ## 6. Not verifiable here (device only)
 
