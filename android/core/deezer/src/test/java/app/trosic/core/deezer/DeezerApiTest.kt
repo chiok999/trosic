@@ -323,6 +323,19 @@ class DeezerApiTest {
         assertEquals(2, http.pingCount)
     }
 
+    @Test
+    fun `a public quota refusal waits and retries instead of emptying a rail`() = runTest {
+        val http = FakeHttp()
+        http.enqueueBody("""{"error":{"code":4,"message":"Quota exceeded"}}""")
+        http.enqueueBody("""{"data":[{"id":"1","title":"a track"}]}""")
+        val api = api(http)
+
+        val answer = api.callPublicApi("chart/0/tracks?limit=1")
+
+        assertEquals(1, answer.objects("data").size)
+        assertEquals(2, http.requests.size)
+    }
+
     // ------------------------------------------------------------------ CSRF handling
 
     @Test

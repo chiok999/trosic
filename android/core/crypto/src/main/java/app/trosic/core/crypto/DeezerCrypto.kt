@@ -64,7 +64,7 @@ object DeezerCrypto {
         // Read once: swapping the secret mid-track would splice bytes decrypted with two keys.
         val secret = activeSecret
         return ByteArray(16) { i ->
-            (hex[i].code xor hex[i + 16].code xor secret[i].code).toByte()
+            (hex[i].code xor hex[i + 16].code xor (secret[i].toInt() and 0xFF)).toByte()
         }
     }
 

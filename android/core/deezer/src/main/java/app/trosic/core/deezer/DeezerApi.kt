@@ -118,6 +118,14 @@ class DeezerApi(
     private val publicJsonCache = ConcurrentHashMap<String, PublicCacheEntry>()
     private val publicPathLocks = ConcurrentHashMap<String, Mutex>()
 
+    /**
+     * One global pacing slot for the public REST API. Deezer allows roughly 50 calls in five
+     * seconds per address; four parallel Explore sections used to burst at once and trip quota
+     * errors that then appeared as blank rails. Every caller takes the next 110 ms slot.
+     */
+    private val publicPaceLock = Any()
+    private var publicPaceSlot = 0L
+
     /** Drop everything derived from the ARL. The ARL itself is the caller's to clear. */
     fun clearSession() = synchronized(sessionLock) {
         token = null
@@ -323,9 +331,23 @@ class DeezerApi(
             .mapNotNull { DeezerPublicArtist.fromJson(it) }
     }
 
+    /** Milliseconds until this caller's slot; the reservation is made atomically. */
+    private fun reservePublicSlot(): Long = synchronized(publicPaceLock) {
+        val now = clock()
+        val mine = maxOf(publicPaceSlot, now)
+        publicPaceSlot = mine + PUBLIC_PACE_MS
+        (mine - now).coerceAtLeast(0)
+    }
+
+    /** A refusal spends the quota for everyone: hold all queued callers back too. */
+    private fun holdPublicSlot(ms: Long) = synchronized(publicPaceLock) {
+        publicPaceSlot = maxOf(publicPaceSlot, clock() + ms)
+    }
+
     private suspend fun fetchPublicApiWithRetry(path: String): JsonObject {
         var attempt = 0
         while (attempt < PUBLIC_RETRY_ATTEMPTS) {
+            delay(reservePublicSlot())
             val response = try {
                 executePublicGetCancellable(path)
             } catch (e: CancellationException) {
@@ -355,9 +377,22 @@ class DeezerApi(
             val json = response.json() as? JsonObject ?: throw DeezerApiException(
                 "api.deezer.com/$path returned a body that is not a JSON object",
             )
-            if (json.has("error")) {
-                val error = json.optObject("error")?.optString("message")
-                throw DeezerApiException(error ?: "api.deezer.com/$path returned an API error")
+            val errorObject = json.optObject("error")
+            if (errorObject != null) {
+                val code = errorObject.optInt("code")
+                if ((code == 4 || code == 700) && attempt + 1 < PUBLIC_RETRY_ATTEMPTS) {
+                    // Quota (4) and service-busy (700) are the two refusals worth waiting out.
+                    // Backoff doubles, and the shared slot keeps the other sections from
+                    // immediately using the quota that just got spent.
+                    val wait = PUBLIC_BACKOFF_MS[attempt]
+                    holdPublicSlot(wait)
+                    delay(wait)
+                    attempt++
+                    continue
+                }
+                throw DeezerApiException(
+                    errorObject.optString("message") ?: "api.deezer.com/$path returned an API error",
+                )
             }
             return json
         }
@@ -950,6 +985,7 @@ class DeezerApi(
 
         const val PUBLIC_BROWSE_TTL_MS = 5 * 60 * 1_000L
         private const val PUBLIC_RETRY_ATTEMPTS = 3
+        private const val PUBLIC_PACE_MS = 110L
         private const val PUBLIC_MAX_RETRY_AFTER_MS = 5_000L
         private val PUBLIC_BACKOFF_MS = longArrayOf(250L, 500L)
 

@@ -31,9 +31,15 @@ import java.io.InputStream
 data class ResolvedStream(val url: String, val encrypted: Boolean, val quality: Int = 0)
 
 /** Turns a `trosic-stream://` URI into a CDN URL. Exists so tests and P4 can replace [Deezer]. */
-fun interface StreamUrlResolver {
+interface StreamUrlResolver {
     /** @throws IOException when the track has no playable quality left. */
     fun resolve(uri: DeezerStreamUri): ResolvedStream
+
+    /**
+     * The signed URL expired mid-stream. Implementations that cache resolutions must discard
+     * the stale entry; the default covers a resolver that always fetches.
+     */
+    fun renew(uri: DeezerStreamUri): ResolvedStream = resolve(uri)
 }
 
 /**
@@ -49,8 +55,32 @@ class DeezerUrlResolver(private val api: DeezerApi) : StreamUrlResolver {
     private val logger = DownloadLog()
     private val deezer = Deezer().also { it.init(logger, api.arl.orEmpty()) }
 
+    /**
+     * A signed CDN URL answers every seek in a track, so resolving it again on each one costs a
+     * full get_url ladder. Cache by the whole URI (it carries id, tokens and quality) and renew
+     * only when the CDN says the URL has expired.
+     */
+    private val resolvedCache = LinkedHashMap<String, ResolvedStream>()
+
     @Synchronized
     override fun resolve(uri: DeezerStreamUri): ResolvedStream {
+        val key = uri.toUriString()
+        resolvedCache[key]?.let { return it }
+        val fresh = resolveFresh(uri)
+        resolvedCache[key] = fresh
+        return fresh
+    }
+
+    @Synchronized
+    override fun renew(uri: DeezerStreamUri): ResolvedStream {
+        val key = uri.toUriString()
+        resolvedCache.remove(key)
+        val fresh = resolveFresh(uri)
+        resolvedCache[key] = fresh
+        return fresh
+    }
+
+    private fun resolveFresh(uri: DeezerStreamUri): ResolvedStream {
         // media3 can resolve several tracks in parallel; the Java client underneath holds five
         // mutable session fields. adoptSession writes them non-atomically, so resolves have to
         // be serialized or two loaders can read a half-updated session.
@@ -124,6 +154,12 @@ object DeezerStreaming {
  * Everything that is not ours - `file://` for downloaded tracks, `https://` for podcast and
  * show URLs - is handled by the [DefaultDataSource] in front of this one.
  */
+private data class OpenedSource(
+    val source: HttpDataSource,
+    val length: Long,
+    val resolved: ResolvedStream,
+)
+
 class DeezerDataSource(
     private val httpFactory: HttpDataSource.Factory,
     private val resolver: StreamUrlResolver,
@@ -150,38 +186,35 @@ class DeezerDataSource(
 
         listeners.forEach { it.onTransferInitializing(this, dataSpec, /* isNetwork = */ true) }
 
-        val resolved = try {
-            resolver.resolve(parsed)
-        } catch (e: IOException) {
-            throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+        // A signed URL can expire between a seek and the next range request. Renewing is bounded:
+        // 403/410 asks the resolver for a fresh URL at most three times, other failures go
+        // straight to media3 so its own backoff policy can own them.
+        var openedSource: OpenedSource? = null
+        var renewals = 0
+        while (openedSource == null) {
+            openedSource = try {
+                openSource(dataSpec, parsed, if (renewals == 0) resolver::resolve else resolver::renew)
+            } catch (e: HttpDataSource.InvalidResponseCodeException) {
+                if ((e.statusCode == 403 || e.statusCode == 410) && renewals < MAX_URL_RENEWALS) {
+                    renewals++
+                    null
+                } else {
+                    throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+                }
+            } catch (e: HttpDataSource.HttpDataSourceException) {
+                throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+            }
         }
-
+        val result = openedSource ?: throw DataSourceException(
+            IOException("no playable stream after $MAX_URL_RENEWALS renewals"),
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+        )
+        val resolved = result.resolved
+        val source = result.source
+        val sourceLength = result.length
         val alignment = ChunkAlignment.of(dataSpec.position)
         val skip = if (resolved.encrypted) alignment.skipBytes else 0
         val upstreamPosition = if (resolved.encrypted) alignment.alignedPosition else dataSpec.position
-        val upstreamLength = when {
-            !resolved.encrypted -> dataSpec.length
-            dataSpec.length == C.LENGTH_UNSET.toLong() -> C.LENGTH_UNSET.toLong()
-            else -> dataSpec.length + skip
-        }
-
-        val source = httpFactory.createDataSource()
-        listeners.forEach(source::addTransferListener)
-        http = source
-
-        val sourceLength = try {
-            source.open(
-                DataSpec.Builder()
-                    .setUri(Uri.parse(resolved.url))
-                    .setPosition(upstreamPosition)
-                    .setLength(upstreamLength)
-                    .build(),
-            )
-        } catch (e: HttpDataSource.HttpDataSourceException) {
-            source.close()
-            http = null
-            throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
-        }
 
         // What the caller may read: the extent it asked for, else whatever the CDN says is
         // left from the aligned position, minus the bytes that belonged to before it.
@@ -214,6 +247,43 @@ class DeezerDataSource(
         opened = true
         listeners.forEach { it.onTransferStart(this, dataSpec, /* isNetwork = */ true) }
         return available
+    }
+
+    private fun openSource(
+        dataSpec: DataSpec,
+        parsed: DeezerStreamUri,
+        resolve: (DeezerStreamUri) -> ResolvedStream,
+    ): OpenedSource {
+        val resolved = try {
+            resolve(parsed)
+        } catch (e: IOException) {
+            throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+        }
+        val alignment = ChunkAlignment.of(dataSpec.position)
+        val skip = if (resolved.encrypted) alignment.skipBytes else 0
+        val upstreamPosition = if (resolved.encrypted) alignment.alignedPosition else dataSpec.position
+        val upstreamLength = when {
+            !resolved.encrypted -> dataSpec.length
+            dataSpec.length == C.LENGTH_UNSET.toLong() -> C.LENGTH_UNSET.toLong()
+            else -> dataSpec.length + skip
+        }
+        val source = httpFactory.createDataSource()
+        listeners.forEach(source::addTransferListener)
+        http = source
+        val length = try {
+            source.open(
+                DataSpec.Builder()
+                    .setUri(Uri.parse(resolved.url))
+                    .setPosition(upstreamPosition)
+                    .setLength(upstreamLength)
+                    .build(),
+            )
+        } catch (e: HttpDataSource.HttpDataSourceException) {
+            source.close()
+            http = null
+            throw e
+        }
+        return OpenedSource(source, length, resolved)
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
@@ -332,5 +402,6 @@ class DeezerDataSource(
         /** Same UA `StreamServer` sent; the CDN is happier with a browser string. */
         private const val USER_AGENT =
             app.trosic.core.deezer.DeezerUserAgent.VALUE
+        private const val MAX_URL_RENEWALS = 3
     }
 }
