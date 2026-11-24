@@ -19,6 +19,7 @@ import app.trosic.core.stream.ByteSource
 import app.trosic.core.stream.ChunkAlignment
 import app.trosic.core.stream.ChunkedDecryptingStream
 import app.trosic.core.stream.DeezerStreamUri
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 
@@ -373,8 +374,12 @@ class DeezerDataSource(
     class Factory(
         context: Context,
         private val resolverProvider: () -> StreamUrlResolver?,
-        private val vault: SealedStreamCache = StreamVault.get(context),
+        private val vault: SealedStreamCache? = null,
     ) : DataSource.Factory {
+        // Resolved lazily so the Android KeyStore is not touched on the main thread at
+        // construction time (and never in a JVM unit test that supplies its own cache).
+        private val streamVault: SealedStreamCache by lazy { vault ?: SealedStreamCache.get(context) }
+
 
         private val httpFactory = DefaultHttpDataSource.Factory()
             .setConnectTimeoutMs(10_000)
@@ -397,7 +402,7 @@ class DeezerDataSource(
 
         private inner class StreamingFactory : DataSource.Factory {
             override fun createDataSource(): DataSource =
-                resolverProvider()?.let { DeezerDataSource(httpFactory, it, vault) } ?: UnresolvedDataSource()
+                resolverProvider()?.let { DeezerDataSource(httpFactory, it, streamVault) } ?: UnresolvedDataSource()
         }
     }
 
