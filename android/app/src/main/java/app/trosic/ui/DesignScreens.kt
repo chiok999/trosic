@@ -638,7 +638,7 @@ internal fun TrosicDesignApp(
                                     explicitAllowed = previewSettings.explicit,
                                     onError = ::toast,
                                 )
-                                is BrowseState.Search -> Box(Modifier.fillMaxSize().background(T.c.bg))
+                                is BrowseState.Search -> SearchPlaceholder(onClose = presenter::back)
                                 else -> Box(Modifier.fillMaxSize().background(T.c.bg))
                             }
                         }
@@ -1610,6 +1610,34 @@ private fun QueueScreen(
             }
         }
         if (nextItems.isEmpty()) item { Text("Queue is empty.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(22.dp), textAlign = TextAlign.Center) }
+    }
+}
+
+@Composable
+private fun SearchPlaceholder(onClose: () -> Unit) {
+    // Search normally draws over this. If the sheet stack hides the overlay (Settings, for
+    // example), showing a blank page with a tab bar looked like a crash - say where you are and
+    // offer the same back action the overlay's close button uses.
+    Column(
+        Modifier.fillMaxSize().background(T.c.bg).padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        TrosicIcon("search", size = 34.dp, tint = T.c.t3)
+        Text("Search", style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.padding(top = 12.dp))
+        Text(
+            "Search opens over this screen. Close the panel covering it to continue.",
+            style = TrosicType.settingSub,
+            color = T.c.t3,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        Box(
+            Modifier.padding(top = 18.dp).clip(RoundedCornerShape(19.dp)).background(T.c.s1)
+                .pressScale(.96f, onClose).padding(horizontal = 20.dp, vertical = 10.dp),
+        ) {
+            Text("Close search", style = TrosicType.chip, color = T.c.t1)
+        }
     }
 }
 
