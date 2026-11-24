@@ -2236,11 +2236,3 @@ internal fun QueueList(snapshot: PlayerSnapshot, actions: PlayerActions?) {
  * Written out rather than `String.format("%d:%02d")`, which is locale-sensitive and prints a
  * comma for the separator under a European locale.
  */
-internal fun formatClock(totalSeconds: Long): String {
-    if (totalSeconds < 0) return "0:00"
-    val hours = totalSeconds / 3600
-    val minutes = (totalSeconds % 3600) / 60
-    val seconds = totalSeconds % 60
-    val mm = if (hours > 0) minutes.toString().padStart(2, '0') else minutes.toString()
-    return if (hours > 0) "$hours:$mm:${seconds.toString().padStart(2, '0')}" else "$mm:${seconds.toString().padStart(2, '0')}"
-}

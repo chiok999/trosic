@@ -1,3 +1,7 @@
+> **Historical proposal.** The migration it describes was completed: the native media3
+> playback layer is live, the Dart UI is gone, and the sealed pre-decryption cache now lives in
+> `android/app/src/main/java/app/trosic/SealedStreamCache.kt`.
+
 # Audio migration: Dart playback → Kotlin media3
 
 **Status:** approved, not started.

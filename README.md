@@ -67,7 +67,7 @@ docs/                    Migration record, playback surface, upstream README
 ```
 
 The four `core/*` modules are plain Kotlin with no Android imports where it can be avoided, which is
-why they can be unit-tested on a JVM with no emulator and no network — 336 tests, run in CI on
+why they can be unit-tested on a JVM with no emulator and no network — 340 tests, run in CI on
 every pull request.
 
 ## Signing in
@@ -102,7 +102,7 @@ ARLs expire — when one does, sign in again the same way.
 cd android
 ./gradlew :app:assembleDebug      # debug APK, no keystore needed
 ./gradlew :app:assembleRelease    # release APK, R8 on; debug-signed without key.properties
-./gradlew test                    # the 336 core unit tests
+./gradlew test                    # the 340 core unit tests
 ```
 
 APKs land in `build/app/outputs/apk/{debug,release}/` at the repository root — `android/build.gradle`
@@ -117,10 +117,12 @@ tree (`core/deezer/Json.kt`) and has no generated sources at all.
 
 Stated plainly, because "it builds and CI is green" is not the same as "it works":
 
-- **No icon picker, download folder or language UI.** The settings sheet does expose theme and
-  separate Wi-Fi/mobile stream quality, both persisted to `settings.json`.
-- **No downloads or library scanner UI.** `DownloadService` and the tag reader are present and
-  compiling; nothing on screen starts them. Playlist management has API methods but no UI.
+- **No icon picker, download folder or language UI.** The settings sheet does expose theme,
+  separate Wi-Fi/mobile stream quality and family-profile switching, all persisted to
+  `settings.json`.
+- **No download UI or library scanner.** The unreachable download service was quarantined under
+  `android/legacy/` and its manifest service and storage permissions removed. Recently played
+  encrypted tracks are kept in the sealed cache for instant replay; playlist Save is live.
 - **No scrobbling and no share card.** The in-app updater *does* exist and checks GitHub releases.
 - **Compose typography uses bundled Manrope/Outfit fonts.** The `MabryPro*.otf` files in
   `assets/fonts/` are upstream leftovers and are not used.

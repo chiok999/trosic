@@ -273,7 +273,7 @@ class PlaybackService : MediaLibraryService() {
         // audio_service was doing for us until now.
         // trosic-stream:// URIs are decrypted by our own DataSource; file:// and https:// (the
         // offline files and the podcast show links) still go through media3's default sources.
-        val mediaSourceFactory = DeezerDataSource.Factory(this) { DeezerStreaming.resolver }
+        val mediaSourceFactory = DeezerDataSource.Factory(this, resolverProvider = { DeezerStreaming.resolver })
             .mediaSourceFactory()
 
         val player = ExoPlayer.Builder(this)

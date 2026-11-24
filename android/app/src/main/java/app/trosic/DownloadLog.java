@@ -57,20 +57,7 @@ public class DownloadLog {
     }
 
     //Write error to log with download info
-    void error(String info, Download download) {
-        if (writer == null) return;
-        String data = "E:" +  time() + " (TrackID: " + download.trackId + ", ID: " + Integer.toString(download.id) + "): " +info;
-        try {
-            writer.write(data);
-            writer.newLine();
-            writer.flush();
-        } catch (Exception ignored) {
-            Log.w("DOWN", "Error writing into log.");
-        }
-        Log.e("DOWN", data);
-    }
-
-    //Write warning to log
+        //Write warning to log
     void warn(String info) {
         if (writer == null) return;
         String data = "W:" + time() + ": " + info;
@@ -85,17 +72,4 @@ public class DownloadLog {
     }
 
     //Write warning to log with download info
-    void warn(String info, Download download) {
-        if (writer == null) return;
-        String data = "W:" +  time() + " (TrackID: " + download.trackId + ", ID: " + Integer.toString(download.id) + "): " +info;
-        try {
-            writer.write(data);
-            writer.newLine();
-            writer.flush();
-        } catch (Exception ignored) {
-            Log.w("DOWN", "Error writing into log.");
-        }
-        Log.w("DOWN", data);
     }
-
-}
