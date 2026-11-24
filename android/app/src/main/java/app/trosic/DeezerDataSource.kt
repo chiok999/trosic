@@ -195,7 +195,7 @@ class DeezerDataSource(
             openedSource = try {
                 openSource(dataSpec, parsed, if (renewals == 0) resolver::resolve else resolver::renew)
             } catch (e: HttpDataSource.InvalidResponseCodeException) {
-                if ((e.statusCode == 403 || e.statusCode == 410) && renewals < MAX_URL_RENEWALS) {
+                if ((e.responseCode == 403 || e.responseCode == 410) && renewals < MAX_URL_RENEWALS) {
                     renewals++
                     null
                 } else {

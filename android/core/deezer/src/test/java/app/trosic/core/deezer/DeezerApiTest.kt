@@ -330,7 +330,7 @@ class DeezerApiTest {
         http.enqueueBody("""{"data":[{"id":"1","title":"a track"}]}""")
         val api = api(http)
 
-        val answer = api.callPublicApi("chart/0/tracks?limit=1")
+        val answer = api.callPublicApiCached("chart/0/tracks?limit=1")
 
         assertEquals(1, answer.objects("data").size)
         assertEquals(2, http.requests.size)
