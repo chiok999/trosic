@@ -116,7 +116,9 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onRepeatModeChanged(repeatMode: Int) = saveQueue()
 
-        override fun onShuffleModeChanged(enabled: Boolean) = saveQueue()
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.contains(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) saveQueue()
+        }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (!isPlaying) saveQueue()

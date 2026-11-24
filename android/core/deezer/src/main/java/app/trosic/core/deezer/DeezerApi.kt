@@ -8,6 +8,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -432,7 +433,15 @@ class DeezerApi(
      */
     suspend fun authorize(): Boolean {
         val inflight = authorizeMutex.withLock {
-            authorizing ?: authorizationScope.async { rawAuthorize() }.also { authorizing = it }
+            authorizing ?: authorizationScope.async(start = CoroutineStart.LAZY) {
+                rawAuthorize()
+            }.also { deferred ->
+                // Publish first, then start: an eager async on an immediate dispatcher can
+                // finish the handshake before the field is set, letting a joiner start a
+                // second one. LAZY + start() keeps the register-then-run order.
+                authorizing = deferred
+                deferred.start()
+            }
         }
         return try {
             inflight.await()

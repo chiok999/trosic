@@ -3,6 +3,7 @@ package app.trosic.core.deezer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -274,7 +275,7 @@ class DeezerApiTest {
         }
         val api = DeezerApi(blocking, authorizationDispatcher = Dispatchers.Default).also { it.arl = "arl-value" }
 
-        val first = launch { api.authorize() }
+        val first = launch(start = CoroutineStart.UNDISPATCHED) { api.authorize() }
         assertTrue("handshake never started", entered.await(5, TimeUnit.SECONDS))
         first.cancel()
         release.countDown()

@@ -52,14 +52,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.matchParentSize
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import coil.compose.AsyncImagePainter
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
 
 /**
  * A real cover when Deezer supplied one, with the deterministic design tile as fallback.
@@ -78,15 +78,15 @@ internal fun DesignCoverImage(
         fallback()
         return
     }
-    SubcomposeAsyncImage(
-        model = secureUrl,
-        contentDescription = null,
-        modifier = modifier,
-        contentScale = ContentScale.Crop,
-        loading = { fallback() },
-        error = { fallback() },
-    ) {
-        if (state is AsyncImagePainter.State.Success) Content() else fallback()
+    Box(modifier) {
+        fallback()
+        // A failed or still-loading image draws nothing, so the tile stays visible behind it.
+        AsyncImage(
+            model = secureUrl,
+            contentDescription = null,
+            modifier = Modifier.matchParentSize(),
+            contentScale = ContentScale.Crop,
+        )
     }
 }
 
