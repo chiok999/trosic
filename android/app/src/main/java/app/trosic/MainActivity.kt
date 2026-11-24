@@ -47,6 +47,7 @@ import app.trosic.ui.rememberPlayerSnapshot
 import java.io.File
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -83,7 +84,11 @@ class MainActivity : ComponentActivity() {
      * `Dispatchers.IO`, because `DeezerApi` blocks on `HttpURLConnection` and a socket read on
      * the main thread is a `NetworkOnMainThreadException`, not a slow call.
      */
-    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val crashReporter = CoroutineExceptionHandler { _, error ->
+        android.util.Log.e("TrosicMain", "uncaught in uiScope", error)
+    }
+
+    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main + crashReporter)
 
     /** Null until the controller connects; the UI shows a spinner until then. */
     private var controller by mutableStateOf<MediaController?>(null)
@@ -224,7 +229,12 @@ class MainActivity : ComponentActivity() {
                     val actions = remember(connected) { PlayerActions(connected) }
                     // Once, when the controller arrives: it is null until then, and a restore
                     // started before that would find nothing to restore into.
-                    LaunchedEffect(connected) { restoreQueue(connected) }
+                    LaunchedEffect(connected) {
+                        // A corrupt or unreadable saved queue must cost yesterday's queue, not
+                        // a crash loop that makes the app impossible to open at all.
+                        runCatching { restoreQueue(connected) }
+                            .onFailure { android.util.Log.w("TrosicRestore", "queue restore failed", it) }
+                    }
                     TrosicDesignApp(
                         presenter = presenter,
                         snapshot = snapshot,

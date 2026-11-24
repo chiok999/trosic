@@ -1,5 +1,7 @@
 package app.trosic.ui
 
+import android.content.Intent
+import androidx.core.content.FileProvider
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -63,10 +65,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import app.trosic.TrosicApp
 import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Track
+import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -255,6 +259,31 @@ internal fun TrosicSettingsContent(
             color = T.c.t3,
             modifier = Modifier.padding(top = 6.dp),
         )
+    }
+
+    val crashLog = File(context.filesDir, TrosicApp.CRASH_LOG)
+    if (crashLog.isFile && crashLog.length() > 0) {
+        SettingsGroup("Diagnostics") {
+            ActionSettingRow(
+                icon = "share",
+                label = "Send crash log",
+                trailing = "${crashLog.length() / 1024} KB",
+            ) {
+                runCatching {
+                    val uri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        crashLog,
+                    )
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(share, "Send crash log"))
+                }.onFailure { onToast(it.message ?: "Cannot share crash log") }
+            }
+        }
     }
 
     SettingsGroup("Data & storage") {
