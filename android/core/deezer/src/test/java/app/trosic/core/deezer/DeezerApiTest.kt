@@ -35,7 +35,9 @@ class DeezerApiTest {
     private val sidCookie = mapOf("Set-Cookie" to listOf("sid=abc123; path=/; domain=.deezer.com; Max-Age=3600"))
 
     private fun api(http: FakeHttp, arl: String? = "arl-value"): DeezerApi {
-        val api = DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined)
+        // A real dispatcher keeps authorize() suspended at await(), so the concurrency tests
+        // really do have five callers in flight at once.
+        val api = DeezerApi(http, authorizationDispatcher = Dispatchers.Default)
         api.arl = arl
         return api
     }
