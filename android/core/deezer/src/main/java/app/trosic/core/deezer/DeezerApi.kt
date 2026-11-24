@@ -487,7 +487,14 @@ class DeezerApi(
                 deferred.start()
             }
         }
-        return inflight.await()
+        val result = inflight.await()
+        // The completion handler is not guaranteed to run before await() resumes this caller.
+        // Clear here too, so a later sequential call cannot join an already-finished handshake
+        // and inherit its stale answer. A still-running handshake is left alone for joiners.
+        synchronized(authorizingLock) {
+            if (authorizing === inflight && inflight.isCompleted) authorizing = null
+        }
+        return result
     }
 
     /**
