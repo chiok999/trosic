@@ -405,7 +405,8 @@ class BrowsePresenterTest {
 
         presenter.back()
         assertTrue(presenter.state.value is BrowseState.Explore)
-        assertEquals(4, http.callCount)
+        assertEquals(3, http.callsTo("page.get").size)
+        assertEquals(4, http.requests.count { it.url.startsWith(DeezerApi.PUBLIC_API) })
     }
 
     @Test
