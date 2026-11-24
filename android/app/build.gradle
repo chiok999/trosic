@@ -38,8 +38,8 @@ android {
         // These used to be injected into local.properties by `flutter build`; pubspec is gone,
         // so the Android app version lives here now.
         // Bump versionCode for every release; it has to be strictly increasing.
-        versionCode 25
-        versionName "1.6.3"
+        versionCode 26
+        versionName "1.6.4"
     }
 
     signingConfigs {
@@ -122,6 +122,10 @@ dependencies {
     // class files, which rules out the Android versions this app still supports.
     implementation group: 'net.jthink', name: 'jaudiotagger', version: '2.2.5'
     implementation 'androidx.documentfile:documentfile:1.1.0'
+    // The localhost stream server ReFreezer used. The custom ExoPlayer DataSource replaced it
+    // during the rewrite and turned a stream error into a process death; ExoPlayer asking this
+    // server for ordinary HTTP ranges is the playback path that was actually device-tested.
+    implementation 'org.nanohttpd:nanohttpd:2.3.1'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
 
     // Plain JVM tests over the logic in this module that does not need a screen. Until now

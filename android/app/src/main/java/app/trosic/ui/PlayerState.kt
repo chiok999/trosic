@@ -86,9 +86,12 @@ fun mediaItemFor(track: Track, quality: Int = StreamQuality.value): MediaItem? {
     // the original id with the fallback's tokens, which decrypted every fallback track into
     // white noise. The helper in :core:deezer is tested - use it instead of a second copy.
     val uri = track.deezerStreamUri(quality) ?: return null
+    // Play through the localhost stream server, the path ReFreezer used in production. The
+    // custom trosic-stream:// DataSource moved decryption onto the player thread and could take
+    // the whole process down when a CDN request failed; an ordinary HTTP range cannot.
     return MediaItem.Builder()
         .setMediaId(id)
-        .setUri(uri.toUriString())
+        .setUri(uri.toProxyUrl())
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(track.title)
