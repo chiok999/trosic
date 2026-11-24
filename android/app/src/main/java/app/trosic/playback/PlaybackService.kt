@@ -20,6 +20,7 @@ import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
+import app.trosic.ui.mediaItemFor
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import app.trosic.DeezerDataSource
@@ -38,6 +39,7 @@ import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -82,7 +84,11 @@ class PlaybackService : MediaLibraryService() {
      * the work is launched here and the answer is set on the future when it lands. `IO` because
      * these are blocking socket calls, and the main thread is the one the session runs on.
      */
-    private val libraryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val libraryScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, error ->
+            android.util.Log.e("TrosicPlayback", "uncaught in libraryScope", error)
+        },
+    )
 
     private val queueStore by lazy { QueueStore(filesDir) }
 
@@ -278,6 +284,11 @@ class PlaybackService : MediaLibraryService() {
 
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
+            // Without a network wake lock the CPU and Wi-Fi can sleep mid-stream in Doze and
+            // the music stops. WAKE_LOCK is already declared in the manifest; media3 only takes
+            // it when asked. This is the difference between "paused by the system" and "the app
+            // closed itself" on battery-managed phones.
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -337,6 +348,45 @@ class PlaybackService : MediaLibraryService() {
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
                 .build()
+        }
+
+        /**
+         * Rebuilds the last queue when Android or a media button restarts the service after the
+         * process was killed. Without this, a headset/notification play command arrives in a
+         * service with an empty player: media3 never starts playback, never foregrounds the
+         * service, and Android kills it on the 5-second FGS deadline. The saved queue is exactly
+         * the data this callback was designed for.
+         */
+        override fun onPlaybackResumption(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            isForPlayback: Boolean,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            libraryScope.launch {
+                val result = runCatching {
+                    if (!signedIn()) error("Deezer sign-in expired")
+                    val saved = queueStore.read() ?: error("no saved queue")
+                    val items = mutableListOf<MediaItem>()
+                    for (entry in saved.queue) {
+                        val track = runCatching { api.track(entry.id) }.getOrNull() ?: continue
+                        mediaItemFor(track)?.let(items::add)
+                    }
+                    if (items.isEmpty()) error("saved queue could not be resolved")
+                    session.player.repeatMode = saved.repeatMode
+                    session.player.shuffleModeEnabled = saved.shuffleModeEnabled
+                    MediaSession.MediaItemsWithStartPosition(
+                        items,
+                        saved.index.coerceIn(0, items.size - 1),
+                        saved.positionMs,
+                    )
+                }
+                result.fold(
+                    onSuccess = { future.set(it) },
+                    onFailure = { future.setException(it) },
+                )
+            }
+            return future
         }
 
         override fun onCustomCommand(

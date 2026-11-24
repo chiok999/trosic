@@ -12,7 +12,7 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace 'app.trosic'
-    compileSdk 35
+    compileSdk 36
     ndkVersion "27.0.12077973"
     buildFeatures {
         buildConfig = true
@@ -38,8 +38,8 @@ android {
         // These used to be injected into local.properties by `flutter build`; pubspec is gone,
         // so the Android app version lives here now.
         // Bump versionCode for every release; it has to be strictly increasing.
-        versionCode 23
-        versionName "1.6.1"
+        versionCode 24
+        versionName "1.6.2"
     }
 
     signingConfigs {
@@ -97,8 +97,8 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation 'androidx.core:core-ktx:1.15.0'
     // Playback: ExoPlayer behind a MediaSessionService.
-    implementation "androidx.media3:media3-exoplayer:1.4.1"
-    implementation "androidx.media3:media3-session:1.4.1"
+    implementation "androidx.media3:media3-exoplayer:1.11.1"
+    implementation "androidx.media3:media3-session:1.11.1"
     // The four core modules. Each is JVM-unit-tested on its own; see settings.gradle.
     implementation project(':core:stream')
     implementation project(':core:crypto')
