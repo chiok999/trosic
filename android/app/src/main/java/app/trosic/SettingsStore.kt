@@ -13,7 +13,7 @@ import java.io.File
 data class SettingsPreferences(
     val wifiQuality: Int = SettingsFile.QUALITY_MP3_320,
     val mobileQuality: Int = SettingsFile.QUALITY_MP3_128,
-    val theme: SettingsTheme = SettingsTheme.SYSTEM,
+    val theme: SettingsTheme = SettingsTheme.LIGHT,
 )
 
 /**
@@ -39,7 +39,7 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
         if (file.exists()) file.readText() else null
     }
 
-    /** Read the preferences shown in Settings, with Dart-compatible defaults. */
+    /** Read the shared quality preferences and native appearance choice shown in Settings. */
     fun readPreferences(): SettingsPreferences = runCatching {
         val json = readJson()
         SettingsPreferences(

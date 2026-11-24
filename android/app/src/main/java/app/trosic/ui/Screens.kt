@@ -4,9 +4,11 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,12 +44,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -58,7 +65,9 @@ import app.trosic.core.deezer.Artist
 import app.trosic.core.deezer.BrowseState
 import app.trosic.core.deezer.BrowseTab
 import app.trosic.core.deezer.HomePageItem
+import app.trosic.core.deezer.HomePageItemType
 import app.trosic.core.deezer.HomePageSection
+import app.trosic.core.deezer.HomePageSectionLayout
 import app.trosic.core.deezer.LibrarySection
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Show
@@ -90,6 +99,31 @@ fun BrowseApp(
     val miniPositionMs = rememberTickingPosition(actions?.controller, snapshot.hasItem && snapshot.playing)
     var playerOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(SettingsPage.NONE) }
+    val uriHandler = LocalUriHandler.current
+    val openHomeItem: (HomePageItem) -> Unit = { item ->
+        val target = (item.target?.takeIf { it.isNotBlank() } ?: item.channel?.target)
+            ?.trim()
+            .orEmpty()
+        val external = target.startsWith("https://", ignoreCase = true) ||
+            target.startsWith("http://", ignoreCase = true) ||
+            target.startsWith("deezer://", ignoreCase = true)
+        val usesGenericRoute = when (item.type) {
+            HomePageItemType.CHANNEL, HomePageItemType.RADIO, HomePageItemType.USER,
+            HomePageItemType.VIDEO_LINK, HomePageItemType.OTHER -> true
+            else -> false
+        }
+        if (external && usesGenericRoute) {
+            runCatching { uriHandler.openUri(target) }
+        } else {
+            when (item.type) {
+                HomePageItemType.TRACK -> item.track?.let { toggleTrack(it, listOf(it), snapshot, actions) }
+                HomePageItemType.VIDEO_LINK -> target.takeIf { it.isNotBlank() }?.let {
+                    presenter.openChannel(it, item.title.orEmpty())
+                }
+                else -> presenter.open(item)
+            }
+        }
+    }
 
     // The full player is an overlay, not a screen in the column: the mini player and the
     // content underneath stay composed, so closing it is instant and the queue is untouched.
@@ -130,18 +164,16 @@ fun BrowseApp(
 
                         is BrowseState.Home -> HomeScreen(
                             state = current,
-                            onOpen = presenter::open,
+                            onOpen = openHomeItem,
                             onRefresh = presenter::refresh,
                             onSearch = presenter::showSearch,
-                            onExplore = presenter::showExplore,
                             onOpenChannel = presenter::openChannel,
                             onSettings = { settingsPage = SettingsPage.ROOT },
                         )
 
                         is BrowseState.Explore -> ExploreScreen(
                             state = current,
-                            onSearch = presenter::search,
-                            onOpen = presenter::open,
+                            onOpen = openHomeItem,
                             onOpenChannel = presenter::openChannel,
                             onSettings = { settingsPage = SettingsPage.ROOT },
                         )
@@ -149,7 +181,7 @@ fun BrowseApp(
                         is BrowseState.Channel -> ChannelScreen(
                             state = current,
                             onBack = presenter::back,
-                            onOpen = presenter::open,
+                            onOpen = openHomeItem,
                             onOpenChannel = presenter::openChannel,
                         )
 
@@ -235,6 +267,7 @@ fun BrowseApp(
                     onHome = presenter::showHome,
                     onExplore = presenter::showExplore,
                     onLibrary = { presenter.showLibrary(LibrarySection.TRACKS) },
+                    onSearch = presenter::showSearch,
                 )
             }
         }
@@ -417,24 +450,15 @@ private fun HomeScreen(
     onOpen: (HomePageItem) -> Unit,
     onRefresh: () -> Unit,
     onSearch: () -> Unit,
-    onExplore: () -> Unit,
     onOpenChannel: (String, String) -> Unit,
     onSettings: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         HomeHeader(onRefresh = onRefresh, onSearch = onSearch, onSettings = onSettings)
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
         ) {
-            item { CategoryChip("For you", selected = true) }
-            item { CategoryChip("Explore", onClick = onExplore) }
-            item { CategoryChip("Charts", onClick = { onOpenChannel("channels/charts", "Charts") }) }
-            item { CategoryChip("Genres", onClick = { onOpenChannel("channels/explore", "Genres & moods") }) }
-            item { CategoryChip("Podcasts", onClick = { onOpenChannel("shows", "Podcasts") }) }
-        }
-
-        LazyColumn(modifier = Modifier.weight(1f)) {
             state.error?.let { message -> item { ErrorBanner(message) } }
             items(state.sections) { section ->
                 FeedSection(section = section, onOpen = onOpen, onOpenChannel = onOpenChannel)
@@ -453,41 +477,49 @@ private fun HomeHeader(onRefresh: () -> Unit, onSearch: () -> Unit, onSettings: 
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
-            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
+            .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(
             painter = painterResource(R.drawable.trosic_mark),
-            contentDescription = null,
+            contentDescription = "Trosic",
             contentScale = ContentScale.Fit,
-            modifier = Modifier.size(38.dp),
+            modifier = Modifier.size(34.dp),
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(9.dp))
         Text(
             text = "Trosic",
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = onSearch) {
-            Icon(IconSearch, contentDescription = "Search")
-        }
-        IconButton(onClick = onRefresh) {
-            Icon(IconRefresh, contentDescription = "Refresh")
-        }
-        IconButton(onClick = onSettings) {
-            Icon(IconSettings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onBackground)
-        }
+        HeaderAction(IconSearch, "Search", onSearch)
+        Spacer(Modifier.width(5.dp))
+        HeaderAction(IconRefresh, "Refresh", onRefresh)
+        Spacer(Modifier.width(5.dp))
+        HeaderAction(IconSettings, "Settings", onSettings)
+    }
+}
+
+@Composable
+private fun HeaderAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp))
     }
 }
 
 @Composable
 private fun CategoryChip(label: String, selected: Boolean = false, onClick: (() -> Unit)? = null) {
     val background = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-    val foreground = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+    val foreground = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val stroke = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
     Box(
         modifier = Modifier
             .clip(CircleShape)
             .background(background)
+            .border(1.dp, stroke, CircleShape)
             .then(onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier)
             .padding(horizontal = 15.dp, vertical = 8.dp),
     ) {
@@ -495,38 +527,342 @@ private fun CategoryChip(label: String, selected: Boolean = false, onClick: (() 
     }
 }
 
+private fun isCategoryItem(item: HomePageItem): Boolean = when (item.type) {
+    HomePageItemType.CHANNEL, HomePageItemType.RADIO, HomePageItemType.USER,
+    HomePageItemType.VIDEO_LINK, HomePageItemType.OTHER -> true
+    else -> false
+}
+
 @Composable
 private fun FeedSection(
     section: HomePageSection,
     onOpen: (HomePageItem) -> Unit,
     onOpenChannel: (String, String) -> Unit,
+    featuredCategories: Boolean = false,
 ) {
-    Column(modifier = Modifier.padding(vertical = 9.dp)) {
+    val title = section.title.orEmpty()
+    val pagePath = section.pagePath?.removePrefix("/")
+    val categoryGrid = section.items.isNotEmpty() && section.items.all(::isCategoryItem)
+
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 12.dp, bottom = 8.dp),
+                .padding(start = 16.dp, end = 16.dp, bottom = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = section.title.orEmpty(),
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            val target = section.pagePath?.removePrefix("/")
-            if (section.hasMore && !target.isNullOrBlank()) {
-                TextButton(onClick = { onOpenChannel(target, section.title.orEmpty()) }) {
-                    Text("View all", style = MaterialTheme.typography.labelMedium)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                section.subtitle?.takeIf { it.isNotBlank() }?.let {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (section.filterable) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text("Moods", style = MaterialTheme.typography.labelSmall)
+                    Icon(IconChevronDown, contentDescription = null, modifier = Modifier.size(13.dp))
+                }
+                Spacer(Modifier.width(7.dp))
+            }
+            if (section.hasMore && !pagePath.isNullOrBlank()) {
+                ViewAllChip(onClick = { onOpenChannel(pagePath, title) })
+            }
+        }
+
+        when (section.layout) {
+            HomePageSectionLayout.ROW -> LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                items(section.items) { item -> Tile(item = item, onClick = { onOpen(item) }) }
+            }
+
+            HomePageSectionLayout.HORIZONTAL_GRID -> LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(section.items.chunked(2)) { columnItems ->
+                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        columnItems.forEach { item ->
+                            CompactFeedTile(item = item, onClick = { onOpen(item) })
+                        }
+                    }
+                }
+            }
+
+            HomePageSectionLayout.GRID -> if (categoryGrid) {
+                CategoryGrid(items = section.items, onOpen = onOpen, featured = featuredCategories)
+            } else {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val tileWidth = ((maxWidth - 44.dp) / 2).coerceAtLeast(112.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(15.dp)) {
+                        section.items.chunked(2).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                rowItems.forEach { item ->
+                                    Tile(item = item, onClick = { onOpen(item) }, width = tileWidth)
+                                }
+                                if (rowItems.size == 1) Spacer(Modifier.width(tileWidth))
+                            }
+                        }
+                    }
+                }
+            }
+
+            HomePageSectionLayout.LARGE_CARD, HomePageSectionLayout.HIGHLIGHT -> {
+                val featured = section.items.firstOrNull()
+                if (featured != null) {
+                    FeaturedTile(
+                        item = featured,
+                        height = if (section.layout == HomePageSectionLayout.HIGHLIGHT) 184.dp else 206.dp,
+                        onClick = { onOpen(featured) },
+                    )
+                }
+                val remaining = section.items.drop(1)
+                if (remaining.isNotEmpty()) {
+                    Spacer(Modifier.height(13.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        items(remaining) { item -> Tile(item = item, onClick = { onOpen(item) }) }
+                    }
                 }
             }
         }
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+    }
+}
+
+@Composable
+private fun ViewAllChip(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+    ) {
+        Text("View all", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun CategoryGrid(
+    items: List<HomePageItem>,
+    onOpen: (HomePageItem) -> Unit,
+    featured: Boolean = false,
+) {
+    if (featured) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val tileSize = ((maxWidth - 52.dp) / 3).coerceAtLeast(72.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items.forEach { item ->
+                    FeaturedCategoryTile(item, tileSize) { onOpen(item) }
+                }
+            }
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items.chunked(2).forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    rowItems.forEach { item ->
+                        CategoryGridTile(item, Modifier.weight(1f)) { onOpen(item) }
+                    }
+                    if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeaturedCategoryTile(
+    item: HomePageItem,
+    size: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
+) {
+    val fallbackColor = item.channel?.backgroundColor?.let { Color(it) }
+        ?: MaterialTheme.colorScheme.primary
+    Column(
+        modifier = Modifier
+            .width(size)
+            .then(if (item.isOpenable) Modifier.clickable(onClick = onClick) else Modifier),
+        horizontalAlignment = Alignment.Start,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(RoundedCornerShape(16.dp))
+                .background(fallbackColor),
+            contentAlignment = Alignment.Center,
         ) {
-            items(section.items) { item -> Tile(item = item, onClick = { onOpen(item) }) }
+            if (!item.imageUrl.isNullOrBlank()) {
+                CoverArt(
+                    url = item.imageUrl,
+                    size = null,
+                    modifier = Modifier.fillMaxSize(),
+                    cornerRadius = 16.dp,
+                )
+            } else {
+                Icon(
+                    IconMusicNote,
+                    contentDescription = null,
+                    modifier = Modifier.size(34.dp),
+                    tint = Color.White.copy(alpha = 0.9f),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = item.title?.takeIf { it.isNotBlank() } ?: "Music",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun CategoryGridTile(item: HomePageItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val fallbackColor = item.channel?.backgroundColor?.let { Color(it) }
+        ?: MaterialTheme.colorScheme.surfaceVariant
+    Box(
+        modifier = modifier
+            .height(66.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(fallbackColor)
+            .then(if (item.isOpenable) Modifier.clickable(onClick = onClick) else Modifier),
+    ) {
+        item.imageUrl?.takeIf { it.isNotBlank() }?.let { image ->
+            CoverArt(url = image, size = null, modifier = Modifier.fillMaxSize(), cornerRadius = 14.dp)
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.62f), Color.Black.copy(alpha = 0.18f)))),
+        )
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = item.title?.takeIf { it.isNotBlank() }
+                    ?: item.rawType?.replace('-', ' ')?.replaceFirstChar { it.uppercase() }.orEmpty(),
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(IconNext, contentDescription = null, modifier = Modifier.size(15.dp), tint = Color.White.copy(alpha = 0.88f))
+        }
+    }
+}
+
+@Composable
+private fun FeaturedTile(item: HomePageItem, height: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+    val fallbackColor = item.channel?.backgroundColor?.let { Color(it) }
+        ?: MaterialTheme.colorScheme.surfaceVariant
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .height(height)
+            .clip(RoundedCornerShape(22.dp))
+            .background(fallbackColor)
+            .then(if (item.isOpenable) Modifier.clickable(onClick = onClick) else Modifier),
+    ) {
+        if (!item.imageUrl.isNullOrBlank()) {
+            CoverArt(
+                url = item.imageUrl,
+                size = null,
+                modifier = Modifier.fillMaxSize(),
+                cornerRadius = 22.dp,
+            )
+        } else {
+            Icon(
+                IconMusicNote,
+                contentDescription = null,
+                modifier = Modifier.align(Alignment.Center).size(64.dp),
+                tint = Color.White.copy(alpha = 0.68f),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f)))),
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth(0.82f)
+                .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 18.dp),
+        ) {
+            Text(
+                text = item.title?.takeIf { it.isNotBlank() } ?: "Featured music",
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, fontWeight = FontWeight.Bold),
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            item.subtitle?.takeIf { it.isNotBlank() }?.let {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.82f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (item.isOpenable) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(16.dp)
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    IconPlay,
+                    contentDescription = "Open ${item.title.orEmpty()}",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
         }
     }
 }
@@ -534,12 +870,17 @@ private fun FeedSection(
 @Composable
 private fun ExploreScreen(
     state: BrowseState.Explore,
-    onSearch: (String) -> Unit,
     onOpen: (HomePageItem) -> Unit,
     onOpenChannel: (String, String) -> Unit,
     onSettings: () -> Unit,
 ) {
-    var query by remember { mutableStateOf("") }
+    val featuredCategoryIndex = remember(state.sections) {
+        state.sections.indexOfFirst { section ->
+            section.layout == HomePageSectionLayout.GRID &&
+                section.items.size == 3 &&
+                section.items.all(::isCategoryItem)
+        }
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -552,27 +893,15 @@ private fun ExploreScreen(
                 Icon(IconSettings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onBackground)
             }
         }
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            label = { Text("Search music, artists, albums") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSearch(query) }),
-            trailingIcon = {
-                IconButton(onClick = { onSearch(query) }) {
-                    Icon(IconSearch, contentDescription = "Search")
-                }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-        )
-
         LazyColumn(modifier = Modifier.weight(1f)) {
             state.error?.let { message -> item { ErrorBanner(message) } }
-            items(state.sections) { section ->
-                FeedSection(section = section, onOpen = onOpen, onOpenChannel = onOpenChannel)
+            itemsIndexed(state.sections) { index, section ->
+                FeedSection(
+                    section = section,
+                    onOpen = onOpen,
+                    onOpenChannel = onOpenChannel,
+                    featuredCategories = index == featuredCategoryIndex,
+                )
             }
             if (state.busy) item { LoadingRow() }
             if (state.sections.isEmpty() && !state.busy && state.error == null) {
@@ -1232,6 +1561,7 @@ private val BrowseTab.index: Int
         BrowseTab.HOME -> 0
         BrowseTab.EXPLORE -> 1
         BrowseTab.LIBRARY -> 2
+        BrowseTab.SEARCH -> 3
     }
 
 @Composable
@@ -1240,24 +1570,36 @@ private fun TabBar(
     onHome: () -> Unit,
     onExplore: () -> Unit,
     onLibrary: () -> Unit,
+    onSearch: () -> Unit,
 ) {
     val selected = when (current) {
-        is BrowseState.Explore, is BrowseState.Search -> 1
+        is BrowseState.Explore -> 1
         is BrowseState.Library -> 2
+        is BrowseState.Search -> 3
         is BrowseState.Channel -> current.originTab.index
         is BrowseState.ShowPage -> current.originTab.index
         is BrowseState.Detail -> current.originTab.index
         else -> 0
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-    ) {
-        TabItem("Home", IconHome, selected == 0, onHome, Modifier.weight(1f))
-        TabItem("Explore", IconExplore, selected == 1, onExplore, Modifier.weight(1f))
-        TabItem("Library", IconLibrary, selected == 2, onLibrary, Modifier.weight(1f))
+    Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.32f)),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(61.dp)
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TabItem("Home", IconHome, selected == 0, onHome, Modifier.weight(1f))
+            TabItem("Explore", IconExplore, selected == 1, onExplore, Modifier.weight(1f))
+            TabItem("Library", IconLibrary, selected == 2, onLibrary, Modifier.weight(1f))
+            TabItem("Search", IconSearch, selected == 3, onSearch, Modifier.weight(1f))
+        }
     }
 }
 
@@ -1278,8 +1620,16 @@ private fun TabItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(21.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1)
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            ),
+            color = tint,
+            maxLines = 1,
+        )
     }
 }
 

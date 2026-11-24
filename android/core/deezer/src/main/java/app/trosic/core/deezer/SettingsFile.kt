@@ -77,8 +77,8 @@ object SettingsFile {
 
     /**
      * The display theme selected by the native UI, read from the keys the Dart app already
-     * writes. A fresh Kotlin install keeps the current System default; a Flutter user's saved
-     * Light/Dark choice continues to win after the migration.
+     * writes. Light matches the browse reference when no choice exists; a Flutter user's saved
+     * System/Light/Dark choice continues to win after the migration.
      */
     fun themeMode(json: String?): SettingsTheme {
         val root = json.parseJson()
@@ -86,7 +86,7 @@ object SettingsFile {
         return when (root.optString("theme")) {
             "Light" -> SettingsTheme.LIGHT
             "Dark", "Deezer", "Black" -> SettingsTheme.DARK
-            else -> SettingsTheme.SYSTEM
+            else -> SettingsTheme.LIGHT
         }
     }
 

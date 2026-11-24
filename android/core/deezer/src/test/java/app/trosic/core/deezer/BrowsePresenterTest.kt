@@ -430,6 +430,28 @@ class BrowsePresenterTest {
     }
 
     @Test
+    fun `channel cards use the generic item target when the channel payload has none`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        http.enqueueResults("""{"sections":[]}""")
+        val item = HomePageItem(
+            type = HomePageItemType.CHANNEL,
+            channel = DeezerChannel(title = "Jazz", target = ""),
+            target = "channels/jazz",
+        )
+        assertTrue(item.isOpenable)
+
+        presenter.open(item)
+        advanceUntilIdle()
+
+        val channel = presenter.state.value as BrowseState.Channel
+        assertEquals("Jazz", channel.title)
+        assertEquals(2, http.callsTo("page.get").size)
+        assertTrue(http.callsTo("page.get").last().url.contains("channels%2Fjazz"))
+    }
+
+    @Test
     fun `Flow tiles load a service-backed radio queue`() = runTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)

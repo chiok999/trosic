@@ -110,7 +110,7 @@ sealed interface BrowseState {
 
 enum class DetailKind { ALBUM, PLAYLIST, ARTIST, FLOW, SMARTTRACKLIST }
 
-enum class BrowseTab { HOME, EXPLORE, LIBRARY }
+enum class BrowseTab { HOME, EXPLORE, LIBRARY, SEARCH }
 
 /** The library's tabs. Tracks on top, then the three saved collections. */
 enum class LibrarySection { TRACKS, ALBUMS, ARTISTS, PLAYLISTS }
@@ -448,14 +448,16 @@ class BrowsePresenter(
         }
     }
 
-    /** Opens a home-feed card or a curated channel. All supported item types use live service data. */
+    /** Opens a home-feed card or a curated channel using the live account data. */
     fun open(item: HomePageItem) {
         when (item.type) {
             HomePageItemType.ALBUM -> item.album?.id?.let(::openAlbum)
             HomePageItemType.PLAYLIST -> item.playlist?.id?.let(::openPlaylist)
             HomePageItemType.ARTIST -> item.artist?.id?.let(::openArtist)
-            HomePageItemType.CHANNEL -> item.channel?.let { channel ->
-                channel.target?.let { target -> openChannel(target, channel.title.orEmpty()) }
+            HomePageItemType.CHANNEL -> {
+                val target = item.channel?.target?.takeIf { it.isNotBlank() }
+                    ?: item.target?.takeIf { it.isNotBlank() }
+                target?.let { openChannel(it, item.title.orEmpty()) }
             }
             HomePageItemType.FLOW -> item.flow?.let { flow ->
                 open(DetailKind.FLOW, flow.id, title = flow.title, image = flow.cover)
@@ -470,6 +472,11 @@ class BrowsePresenter(
                 )
             }
             HomePageItemType.SHOW -> item.show?.let(::openShow)
+            HomePageItemType.RADIO, HomePageItemType.USER, HomePageItemType.OTHER ->
+                item.target?.let { openChannel(it, item.title.orEmpty()) }
+            // Playback and external links are dispatched by the Android UI, which owns the
+            // MediaController and UriHandler. They remain parsed and visible in the feed.
+            HomePageItemType.TRACK, HomePageItemType.VIDEO_LINK -> Unit
         }
     }
 
@@ -619,7 +626,8 @@ class BrowsePresenter(
     }
 
     private fun tabFor(state: BrowseState): BrowseTab = when (state) {
-        is BrowseState.Explore, is BrowseState.Search -> BrowseTab.EXPLORE
+        is BrowseState.Explore -> BrowseTab.EXPLORE
+        is BrowseState.Search -> BrowseTab.SEARCH
         is BrowseState.Channel -> state.originTab
         is BrowseState.ShowPage -> state.originTab
         is BrowseState.Detail -> state.originTab

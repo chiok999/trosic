@@ -259,18 +259,20 @@ class ModelsTest {
     }
 
     @Test
-    fun `a home page drops the sections and items it cannot draw`() {
+    fun `a home page keeps every negotiated layout and card type`() {
         val home = HomePage.fromPrivateJson(
             obj(
                 """
                 {
                   "sections": [
                     {"title": "Ads", "layout": "ads", "items": []},
-                    {"title": "Made for you", "layout": "horizontal-grid", "target": "/channel/mix", "hasMoreItems": true,
+                    {"title": "Made for you", "subtitle": "Discover new music inspired by your favourites", "layout": "horizontal-grid", "target": "/channel/mix", "hasMoreItems": true,
                      "items": [
                        {"type": "playlist", "data": {"PLAYLIST_ID": "9", "TITLE": "Flow"}},
-                       {"type": "user", "data": {}},
-                       {"type": "album", "data": {"ALB_ID": "302127", "ALB_TITLE": "Discovery", "ART_NAME": "Daft Punk"}}
+                       {"type": "user", "target": "/user/42", "data": {"BLOG_NAME": "listener", "USER_PICTURE": "userpic"}},
+                       {"type": "album", "data": {"ALB_ID": "302127", "ALB_TITLE": "Discovery", "ART_NAME": "Daft Punk"}},
+                       {"type": "track", "data": {"SNG_ID": "77", "SNG_TITLE": "Around the World", "ART_NAME": "Daft Punk"}},
+                       {"type": "radio", "title": "Electro radio", "target": "/radio/42"}
                      ]},
                     {"title": "Genres", "layout": "grid",
                      "items": [
@@ -278,31 +280,111 @@ class ModelsTest {
                         "background_color": "#5a1420", "data": {"logo": "logo.png"},
                         "pictures": [{"MD5": "pichash", "TYPE": "misc"}],
                         "logo_image": {"MD5": "logohash", "TYPE": "misc"}}
-                     ]}
+                     ]},
+                    {"title": "Featured", "layout": "large-card", "items": [
+                      {"type": "show", "data": {"SHOW_ID": "3", "SHOW_NAME": "The Show"}},
+                      {"type": "video-link", "title": "Session", "url": "https://example.test/session"}
+                    ]},
+                    {"title": "Flow moods", "layout": "filterable-grid", "items": [
+                      {"type": "flow", "title": "Focus", "id": "mood-7"}
+                    ]},
+                    {"title": "Spotlight", "layout": "item-highlight", "items": [
+                      {"type": "radio", "title": "Daily radio", "target": "/radio/daily"}
+                    ]},
+                    {"title": "Future layout", "layout": "new-deezer-layout", "items": [
+                      {"type": "mystery-card", "title": "New category", "target": "/channel/new"}
+                    ]}
                   ]
                 }
                 """.trimIndent(),
             ),
         )
 
-        assertEquals(2, home.sections.size)
-        assertEquals(HomePageSectionLayout.ROW, home.sections[0].layout)
-        assertEquals("/channel/mix", home.sections[0].pagePath)
-        assertTrue(home.sections[0].hasMore)
-        // The "user" item is dropped, the other two survive.
-        assertEquals(2, home.sections[0].items.size)
-        assertEquals(HomePageItemType.PLAYLIST, home.sections[0].items[0].type)
-        assertEquals("Flow", home.sections[0].items[0].title)
-        assertEquals(HomePageItemType.ALBUM, home.sections[0].items[1].type)
-        assertEquals("Daft Punk", home.sections[0].items[1].subtitle)
+        assertEquals(6, home.sections.size)
+        val row = home.sections[0]
+        assertEquals(HomePageSectionLayout.HORIZONTAL_GRID, row.layout)
+        assertEquals("Discover new music inspired by your favourites", row.subtitle)
+        assertEquals("/channel/mix", row.pagePath)
+        assertTrue(row.hasMore)
+        assertEquals(5, row.items.size)
+        assertEquals(HomePageItemType.PLAYLIST, row.items[0].type)
+        assertEquals("Flow", row.items[0].title)
+        assertEquals(HomePageItemType.USER, row.items[1].type)
+        assertEquals("listener", row.items[1].title)
+        assertEquals("user/42", row.items[1].target)
+        assertTrue(row.items[1].isOpenable)
+        assertEquals(HomePageItemType.ALBUM, row.items[2].type)
+        assertEquals("Daft Punk", row.items[2].subtitle)
+        assertEquals(HomePageItemType.TRACK, row.items[3].type)
+        assertEquals("Around the World", row.items[3].title)
+        assertEquals("Daft Punk", row.items[3].subtitle)
+        assertEquals(HomePageItemType.RADIO, row.items[4].type)
+        assertEquals("radio/42", row.items[4].target)
 
-        assertEquals(HomePageSectionLayout.GRID, home.sections[1].layout)
-        val channel = home.sections[1].items[0].channel
+        val grid = home.sections[1]
+        assertEquals(HomePageSectionLayout.GRID, grid.layout)
+        val channel = grid.items[0].channel
         assertEquals("152", channel?.id)
         assertEquals("channel/rock", channel?.target)
         assertEquals(0xFF5A1420.toInt(), channel?.backgroundColor)
         assertEquals("https://e-cdns-images.dzcdn.net/images/misc/pichash/1000x1000-000000-80-0-0.jpg", channel?.backgroundImage?.full)
         assertEquals("logo.png", channel?.logo)
+
+        val featured = home.sections[2]
+        assertEquals(HomePageSectionLayout.LARGE_CARD, featured.layout)
+        assertEquals(HomePageItemType.SHOW, featured.items[0].type)
+        assertEquals(HomePageItemType.VIDEO_LINK, featured.items[1].type)
+        assertEquals("https://example.test/session", featured.items[1].target)
+        assertTrue(featured.items[1].isOpenable)
+
+        val filterable = home.sections[3]
+        assertEquals(HomePageSectionLayout.ROW, filterable.layout)
+        assertTrue(filterable.filterable)
+        assertEquals(HomePageItemType.FLOW, filterable.items[0].type)
+
+        assertEquals(HomePageSectionLayout.HIGHLIGHT, home.sections[4].layout)
+        assertEquals("radio/daily", home.sections[4].items[0].target)
+        // A new layout falls back to a normal row, and an unknown card remains displayable.
+        assertEquals(HomePageSectionLayout.ROW, home.sections[5].layout)
+        assertEquals(HomePageItemType.OTHER, home.sections[5].items[0].type)
+        assertEquals("New category", home.sections[5].items[0].title)
+    }
+
+    @Test
+    fun `artist feed cards show their live fan count as the subtitle`() {
+        val artist = HomePageItem.fromPrivateJson(
+            obj("""{"type":"artist","data":{"ART_ID":"1","ART_NAME":"The Weeknd","NB_FAN":"1234"}}"""),
+        )
+
+        assertEquals("The Weeknd", artist?.title)
+        assertEquals("1.2K fans", artist?.subtitle)
+        assertTrue(artist?.isOpenable == true)
+    }
+
+    @Test
+    fun `blank model metadata does not hide the provider subtitle`() {
+        val playlist = HomePageItem.fromPrivateJson(
+            obj("""{"type":"playlist","subtitle":"Curated for your taste","data":{"PLAYLIST_ID":"9","TITLE":"Mix","DESCRIPTION":""}}"""),
+        )
+
+        assertEquals("Mix", playlist?.title)
+        assertEquals("Curated for your taste", playlist?.subtitle)
+    }
+
+    @Test
+    fun `feed cards parse typed fields whether wrapped in data or on the card`() {
+        val album = HomePageItem.fromPrivateJson(
+            obj("""{"type":"album","ALB_ID":"302127","ALB_TITLE":"Discovery","ART_NAME":"Daft Punk"}"""),
+        )
+        val flow = HomePageItem.fromPrivateJson(
+            obj("""{"type":"flow","data":{"id":"mood-7","title":"Happy"}}"""),
+        )
+
+        assertEquals("Discovery", album?.title)
+        assertEquals("Daft Punk", album?.subtitle)
+        assertTrue(album?.isOpenable == true)
+        assertEquals("Happy", flow?.title)
+        assertEquals("mood-7", flow?.flow?.id)
     }
 
     @Test

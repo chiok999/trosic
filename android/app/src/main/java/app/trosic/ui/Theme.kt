@@ -13,71 +13,70 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import app.trosic.core.deezer.SettingsTheme
 
-/**
- * The native app's colours.
- *
- * The accent is the one the Flutter app already uses on the player (`kLyricsAccent`), so the
- * two UIs do not disagree about what the app looks like while both are shipping. Everything
- * else is Material's dark scheme: a music app is used in the dark, and inventing a palette
- * now would be a second thing to keep in step with the Dart theme.
- */
-val TrosicAccent = Color(0xFFF9683A)
+/** Deezer's violet accent, carried through the native controls and selected navigation. */
+val TrosicAccent = Color(0xFFA238FF)
+private val TrosicViolet = Color(0xFFB38CFF)
 
 private val DarkColors = darkColorScheme(
     primary = TrosicAccent,
-    secondary = TrosicAccent,
-    background = Color(0xFF0E0E10),
-    surface = Color(0xFF17171A),
-    surfaceVariant = Color(0xFF232327),
-    onBackground = Color(0xFFF2F2F2),
-    onSurface = Color(0xFFF2F2F2),
+    onPrimary = Color.White,
+    secondary = TrosicViolet,
+    onSecondary = Color(0xFF21163A),
+    tertiary = Color(0xFFF0B65B),
+    background = Color(0xFF0D0C10),
+    surface = Color(0xFF15141A),
+    surfaceVariant = Color(0xFF23212A),
+    onBackground = Color(0xFFF7F4FA),
+    onSurface = Color(0xFFF7F4FA),
+    onSurfaceVariant = Color(0xFFC1BBC9),
+    outline = Color(0xFF47424E),
 )
 
 private val LightColors = lightColorScheme(
     primary = TrosicAccent,
-    secondary = TrosicAccent,
+    onPrimary = Color.White,
+    secondary = Color(0xFF7450B5),
+    tertiary = Color(0xFF9C6518),
 )
 
-/**
- * Type scale.
- *
- * Deliberately close to the Flutter app's sizes for the same reason the accent is: a tile that
- * is 15sp here and 13sp there is a difference a user notices without being able to name it.
- * The Dart UI uses Mabry Pro; loading a bundled font into Compose is a later step, so the
- * system sans stands in and only the metrics are kept.
- */
+/** Clear hierarchy for section titles, cards and compact music metadata. */
 private val TrosicTypography = Typography(
     headlineSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.W700,
-        fontSize = 22.sp,
+        fontWeight = FontWeight.Bold,
+        fontSize = 23.sp,
+    ),
+    titleLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 20.sp,
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.W600,
-        fontSize = 16.sp,
+        fontWeight = FontWeight.Bold,
+        fontSize = 17.sp,
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.W400,
+        fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
     ),
     bodySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.W400,
+        fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
-        color = Color(0x99FFFFFF),
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.W600,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
     ),
 )
 
+/** Light is the out-of-box appearance to match Deezer's browse surfaces; saved themes still win. */
 @Composable
 fun TrosicTheme(
-    theme: SettingsTheme = SettingsTheme.SYSTEM,
+    theme: SettingsTheme = SettingsTheme.LIGHT,
     content: @Composable () -> Unit,
 ) {
     val dark = when (theme) {

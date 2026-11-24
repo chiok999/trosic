@@ -45,6 +45,14 @@ val IconNext: ImageVector by lazy {
     }
 }
 
+val IconChevronDown: ImageVector by lazy {
+    vector("ChevronDown") {
+        path(stroke = black, strokeLineWidth = 2f) {
+            moveTo(6f, 9f); lineTo(12f, 15f); lineTo(18f, 9f)
+        }
+    }
+}
+
 val IconPrevious: ImageVector by lazy {
     vector("Previous") {
         path(fill = black) {
