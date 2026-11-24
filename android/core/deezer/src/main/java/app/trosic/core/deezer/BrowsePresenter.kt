@@ -38,7 +38,10 @@ interface AppSettings {
     /** The signed-in account, or null. Read from `settings.json`: see [SettingsFile]. */
     val arl: String?
     val locale: DeezerLocale
+    /** The family profile remembered beside the ARL, or null for the account owner. */
+    val familyProfile: String? get() = null
     fun saveArl(arl: String?)
+    fun saveFamilyProfile(id: String?) {}
 }
 
 /** Everything a screen of the native app can be showing. */
@@ -299,7 +302,16 @@ class BrowsePresenter(
             api.arl = arl
             api.locale = settings.locale
             _state.value = BrowseState.Loading
-            if (api.authorize()) loadHome() else _state.value = BrowseState.SignedOut(arlRefused())
+            if (!api.authorize()) {
+                _state.value = BrowseState.SignedOut(arlRefused())
+                return@launch
+            }
+            val profileError = restoreFamilyProfile()
+            if (profileError != null) {
+                _state.value = BrowseState.SignedOut(profileError)
+                return@launch
+            }
+            loadHome()
         }
     }
 
@@ -989,7 +1001,51 @@ class BrowsePresenter(
             return
         }
         settings.saveArl(arl)
+        val profileError = restoreFamilyProfile()
+        if (profileError != null) {
+            _state.value = BrowseState.SignedOut(profileError)
+            return
+        }
         loadHome()
+    }
+
+    /** Family state for the settings sheet; the presenter owns the one live session. */
+    val familyEnabled: Boolean get() = api.familyEnabled
+    val activeProfileId: String? get() = api.activeProfileId
+
+    /** The loggable profiles offered by the current account, empty unless it is a family plan. */
+    suspend fun familyProfiles(): List<FamilyProfile> = api.familyProfiles()
+
+    /**
+     * Switches the live session and persists the choice beside the ARL. Returns a message when
+     * Deezer refuses or ignores the switch so the settings sheet can say why, rather than showing
+     * a highlighted profile that is not the account the player is using.
+     */
+    suspend fun selectFamilyProfile(id: String): String? = try {
+        api.switchProfile(id)
+        settings.saveFamilyProfile(id)
+        loadHome()
+        null
+    } catch (e: Exception) {
+        "Could not switch profile: ${e.message ?: e.javaClass.simpleName}"
+    }
+
+    /**
+     * Applies the family member remembered on disk before any screen reads the account.
+     *
+     * Switching changes the session's user id, favourites and licence in one refresh, then checks
+     * the gateway really answered as that member. A mismatch is a hard sign-out rather than a
+     * quiet fallback to the owner: playing the wrong person's queue is worse than asking to sign
+     * in again.
+     */
+    private suspend fun restoreFamilyProfile(): String? {
+        val id = settings.familyProfile?.takeIf { it.isNotBlank() } ?: return null
+        return try {
+            api.restoreProfile(id)
+            null
+        } catch (e: Exception) {
+            "Could not switch to the saved family profile: ${e.message ?: e.javaClass.simpleName}"
+        }
     }
 
     /**

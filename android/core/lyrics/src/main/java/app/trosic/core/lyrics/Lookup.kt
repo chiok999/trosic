@@ -86,28 +86,46 @@ class LyricsLookup(
      * instrumental and for a track nobody has transcribed.
      */
     suspend fun search(query: LyricsQuery): List<LyricsHit> {
-        // Without a title there is nothing to search for; only the providers that work by id
-        // can still answer.
-        val asked = providers.filter { query.title.isNotBlank() || it.answersByIdOnly }
-
-        val answers = coroutineScope {
-            asked.map { provider ->
-                async(Dispatchers.IO) {
-                    withTimeoutOrNull(timeoutMs) {
-                        // A provider's own bug is an empty answer too: one bad sheet must not
-                        // take the screen with it.
-                        runCatching { provider.search(query) }.getOrDefault(emptyList())
-                    } ?: emptyList()
-                }
-            }.awaitAll()
-        }
-
+        val asked = ask(providersToAsk(query), query)
         return rank(
-            answers.flatten(),
+            asked.flatMap { it.hits },
             query = query,
             priority = priority,
             preferWordSynced = preferWordSynced,
         )
+    }
+
+    private fun providersToAsk(query: LyricsQuery): List<LyricsProvider> =
+        // Without a title there is nothing to search for; only the providers that work by id
+        // can still answer.
+        providers.filter { query.title.isNotBlank() || it.answersByIdOnly }
+
+    /** One provider's reply. [replied] is false for a failure or a timeout, so it can be retried. */
+    private data class ProviderAnswer(
+        val name: String,
+        val hits: List<LyricsHit>,
+        val replied: Boolean,
+    )
+
+    private suspend fun ask(
+        asked: List<LyricsProvider>,
+        query: LyricsQuery,
+    ): List<ProviderAnswer> = coroutineScope {
+        asked.map { provider ->
+            async(Dispatchers.IO) {
+                val result = withTimeoutOrNull(timeoutMs) {
+                    // A provider's own bug is an empty answer too: one bad sheet must not
+                    // take the screen with it. It is *not* marked as answered, though, so the
+                    // next lookup gives it another chance.
+                    runCatching { provider.search(query) }
+                }
+                when {
+                    result == null -> ProviderAnswer(provider.name, emptyList(), false)
+                    result.isFailure -> ProviderAnswer(provider.name, emptyList(), false)
+                    else -> ProviderAnswer(provider.name, result.getOrDefault(emptyList()), true)
+                }
+            }
+        }.awaitAll()
     }
 
     /** The winning sheet, or null when nobody had one. */
@@ -128,15 +146,35 @@ class LyricsLookup(
         }
 
         val key = keyFor(query)
+        val wanted = providersToAsk(query)
+        val enabled = wanted.map { it.name }.toSet()
         val cached = target.read(key)
-        if (cached != null) {
+        if (cached != null && cached.enabled == enabled && wanted.all { it.name in cached.answered }) {
             val hit = cached.hit ?: return LyricsOutcome.NotFound
             return LyricsOutcome.Found(hit, cached = true)
         }
 
-        val hit = best(query)
-        // Stored either way. The miss is the entry that saves the next four requests.
-        target.write(key, hit)
+        // Ask only the providers that have not answered. When the enabled set changed, every
+        // provider is new to this entry and all of them are asked again; the old sheet stays as
+        // a candidate so a provider that went away does not blank a sheet we already had.
+        val pending = if (cached?.enabled == enabled) {
+            wanted.filter { it.name !in cached.answered }
+        } else {
+            wanted
+        }
+        val answers = ask(pending, query)
+        val candidates = listOfNotNull(cached?.hit) + answers.flatMap { it.hits }
+        val hit = rank(
+            candidates,
+            query = query,
+            priority = priority,
+            preferWordSynced = preferWordSynced,
+        ).firstOrNull()
+        val answered = cached?.answered.orEmpty() +
+            answers.filter { it.replied }.map { it.name }
+        // Stored either way. The miss is the entry that saves the next lookup's requests; the
+        // answered set makes sure it only saves the requests that actually got an answer.
+        target.write(key, hit, answered, enabled)
         return hit?.let { LyricsOutcome.Found(it, cached = false) } ?: LyricsOutcome.NotFound
     }
 }

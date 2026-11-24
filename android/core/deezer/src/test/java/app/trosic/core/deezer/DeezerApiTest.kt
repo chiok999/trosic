@@ -692,4 +692,77 @@ class DeezerApiTest {
         assertNull(login.getArlByEmailAndPassword("user@example.com", "hunter2"))
         assertEquals(2, http.requests.size)
     }
+    @Test
+    fun `family profiles come from child accounts and skip profiles that cannot be logged into`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        val familyResults = userResults.replace(
+            "\"LOVEDTRACKS_ID\":\"777\"",
+            "\"LOVEDTRACKS_ID\":\"777\",\"MULTI_ACCOUNT\":{\"ENABLED\":true}",
+        )
+        http.enqueueResults(familyResults)
+        assertTrue(api.authorize())
+        assertTrue(api.familyEnabled)
+        http.enqueueResults(
+            """{"data":[{"USER_ID":111,"BLOG_NAME":"Alex","EXTRA_FAMILY":{"IS_LOGGABLE_AS":true}},
+                {"USER_ID":222,"BLOG_NAME":"No switch","EXTRA_FAMILY":{"IS_LOGGABLE_AS":false}},
+                {"USER_ID":333,"BLOG_NAME":"Sam"}]}""".trimIndent(),
+        )
+
+        assertEquals(
+            listOf(FamilyProfile("111", "Alex"), FamilyProfile("333", "Sam")),
+            api.familyProfiles(),
+        )
+        assertEquals(1, http.callsTo("deezer.getChildAccounts").size)
+    }
+
+    @Test
+    fun `switching family profile verifies the gateway and carries the member cookie`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults)
+        assertTrue(api.authorize())
+        val childResults = userResults.replace("123456", "654321")
+        http.enqueueResults("""{}""") // user.loginMulti
+        http.enqueueResults("""{}""") // deezer.userAutolog, best effort
+        http.enqueueResults(childResults)
+
+        api.switchProfile("654321")
+
+        assertEquals("654321", api.userId)
+        assertEquals("654321", api.activeProfileId)
+        val userData = http.callsTo(DeezerApi.METHOD_USER_DATA).last()
+        val cookie = userData.headers["Cookie"].orEmpty()
+        assertTrue("member cookie missing: $cookie", cookie.contains("familyUserId=654321"))
+        val switchCall = http.callsTo("user.loginMulti").single()
+        assertEquals("""{"account_id":654321}""", switchCall.body)
+    }
+
+    @Test
+    fun `a profile switch the gateway ignores fails loudly and drops the member`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults)
+        assertTrue(api.authorize())
+        http.enqueueResults("""{}""")
+        http.enqueueResults("""{}""")
+        // The gateway keeps answering as the owner: a silent wrong-account session is the one
+        // failure this handshake must never allow.
+        http.enqueueResults(userResults)
+
+        try {
+            api.switchProfile("654321")
+            fail("expected the switch to be rejected")
+        } catch (e: DeezerApiException) {
+            assertTrue(e.message!!.contains("123456"))
+        }
+        assertNull(api.activeProfileId)
+        // The failed attempt itself carried the cookie - it has to, to test the switch. What
+        // matters is that the *next* call is not silently made as the rejected member.
+        http.enqueueResults(userResults)
+        assertTrue(api.authorize())
+        val after = http.callsTo(DeezerApi.METHOD_USER_DATA).last()
+        assertFalse(after.headers["Cookie"]!!.contains("familyUserId"))
+    }
+
 }

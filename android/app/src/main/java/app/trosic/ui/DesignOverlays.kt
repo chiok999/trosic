@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Track
@@ -148,6 +149,9 @@ internal fun TrosicSettingsContent(
     wifiQuality: Int,
     mobileQuality: Int,
     signedIn: Boolean,
+    familyProfiles: List<FamilyProfile> = emptyList(),
+    activeProfileId: String? = null,
+    onSelectProfile: (String) -> Unit = {},
     version: String,
     onPreview: (PreviewSettings) -> Unit,
     onWifiQuality: (Int) -> Unit,
@@ -165,6 +169,19 @@ internal fun TrosicSettingsContent(
         cacheSize = withContext(Dispatchers.IO) {
             val bytes = context.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
             "%.0f MB".format(bytes / (1024f * 1024f))
+        }
+    }
+
+    if (familyProfiles.isNotEmpty()) {
+        SettingsGroup("Family profiles") {
+            familyProfiles.forEach { profile ->
+                ActionSettingRow(
+                    icon = "user",
+                    label = profile.name,
+                    trailing = if (profile.id == activeProfileId) "Current" else null,
+                    onClick = { onSelectProfile(profile.id) },
+                )
+            }
         }
     }
 

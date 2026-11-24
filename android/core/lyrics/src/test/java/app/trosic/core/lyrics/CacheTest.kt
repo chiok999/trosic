@@ -157,6 +157,20 @@ class CacheTest {
     }
 
     @Test
+    fun `answered providers survive the encoding`() {
+        val entry = CachedLyrics(
+            5L,
+            sheet,
+            answered = setOf("Deezer", "LRCLIB"),
+            enabled = setOf("Deezer", "LRCLIB", "KuGou"),
+        )
+        val decoded = LyricsCache.decode(LyricsCache.encode(mapOf("k" to entry))).getValue("k")
+
+        assertEquals(setOf("Deezer", "LRCLIB"), decoded.answered)
+        assertEquals(setOf("Deezer", "LRCLIB", "KuGou"), decoded.enabled)
+    }
+
+    @Test
     fun `every field the ranking reads survives the encoding`() {
         val decoded = LyricsCache.decode(LyricsCache.encode(mapOf("k" to CachedLyrics(5L, sheet))))
 

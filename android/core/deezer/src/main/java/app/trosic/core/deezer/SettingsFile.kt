@@ -31,6 +31,26 @@ object SettingsFile {
         return if (value.isNullOrEmpty()) null else value
     }
 
+    /**
+     * The family profile chosen for this account, stored next to the ARL it belongs to.
+     *
+     * A profile id is meaningless with a different ARL, so any ARL change clears it; keeping
+     * both together is what makes a cold start re-select the same member instead of silently
+     * reverting to the account owner.
+     */
+    fun familyProfile(json: String?): String? =
+        json.parseJson()?.optString("trosicFamilyProfile")?.takeIf { it.isNotEmpty() }
+
+    fun withFamilyProfile(json: String?, id: String?): String {
+        val root = json.parseJson() as? JsonObject ?: JsonObject()
+        if (id.isNullOrEmpty()) {
+            root.remove("trosicFamilyProfile")
+        } else {
+            root.addProperty("trosicFamilyProfile", id)
+        }
+        return root.toString()
+    }
+
     /** What the gateway should localise results with. English/US when unset. */
     fun locale(json: String?): DeezerLocale {
         val root = json.parseJson()
