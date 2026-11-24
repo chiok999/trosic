@@ -80,7 +80,7 @@ internal fun BoxScope.TrosicFullPlayer(
     onQueue: () -> Unit,
     onShare: () -> Unit,
     onSleep: () -> Unit,
-    onCast: () -> Unit,
+    onCast: (() -> Unit)?,
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -312,7 +312,7 @@ internal fun BoxScope.TrosicFullPlayer(
             ) {
                 PlayerIconButton("lyrics", "Lyrics", onClick = { showLyrics = !showLyrics }, size = 44.dp, tint = if (showLyrics) T.c.brand else T.c.t2)
                 PlayerIconButton("list", "Open queue", onQueue, size = 44.dp)
-                PlayerIconButton("cast", "Output device", onCast, size = 44.dp)
+                if (onCast != null) PlayerIconButton("cast", "Output device", onCast, size = 44.dp)
                 PlayerIconButton("clock", "Sleep timer", onSleep, size = 44.dp)
             }
         }

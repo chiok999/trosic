@@ -122,6 +122,7 @@ internal fun Modifier.pressScale(
 
 @Composable
 internal fun TrosicHeader(
+    accountName: String? = null,
     themeIsDark: Boolean,
     onSearch: () -> Unit,
     onToggleTheme: () -> Unit,
@@ -163,7 +164,14 @@ internal fun TrosicHeader(
                         .pressScale(.92f, onSettings),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("PZ", style = TrosicType.avatar, color = Color.White, maxLines = 1)
+                    val initials = accountName.orEmpty().trim()
+                        .split(Regex("\\s+"))
+                        .mapNotNull { it.firstOrNull() }
+                        .take(2)
+                        .joinToString("")
+                        .uppercase()
+                        .ifBlank { "T" }
+                    Text(initials, style = TrosicType.avatar, color = Color.White, maxLines = 1)
                 }
             }
         }

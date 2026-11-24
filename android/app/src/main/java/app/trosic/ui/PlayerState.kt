@@ -55,6 +55,8 @@ data class PlayerSnapshot(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val currentIndex: Int = 0,
+    /** The observed queue, so a pure reorder/removal recomposes instead of waiting for another event. */
+    val queue: List<MediaItem> = emptyList(),
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val shuffle: Boolean = false,
     val hasItem: Boolean = false,
@@ -120,6 +122,38 @@ class PlayerActions(val controller: MediaController) {
         if (index < 0 || index >= controller.mediaItemCount) return
         controller.seekToDefaultPosition(index)
         controller.play()
+    }
+
+    /**
+     * Screens hold a queue *item*, never a positional index: between the draw and the tap a
+     * different event can reorder or remove entries, and the old index then acts on a different
+     * track. Resolve it against the controller at the moment of the click instead.
+     */
+    private fun indexOf(item: MediaItem): Int {
+        val uri = item.requestMetadata.uri?.toString()
+        return (0 until controller.mediaItemCount).firstOrNull { index ->
+            val candidate = controller.getMediaItemAt(index)
+            candidate.mediaId == item.mediaId && candidate.requestMetadata.uri?.toString() == uri
+        } ?: -1
+    }
+
+    fun jumpTo(item: MediaItem) {
+        val index = indexOf(item)
+        if (index >= 0) jumpTo(index)
+    }
+
+    /** Take an entry out of the queue by identity, not by a captured index. */
+    fun remove(item: MediaItem) {
+        val index = indexOf(item)
+        if (index >= 0) removeAt(index)
+    }
+
+    /** Move an entry one place earlier or later in the queue. */
+    fun move(item: MediaItem, offset: Int) {
+        val from = indexOf(item)
+        val to = from + offset
+        if (from < 0 || to < 0 || to >= controller.mediaItemCount) return
+        controller.moveMediaItem(from, to)
     }
 
     /** Add a real media item to the current queue, either immediately after the current item or last. */
@@ -213,6 +247,7 @@ private fun snapshotOf(player: Player): PlayerSnapshot {
         positionMs = player.currentPosition.coerceAtLeast(0),
         durationMs = if (player.duration == C.TIME_UNSET) 0 else player.duration.coerceAtLeast(0),
         currentIndex = player.currentMediaItemIndex,
+        queue = (0 until player.mediaItemCount).map(player::getMediaItemAt),
         repeatMode = player.repeatMode,
         shuffle = player.shuffleModeEnabled,
         hasItem = item != null,

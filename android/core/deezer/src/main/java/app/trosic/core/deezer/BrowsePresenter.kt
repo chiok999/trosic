@@ -105,6 +105,8 @@ sealed interface BrowseState {
 
     data class Detail(
         val kind: DetailKind,
+        /** Deezer id of this album/playlist/artist, when it came from one. */
+        val id: String? = null,
         val title: String,
         val subtitle: String? = null,
         val image: ImageDetails? = null,
@@ -738,6 +740,17 @@ class BrowsePresenter(
         }
     }
 
+    /** Whether a playlist is in this account's library. A failed lookup says "not saved". */
+    suspend fun isPlaylistSaved(id: String): Boolean = runCatching {
+        api.getPlaylists().any { it.id == id }
+    }.getOrDefault(false)
+
+    /** Persist a library change, returning false when Deezer refused it. */
+    suspend fun setPlaylistSaved(id: String, saved: Boolean): Boolean = runCatching {
+        if (saved) api.addPlaylist(id) else api.removePlaylist(id)
+        true
+    }.getOrDefault(false)
+
     fun openAlbum(id: String) = open(DetailKind.ALBUM, id)
 
     fun openPlaylist(id: String) = open(DetailKind.PLAYLIST, id)
@@ -847,6 +860,7 @@ class BrowsePresenter(
             stack.addLast(parent)
             _state.value = BrowseState.Detail(
                 kind = kind,
+                id = id,
                 title = title.orEmpty(),
                 image = image,
                 busy = true,
@@ -859,6 +873,7 @@ class BrowsePresenter(
                     DetailKind.ALBUM -> api.album(itemId ?: throw DeezerApiException("Album has no id")).let { album ->
                         BrowseState.Detail(
                             kind = kind,
+                            id = itemId,
                             title = album.title.orEmpty(),
                             subtitle = album.artistString ?: album.releaseDate,
                             image = album.art,
@@ -874,6 +889,7 @@ class BrowsePresenter(
                         )
                         BrowseState.Detail(
                             kind = kind,
+                            id = itemId,
                             title = playlist.title.orEmpty(),
                             subtitle = if (parts.isEmpty()) null else parts.joinToString(" · "),
                             image = playlist.image,
@@ -885,6 +901,7 @@ class BrowsePresenter(
                     DetailKind.ARTIST -> api.artist(itemId ?: throw DeezerApiException("Artist has no id")).let { artist ->
                         BrowseState.Detail(
                             kind = kind,
+                            id = itemId,
                             title = artist.name.orEmpty(),
                             subtitle = artist.fans?.let { fans -> "${compactNumber(fans)} fans" },
                             image = artist.picture,
@@ -920,6 +937,7 @@ class BrowsePresenter(
                 if (generation != navigationGeneration) return@launch
                 _state.value = BrowseState.Detail(
                     kind = kind,
+                    id = id,
                     title = title.orEmpty(),
                     image = image,
                     error = describe(e),

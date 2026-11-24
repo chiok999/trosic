@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.media3.common.MediaItem
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -73,6 +74,8 @@ internal sealed interface DesignSheet {
     data object Settings : DesignSheet
     data class Section(val key: String, val title: String) : DesignSheet
     data class TrackActions(val track: Track) : DesignSheet
+    /** A queued entry. The screen resolves its current index when an action is chosen. */
+    data class QueueActions(val item: MediaItem) : DesignSheet
 }
 
 /** Shared bottom-sheet host, with explicit height, insets, scrim and spring curve from the spec. */
@@ -355,6 +358,21 @@ private fun SettingsColumnRow(
 }
 
 @Composable
+internal fun TrosicQueueActionsContent(
+    onPlayNext: () -> Unit,
+    onMoveEarlier: () -> Unit,
+    onMoveLater: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        ActionSettingRow("play", "Play now", onClick = onPlayNext)
+        ActionSettingRow("arrow-up", "Move earlier", onClick = onMoveEarlier)
+        ActionSettingRow("next", "Move later", onClick = onMoveLater)
+        ActionSettingRow("x", "Remove from queue", danger = true, onClick = onRemove)
+    }
+}
+
+@Composable
 private fun ActionSettingRow(
     icon: String,
     label: String,
@@ -449,11 +467,10 @@ internal fun TrosicTrackActionsContent(
     TrackActionRow("heart", if (liked) "Remove from Favourites" else "Add to Favourites") { onAction(TrackAction.ToggleFavourite) }
     TrackActionRow("plus", "Add to queue") { onAction(TrackAction.AddToQueue) }
     TrackActionRow("share", "Share") { onAction(TrackAction.Share) }
-    TrackActionRow("dl", "Download") { onAction(TrackAction.Download) }
     TrackActionRow("user", "Go to artist") { onAction(TrackAction.GoToArtist) }
 }
 
-internal enum class TrackAction { ToggleFavourite, AddToQueue, Share, Download, GoToArtist }
+internal enum class TrackAction { ToggleFavourite, AddToQueue, Share, GoToArtist }
 
 @Composable
 private fun TrackActionRow(icon: String, label: String, onClick: () -> Unit) {
