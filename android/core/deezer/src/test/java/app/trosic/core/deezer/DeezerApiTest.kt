@@ -271,7 +271,7 @@ class DeezerApiTest {
                 return http.execute(request)
             }
         }
-        val api = api(blocking)
+        val api = DeezerApi(blocking).also { it.arl = "arl-value" }
 
         val first = launch { api.authorize() }
         assertTrue("handshake never started", entered.await(5, TimeUnit.SECONDS))

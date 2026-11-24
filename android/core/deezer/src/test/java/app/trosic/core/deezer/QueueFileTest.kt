@@ -138,7 +138,7 @@ class QueueFileTest {
             """{"shuffle":true,"queue":[{"id":"1","duration":1}]}""",
         )!!
         assertTrue(saved.shuffleModeEnabled)
-        assertTrue(QueueFile.withPlayback(null, saved).parseJson()!!.optBoolean("shuffle"))
+        assertTrue(QueueFile.withPlayback(null, saved).parseJson()!!.optBoolean("shuffle") == true)
 
         val off = QueueFile.read("""{"queue":[{"id":"1","duration":1}]}""")!!
         assertFalse(off.shuffleModeEnabled)
