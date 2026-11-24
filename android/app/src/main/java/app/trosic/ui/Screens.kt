@@ -510,6 +510,23 @@ private fun HeaderAction(icon: androidx.compose.ui.graphics.vector.ImageVector, 
     }
 }
 
+@Composable
+private fun CategoryChip(label: String, selected: Boolean = false, onClick: (() -> Unit)? = null) {
+    val background = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+    val foreground = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val stroke = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(background)
+            .border(1.dp, stroke, CircleShape)
+            .then(onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier)
+            .padding(horizontal = 15.dp, vertical = 8.dp),
+    ) {
+        Text(text = label, style = MaterialTheme.typography.labelMedium, color = foreground, maxLines = 1)
+    }
+}
+
 private fun isCategoryItem(item: HomePageItem): Boolean = when (item.type) {
     HomePageItemType.CHANNEL, HomePageItemType.RADIO, HomePageItemType.USER,
     HomePageItemType.VIDEO_LINK, HomePageItemType.OTHER -> true
