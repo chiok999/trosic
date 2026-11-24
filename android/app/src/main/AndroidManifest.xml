@@ -22,11 +22,11 @@
         android:name="android.hardware.touchscreen"
         android:required="false" />
 
+    <!-- Streams are fetched over HTTPS, but ExoPlayer reads decrypted ranges from the
+         ReFreezer-style proxy on 127.0.0.1. Android 9+ blocks that cleartext request without
+         usesCleartextTraffic, which would leave every song stuck before it starts. -->
     <application
         android:name=".TrosicApp"
-        <!-- Streams are fetched over HTTPS, but ExoPlayer reads decrypted ranges from the
-             ReFreezer-style proxy on 127.0.0.1. Android 9+ blocks that cleartext request without
-             this flag, which would leave every song stuck before it starts. -->
         android:usesCleartextTraffic="true"
         android:enableOnBackInvokedCallback="true"
         android:logo="@mipmap/ic_launcher"
