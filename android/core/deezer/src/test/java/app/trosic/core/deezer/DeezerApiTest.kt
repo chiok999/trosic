@@ -732,9 +732,8 @@ class DeezerApiTest {
         assertEquals("654321", api.userId)
         assertEquals("654321", api.activeProfileId)
         val userData = http.callsTo(DeezerApi.METHOD_USER_DATA).last()
-        assertTrue("member cookie missing: ${userData.headers["Cookie"]}") {
-            userData.headers["Cookie"]!!.contains("familyUserId=654321")
-        }
+        val cookie = userData.headers["Cookie"].orEmpty()
+        assertTrue("member cookie missing: $cookie", cookie.contains("familyUserId=654321"))
         assertEquals("user.loginMulti", http.methodOf(1))
         assertEquals("""{"account_id":654321}""", http.request(1).body)
     }
