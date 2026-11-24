@@ -127,6 +127,17 @@ class PlayerActions(val controller: MediaController) {
         controller.play()
     }
 
+    /** Add a real media item to the current queue, either immediately after the current item or last. */
+    fun enqueue(item: MediaItem, playNext: Boolean = false) {
+        val count = controller.mediaItemCount
+        if (count == 0) {
+            playQueue(listOf(item), 0)
+            return
+        }
+        val insertAt = if (playNext) (controller.currentMediaItemIndex + 1).coerceIn(0, count) else count
+        controller.addMediaItem(insertAt, item)
+    }
+
     /** Take an entry out of the queue. Removing the playing one moves on to the next. */
     fun removeAt(index: Int) {
         if (index < 0 || index >= controller.mediaItemCount) return

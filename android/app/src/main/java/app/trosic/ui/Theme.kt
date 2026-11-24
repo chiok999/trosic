@@ -1,115 +1,301 @@
 package app.trosic.ui
 
+import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import app.trosic.R
 import app.trosic.core.deezer.SettingsTheme
 
-/** The exact accent values used by the HTML reference in its two appearance modes. */
-val TrosicAccent = Color(0xFFA238FF)
-private val TrosicAccentLight = Color(0xFF7B2FE6)
+/** The full design palette. UI code reads these tokens instead of Material defaults or literals. */
+@Immutable
+data class TrosicColors(
+    val bg: Color,
+    val s1: Color,
+    val s2: Color,
+    val s3: Color,
+    val line: Color,
+    val line2: Color,
+    val t1: Color,
+    val t2: Color,
+    val t3: Color,
+    val brand: Color,
+    val brand2: Color,
+    /** Fixed translucent source-prototype accent used by selected ghost controls. */
+    val brandWash: Color,
+    /** Fixed dark artwork glyph/text colour, identical in both themes. */
+    val artInk: Color,
+    val coral: Color,
+    val glass: Color,
+    val glass2: Color,
+    val shadow: Color,
+    val scrim: Color,
+    val artRing: Color,
+    val rangeThumb: Color,
+    val systemPeach: Color,
+    val systemAccent: Color,
+    val danger: Color,
+) {
+    val onBrand: Color get() = Color.White
+    val onInverse: Color get() = bg
+}
 
-/** The fonts are extracted from the supplied HTML and bundled locally; there is no CDN request. */
+private val DarkTokens = TrosicColors(
+    bg = Color(0xFF0E0D12),
+    s1 = Color(0xFF17161D),
+    s2 = Color(0xFF1F1E27),
+    s3 = Color(0xFF2A2934),
+    line = Color.White.copy(alpha = 0.075f),
+    line2 = Color.White.copy(alpha = 0.14f),
+    t1 = Color.White,
+    t2 = Color(0xFFA6A4B4),
+    t3 = Color(0xFF8A8896),
+    brand = Color(0xFFA238FF),
+    brand2 = Color(0xFF7A1FD6),
+    brandWash = Color(0x1AA238FF),
+    artInk = Color(0xFF0E0D12),
+    coral = Color(0xFFFF6338),
+    glass = Color(0xE00E0D12),
+    glass2 = Color(0xF00E0D12),
+    shadow = Color.Black.copy(alpha = 0.30f),
+    scrim = Color.Black.copy(alpha = 0.62f),
+    artRing = Color.White.copy(alpha = 0.10f),
+    rangeThumb = Color.White,
+    systemPeach = Color(0xFFF9CABD),
+    systemAccent = Color(0xFFFF6338),
+    danger = Color(0xFFFF5A6E),
+)
+
+private val LightTokens = TrosicColors(
+    bg = Color(0xFFF5F5F8),
+    s1 = Color.White,
+    s2 = Color(0xFFEEEFF4),
+    s3 = Color(0xFFDFE1E9),
+    line = Color(0x1314121E),
+    line2 = Color(0x2414121E),
+    t1 = Color(0xFF17151E),
+    t2 = Color(0xFF5E5B69),
+    t3 = Color(0xFF777482),
+    brand = Color(0xFF7B2FE6),
+    brand2 = Color(0xFF6320C1),
+    brandWash = Color(0x1AA238FF),
+    artInk = Color(0xFF0E0D12),
+    coral = Color(0xFFE94F2C),
+    glass = Color(0xEBF9F9FC),
+    glass2 = Color(0xF7F9F9FC),
+    shadow = Color(0x241E192D),
+    scrim = Color(0x6B15121C),
+    artRing = Color(0x1F14121E),
+    rangeThumb = Color(0xFF211D29),
+    systemPeach = Color(0xFFFCE4DC),
+    systemAccent = Color(0xFFC93D25),
+    danger = Color(0xFFC23850),
+)
+
+val LocalTrosicColors = staticCompositionLocalOf { DarkTokens }
+val LocalReduceMotion = staticCompositionLocalOf { false }
+
+/** Short access to the colors that define the HTML design, available only inside [TrosicTheme]. */
+object T {
+    val c: TrosicColors
+        @Composable get() = LocalTrosicColors.current
+}
+
+/** Exact static local font files from the prototype; no network font fallback is used. */
 private val Manrope = FontFamily(
-    Font(R.font.manrope_400, FontWeight.Normal),
-    Font(R.font.manrope_500, FontWeight.Medium),
-    Font(R.font.manrope_600, FontWeight.SemiBold),
-    Font(R.font.manrope_700, FontWeight.Bold),
+    Font(R.font.manrope_400, FontWeight.W400),
+    Font(R.font.manrope_500, FontWeight.W500),
+    Font(R.font.manrope_600, FontWeight.W600),
+    Font(R.font.manrope_700, FontWeight.W700),
+    Font(R.font.manrope_800, FontWeight.W800),
 )
 private val Outfit = FontFamily(
-    Font(R.font.outfit_600, FontWeight.SemiBold),
-    Font(R.font.outfit_700, FontWeight.Bold),
-    Font(R.font.outfit_800, FontWeight.ExtraBold),
+    Font(R.font.outfit_600, FontWeight.W600),
+    Font(R.font.outfit_700, FontWeight.W700),
+    Font(R.font.outfit_800, FontWeight.W800),
 )
 
-/**
- * CSS token palette from `trosic.html` lines 17–37. The Material slots are mapped to the
- * corresponding surface/text/accent tokens; component borders use the token alpha in-place.
- */
-private val DarkColors = darkColorScheme(
-    primary = TrosicAccent,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF7A1FD6),
-    onPrimaryContainer = Color.White,
-    secondary = Color(0xFF7A1FD6),
-    onSecondary = Color.White,
-    tertiary = Color(0xFFFF6338),
-    onTertiary = Color(0xFF0E0D12),
-    background = Color(0xFF0E0D12),
-    onBackground = Color(0xFFFFFFFF),
-    surface = Color(0xFF17161D),
-    onSurface = Color(0xFFFFFFFF),
-    surfaceVariant = Color(0xFF1F1E27),
-    onSurfaceVariant = Color(0xFFA6A4B4),
-    outline = Color(0xFF8A8896),
-    error = Color(0xFFFF5A6E),
-    onError = Color(0xFF0E0D12),
+private fun specText(
+    family: FontFamily,
+    weight: FontWeight,
+    size: TextUnit,
+    lineHeight: TextUnit = TextUnit.Unspecified,
+    spacing: TextUnit = TextUnit.Unspecified,
+    color: Color = Color.Unspecified,
+    features: String? = null,
+): TextStyle = TextStyle(
+    fontFamily = family,
+    fontWeight = weight,
+    fontSize = size,
+    lineHeight = lineHeight,
+    letterSpacing = spacing,
+    color = color,
+    fontFeatureSettings = features,
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+    lineHeightStyle = LineHeightStyle(
+        alignment = LineHeightStyle.Alignment.Center,
+        trim = LineHeightStyle.Trim.Both,
+    ),
 )
 
-private val LightColors = lightColorScheme(
-    primary = TrosicAccentLight,
+/** Named type tokens from the mobile specification; screens should not invent one-off styles. */
+object TrosicType {
+    val brandName = specText(Outfit, FontWeight.W700, 17.sp, spacing = (-0.34).sp)
+    val brandMark = specText(Outfit, FontWeight.W800, 15.sp)
+    val heroKicker = specText(Manrope, FontWeight.W800, 11.sp, spacing = 1.54.sp)
+    val heroTitle = specText(Outfit, FontWeight.W800, 44.sp, 44.sp, (-0.88).sp)
+    val heroDescription = specText(Manrope, FontWeight.W400, 13.sp, 19.sp)
+    val heroStats = specText(Manrope, FontWeight.W700, 11.5.sp)
+    val pageTitle = specText(Outfit, FontWeight.W800, 24.sp, spacing = (-0.48).sp)
+    val railTitle = specText(Outfit, FontWeight.W700, 17.sp, spacing = (-0.34).sp)
+    val railSub = specText(Manrope, FontWeight.W500, 11.5.sp)
+    val seeAll = specText(Manrope, FontWeight.W700, 12.sp)
+    val chip = specText(Manrope, FontWeight.W700, 12.5.sp)
+    val coverName = specText(Outfit, FontWeight.W800, 13.5.sp, 15.525.sp, (-0.135).sp)
+    val coverNameLarge = specText(Outfit, FontWeight.W800, 15.sp, 17.25.sp, (-0.15).sp)
+    val coverNameSmall = specText(Outfit, FontWeight.W800, 12.sp, 13.8.sp, (-0.12).sp)
+    val cardTitle = specText(Manrope, FontWeight.W700, 12.5.sp, 16.25.sp)
+    val cardSub = specText(Manrope, FontWeight.W400, 11.5.sp, 14.95.sp)
+    val rowTitle = specText(Manrope, FontWeight.W600, 13.5.sp, 19.575.sp)
+    val chartTitle = specText(Manrope, FontWeight.W700, 13.5.sp, 19.575.sp)
+    val rowSub = specText(Manrope, FontWeight.W400, 11.5.sp, 16.675.sp)
+    val duration = specText(Manrope, FontWeight.W400, 11.5.sp, features = "tnum")
+    val chartNumber = specText(Outfit, FontWeight.W800, 15.sp)
+    val detailKicker = specText(Manrope, FontWeight.W800, 10.5.sp, spacing = 1.47.sp)
+    val detailTitle = specText(Outfit, FontWeight.W800, 21.sp, 23.52.sp, (-0.42).sp)
+    val fullTitle = specText(Outfit, FontWeight.W800, 22.sp, 25.3.sp, (-0.44).sp)
+    val fullArtist = specText(Manrope, FontWeight.W400, 13.sp)
+    val fullLabel = specText(Manrope, FontWeight.W800, 10.5.sp, spacing = 1.89.sp)
+    val lyricLine = specText(Outfit, FontWeight.W700, 17.sp, 22.95.sp)
+    val sheetTitle = specText(Outfit, FontWeight.W800, 16.sp, spacing = (-0.32).sp)
+    val settingTitle = specText(Manrope, FontWeight.W600, 13.5.sp, 19.575.sp)
+    val settingSub = specText(Manrope, FontWeight.W400, 11.5.sp, 16.675.sp)
+    val tabLabel = specText(Manrope, FontWeight.W700, 10.sp)
+    val miniTitle = specText(Manrope, FontWeight.W700, 12.5.sp, 16.25.sp)
+    val miniSub = specText(Manrope, FontWeight.W400, 11.sp, 14.3.sp)
+    val miniArt = specText(Outfit, FontWeight.W800, 13.sp)
+    val toast = specText(Manrope, FontWeight.W700, 12.5.sp, 18.125.sp)
+    val explicit = specText(Manrope, FontWeight.W800, 9.sp, 13.sp)
+    val avatar = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.22.sp)
+    val artistName = specText(Manrope, FontWeight.W700, 11.5.sp)
+    val artistFans = specText(Manrope, FontWeight.W400, 10.sp)
+    val artistInitials = specText(Outfit, FontWeight.W800, 16.sp)
+    val rowArtInitial = specText(Outfit, FontWeight.W800, 14.sp)
+    val chartArtInitial = specText(Outfit, FontWeight.W800, 15.sp)
+    val tileTitle = specText(Manrope, FontWeight.W700, 12.5.sp)
+    val genre = specText(Outfit, FontWeight.W800, 14.sp, 15.4.sp, (-0.14).sp)
+    val genreSmall = specText(Outfit, FontWeight.W800, 12.sp, 13.2.sp, (-0.12).sp)
+    val solidButton = specText(Manrope, FontWeight.W800, 13.5.sp)
+    val ghostButton = specText(Manrope, FontWeight.W700, 13.5.sp)
+    val segment = specText(Manrope, FontWeight.W700, 11.5.sp)
+    val groupTitle = specText(Manrope, FontWeight.W800, 10.5.sp, spacing = 1.47.sp)
+    val searchBody = specText(Manrope, FontWeight.W400, 14.sp)
+    val searchHint = specText(Manrope, FontWeight.W400, 12.5.sp)
+    val action = specText(Manrope, FontWeight.W600, 14.sp)
+    val detailMeta = specText(Manrope, FontWeight.W400, 11.5.sp)
+    val queueTitle = specText(Manrope, FontWeight.W800, 10.5.sp, spacing = 1.47.sp)
+    val fullTime = specText(Manrope, FontWeight.W600, 11.sp, features = "tnum")
+    val libraryCount = specText(Manrope, FontWeight.W700, 13.sp)
+    val libraryTitle = specText(Manrope, FontWeight.W700, 13.sp)
+    val librarySub = specText(Manrope, FontWeight.W400, 11.sp)
+    val libraryNote = specText(Manrope, FontWeight.W400, 10.sp)
+    val sortButton = specText(Manrope, FontWeight.W700, 12.sp)
+    val emptyText = specText(Manrope, FontWeight.W400, 13.sp)
+    val emptyTitle = specText(Outfit, FontWeight.W700, 17.sp)
+    val searchGroupTitle = specText(Manrope, FontWeight.W800, 15.sp)
+    val searchSubhead = specText(Manrope, FontWeight.W800, 13.sp)
+    val detailBar = specText(Manrope, FontWeight.W700, 11.5.sp)
+    val playerCoverLabel = specText(Outfit, FontWeight.W800, 13.sp, 14.95.sp, (-0.13).sp)
+}
+
+private val MaterialDark = darkColorScheme(
+    primary = DarkTokens.brand,
+    onPrimary = DarkTokens.onBrand,
+    primaryContainer = DarkTokens.brand2,
+    onPrimaryContainer = DarkTokens.t1,
+    secondary = DarkTokens.brand2,
+    onSecondary = DarkTokens.t1,
+    tertiary = DarkTokens.coral,
+    onTertiary = DarkTokens.bg,
+    background = DarkTokens.bg,
+    onBackground = DarkTokens.t1,
+    surface = DarkTokens.s1,
+    onSurface = DarkTokens.t1,
+    surfaceVariant = DarkTokens.s2,
+    onSurfaceVariant = DarkTokens.t2,
+    outline = DarkTokens.t3,
+    error = DarkTokens.danger,
+    onError = DarkTokens.bg,
+)
+private val MaterialLight = lightColorScheme(
+    primary = LightTokens.brand,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE9D7FF),
-    onPrimaryContainer = Color(0xFF35105E),
-    secondary = Color(0xFF6320C1),
+    primaryContainer = LightTokens.s3,
+    onPrimaryContainer = LightTokens.t1,
+    secondary = LightTokens.brand2,
     onSecondary = Color.White,
-    tertiary = Color(0xFFE94F2C),
+    tertiary = LightTokens.coral,
     onTertiary = Color.White,
-    background = Color(0xFFF5F5F8),
-    onBackground = Color(0xFF17151E),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF17151E),
-    surfaceVariant = Color(0xFFEEEFF4),
-    onSurfaceVariant = Color(0xFF5E5B69),
-    outline = Color(0xFF777482),
-    error = Color(0xFFC23850),
+    background = LightTokens.bg,
+    onBackground = LightTokens.t1,
+    surface = LightTokens.s1,
+    onSurface = LightTokens.t1,
+    surfaceVariant = LightTokens.s2,
+    onSurfaceVariant = LightTokens.t2,
+    outline = LightTokens.t3,
+    error = LightTokens.danger,
     onError = Color.White,
 )
 
-/** Manrope is the body face; Outfit is reserved for the compact display headings. */
-private val TrosicTypography = Typography(
-    displayLarge = TextStyle(
-        fontFamily = Outfit,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 44.sp,
-        lineHeight = 46.sp,
-        letterSpacing = (-0.02).sp,
-    ),
-    displayMedium = TextStyle(fontFamily = Outfit, fontWeight = FontWeight.Bold, fontSize = 34.sp),
-    displaySmall = TextStyle(fontFamily = Outfit, fontWeight = FontWeight.Bold, fontSize = 28.sp),
-    headlineLarge = TextStyle(fontFamily = Outfit, fontWeight = FontWeight.Bold, fontSize = 28.sp),
-    headlineMedium = TextStyle(fontFamily = Outfit, fontWeight = FontWeight.Bold, fontSize = 24.sp),
-    headlineSmall = TextStyle(
-        fontFamily = Outfit,
-        fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        letterSpacing = (-0.02).sp,
-    ),
-    titleLarge = TextStyle(fontFamily = Outfit, fontWeight = FontWeight.Bold, fontSize = 21.sp),
-    titleMedium = TextStyle(fontFamily = Outfit, fontWeight = FontWeight.Bold, fontSize = 17.sp),
-    titleSmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.Bold, fontSize = 14.sp),
-    bodyLarge = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
-    bodyMedium = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.Medium, fontSize = 13.5.sp, lineHeight = 19.sp),
-    bodySmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.Medium, fontSize = 11.5.sp, lineHeight = 16.sp),
-    labelLarge = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.Bold, fontSize = 12.5.sp),
-    labelMedium = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.Bold, fontSize = 12.sp),
-    labelSmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.Bold, fontSize = 10.sp),
+/** Compatibility typography for the unchanged login and update flows; rebuilt screens use [TrosicType]. */
+private val LegacyTypography = Typography(
+    displayLarge = TrosicType.heroTitle,
+    displayMedium = TrosicType.detailTitle,
+    displaySmall = TrosicType.pageTitle,
+    headlineLarge = TrosicType.pageTitle,
+    headlineMedium = TrosicType.pageTitle,
+    headlineSmall = TrosicType.pageTitle,
+    titleLarge = TrosicType.railTitle,
+    titleMedium = TrosicType.railTitle,
+    titleSmall = TrosicType.settingTitle,
+    bodyLarge = TrosicType.heroDescription,
+    bodyMedium = TrosicType.rowTitle,
+    bodySmall = TrosicType.rowSub,
+    labelLarge = TrosicType.miniTitle,
+    labelMedium = TrosicType.chip,
+    labelSmall = TrosicType.tabLabel,
 )
 
-/** Light is the existing default; saved System/Dark/Light choices continue to win. */
+/**
+ * Applies the exact dark/light token set and disables Compose's silent 48dp control inflation.
+ * The root UI also caps font scale at the spec's 1.15 to protect the dense mobile geometry.
+ */
 @Composable
 fun TrosicTheme(
-    theme: SettingsTheme = SettingsTheme.LIGHT,
+    theme: SettingsTheme = SettingsTheme.SYSTEM,
     content: @Composable () -> Unit,
 ) {
     val dark = when (theme) {
@@ -117,9 +303,25 @@ fun TrosicTheme(
         SettingsTheme.DARK -> true
         SettingsTheme.LIGHT -> false
     }
-    MaterialTheme(
-        colorScheme = if (dark) DarkColors else LightColors,
-        typography = TrosicTypography,
-        content = content,
-    )
+    val view = LocalView.current
+    val density = LocalDensity.current
+    SideEffect {
+        val activity = view.context as? Activity
+        activity?.window?.let { window ->
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !dark
+            controller.isAppearanceLightNavigationBars = !dark
+        }
+    }
+    CompositionLocalProvider(
+        LocalTrosicColors provides if (dark) DarkTokens else LightTokens,
+        LocalMinimumInteractiveComponentSize provides 0.dp,
+        LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.15f)),
+    ) {
+        MaterialTheme(
+            colorScheme = if (dark) MaterialDark else MaterialLight,
+            typography = LegacyTypography,
+            content = content,
+        )
+    }
 }

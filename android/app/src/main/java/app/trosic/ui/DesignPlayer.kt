@@ -1,0 +1,417 @@
+package app.trosic.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import androidx.media3.common.Player
+import app.trosic.core.lyrics.LyricsHit
+import app.trosic.core.lyrics.LyricsLookup
+import app.trosic.core.lyrics.activeLineAt
+
+/** Full-screen overlay matching the prototype's constrained, shrinking artwork player. */
+@Composable
+internal fun BoxScope.TrosicFullPlayer(
+    visible: Boolean,
+    snapshot: PlayerSnapshot,
+    actions: PlayerActions?,
+    lyrics: LyricsLookup?,
+    liked: Boolean,
+    onClose: () -> Unit,
+    onLike: () -> Unit,
+    onQueue: () -> Unit,
+    onShare: () -> Unit,
+    onSleep: () -> Unit,
+    onCast: () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = Modifier.align(Alignment.Center).fillMaxSize().widthIn(max = 430.dp).zIndex(60f),
+        enter = slideInVertically(
+            initialOffsetY = { it },
+            animationSpec = tween(designMotionDuration(420), easing = CubicBezierEasing(.22f, .9f, .24f, 1f)),
+        ),
+        exit = slideOutVertically(
+            targetOffsetY = { it },
+            animationSpec = tween(designMotionDuration(420), easing = CubicBezierEasing(.22f, .9f, .24f, 1f)),
+        ),
+    ) {
+        val positionMs = rememberTickingPosition(actions?.controller, snapshot.playing)
+        val lyricState = rememberLyrics(
+            lookup = lyrics,
+            trackId = snapshot.nowPlaying.trackId,
+            title = snapshot.nowPlaying.title,
+            artist = snapshot.nowPlaying.subtitle.orEmpty(),
+            durationMs = snapshot.durationMs,
+        )
+        var showLyrics by remember(snapshot.nowPlaying.trackId) { mutableStateOf(false) }
+        var seekFraction by remember(snapshot.nowPlaying.trackId) { mutableStateOf<Float?>(null) }
+        var seekSize by remember { mutableStateOf(IntSize.Zero) }
+        val actualFraction = if (snapshot.durationMs > 0L) {
+            (seekFraction ?: positionMs.toFloat() / snapshot.durationMs.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val flipDegrees by animateFloatAsState(
+            targetValue = if (showLyrics) 180f else 0f,
+            animationSpec = tween(designMotionDuration(550), easing = CubicBezierEasing(.3f, .8f, .3f, 1f)),
+            label = "playerFlip",
+        )
+        val density = LocalDensity.current
+        val art = designArt(snapshot.nowPlaying.title)
+        val currentId = snapshot.nowPlaying.trackId
+        val active = actions != null && snapshot.hasItem
+
+        Column(
+            Modifier.fillMaxSize()
+                .background(T.c.bg)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 22.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().height(40.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                PlayerIconButton("down", "Minimise player", onClose)
+                Text("NOW PLAYING", style = TrosicType.fullLabel, color = T.c.t3, maxLines = 1)
+                PlayerIconButton("share", "Share track", onShare)
+            }
+
+            BoxWithConstraints(
+                Modifier.fillMaxWidth().weight(1f).padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val sizeModifier = Modifier.widthIn(max = 272.dp).fillMaxWidth()
+                    .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                Box(
+                    sizeModifier.graphicsLayer {
+                        rotationY = flipDegrees
+                        cameraDistance = 12f * density.density
+                    },
+                ) {
+                    Box(
+                        Modifier.fillMaxSize().graphicsLayer { alpha = if (flipDegrees <= 90f) 1f else 0f }
+                            .clip(RoundedCornerShape(24.dp)).background(art.color)
+                            .drawBehind {
+                                val diameter = size.width * .78f
+                                val circleX = size.width + size.width * .22f - diameter / 2f
+                                val circleY = -size.height * .18f + diameter / 2f
+                                drawCircle(
+                                    if (art.light) Color.Black.copy(alpha = .09f) else Color.White.copy(alpha = .14f),
+                                    diameter / 2f,
+                                    Offset(circleX, circleY),
+                                )
+                            }
+                            .padding(20.dp),
+                        contentAlignment = Alignment.BottomStart,
+                    ) {
+                        Text(
+                            snapshot.nowPlaying.title.uppercase(),
+                            style = TrosicType.playerCoverLabel,
+                            color = art.onColor(),
+                            modifier = Modifier.fillMaxWidth(.70f),
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    PlayerLyricsFace(
+                        state = lyricState,
+                        positionMs = positionMs,
+                        onSeek = { actions?.seekTo(it) },
+                        modifier = Modifier.fillMaxSize().graphicsLayer {
+                            rotationY = 180f
+                            alpha = if (flipDegrees > 90f) 1f else 0f
+                        },
+                    )
+                }
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(snapshot.nowPlaying.title.ifBlank { "Nothing playing" }, style = TrosicType.fullTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(snapshot.nowPlaying.subtitle.orEmpty(), style = TrosicType.fullArtist, color = T.c.t2, modifier = Modifier.padding(top = 3.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                PlayerIconButton(
+                    icon = "heart",
+                    description = if (liked) "Remove from favourites" else "Add to favourites",
+                    onClick = onLike,
+                    size = 42.dp,
+                    tint = if (liked) T.c.brand else T.c.t2,
+                    filled = liked,
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Box(
+                Modifier.fillMaxWidth().height(24.dp).onSizeChanged { seekSize = it }
+                    .pointerInput(currentId, snapshot.durationMs, seekSize) {
+                        detectTapGestures { point ->
+                            val duration = snapshot.durationMs
+                            if (duration > 0 && seekSize.width > 0) {
+                                val fraction = (point.x / seekSize.width).coerceIn(0f, 1f)
+                                actions?.seekTo((fraction * duration).toLong())
+                            }
+                        }
+                    }
+                    .pointerInput(currentId, snapshot.durationMs, seekSize) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { point ->
+                                if (snapshot.durationMs > 0L && seekSize.width > 0) {
+                                    seekFraction = (point.x / seekSize.width).coerceIn(0f, 1f)
+                                    actions?.seekTo((seekFraction!! * snapshot.durationMs).toLong())
+                                }
+                            },
+                            onDragEnd = { seekFraction = null },
+                            onDragCancel = { seekFraction = null },
+                        ) { change, _ ->
+                            if (snapshot.durationMs > 0L && seekSize.width > 0) {
+                                val fraction = (change.position.x / seekSize.width).coerceIn(0f, 1f)
+                                seekFraction = fraction
+                                actions?.seekTo((fraction * snapshot.durationMs).toLong())
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    val trackHeight = 4.dp.toPx()
+                    val y = size.height / 2f
+                    drawRoundRect(
+                        color = T.c.s3,
+                        topLeft = Offset(0f, y - trackHeight / 2f),
+                        size = Size(size.width, trackHeight),
+                        cornerRadius = CornerRadius(trackHeight / 2f),
+                    )
+                    drawRoundRect(
+                        color = T.c.brand,
+                        topLeft = Offset(0f, y - trackHeight / 2f),
+                        size = Size(size.width * actualFraction, trackHeight),
+                        cornerRadius = CornerRadius(trackHeight / 2f),
+                    )
+                    if (snapshot.durationMs > 0L) {
+                        val radius = 7.dp.toPx()
+                        val x = (size.width * actualFraction).coerceIn(radius, (size.width - radius).coerceAtLeast(radius))
+                        drawCircle(T.c.shadow, radius, Offset(x, y + 1.dp.toPx()))
+                        drawCircle(T.c.rangeThumb, radius, Offset(x, y))
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 9.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(formatClock(positionMs / 1000L), style = TrosicType.fullTime, color = T.c.t3, maxLines = 1)
+                Text(
+                    if (snapshot.durationMs > 0L) formatClock(snapshot.durationMs / 1000L) else "0:00",
+                    style = TrosicType.fullTime,
+                    color = T.c.t3,
+                    maxLines = 1,
+                )
+            }
+
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 2.dp).padding(top = 8.dp).height(62.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PlayerTransportButton("shuffle", 46.dp, active = snapshot.shuffle, enabled = active, onClick = { actions?.toggleShuffle() })
+                PlayerTransportButton("prev", 56.dp, enabled = active, filled = true, iconSize = 26.dp, onClick = { actions?.previous() })
+                Box(
+                    Modifier.size(62.dp).clip(CircleShape).background(T.c.t1).pressScale(.93f, { actions?.togglePlay() }, enabled = active),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TrosicIcon(
+                        if (snapshot.playing) "pause" else "play",
+                        size = 26.dp,
+                        tint = T.c.bg,
+                        filled = true,
+                        modifier = if (snapshot.playing) Modifier else Modifier.offset(x = 3.dp),
+                        contentDescription = if (snapshot.playing) "Pause" else "Play",
+                    )
+                }
+                PlayerTransportButton("next", 56.dp, enabled = active, filled = true, iconSize = 26.dp, onClick = { actions?.next() })
+                PlayerTransportButton("repeat", 46.dp, active = snapshot.repeatMode != Player.REPEAT_MODE_OFF, enabled = active, onClick = { actions?.cycleRepeat() })
+            }
+
+            Row(
+                Modifier.fillMaxWidth().padding(top = 12.dp).drawBehind {
+                    drawLine(T.c.line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
+                }.padding(top = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PlayerIconButton("lyrics", "Lyrics", onClick = { showLyrics = !showLyrics }, size = 44.dp, tint = if (showLyrics) T.c.brand else T.c.t2)
+                PlayerIconButton("list", "Open queue", onQueue, size = 44.dp)
+                PlayerIconButton("cast", "Output device", onCast, size = 44.dp)
+                PlayerIconButton("clock", "Sleep timer", onSleep, size = 44.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerIconButton(
+    icon: String,
+    description: String,
+    onClick: () -> Unit,
+    size: androidx.compose.ui.unit.Dp = 40.dp,
+    tint: Color = T.c.t1,
+    filled: Boolean = false,
+) {
+    Box(Modifier.size(size).clip(CircleShape).pressScale(.92f, onClick), contentAlignment = Alignment.Center) {
+        TrosicIcon(icon, size = 20.dp, tint = tint, filled = filled, contentDescription = description)
+    }
+}
+
+@Composable
+private fun PlayerTransportButton(
+    icon: String,
+    width: androidx.compose.ui.unit.Dp,
+    active: Boolean = false,
+    enabled: Boolean,
+    filled: Boolean = false,
+    iconSize: androidx.compose.ui.unit.Dp = 23.dp,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier.size(width, 56.dp).clip(CircleShape)
+            .pressScale(.92f, onClick, enabled = enabled),
+        contentAlignment = Alignment.Center,
+    ) {
+        TrosicIcon(icon, size = iconSize, tint = when {
+            active -> T.c.brand
+            !enabled || icon in setOf("shuffle", "repeat") -> T.c.t3
+            else -> T.c.t1
+        }, filled = filled, contentDescription = icon)
+    }
+}
+
+@Composable
+private fun PlayerLyricsFace(
+    state: LyricsUi,
+    positionMs: Long,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier.clip(RoundedCornerShape(24.dp)).background(T.c.s1).padding(horizontal = 22.dp, vertical = 26.dp),
+    ) {
+        when (state) {
+            LyricsUi.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(22.dp), color = T.c.brand, strokeWidth = 2.dp)
+            }
+            LyricsUi.None -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No lyrics found for this track", style = TrosicType.settingSub, color = T.c.t3, textAlign = TextAlign.Center)
+            }
+            is LyricsUi.Ready -> {
+                val hit = state.hit
+                when {
+                    hit.instrumental -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("This track is instrumental", style = TrosicType.settingSub, color = T.c.t3, textAlign = TextAlign.Center)
+                    }
+                    hit.synced -> SyncedPlayerLyrics(hit, positionMs, onSeek)
+                    else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        hit.plain.lines().forEach { line ->
+                            Text(line, style = TrosicType.lyricLine, color = T.c.t3)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) -> Unit) {
+    val active = hit.activeLineAt(positionMs)
+    val listState = rememberLazyListState()
+    LaunchedEffect(active, hit) {
+        if (active >= 0) listState.animateScrollToItem(active)
+    }
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        itemsIndexed(hit.lines) { index, line ->
+            val color = when (index) {
+                active -> T.c.t1
+                active + 1 -> T.c.t2
+                else -> T.c.t3
+            }
+            Text(
+                line.text,
+                style = TrosicType.lyricLine,
+                color = color,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().pressScale(.98f, { onSeek(line.startMs) }),
+            )
+        }
+    }
+}
