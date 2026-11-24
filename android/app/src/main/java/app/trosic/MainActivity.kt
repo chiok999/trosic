@@ -2,6 +2,7 @@ package app.trosic
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -22,6 +23,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.trosic.core.deezer.BrowsePresenter
+import app.trosic.core.deezer.BrowseState
+import app.trosic.core.deezer.DeezerLinkType
 import app.trosic.core.deezer.DeezerApi
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.UrlConnectionHttp
@@ -44,6 +47,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -88,7 +92,7 @@ class MainActivity : ComponentActivity() {
      * `sid` cookie it harvested at authorization. Two clients would authorize twice, and the
      * second token invalidates the first.
      */
-    private val api: DeezerApi by lazy { DeezerApi() }
+    private val api: DeezerApi get() = TrosicSession.api
 
     /**
      * The lyrics pipeline.
@@ -186,6 +190,9 @@ class MainActivity : ComponentActivity() {
         }
 
         presenter.start()
+        // The manifest advertises six VIEW filters; a share link used to open Home with the
+        // URI discarded. singleTop in the manifest means a second link arrives via onNewIntent.
+        openDeepLink(intent)
         scheduleUpdateCheck()
 
         setContent {
@@ -215,6 +222,36 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * Opens a deezer.com / short-link URI once the initial browse has settled.
+     *
+     * Waiting matters: `presenter.start()` sets Home after authorization, and that answer would
+     * otherwise replace the detail screen the link just opened.
+     */
+    private fun openDeepLink(intent: Intent?) {
+        val url = intent?.data?.toString() ?: return
+        uiScope.launch {
+            val link = withContext(Dispatchers.IO) {
+                runCatching { api.parseLink(url) }.getOrNull()
+            } ?: return@launch
+            val id = link.id?.takeIf { it.isNotBlank() } ?: return@launch
+            presenter.state.first { it !is BrowseState.Loading }
+            when (link.type) {
+                DeezerLinkType.TRACK -> presenter.openTrack(id)
+                DeezerLinkType.ALBUM -> presenter.openAlbum(id)
+                DeezerLinkType.ARTIST -> presenter.openArtist(id)
+                DeezerLinkType.PLAYLIST -> presenter.openPlaylist(id)
+                null -> Unit
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openDeepLink(intent)
     }
 
     /**
@@ -260,6 +297,7 @@ class MainActivity : ComponentActivity() {
 
         if (resolved.isEmpty()) return
         connected.repeatMode = saved.repeatMode
+        connected.shuffleModeEnabled = saved.shuffleModeEnabled
         connected.setMediaItems(resolved, index.coerceIn(0, resolved.size - 1), saved.positionMs)
         connected.prepare()
     }

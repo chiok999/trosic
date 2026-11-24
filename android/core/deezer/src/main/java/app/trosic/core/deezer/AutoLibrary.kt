@@ -122,8 +122,11 @@ object AutoLibrary {
     fun trackRows(tracks: List<Track>): List<BrowseRow> = tracks.mapNotNull { track ->
         val id = track.id ?: return@mapNotNull null
         // The fallback rule is the same one the rest of the app uses: when Deezer cannot serve
-        // a track's own stream, the fallback's tokens are what actually play.
-        val source = track.playbackDetails ?: track.playbackDetailsFallback
+        // a track's own stream, the *fallback's id and tokens* are what actually play. The key
+        // is derived from that id, so carrying only the tokens here would hand the service a
+        // mismatched pair - the white-noise bug, this time in the Android Auto path.
+        val effective = track.fallback ?: track
+        val source = effective.playbackDetails ?: track.playbackDetailsFallback
         if (source == null || !source.isComplete) return@mapNotNull null
         BrowseRow(
             id = trackId(id),
@@ -132,6 +135,7 @@ object AutoLibrary {
             imageUrl = track.albumArt?.full,
             kind = BrowseRowKind.TRACK,
             source = source,
+            streamTrackId = effective.id ?: id,
         )
     }
 
@@ -179,6 +183,14 @@ data class BrowseRow(
      * the fact - a second round trip per track, in the one place the user cannot see it happen.
      */
     val source: StreamSource? = null,
+    /**
+     * The id Deezer actually serves, when it differs from the id in [id].
+     *
+     * A FALLBACK is another release of the same recording: its tokens and its id belong
+     * together, and the Blowfish key comes from this one. Null for folders and for ordinary
+     * tracks, whose stream id is their own id.
+     */
+    val streamTrackId: String? = null,
 ) {
     val playable: Boolean get() = kind == BrowseRowKind.TRACK
     val browsable: Boolean get() = kind != BrowseRowKind.TRACK

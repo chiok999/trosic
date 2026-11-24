@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Track
 import kotlin.math.roundToInt
@@ -136,9 +137,13 @@ internal fun BoxScope.TrosicBottomSheet(
 internal fun TrosicSettingsContent(
     preview: PreviewSettings,
     theme: SettingsTheme,
+    wifiQuality: Int,
+    mobileQuality: Int,
     signedIn: Boolean,
     version: String,
     onPreview: (PreviewSettings) -> Unit,
+    onWifiQuality: (Int) -> Unit,
+    onMobileQuality: (Int) -> Unit,
     onTheme: (SettingsTheme) -> Unit,
     onClearCache: () -> Unit,
     onSignOut: () -> Unit,
@@ -153,18 +158,31 @@ internal fun TrosicSettingsContent(
         SettingToggle("Gapless playback", "Keep consecutive tracks in one queue", preview.gapless) { onPreview(preview.copy(gapless = it)) }
         SettingToggle("Normalise volume", "Volume preference for the audio mock", preview.normalize) { onPreview(preview.copy(normalize = it)) }
         SettingToggle("Allow explicit content", "Turn off to hide tracks marked [E]", preview.explicit) { onPreview(preview.copy(explicit = it)) }
-        SettingsColumnRow(title = "Streaming quality") {
+    }
+
+    // Two real settings, not one preview choice: Wi-Fi and mobile data have different quality
+    // defaults for a reason. Writing one value to both used to turn "Balanced" into 128 kbps on
+    // Wi-Fi as well, and the control always showed the prototype's "Auto" instead of what was
+    // actually stored in settings.json.
+    SettingsGroup("Streaming quality") {
+        SettingsColumnRow(title = "Wi-Fi") {
             TrosicSegmentedControl(
-                options = listOf("Auto", "Balanced", "High", "HiFi"),
-                selected = preview.quality,
+                options = QUALITY_LABELS,
+                selected = qualityLabel(wifiQuality),
                 modifier = Modifier.fillMaxWidth(),
-                onSelected = {
-                    onPreview(preview.copy(quality = it))
-                    onToast("Quality · $it")
-                },
+                onSelected = { onWifiQuality(qualityValue(it)) },
+            )
+        }
+        SettingsColumnRow(title = "Mobile data", bottomPadding = 16.dp) {
+            TrosicSegmentedControl(
+                options = QUALITY_LABELS,
+                selected = qualityLabel(mobileQuality),
+                modifier = Modifier.fillMaxWidth(),
+                onSelected = { onMobileQuality(qualityValue(it)) },
             )
             Text(
-                "HiFi uses up to 4× more data. Selection is saved for this preview.",
+                "Saved to settings.json. HiFi uses up to 4× more data; Deezer may serve a lower " +
+                    "format if your plan does not include it.",
                 style = TrosicType.settingSub,
                 color = T.c.t3,
                 modifier = Modifier.padding(top = 10.dp),
@@ -229,6 +247,24 @@ internal fun TrosicSettingsContent(
         Text("v$version", style = TrosicType.settingSub, color = T.c.t3, maxLines = 1)
         TrosicIcon("right", size = 16.dp, tint = T.c.t3)
     }
+}
+
+
+private val QUALITY_LABELS = listOf("Auto", "Balanced", "High", "HiFi")
+
+private fun qualityLabel(value: Int): String = when (value) {
+    SettingsFile.QUALITY_ASK -> "Auto"
+    SettingsFile.QUALITY_MP3_128 -> "Balanced"
+    SettingsFile.QUALITY_MP3_320 -> "High"
+    SettingsFile.QUALITY_FLAC -> "HiFi"
+    else -> "High"
+}
+
+private fun qualityValue(label: String): Int = when (label) {
+    "Auto" -> SettingsFile.QUALITY_ASK
+    "Balanced" -> SettingsFile.QUALITY_MP3_128
+    "HiFi" -> SettingsFile.QUALITY_FLAC
+    else -> SettingsFile.QUALITY_MP3_320
 }
 
 @Composable

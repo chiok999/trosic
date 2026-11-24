@@ -16,7 +16,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import app.trosic.core.deezer.AutoLibrary
 import app.trosic.core.deezer.Track
-import app.trosic.core.stream.DeezerStreamUri
+import app.trosic.core.deezer.deezerStreamUri
 
 /**
  * The seam between the Compose screens and the media3 session.
@@ -79,16 +79,11 @@ data class PlayerSnapshot(
  */
 fun mediaItemFor(track: Track, quality: Int = StreamQuality.value): MediaItem? {
     val id = track.id ?: return null
-    val source = track.playbackDetails ?: track.playbackDetailsFallback ?: return null
-    if (!source.isComplete) return null
-    val uri = DeezerStreamUri(
-        quality = quality,
-        trackId = id,
-        streamTrackId = track.id ?: id,
-        trackToken = source.trackToken ?: "",
-        mediaVersion = source.mediaVersion ?: "",
-        md5Origin = source.md5Origin ?: "",
-    )
+    // One rule for the whole app: when Deezer serves a FALLBACK record, its id derives the
+    // Blowfish key and its tokens resolve the stream. Building the URI inline here used to pair
+    // the original id with the fallback's tokens, which decrypted every fallback track into
+    // white noise. The helper in :core:deezer is tested - use it instead of a second copy.
+    val uri = track.deezerStreamUri(quality) ?: return null
     return MediaItem.Builder()
         .setMediaId(id)
         .setUri(uri.toUriString())

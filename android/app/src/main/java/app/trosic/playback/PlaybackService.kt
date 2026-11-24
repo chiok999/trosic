@@ -19,6 +19,7 @@ import app.trosic.DeezerDataSource
 import app.trosic.DeezerStreaming
 import app.trosic.QueueStore
 import app.trosic.SettingsStore
+import app.trosic.TrosicSession
 import app.trosic.core.deezer.AutoLibrary
 import app.trosic.core.deezer.AutoTarget
 import app.trosic.core.deezer.BrowseRow
@@ -57,15 +58,11 @@ class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
 
     /**
-     * The gateway client the library browses with.
-     *
-     * Its own instance rather than one shared with the UI's. Both read the same ARL out of
-     * `settings.json`, so they are the same account, but they do different work - this one
-     * browses a library tree for Auto, that one paginates album grids - and neither needs the
-     * other's CSRF token. Sharing one would mean one side's re-authorization invalidating the
-     * other's mid-request.
+     * The gateway client the library browses with: the same process-wide session the activity
+     * uses. Two handshakes for one account meant the second CSRF token invalidated the first;
+     * [DeezerApi.authorize] single-flights the handshake now that both callers share a client.
      */
-    private val api = DeezerApi()
+    private val api: DeezerApi get() = TrosicSession.api
 
     private val settings by lazy { SettingsStore(filesDir, this) }
 
@@ -98,6 +95,7 @@ class PlaybackService : MediaLibraryService() {
             index = player.currentMediaItemIndex,
             positionMs = player.currentPosition,
             repeatMode = player.repeatMode,
+            shuffleModeEnabled = player.shuffleModeEnabled,
         ) ?: return
         saveJob?.cancel()
         saveJob = libraryScope.launch { queueStore.write(snapshot) }
@@ -118,6 +116,8 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onRepeatModeChanged(repeatMode: Int) = saveQueue()
 
+        override fun onShuffleModeChanged(enabled: Boolean) = saveQueue()
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (!isPlaying) saveQueue()
         }
@@ -130,6 +130,11 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
+
+        // A media browser or a restored notification can bind this service before MainActivity
+        // has run at all. Installing the resolver here means those paths can play too; attach is
+        // idempotent and both entry points use the same TrosicSession.api.
+        DeezerStreaming.attach(api)
 
         // handleAudioFocus: media3 pauses and ducks for calls and other apps, which is what
         // audio_service was doing for us until now.
@@ -361,11 +366,13 @@ class PlaybackService : MediaLibraryService() {
             val source = row.source ?: return null
             if (!source.isComplete) return null
             val trackId = (AutoLibrary.parse(row.id) as? AutoTarget.Track)?.id ?: return null
+            // FALLBACK rows carry the effective id beside the tokens. Using the queue id here
+            // would derive the key from the wrong recording and play white noise in the car.
             builder.setUri(
                 DeezerStreamUri(
                     quality = AutoLibrary.DEFAULT_QUALITY,
                     trackId = trackId,
-                    streamTrackId = trackId,
+                    streamTrackId = row.streamTrackId ?: trackId,
                     trackToken = source.trackToken ?: "",
                     mediaVersion = source.mediaVersion ?: "",
                     md5Origin = source.md5Origin ?: "",
@@ -412,6 +419,7 @@ class PlaybackService : MediaLibraryService() {
                     index = player.currentMediaItemIndex,
                     positionMs = player.currentPosition,
                     repeatMode = player.repeatMode,
+                    shuffleModeEnabled = player.shuffleModeEnabled,
                 )?.let { queueStore.write(it) }
             }
         }

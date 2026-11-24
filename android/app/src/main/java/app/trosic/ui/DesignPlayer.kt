@@ -166,6 +166,11 @@ internal fun BoxScope.TrosicFullPlayer(
                             .padding(20.dp),
                         contentAlignment = Alignment.BottomStart,
                     ) {
+                        DesignCoverImage(
+                            snapshot.nowPlaying.coverUrl,
+                            Modifier.fillMaxSize(),
+                            fallback = {},
+                        )
                         Text(
                             snapshot.nowPlaying.title.uppercase(),
                             style = TrosicType.playerCoverLabel,

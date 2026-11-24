@@ -196,10 +196,15 @@ internal fun TrosicDesignApp(
     val signedIn = state !is BrowseState.Loading && state !is BrowseState.SignedOut
     LaunchedEffect(signedIn, loadedLikedIds) {
         if (signedIn && !loadedLikedIds) {
-            val fromDeezer = runCatching { presenter.favouriteTrackIds() }.getOrDefault(emptySet())
-            likedIds = fromDeezer
-            store.writeFavourites(fromDeezer)
-            loadedLikedIds = true
+            // A failed lookup is not an empty account. Writing the fallback over the local cache
+            // would erase every heart after a network blip at sign-in time. Keep what we have and
+            // try again on the next resume instead.
+            val fromDeezer = runCatching { presenter.favouriteTrackIds() }.getOrNull()
+            if (fromDeezer != null) {
+                likedIds = fromDeezer
+                store.writeFavourites(fromDeezer)
+                loadedLikedIds = true
+            }
         }
     }
 
@@ -561,11 +566,18 @@ internal fun TrosicDesignApp(
                             TrosicTabBar(selectedTab) { switchTab(it) }
                         }
                     }
+                    val miniPosition = rememberTickingPosition(
+                        actions?.controller,
+                        snapshot.playing && snapshot.hasItem,
+                    )
                     TrosicFloatingMiniPlayer(
                         visible = snapshot.hasItem && state !is BrowseState.SignedOut,
                         title = snapshot.nowPlaying.title,
                         artist = snapshot.nowPlaying.subtitle.orEmpty(),
-                        progress = if (snapshot.durationMs > 0L) snapshot.positionMs.toFloat() / snapshot.durationMs else 0f,
+                        coverUrl = snapshot.nowPlaying.coverUrl,
+                        progress = if (snapshot.durationMs > 0L) {
+                            (if (snapshot.playing) miniPosition else snapshot.positionMs).toFloat() / snapshot.durationMs
+                        } else 0f,
                         playing = snapshot.playing,
                         liked = snapshot.nowPlaying.trackId in likedIds,
                         onOpen = { playerOpen = true },
@@ -609,22 +621,13 @@ internal fun TrosicDesignApp(
                         DesignSheet.Settings -> TrosicSettingsContent(
                             preview = previewSettings,
                             theme = settings.theme,
+                            wifiQuality = settings.wifiQuality,
+                            mobileQuality = settings.mobileQuality,
                             signedIn = signedIn,
                             version = BuildConfig.VERSION_NAME,
-                            onPreview = { next ->
-                                val qualityChanged = next.quality != previewSettings.quality || next.dataSaver != previewSettings.dataSaver
-                                savePreview(next)
-                                if (qualityChanged) {
-                                    val quality = if (next.dataSaver) SettingsFile.QUALITY_MP3_128 else when (next.quality) {
-                                        "Balanced" -> SettingsFile.QUALITY_MP3_128
-                                        "High" -> SettingsFile.QUALITY_MP3_320
-                                        "HiFi" -> SettingsFile.QUALITY_FLAC
-                                        else -> SettingsFile.QUALITY_ASK
-                                    }
-                                    onWifiQuality(quality)
-                                    onMobileQuality(quality)
-                                }
-                            },
+                            onPreview = ::savePreview,
+                            onWifiQuality = onWifiQuality,
+                            onMobileQuality = onMobileQuality,
                             onTheme = onTheme,
                             onClearCache = {
                                 runCatching {
@@ -1353,7 +1356,7 @@ private fun DetailDesignScreen(
         }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
-                DetailCover(state.title)
+                DetailCover(state.title, state.image?.full)
                 Column(Modifier.weight(1f).padding(bottom = 4.dp)) {
                     Text(state.kind.displayTitle.uppercase(), style = TrosicType.detailKicker, color = T.c.t3, maxLines = 1)
                     Text(state.title, style = TrosicType.detailTitle, color = T.c.t1, modifier = Modifier.padding(top = 5.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1392,17 +1395,22 @@ private fun DetailDesignScreen(
 }
 
 @Composable
-private fun DetailCover(title: String) {
+private fun DetailCover(title: String, imageUrl: String? = null) {
     val art = designArt(title)
-    Box(
-        Modifier.size(132.dp).clip(RoundedCornerShape(20.dp)).background(art.color)
-            .drawBehind {
-                val diameter = size.width * .8f
-                drawCircle(if (art.light) Color.Black.copy(alpha = .09f) else Color.White.copy(alpha = .14f), diameter / 2f, Offset(size.width * .84f, size.height * .20f))
-            }.padding(12.dp),
-        contentAlignment = Alignment.BottomStart,
-    ) {
-        Text(title.uppercase(), style = TrosicType.coverName, color = art.onColor(), maxLines = 3, overflow = TextOverflow.Ellipsis)
+    val tile: @Composable () -> Unit = {
+        Box(
+            Modifier.fillMaxSize().background(art.color)
+                .drawBehind {
+                    val diameter = size.width * .8f
+                    drawCircle(if (art.light) Color.Black.copy(alpha = .09f) else Color.White.copy(alpha = .14f), diameter / 2f, Offset(size.width * .84f, size.height * .20f))
+                }.padding(12.dp),
+            contentAlignment = Alignment.BottomStart,
+        ) {
+            Text(title.uppercase(), style = TrosicType.coverName, color = art.onColor(), maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    Box(Modifier.size(132.dp).clip(RoundedCornerShape(20.dp))) {
+        DesignCoverImage(imageUrl, Modifier.fillMaxSize(), fallback = tile)
     }
 }
 
@@ -1518,7 +1526,7 @@ private fun SearchDesignOverlay(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
-    var query by remember(state.query) { mutableStateOf(state.query) }
+    var query by remember { mutableStateOf(state.query) }
     val results = state.results
     LaunchedEffect(Unit) { delay(150); runCatching { focusRequester.requestFocus() } }
     Column(
@@ -1747,7 +1755,7 @@ private fun ShowDesignScreen(
         }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
-                DetailCover(state.show.name.orEmpty())
+                DetailCover(state.show.name.orEmpty(), state.show.art?.full)
                 Column(Modifier.weight(1f).padding(bottom = 4.dp)) {
                     Text("PODCAST", style = TrosicType.detailKicker, color = T.c.t3)
                     Text(state.show.name.orEmpty(), style = TrosicType.detailTitle, color = T.c.t1, maxLines = 2, overflow = TextOverflow.Ellipsis)

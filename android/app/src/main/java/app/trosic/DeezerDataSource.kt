@@ -93,8 +93,15 @@ object DeezerStreaming {
     var state: State = State.idle
         private set
 
-    /** Points playback at the app's shared, authorized Deezer session. */
+    /**
+     * Points playback at the app's shared, authorized Deezer session.
+     *
+     * Idempotent: the activity and the service both call it, in whichever order the platform
+     * happens to start them. Neither owns the session, so neither may replace the resolver the
+     * other installed with a different client.
+     */
     fun attach(api: DeezerApi) {
+        if (resolver != null) return
         resolver = DeezerUrlResolver(api)
         state = State.ready
     }

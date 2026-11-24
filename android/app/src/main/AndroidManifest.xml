@@ -136,6 +136,21 @@
                     android:scheme="https"
                     android:host="www.dzr.page.link" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="link.deezer.com" />
+            </intent-filter>
+            <!-- The form deezer.com hands to the official app: deezer://track/123. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="deezer" />
+            </intent-filter>
         </activity>
 
         <!-- The launcher-icon switcher. Exactly one of these is enabled at a time; the system

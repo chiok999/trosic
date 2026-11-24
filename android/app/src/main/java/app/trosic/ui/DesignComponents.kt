@@ -51,12 +51,44 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import coil.compose.AsyncImagePainter
+import coil.compose.SubcomposeAsyncImage
+
+/**
+ * A real cover when Deezer supplied one, with the deterministic design tile as fallback.
+ *
+ * Only HTTPS is accepted: a feed-supplied cleartext URL would be both a broken image on a
+ * strict-traffic device and an easy MITM hook, and the tile is a perfectly good answer.
+ */
+@Composable
+internal fun DesignCoverImage(
+    url: String?,
+    modifier: Modifier = Modifier,
+    fallback: @Composable () -> Unit,
+) {
+    val secureUrl = url?.takeIf { it.startsWith("https://") }
+    if (secureUrl == null) {
+        fallback()
+        return
+    }
+    SubcomposeAsyncImage(
+        model = secureUrl,
+        contentDescription = null,
+        modifier = modifier,
+        contentScale = ContentScale.Crop,
+        loading = { fallback() },
+        error = { fallback() },
+    ) {
+        if (state is AsyncImagePainter.State.Success) Content() else fallback()
+    }
+}
 
 /** All design motion is switched off by the user preference or the OS animator setting. */
 @Composable
@@ -195,6 +227,7 @@ private fun TabButton(
 internal fun TrosicMiniPlayer(
     title: String,
     artist: String,
+    coverUrl: String? = null,
     progress: Float,
     playing: Boolean,
     liked: Boolean,
@@ -228,7 +261,9 @@ internal fun TrosicMiniPlayer(
                 Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(art.color),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(title.take(1).uppercase(), style = TrosicType.miniArt, color = art.onColor(), maxLines = 1)
+                DesignCoverImage(coverUrl, Modifier.fillMaxSize()) {
+                    Text(title.take(1).uppercase(), style = TrosicType.miniArt, color = art.onColor(), maxLines = 1)
+                }
             }
             Column(
                 modifier = Modifier.weight(1f).pressScale(.96f, onOpen),
@@ -263,6 +298,7 @@ internal fun BoxScope.TrosicFloatingMiniPlayer(
     visible: Boolean,
     title: String,
     artist: String,
+    coverUrl: String? = null,
     progress: Float,
     playing: Boolean,
     liked: Boolean,
@@ -285,6 +321,7 @@ internal fun BoxScope.TrosicFloatingMiniPlayer(
         TrosicMiniPlayer(
             title = title,
             artist = artist,
+            coverUrl = coverUrl,
             progress = progress,
             playing = playing,
             liked = liked,

@@ -3,7 +3,10 @@ package app.trosic.core.deezer
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -251,6 +254,36 @@ class DeezerApiTest {
     }
 
     @Test
+    fun `cancelling the caller that started authorization does not cancel its joiners`() = runTest {
+        val http = FakeHttp()
+        http.enqueueResults(userResults, headers = sidCookie)
+        // Hold getUserData open until the first caller has gone away. An authorization owned
+        // by that caller's scope would be cancelled with it, and the next caller would await
+        // an already-cancelled Deferred instead of getting the session.
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val blocking = object : Http by http {
+            override fun execute(request: HttpRequest): HttpResponse {
+                if (request.url.contains("method=${DeezerApi.METHOD_USER_DATA}")) {
+                    entered.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                }
+                return http.execute(request)
+            }
+        }
+        val api = api(blocking)
+
+        val first = launch { api.authorize() }
+        assertTrue("handshake never started", entered.await(5, TimeUnit.SECONDS))
+        first.cancel()
+        release.countDown()
+
+        assertTrue(api.authorize())
+        assertEquals(1, http.pingCount)
+        assertEquals(1, http.callsTo(DeezerApi.METHOD_USER_DATA).size)
+    }
+
+    @Test
     fun `the next authorization after one finishes is a fresh request`() = runTest {
         val http = FakeHttp()
         val api = api(http)
@@ -468,6 +501,29 @@ class DeezerApiTest {
         assertNull(api.parseLink("https://example.com/album/1"))
         assertNull(api.parseLink("not a url at all"))
         assertEquals(0, http.requests.size)
+    }
+
+    @Test
+    fun `every link shape the manifest accepts resolves to a kind and an id`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueBody("", status = 302, headers = mapOf("Location" to listOf("https://www.deezer.com/album/302127")))
+        http.enqueueBody("", status = 302, headers = mapOf("Location" to listOf("https://www.deezer.com/track/3135556")))
+
+        assertEquals(
+            DeezerLinkType.ALBUM,
+            api.parseLink("https://deezer.page.link/AbCdEf")?.type,
+        )
+        assertEquals(
+            DeezerLinkType.TRACK,
+            api.parseLink("https://link.deezer.com/s/AbCdEf")?.type,
+        )
+        assertEquals(
+            DeezerLinkType.ARTIST,
+            api.parseLink("deezer://artist/27")?.type,
+        )
+        assertEquals("27", api.parseLink("deezer://www.deezer.com/artist/27")?.id)
+        assertNull(api.parseLink("https://www.deezer.com/album/not-an-id"))
     }
 
     @Test
