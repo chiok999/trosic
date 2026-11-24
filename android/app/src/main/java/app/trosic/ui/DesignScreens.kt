@@ -256,14 +256,27 @@ internal fun TrosicDesignApp(
         }
     }
 
-    LaunchedEffect(snapshot.nowPlaying.trackId, snapshot.hasItem, previewSettings.saveHistory) {
+    LaunchedEffect(
+        snapshot.nowPlaying.trackId,
+        snapshot.playing,
+        snapshot.hasItem,
+        previewSettings.saveHistory,
+    ) {
         val current = snapshot.nowPlaying
-        if (snapshot.hasItem && previewSettings.saveHistory && current.trackId.isNotBlank() && current.title.isNotBlank()) {
-            val duration = (snapshot.durationMs / 1000L).toInt().coerceAtLeast(0)
-            val listen = RecentListen(current.trackId, current.title, current.subtitle.orEmpty(), current.coverUrl, duration)
-            store.remember(listen)
-            recentHistory = store.readHistory()
-        }
+        if (!snapshot.hasItem || !snapshot.playing || !previewSettings.saveHistory ||
+            current.trackId.isBlank() || current.title.isBlank()
+        ) return@LaunchedEffect
+        // A history entry means "listened", not "selected". Waiting half the track (capped at
+        // 30 s) and cancelling on the next track or pause keeps skipped intros out of Recently
+        // played without delaying the entry on a long song.
+        val durationMs = snapshot.durationMs
+        val listenFor = if (durationMs > 0L) minOf(30_000L, durationMs / 2L) else 30_000L
+        delay(listenFor.coerceAtLeast(5_000L))
+        val duration = (durationMs / 1000L).toInt().coerceAtLeast(0)
+        store.remember(
+            RecentListen(current.trackId, current.title, current.subtitle.orEmpty(), current.coverUrl, duration),
+        )
+        recentHistory = store.readHistory()
     }
 
     LaunchedEffect(toastSerial) {
@@ -568,7 +581,7 @@ internal fun TrosicDesignApp(
                                     activeId = snapshot.nowPlaying.trackId,
                                     onPlay = { shuffle -> playTrackList(current.tracks.filter { previewSettings.explicit || it.explicit != true }, shuffle) },
                                     onToggle = { track -> playTrack(track, current.tracks) },
-                                    onRemove = { track -> track.id?.let { setFavourite(it, false) } },
+                                    onRemove = { track -> activeSheet = DesignSheet.TrackActions(track) },
                                     explicitAllowed = previewSettings.explicit,
                                     onExplore = { presenter.showExplore() },
                                 )

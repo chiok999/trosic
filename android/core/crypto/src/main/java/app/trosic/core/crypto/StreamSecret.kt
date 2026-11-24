@@ -76,7 +76,7 @@ object StreamSecret {
 
     /** Find the first 8-byte, URL-encoded hex array running from [first] to [last]. */
     internal fun findHalf(source: String, first: Byte, last: Byte): ByteArray? {
-        val needle = "0x%02x%2C".format(first)
+        val needle = "0x%02x%%2C".format(first)
         val terminator = "0x%02x".format(last)
         var rest = source
         while (true) {
