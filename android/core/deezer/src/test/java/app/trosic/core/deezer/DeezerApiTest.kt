@@ -343,7 +343,7 @@ class DeezerApiTest {
     }
 
     @Test
-    fun `the home page says which layouts the app can draw`() = runTest {
+    fun `the home page requests the layouts and item types the native feed can draw`() = runTest {
         val http = FakeHttp()
         val api = api(http)
         http.enqueueResults("""{"sections":[{"title":"Mixes","layout":"grid","items":[]}]}""")
@@ -357,6 +357,13 @@ class DeezerApiTest {
         assertTrue(url.contains("gateway_input=%7B%22PAGE%22%3A%22home%22"))
         // Ads are requested as an empty list, which is the only way to not be sent any.
         assertTrue(url.contains("%22ads%22%3A%5B%5D"))
+        assertTrue(url.contains("%22filterable-grid%22"))
+        assertTrue(url.contains("%22horizontal-grid%22"))
+        assertTrue(url.contains("%22item-highlight%22"))
+        assertTrue(url.contains("%22large-card%22"))
+        assertTrue(url.contains("%22radio%22"))
+        assertTrue(url.contains("%22track%22"))
+        assertTrue(url.contains("%22user%22"))
         assertFalse(url.contains("deeplink-list"))
     }
 
