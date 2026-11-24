@@ -103,7 +103,7 @@ fun Tile(
     val tileWidth = width ?: when (item.type) {
         HomePageItemType.ARTIST -> 104.dp
         HomePageItemType.FLOW -> 68.dp
-        else -> 144.dp
+        else -> 146.dp
     }
     val imageWidth = when {
         width == null && item.type == HomePageItemType.ARTIST -> 96.dp
@@ -131,6 +131,7 @@ fun Tile(
                 .align(Alignment.CenterHorizontally)
                 .clip(shape)
                 .background(fallbackColor)
+                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f), shape)
                 .then(
                     if (item.type == HomePageItemType.FLOW && !isPrimaryFlow) {
                         Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), CircleShape)
@@ -279,10 +280,10 @@ fun TrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onToggle)
-            .padding(vertical = 8.dp, horizontal = 12.dp),
+            .padding(vertical = 6.dp, horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverArt(url = track.albumArt?.full, size = 44.dp)
+        CoverArt(url = track.albumArt?.full, size = 46.dp, cornerRadius = 8.dp)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -333,15 +334,15 @@ fun ResultRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 12.dp),
+            .padding(vertical = 6.dp, horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (circle) {
-            Box(modifier = Modifier.size(48.dp).clip(CircleShape)) {
-                CoverArt(url = imageUrl, size = 48.dp)
+            Box(modifier = Modifier.size(46.dp).clip(CircleShape)) {
+                CoverArt(url = imageUrl, size = 46.dp)
             }
         } else {
-            CoverArt(url = imageUrl, size = 48.dp)
+            CoverArt(url = imageUrl, size = 46.dp, cornerRadius = 8.dp)
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -379,61 +380,68 @@ fun MiniPlayer(
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(17.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF18161D))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp)),
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f), shape),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(58.dp)
                 .clickable(onClick = onExpand)
-                .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+                .padding(start = 9.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CoverArt(url = item.coverUrl, size = 42.dp, cornerRadius = 8.dp)
+            CoverArt(url = item.coverUrl, size = 42.dp, cornerRadius = 10.dp)
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = item.subtitle ?: "",
+                    text = item.subtitle.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFBDB8C3),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             IconButton(
                 onClick = onTogglePlay,
-                modifier = Modifier.size(36.dp).clip(CircleShape).background(Color.White),
+                modifier = Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface),
             ) {
                 Icon(
                     imageVector = if (playing) IconPause else IconPlay,
                     contentDescription = if (playing) "Pause" else "Play",
                     modifier = Modifier.size(16.dp),
-                    tint = Color.Black,
+                    tint = MaterialTheme.colorScheme.background,
                 )
             }
-            IconButton(onClick = onNext) {
-                Icon(IconNext, contentDescription = "Next track", tint = Color(0xFFE3DFE8))
+            IconButton(onClick = onNext, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    IconNext,
+                    contentDescription = "Next track",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(17.dp),
+                )
             }
         }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp)
+                .padding(horizontal = 9.dp)
                 .height(2.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(Color.White.copy(alpha = 0.14f)),
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)),
         ) {
             Box(
                 modifier = Modifier
