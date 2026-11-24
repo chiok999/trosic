@@ -433,7 +433,9 @@ internal fun TrosicDesignApp(
     }
 
     fun onSectionSeeAll(key: String) {
-        if (key == "explore") {
+        if (key == "explore" || key == "charts") {
+            // Explore already renders the live chart list. A fixed country label was a lie,
+            // and the old sheet behind this key held a hardcoded mock chart.
             presenter.showExplore()
             return
         }
@@ -442,7 +444,6 @@ internal fun TrosicDesignApp(
             "made" -> "Made for you"
             "mixes" -> "Mixes inspired by…"
             "fresh" -> "Fresh picks of the week"
-            "charts" -> "Top charts · Malawi"
             "releases" -> "New releases"
             "popular-genres" -> "Popular genres"
             "all-categories" -> "Explore all categories"
@@ -1083,7 +1084,7 @@ private fun ExploreDesignScreen(
         trackError?.let { message -> item { DesignErrorBanner(message) } }
         item {
             Column(Modifier.padding(top = 30.dp)) {
-                RailHeader("Top charts", seeAll = "Malawi · See all", onSeeAll = { onSeeAll("charts") })
+                RailHeader("Top charts", seeAll = "See all", onSeeAll = { onSeeAll("charts") })
                 val tracks = public?.tracks.orEmpty().filter { explicitAllowed || it.explicitLyrics != true }.take(6)
                 if (tracks.isNotEmpty()) {
                     tracks.forEachIndexed { index, track ->

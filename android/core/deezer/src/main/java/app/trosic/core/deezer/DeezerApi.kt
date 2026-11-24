@@ -413,7 +413,8 @@ class DeezerApi(
 
     // ------------------------------------------------------------------------- authorization
 
-    private val authorizeMutex = Mutex()
+    /** Guards only the single-flight field. Held for non-suspending work, so a Java lock is enough. */
+    private val authorizingLock = Any()
     private var authorizing: Deferred<Boolean>? = null
 
     /**
@@ -432,7 +433,7 @@ class DeezerApi(
      * different CSRF token, so the last one to finish would invalidate the others.
      */
     suspend fun authorize(): Boolean {
-        val inflight = authorizeMutex.withLock {
+        val inflight = synchronized(authorizingLock) {
             authorizing ?: authorizationScope.async(start = CoroutineStart.LAZY) {
                 rawAuthorize()
             }.also { deferred ->
@@ -440,14 +441,18 @@ class DeezerApi(
                 // finish the handshake before the field is set, letting a joiner start a
                 // second one. LAZY + start() keeps the register-then-run order.
                 authorizing = deferred
+                // Clear on completion, not when the first waiter returns. Clearing in a
+                // caller's finally let a joiner that had not been scheduled yet start a
+                // second handshake while the first was still finishing.
+                deferred.invokeOnCompletion {
+                    synchronized(authorizingLock) {
+                        if (authorizing === deferred) authorizing = null
+                    }
+                }
                 deferred.start()
             }
         }
-        return try {
-            inflight.await()
-        } finally {
-            authorizeMutex.withLock { if (authorizing === inflight) authorizing = null }
-        }
+        return inflight.await()
     }
 
     /**
@@ -937,8 +942,7 @@ class DeezerApi(
     }
 
     companion object {
-        const val USER_AGENT =
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/96.0.4664.110 Safari/537.36"
+        const val USER_AGENT = DeezerUserAgent.VALUE
 
         const val GW_LIGHT = "https://www.deezer.com/ajax/gw-light.php"
         const val PUBLIC_API = "https://api.deezer.com"

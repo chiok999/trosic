@@ -141,7 +141,7 @@ class MainActivity : ComponentActivity() {
     private val settings by lazy { SettingsStore(filesDir, this) }
 
     /** Loaded off Main from the shared settings file and passed to the Settings composables. */
-    private var userSettings by mutableStateOf(SettingsPreferences())
+    private var userSettings by mutableStateOf(settings.readPreferences())
 
     private val queueStore by lazy { QueueStore(filesDir) }
 
@@ -161,6 +161,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TrosicSession.primeStreamSecret(uiScope)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         window.navigationBarColor = android.graphics.Color.TRANSPARENT

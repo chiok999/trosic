@@ -41,7 +41,7 @@ import app.trosic.models.SynchronizedLyric;
 
 public class Deezer {
 
-    static String USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/79.0.3945.130 Safari/537.36";
+    static String USER_AGENT = app.trosic.core.deezer.DeezerUserAgent.VALUE;
     DownloadLog logger;
     String token;
     String arl;

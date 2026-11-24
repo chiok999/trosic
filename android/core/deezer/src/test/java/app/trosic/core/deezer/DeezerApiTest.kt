@@ -242,13 +242,36 @@ class DeezerApiTest {
     @Test
     fun `concurrent authorizations share one request`() = runTest {
         val http = FakeHttp()
-        val api = api(http)
         http.enqueueResults(userResults, headers = sidCookie)
+        // Hold the handshake open until every caller has reached authorize(). Without the
+        // barrier a fast fake can finish before the later coroutines are scheduled, which makes
+        // a second handshake legitimate and the assertion flaky rather than meaningful.
+        val ready = CountDownLatch(5)
+        val release = CountDownLatch(1)
+        val blocking = object : Http by http {
+            override fun execute(request: HttpRequest): HttpResponse {
+                if (request.url.contains("method=${DeezerApi.METHOD_USER_DATA}")) {
+                    release.await(5, TimeUnit.SECONDS)
+                }
+                return http.execute(request)
+            }
+        }
+        val api = DeezerApi(blocking, authorizationDispatcher = Dispatchers.Default)
+            .also { it.arl = "arl-value" }
 
         // A cold start asks from the app, the queue restore and the home screen at once. Three
         // getUserData calls would mean three CSRF tokens, and the last one invalidates the rest.
         val results = coroutineScope {
-            List(5) { async { api.authorize() } }.awaitAll()
+            val jobs = List(5) {
+                async(Dispatchers.Default) {
+                    ready.countDown()
+                    api.authorize()
+                }
+            }
+            check(ready.await(5, TimeUnit.SECONDS)) { "callers never entered authorize" }
+            Thread.sleep(50)
+            release.countDown()
+            jobs.awaitAll()
         }
 
         assertEquals(5, results.size)

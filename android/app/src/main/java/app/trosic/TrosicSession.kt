@@ -1,6 +1,12 @@
 package app.trosic
 
+import app.trosic.core.crypto.DeezerCrypto
+import app.trosic.core.crypto.StreamSecret
 import app.trosic.core.deezer.DeezerApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The one Deezer session in this process.
@@ -16,4 +22,19 @@ import app.trosic.core.deezer.DeezerApi
  */
 object TrosicSession {
     val api: DeezerApi = DeezerApi()
+
+    private val secretPrimed = AtomicBoolean(false)
+
+    /**
+     * Learn a rotated web-player secret once, without blocking a cold start.
+     *
+     * Both entry points call this: a notification or Android Auto can start playback before the
+     * activity exists. Until the fetch lands, the pinned fallback key keeps streams working.
+     */
+    fun primeStreamSecret(scope: CoroutineScope) {
+        if (!secretPrimed.compareAndSet(false, true)) return
+        scope.launch(Dispatchers.IO) {
+            DeezerCrypto.installSecret(StreamSecret.fetch())
+        }
+    }
 }
