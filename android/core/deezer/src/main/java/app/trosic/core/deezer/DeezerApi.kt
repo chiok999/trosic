@@ -7,6 +7,7 @@ import java.util.concurrent.CancellationException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,8 @@ class DeezerApi(
     private val clock: () -> Long = { System.currentTimeMillis() },
     /** Authorization failures are reported here and return false, as they did in Dart. */
     private val onError: ((Throwable) -> Unit)? = null,
+    /** Blocking handshake work belongs on IO; tests use Unconfined to keep their fake clock. */
+    private val authorizationDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
     /** The account cookie. Everything else is derived from it by [authorize]. */
@@ -418,7 +421,7 @@ class DeezerApi(
      * and every innocent joiner's `await()` throws CancellationException. The handshake belongs
      * to the session, not to whichever caller happened to start it.
      */
-    private val authorizationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val authorizationScope = CoroutineScope(SupervisorJob() + authorizationDispatcher)
 
     /**
      * Authorizes, or returns the result of the authorization already in flight.

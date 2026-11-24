@@ -1,5 +1,6 @@
 package app.trosic.core.deezer
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -33,7 +34,7 @@ class DeezerApiTest {
     private val sidCookie = mapOf("Set-Cookie" to listOf("sid=abc123; path=/; domain=.deezer.com; Max-Age=3600"))
 
     private fun api(http: FakeHttp, arl: String? = "arl-value"): DeezerApi {
-        val api = DeezerApi(http)
+        val api = DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined)
         api.arl = arl
         return api
     }
@@ -271,7 +272,7 @@ class DeezerApiTest {
                 return http.execute(request)
             }
         }
-        val api = DeezerApi(blocking).also { it.arl = "arl-value" }
+        val api = DeezerApi(blocking, authorizationDispatcher = Dispatchers.Default).also { it.arl = "arl-value" }
 
         val first = launch { api.authorize() }
         assertTrue("handshake never started", entered.await(5, TimeUnit.SECONDS))
