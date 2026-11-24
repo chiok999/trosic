@@ -97,6 +97,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import app.trosic.BuildConfig
 import app.trosic.R
+import app.trosic.SleepTimer
 import app.trosic.SettingsPreferences
 import app.trosic.TrosicSession
 import app.trosic.core.deezer.Album
@@ -202,7 +203,6 @@ internal fun TrosicDesignApp(
     var librarySort by remember { mutableStateOf("Recently played") }
     var queueOpen by remember { mutableStateOf(false) }
     var playerOpen by remember { mutableStateOf(false) }
-    var sleepTimerActive by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(false) }
     var activeSheet by remember { mutableStateOf<DesignSheet?>(null) }
     var toastText by remember { mutableStateOf("") }
@@ -284,15 +284,6 @@ internal fun TrosicDesignApp(
             val serial = toastSerial
             delay(2100)
             if (serial == toastSerial) toastText = ""
-        }
-    }
-
-    LaunchedEffect(sleepTimerActive) {
-        if (sleepTimerActive) {
-            delay(30 * 60 * 1000L)
-            actions?.controller?.pause()
-            sleepTimerActive = false
-            toast("Sleep timer ended")
         }
     }
 
@@ -705,6 +696,7 @@ internal fun TrosicDesignApp(
                         is DesignSheet.Section -> sheet.title
                         is DesignSheet.TrackActions -> null
                         is DesignSheet.QueueActions -> "Queue actions"
+                        DesignSheet.SleepTimer -> "Sleep timer"
                         null -> null
                     },
                     onDismiss = { activeSheet = null },
@@ -768,6 +760,14 @@ internal fun TrosicDesignApp(
                             onMoveLater = { actions?.move(sheet.item, 1); activeSheet = null },
                             onRemove = { actions?.remove(sheet.item); activeSheet = null },
                         )
+                        DesignSheet.SleepTimer -> TrosicSleepTimerContent { minutes ->
+                            SleepTimer.schedule(minutes) {
+                                actions?.controller?.pause()
+                                toast("Sleep timer ended")
+                            }
+                            activeSheet = null
+                            toast(if (minutes == 0) "Sleep timer off" else "Sleep timer · $minutes min")
+                        }
                         null -> Unit
                     }
                 }
@@ -782,11 +782,8 @@ internal fun TrosicDesignApp(
                         onLike = { snapshot.nowPlaying.trackId.takeIf(String::isNotBlank)?.let { setFavourite(it, it !in likedIds) } },
                         onQueue = { playerOpen = false; queueOpen = true },
                         onShare = { shareNowPlaying(context, snapshot, ::toast) },
-                        onSleep = {
-                            sleepTimerActive = !sleepTimerActive
-                            toast(if (sleepTimerActive) "Sleep timer · 30 min" else "Sleep timer off")
-                        },
-                    onCast = { toast("Searching for devices…") },
+                        onSleep = { activeSheet = DesignSheet.SleepTimer },
+                    onCast = null,
                 )
 
                 TrosicToast(toastText, safeBottom, toastText.isNotBlank())

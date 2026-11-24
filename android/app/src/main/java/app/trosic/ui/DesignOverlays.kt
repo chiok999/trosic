@@ -76,6 +76,7 @@ internal sealed interface DesignSheet {
     data class TrackActions(val track: Track) : DesignSheet
     /** A queued entry. The screen resolves its current index when an action is chosen. */
     data class QueueActions(val item: MediaItem) : DesignSheet
+    data object SleepTimer : DesignSheet
 }
 
 /** Shared bottom-sheet host, with explicit height, insets, scrim and spring curve from the spec. */
@@ -354,6 +355,19 @@ private fun SettingsColumnRow(
         content()
         Spacer(Modifier.height(bottomPadding - 14.dp))
         DesignDivider()
+    }
+}
+
+@Composable
+internal fun TrosicSleepTimerContent(onMinutes: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        listOf(0, 15, 30, 45, 60).forEach { minutes ->
+            ActionSettingRow(
+                "clock",
+                if (minutes == 0) "Off" else "$minutes minutes",
+                onClick = { onMinutes(minutes) },
+            )
+        }
     }
 }
 
