@@ -1,5 +1,7 @@
 package app.trosic.core.deezer
 
+import java.util.concurrent.CopyOnWriteArrayList
+
 /**
  * A network that answers from a queue.
  *
@@ -10,7 +12,7 @@ package app.trosic.core.deezer
  */
 class FakeHttp : Http {
 
-    val requests = mutableListOf<HttpRequest>()
+    val requests = CopyOnWriteArrayList<HttpRequest>()
 
     private val queue = ArrayDeque<HttpResponse>()
 
@@ -67,11 +69,16 @@ class FakeHttp : Http {
         // Matched on the method, not on whether a session is configured: a ping is answered by
         // the gateway either way, and letting one fall through to the queue would eat the
         // response the test arranged for the call after it.
-        if (methodOf(requests.size - 1) == DeezerApi.METHOD_PING) {
+        if (request.url.substringAfter("method=", "").substringBefore('&') == DeezerApi.METHOD_PING) {
             pingCount++
             val session = pingSession
             val results = if (session == null) "{}" else """{"SESSION":"$session"}"""
             return HttpResponse(200, """{"results":$results,"error":[]}""", emptyMap())
+        }
+        // Public Explore calls are concurrent and have their own fixtures in API tests. They
+        // should not consume the queued gateway responses a presenter test arranged.
+        if (request.url.startsWith(DeezerApi.PUBLIC_API)) {
+            return HttpResponse(200, """{"data":[],"total":0}""", emptyMap())
         }
         return queue.removeFirstOrNull() ?: fallback
     }

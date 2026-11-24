@@ -117,6 +117,7 @@ class PublicBrowseApiTest {
         val http = BlockingHttp()
         val api = DeezerApi(http)
         val job = launch { api.callPublicApiCached("chart/0/tracks?limit=6") }
+        yield()
 
         assertTrue(http.started.await(2, TimeUnit.SECONDS))
         job.cancelAndJoin()

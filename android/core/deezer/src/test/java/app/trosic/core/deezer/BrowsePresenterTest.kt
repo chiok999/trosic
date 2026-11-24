@@ -638,14 +638,12 @@ class BrowsePresenterTest {
     }
 
     @Test
-    fun `the last search wins, even when an earlier one answers later`() = runTest {
+    fun `multiple keystrokes during the debounce issue only the latest search`() = runTest {
         val http = FakeHttp()
         val presenter = signedInPresenter(http)
         advanceUntilIdle()
-        http.enqueueResults(searchResults("Stale"))
         http.enqueueResults(searchResults("Fresh"))
 
-        // Two keystrokes, both fired before either has answered.
         presenter.search("d")
         presenter.search("da")
         advanceUntilIdle()
@@ -653,6 +651,8 @@ class BrowsePresenterTest {
         val state = search(presenter.state.value)
         assertEquals("da", state.query)
         assertEquals("Fresh", state.results.tracks[0].title)
+        assertEquals(1, http.callsTo("deezer.pageSearch").size)
+        assertTrue(http.callsTo("deezer.pageSearch").single().body.orEmpty().contains("\"query\":\"da\""))
     }
 
     @Test
