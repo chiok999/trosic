@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlin.coroutines.CoroutineContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -140,8 +141,8 @@ class BrowsePresenterTest {
         assertTrue(state is BrowseState.SignedOut)
         // The gateway's own reason comes through, rather than a bare "it did not work".
         assertEquals(
-            "Deezer did not accept that ARL - Deezer answered with user id 0, " +
-                "which is what an expired or revoked ARL looks like.",
+            "Your account provider did not accept that ARL - the account service returned user id 0, " +
+                "which usually means the ARL expired or was revoked.",
             (state as BrowseState.SignedOut).error,
         )
         // It is not deleted here: only an explicit sign-out clears it.
@@ -163,7 +164,7 @@ class BrowsePresenterTest {
         val state = presenter.state.value
         assertTrue(state is BrowseState.SignedOut)
         assertEquals(
-            "Deezer did not accept that ARL - the gateway refused the call " +
+            "Your account provider did not accept that ARL - the gateway refused the call " +
                 "(VALID_TOKEN_REQUIRED: Invalid CSRF token).",
             (state as BrowseState.SignedOut).error,
         )
@@ -306,7 +307,7 @@ class BrowsePresenterTest {
         presenter.signInWithPassword("user@example.com", "hunter2")
 
         assertEquals(
-            "This build has no Deezer client id, so paste an ARL instead.",
+            "This build does not include provider login credentials, so use an ARL instead.",
             signedOut(presenter.state.value).error,
         )
         assertEquals(0, http.requests.size)
@@ -377,6 +378,148 @@ class BrowsePresenterTest {
         presenter.open(section.items[0]) // the album tile
         advanceUntilIdle()
         assertEquals("Discovery", (presenter.state.value as BrowseState.Detail).title)
+    }
+
+    @Test
+    fun `Explore loads its channel and a category returns to the cached Explore page`() = runTest {
+        val http = FakeHttp()
+        http.enqueueResults(userResults)
+        http.enqueueResults(homeResults)
+        http.enqueueResults(homeResults) // channels/explore
+        http.enqueueResults(homeResults) // channels/charts
+        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+        presenter.start()
+        advanceUntilIdle()
+
+        presenter.showExplore()
+        advanceUntilIdle()
+        assertEquals(1, (presenter.state.value as BrowseState.Explore).sections.size)
+
+        presenter.openChannel("/channels/charts", "Charts")
+        advanceUntilIdle()
+        val channel = presenter.state.value as BrowseState.Channel
+        assertEquals("Charts", channel.title)
+        assertEquals(1, channel.sections.size)
+
+        presenter.back()
+        assertTrue(presenter.state.value is BrowseState.Explore)
+        assertEquals(4, http.callCount)
+    }
+
+    @Test
+    fun `an artist detail keeps its profile albums and top tracks`() = runTest {
+        val http = FakeHttp()
+        http.enqueueResults(userResults)
+        http.enqueueResults(homeResults)
+        http.enqueueResults("""
+            {"DATA":{"ART_ID":"27","ART_NAME":"Daft Punk","ART_PICTURE":"artist-hash","NB_FAN":"1234"},
+             "ALBUMS":{"total":1,"data":[{"ALB_ID":"302127","ALB_TITLE":"Discovery","ART_NAME":"Daft Punk"}]},
+             "TOP":{"data":[{"SNG_ID":"1","SNG_TITLE":"One"}]}}
+        """.trimIndent())
+        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+        presenter.start()
+        advanceUntilIdle()
+
+        presenter.openArtist("27")
+        advanceUntilIdle()
+
+        val detail = presenter.state.value as BrowseState.Detail
+        assertEquals("Daft Punk", detail.artist?.name)
+        assertEquals("Discovery", detail.artist?.albums?.single()?.title)
+        assertEquals("One", detail.tracks.single().title)
+    }
+
+    @Test
+    fun `Flow tiles load a service-backed radio queue`() = runTest {
+        val http = FakeHttp()
+        http.enqueueResults(userResults)
+        http.enqueueResults(homeResults)
+        http.enqueueResults("""{"data":[{"SNG_ID":"11","SNG_TITLE":"Live selection"}]}""")
+        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+        presenter.start()
+        advanceUntilIdle()
+
+        presenter.open(
+            HomePageItem(
+                type = HomePageItemType.FLOW,
+                flow = DeezerFlow(id = "mood-7", title = "Your flow"),
+            ),
+        )
+        advanceUntilIdle()
+
+        val detail = presenter.state.value as BrowseState.Detail
+        assertEquals(DetailKind.FLOW, detail.kind)
+        assertEquals("Your flow", detail.title)
+        assertEquals("Live selection", detail.tracks.single().title)
+        assertTrue(http.callsTo("radio.getUserRadio").single().body!!.contains("\"config_id\":\"mood-7\""))
+    }
+
+    @Test
+    fun `smart track list tiles fetch their current tracks`() = runTest {
+        val http = FakeHttp()
+        http.enqueueResults(userResults)
+        http.enqueueResults(homeResults)
+        http.enqueueResults("""{"DATA":{"SMARTTRACKLIST_ID":"55","TITLE":"Made for you"},
+            "SONGS":{"data":[{"SNG_ID":"12","SNG_TITLE":"Live selection"}]}}""")
+        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+        presenter.start()
+        advanceUntilIdle()
+
+        presenter.open(
+            HomePageItem(
+                type = HomePageItemType.SMARTTRACKLIST,
+                smartTrackList = SmartTrackList(id = "55", title = "Cached title"),
+            ),
+        )
+        advanceUntilIdle()
+
+        val detail = presenter.state.value as BrowseState.Detail
+        assertEquals(DetailKind.SMARTTRACKLIST, detail.kind)
+        assertEquals("Made for you", detail.title)
+        assertEquals("Live selection", detail.tracks.single().title)
+        assertEquals(1, http.callsTo("deezer.pageSmartTracklist").size)
+    }
+
+    @Test
+    fun `show tiles load their episodes from the service and retain their back target`() = runTest {
+        val http = FakeHttp()
+        http.enqueueResults(userResults)
+        http.enqueueResults(homeResults)
+        http.enqueueResults("""{"EPISODES":{"data":[
+            {"EPISODE_ID":"e1","EPISODE_TITLE":"Live episode","EPISODE_DIRECT_STREAM_URL":"https://cdn.example/episode.mp3",
+             "SHOW_ID":"podcast-1","SHOW_NAME":"Live show","SHOW_ART_MD5":"cover"}
+        ]}}""")
+        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+        presenter.start()
+        advanceUntilIdle()
+
+        presenter.open(HomePageItem(type = HomePageItemType.SHOW, show = Show(id = "podcast-1", name = "Show")))
+        advanceUntilIdle()
+
+        val show = presenter.state.value as BrowseState.ShowPage
+        assertEquals("Live show", show.show.name)
+        assertEquals("Live episode", show.episodes.single().title)
+        assertEquals(1, http.callsTo("deezer.pageShow").size)
+        presenter.back()
+        assertTrue(presenter.state.value is BrowseState.Home)
+    }
+
+    @Test
+    fun `search exposes live show and episode results instead of an empty screen`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        http.enqueueResults("""{"SHOW":{"data":[{"SHOW_ID":"podcast-1","SHOW_NAME":"Live show"}]},
+            "EPISODE":{"data":[{"EPISODE_ID":"e1","EPISODE_TITLE":"Live episode","EPISODE_DIRECT_STREAM_URL":"https://cdn.example/e.mp3",
+            "SHOW_ID":"podcast-1","SHOW_NAME":"Live show"}]}}""")
+
+        presenter.search("show")
+        advanceUntilIdle()
+
+        val results = search(presenter.state.value).results
+        assertFalse(results.isEmpty)
+        assertEquals("Live show", results.shows.single().name)
+        assertEquals("Live episode", results.episodes.single().title)
     }
 
     @Test

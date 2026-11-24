@@ -48,7 +48,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun DeezerBrowserSignIn(onArl: (String) -> Unit, onCancel: () -> Unit) {
     val cookieManager = remember { CookieManager.getInstance() }
-    var status by remember { mutableStateOf("Opening Deezer…") }
+    var status by remember { mutableStateOf("Opening secure sign-in…") }
     var webView by remember { mutableStateOf<WebView?>(null) }
     // The reference reloads the login URL exactly once when a page on Deezer's domain arrives
     // without the proof cookie, recovering a skipped sign-in hand-off. Once, not in a loop: a
@@ -120,7 +120,7 @@ internal fun DeezerBrowserSignIn(onArl: (String) -> Unit, onCancel: () -> Unit) 
                     cookieManager.setAcceptThirdPartyCookies(this, true)
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
-                            status = "Sign in to Deezer"
+                            status = "Sign in to your account"
                         }
 
                         override fun onPageFinished(view: WebView, url: String?) {

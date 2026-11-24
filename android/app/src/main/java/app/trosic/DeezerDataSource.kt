@@ -78,7 +78,7 @@ class DeezerUrlResolver(private val api: DeezerApi) : StreamUrlResolver {
  *
  * It used to authorize its own client on a worker thread and be primed from the Dart side. That
  * caller went away with the Flutter app, and nothing replaced it - so the resolver was never
- * installed and every stream failed with "no Deezer resolver installed", which the player shows
+ * installed and every stream failed with "Trosic could not resolve this stream", which the player shows
  * as a spinner that never stops. This is what makes it reachable from native code.
  */
 object DeezerStreaming {
@@ -283,7 +283,7 @@ class DeezerDataSource(
     private class UnresolvedDataSource : DataSource {
         override fun addTransferListener(transferListener: TransferListener) = Unit
         override fun open(dataSpec: DataSpec): Long = throw DataSourceException(
-            IllegalStateException("no Deezer resolver installed"),
+            IllegalStateException("Trosic could not resolve this stream"),
             PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
         )
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int = C.RESULT_END_OF_INPUT

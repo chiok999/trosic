@@ -207,7 +207,7 @@ private fun snapshotOf(player: Player): PlayerSnapshot {
  * The interesting text is usually on the cause, not the wrapper: `DeezerDataSource` throws a
  * `DataSourceException` around the real reason, and `PlaybackException.message` on its own tends
  * to be a generic "Playback error" plus a code. Both are shown when they differ, because
- * "SOURCE: CODE 2000" and "no Deezer resolver installed" answer different questions.
+ * "SOURCE: CODE 2000" and "Trosic could not resolve this stream" answer different questions.
  */
 internal fun describePlaybackError(error: PlaybackException?): String? =
     error?.let { describeFailure(it.message, it.errorCode, it.cause) }
@@ -225,7 +225,7 @@ internal fun describeFailure(summary: String?, code: Int, cause: Throwable?): St
     // Skip anything that only repeats the headline. media3's ExoPlaybackException routinely
     // carries the same text as its own cause, so taking the first non-blank message reports the
     // generic one and throws away the specific text underneath it - which is the only part worth
-    // reading. Walking past duplicates is what surfaces "no Deezer resolver installed".
+    // reading. Walking past duplicates is what surfaces the actual stream resolver failure.
     val reason = generateSequence(cause) { it.cause }
         .mapNotNull { throwable -> throwable.message?.takeIf { it.isNotBlank() } }
         .firstOrNull { message -> message != headline }

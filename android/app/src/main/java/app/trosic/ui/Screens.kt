@@ -1,6 +1,8 @@
 package app.trosic.ui
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,18 +40,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import app.trosic.BuildConfig
+import app.trosic.R
 import app.trosic.SettingsPreferences
 import app.trosic.core.deezer.BrowsePresenter
+import app.trosic.core.deezer.Artist
 import app.trosic.core.deezer.BrowseState
+import app.trosic.core.deezer.BrowseTab
 import app.trosic.core.deezer.HomePageItem
+import app.trosic.core.deezer.HomePageSection
 import app.trosic.core.deezer.LibrarySection
 import app.trosic.core.deezer.SettingsTheme
+import app.trosic.core.deezer.Show
+import app.trosic.core.deezer.ShowEpisode
 import app.trosic.core.deezer.Track
 import app.trosic.core.lyrics.LyricsLookup
 
@@ -72,6 +87,7 @@ fun BrowseApp(
     onTheme: (SettingsTheme) -> Unit,
 ) {
     val state by presenter.state.collectAsStateWithLifecycle()
+    val miniPositionMs = rememberTickingPosition(actions?.controller, snapshot.hasItem && snapshot.playing)
     var playerOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(SettingsPage.NONE) }
 
@@ -114,10 +130,37 @@ fun BrowseApp(
 
                         is BrowseState.Home -> HomeScreen(
                             state = current,
-                            onOpen = { presenter.open(it) },
+                            onOpen = presenter::open,
                             onRefresh = presenter::refresh,
-                            onSignOut = presenter::signOut,
+                            onSearch = presenter::showSearch,
+                            onExplore = presenter::showExplore,
+                            onOpenChannel = presenter::openChannel,
                             onSettings = { settingsPage = SettingsPage.ROOT },
+                        )
+
+                        is BrowseState.Explore -> ExploreScreen(
+                            state = current,
+                            onSearch = presenter::search,
+                            onOpen = presenter::open,
+                            onOpenChannel = presenter::openChannel,
+                            onSettings = { settingsPage = SettingsPage.ROOT },
+                        )
+
+                        is BrowseState.Channel -> ChannelScreen(
+                            state = current,
+                            onBack = presenter::back,
+                            onOpen = presenter::open,
+                            onOpenChannel = presenter::openChannel,
+                        )
+
+                        is BrowseState.ShowPage -> ShowScreen(
+                            state = current,
+                            activeEpisodeId = snapshot.nowPlaying.trackId,
+                            onBack = presenter::back,
+                            canPlayEpisode = { episode -> canPlayEpisode(episode, actions) },
+                            onToggleEpisode = { episode ->
+                                toggleEpisode(episode, current.episodes, snapshot, actions)
+                            },
                         )
 
                         is BrowseState.Detail -> DetailScreen(
@@ -125,25 +168,36 @@ fun BrowseApp(
                             activeTrackId = snapshot.nowPlaying.trackId,
                             busy = current.busy,
                             onBack = presenter::back,
+                            onOpenAlbum = presenter::openAlbum,
+                            canPlayTrack = { track -> canPlayTrack(track, actions) },
                             onToggleTrack = { track -> toggleTrack(track, current.tracks, snapshot, actions) },
                         )
 
                         is BrowseState.Search -> SearchScreen(
                             state = current,
                             onQuery = presenter::search,
+                            onSettings = { settingsPage = SettingsPage.ROOT },
                             activeTrackId = snapshot.nowPlaying.trackId,
+                            canPlayTrack = { track -> canPlayTrack(track, actions) },
                             onToggleTrack = { track ->
                                 toggleTrack(track, current.results.tracks, snapshot, actions)
                             },
-                            onOpenAlbum = { id -> presenter.openAlbum(id) },
-                            onOpenArtist = { id -> presenter.openArtist(id) },
-                            onOpenPlaylist = { id -> presenter.openPlaylist(id) },
+                            onOpenAlbum = presenter::openAlbum,
+                            onOpenArtist = presenter::openArtist,
+                            onOpenPlaylist = presenter::openPlaylist,
+                            onOpenShow = presenter::openShow,
+                            canPlayEpisode = { episode -> canPlayEpisode(episode, actions) },
+                            onPlayEpisode = { episode ->
+                                toggleEpisode(episode, listOf(episode), snapshot, actions)
+                            },
                         )
 
                         is BrowseState.Library -> LibraryScreen(
                             state = current,
                             onSection = presenter::showLibrary,
+                            onSettings = { settingsPage = SettingsPage.ROOT },
                             activeTrackId = snapshot.nowPlaying.trackId,
+                            canPlayTrack = { track -> canPlayTrack(track, actions) },
                             onToggleTrack = { track ->
                                 toggleTrack(track, current.tracks, snapshot, actions)
                             },
@@ -155,22 +209,33 @@ fun BrowseApp(
                 }
             }
 
-            // Settings is a page above the three browse tabs, not a fourth browse destination.
+            // The reference keeps its mini-player directly above the bottom navigation.
+            // Settings remain above these browse controls; signing out still hides playback.
+            if (snapshot.hasItem && state !is BrowseState.SignedOut) {
+                val progress = if (snapshot.durationMs > 0L) {
+                    miniPositionMs.toFloat() / snapshot.durationMs.toFloat()
+                } else {
+                    0f
+                }
+                MiniPlayer(
+                    item = snapshot.nowPlaying,
+                    playing = snapshot.playing,
+                    progress = progress,
+                    onExpand = { playerOpen = true },
+                    onTogglePlay = { actions?.togglePlay() },
+                    onNext = { actions?.next() },
+                )
+            }
+
             if (settingsPage == SettingsPage.NONE &&
                 state !is BrowseState.SignedOut && state !is BrowseState.Loading
             ) {
                 TabBar(
                     current = state,
                     onHome = presenter::showHome,
-                    onSearch = presenter::showSearch,
+                    onExplore = presenter::showExplore,
                     onLibrary = { presenter.showLibrary(LibrarySection.TRACKS) },
                 )
-            }
-
-            // Playback stays available while settings are open; signing out still removes it
-            // from the signed-out screen, just as before.
-            if (snapshot.hasItem && state !is BrowseState.SignedOut) {
-                MiniPlayer(item = snapshot.nowPlaying, onExpand = { playerOpen = true })
             }
         }
 
@@ -184,12 +249,15 @@ fun BrowseApp(
         }
     }
 
-    // Back first closes the player overlay, then the updates subpage, then Settings itself.
-    BackHandler(enabled = playerOpen || settingsPage != SettingsPage.NONE) {
+    // Back closes overlays first, then the current detail/channel, without losing its parent.
+    val canReturnFromBrowsePage =
+        state is BrowseState.Detail || state is BrowseState.Channel || state is BrowseState.ShowPage
+    BackHandler(enabled = playerOpen || settingsPage != SettingsPage.NONE || canReturnFromBrowsePage) {
         when {
             playerOpen -> playerOpen = false
             settingsPage == SettingsPage.UPDATES -> settingsPage = SettingsPage.ROOT
-            else -> settingsPage = SettingsPage.NONE
+            settingsPage != SettingsPage.NONE -> settingsPage = SettingsPage.NONE
+            else -> presenter.back()
         }
     }
 }
@@ -216,6 +284,29 @@ private fun toggleTrack(
     }
     val items = list.mapNotNull { mediaItemFor(it) }
     val index = items.indexOfFirst { it.mediaId == id }
+    if (index >= 0) actions.playQueue(items, index)
+}
+
+private fun canPlayTrack(track: Track, actions: PlayerActions?): Boolean =
+    actions != null && mediaItemFor(track) != null
+
+private fun canPlayEpisode(episode: ShowEpisode, actions: PlayerActions?): Boolean =
+    actions != null && episodeMediaItem(episode) != null
+
+private fun toggleEpisode(
+    episode: ShowEpisode,
+    list: List<ShowEpisode>,
+    snapshot: PlayerSnapshot,
+    actions: PlayerActions?,
+) {
+    if (actions == null) return
+    val targetId = episodeMediaId(episode) ?: return
+    if (targetId == snapshot.nowPlaying.trackId) {
+        actions.togglePlay()
+        return
+    }
+    val items = list.mapNotNull(::episodeMediaItem)
+    val index = items.indexOfFirst { it.mediaId == targetId }
     if (index >= 0) actions.playQueue(items, index)
 }
 
@@ -261,18 +352,18 @@ private fun LoginScreen(
     ) {
         Text("Trosic", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(6.dp))
-        Text("Sign in to Deezer to start listening.", style = MaterialTheme.typography.bodySmall)
+        Text("Connect your account to discover music and sync your library.", style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(24.dp))
 
         PrimaryButton(
-            label = "Sign in with Deezer",
+            label = "Connect account",
             enabled = true,
             onClick = { showBrowser = true },
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "Opens Deezer's own login page. Nothing is stored but the session the app " +
-                "needs to play your music.",
+            text = "Trosic opens your account provider’s secure sign-in page. The app keeps " +
+                "only the session it needs for playback.",
             style = MaterialTheme.typography.bodySmall,
         )
         Spacer(Modifier.height(16.dp))
@@ -318,85 +409,353 @@ private fun PrimaryButton(label: String, enabled: Boolean, onClick: () -> Unit) 
     }
 }
 
-// --------------------------------------------------------------------------- home
+// --------------------------------------------------------------------------- home / explore
 
 @Composable
 private fun HomeScreen(
     state: BrowseState.Home,
     onOpen: (HomePageItem) -> Unit,
     onRefresh: () -> Unit,
-    onSignOut: () -> Unit,
+    onSearch: () -> Unit,
+    onExplore: () -> Unit,
+    onOpenChannel: (String, String) -> Unit,
     onSettings: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        HomeHeader(onRefresh = onRefresh, onSearch = onSearch, onSettings = onSettings)
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item { CategoryChip("For you", selected = true) }
+            item { CategoryChip("Explore", onClick = onExplore) }
+            item { CategoryChip("Charts", onClick = { onOpenChannel("channels/charts", "Charts") }) }
+            item { CategoryChip("Genres", onClick = { onOpenChannel("channels/explore", "Genres & moods") }) }
+            item { CategoryChip("Podcasts", onClick = { onOpenChannel("shows", "Podcasts") }) }
+        }
+
+        LazyColumn(modifier = Modifier.weight(1f)) {
+            state.error?.let { message -> item { ErrorBanner(message) } }
+            items(state.sections) { section ->
+                FeedSection(section = section, onOpen = onOpen, onOpenChannel = onOpenChannel)
+            }
+            if (state.busy) item { LoadingRow() }
+            if (state.sections.isEmpty() && !state.busy && state.error == null) {
+                item { EmptyFeed("Your music picks will show up here.") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeHeader(onRefresh: () -> Unit, onSearch: () -> Unit, onSettings: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.trosic_mark),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(38.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = "Trosic",
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = onSearch) {
+            Icon(IconSearch, contentDescription = "Search")
+        }
+        IconButton(onClick = onRefresh) {
+            Icon(IconRefresh, contentDescription = "Refresh")
+        }
+        IconButton(onClick = onSettings) {
+            Icon(IconSettings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onBackground)
+        }
+    }
+}
+
+@Composable
+private fun CategoryChip(label: String, selected: Boolean = false, onClick: (() -> Unit)? = null) {
+    val background = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+    val foreground = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(background)
+            .then(onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier)
+            .padding(horizontal = 15.dp, vertical = 8.dp),
+    ) {
+        Text(text = label, style = MaterialTheme.typography.labelMedium, color = foreground, maxLines = 1)
+    }
+}
+
+@Composable
+private fun FeedSection(
+    section: HomePageSection,
+    onOpen: (HomePageItem) -> Unit,
+    onOpenChannel: (String, String) -> Unit,
+) {
+    Column(modifier = Modifier.padding(vertical = 9.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 12.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = section.title.orEmpty(),
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            val target = section.pagePath?.removePrefix("/")
+            if (section.hasMore && !target.isNullOrBlank()) {
+                TextButton(onClick = { onOpenChannel(target, section.title.orEmpty()) }) {
+                    Text("View all", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(section.items) { item -> Tile(item = item, onClick = { onOpen(item) }) }
+        }
+    }
+}
+
+@Composable
+private fun ExploreScreen(
+    state: BrowseState.Explore,
+    onSearch: (String) -> Unit,
+    onOpen: (HomePageItem) -> Unit,
+    onOpenChannel: (String, String) -> Unit,
+    onSettings: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Explore", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            IconButton(onClick = onSettings) {
+                Icon(IconSettings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onBackground)
+            }
+        }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("Search music, artists, albums") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearch(query) }),
+            trailingIcon = {
+                IconButton(onClick = { onSearch(query) }) {
+                    Icon(IconSearch, contentDescription = "Search")
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+
+        LazyColumn(modifier = Modifier.weight(1f)) {
+            state.error?.let { message -> item { ErrorBanner(message) } }
+            items(state.sections) { section ->
+                FeedSection(section = section, onOpen = onOpen, onOpenChannel = onOpenChannel)
+            }
+            if (state.busy) item { LoadingRow() }
+            if (state.sections.isEmpty() && !state.busy && state.error == null) {
+                item { EmptyFeed("More music is on the way.") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChannelScreen(
+    state: BrowseState.Channel,
+    onBack: () -> Unit,
+    onOpen: (HomePageItem) -> Unit,
+    onOpenChannel: (String, String) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            IconButton(onClick = onBack) { Icon(IconBack, contentDescription = "Back") }
             Text(
-                "Home",
+                text = state.title,
                 style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            IconButton(onClick = onRefresh) {
-                Icon(IconRefresh, contentDescription = "Refresh")
+        }
+        LazyColumn(modifier = Modifier.weight(1f)) {
+            state.error?.let { message -> item { ErrorBanner(message) } }
+            items(state.sections) { section ->
+                FeedSection(section = section, onOpen = onOpen, onOpenChannel = onOpenChannel)
             }
-            IconButton(onClick = onSettings) {
-                Icon(
-                    imageVector = IconSettings,
-                    contentDescription = "Settings",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-            TextButton(onClick = onSignOut) {
-                Text("Sign out", style = MaterialTheme.typography.bodySmall)
+            if (state.busy) item { LoadingRow() }
+            if (state.sections.isEmpty() && !state.busy && state.error == null) {
+                item { EmptyFeed("Nothing to show in this category yet.") }
             }
         }
+    }
+}
 
-        val error = state.error
-        if (error != null) {
+@Composable
+private fun ShowScreen(
+    state: BrowseState.ShowPage,
+    activeEpisodeId: String,
+    canPlayEpisode: (ShowEpisode) -> Boolean,
+    onBack: () -> Unit,
+    onToggleEpisode: (ShowEpisode) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) { Icon(IconBack, contentDescription = "Back") }
             Text(
-                text = error,
-                style = MaterialTheme.typography.bodySmall,
-                color = ErrorText,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                text = state.show.name.orEmpty(),
+                style = MaterialTheme.typography.headlineSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-
-        if (state.sections.isEmpty() && !state.busy) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Nothing here yet.", style = MaterialTheme.typography.bodySmall)
-            }
-        } else {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                // No item keys: two albums in one section can share a title, and a duplicate
-                // key is a hard crash rather than a rendering glitch.
-                items(state.sections) { section ->
-                    Column(modifier = Modifier.padding(vertical = 8.dp)) {
+        LazyColumn(modifier = Modifier.weight(1f)) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CoverArt(url = state.show.art?.full, size = 180.dp)
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = state.show.name.orEmpty(),
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    state.show.description?.takeIf { it.isNotBlank() }?.let { description ->
+                        Spacer(Modifier.height(6.dp))
                         Text(
-                            text = section.title ?: "",
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
+                            text = description,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 5,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         )
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(section.items) { item ->
-                                Tile(item = item, onClick = { onOpen(item) })
-                            }
-                        }
                     }
                 }
-                if (state.busy) {
-                    item { CenteredSpinner() }
-                }
+            }
+            state.error?.let { message -> item { ErrorBanner(message) } }
+            if (state.busy && state.episodes.isEmpty()) item { LoadingRow() }
+            items(state.episodes) { episode ->
+                EpisodeRow(
+                    episode = episode,
+                    active = episodeMediaId(episode) == activeEpisodeId,
+                    enabled = canPlayEpisode(episode),
+                    onClick = { onToggleEpisode(episode) },
+                )
+            }
+            if (state.episodes.isEmpty() && !state.busy && state.error == null) {
+                item { EmptyFeed("No episodes are available right now.") }
             }
         }
+    }
+}
+
+@Composable
+private fun EpisodeRow(episode: ShowEpisode, active: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CoverArt(url = episode.show?.art?.full, size = 48.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = episode.title.orEmpty(),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = episode.show?.name.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(text = episode.durationString.orEmpty(), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private fun episodeMediaId(episode: ShowEpisode): String? =
+    episode.id?.takeIf { it.isNotBlank() }?.let { "episode:$it" }
+
+private fun episodeMediaItem(episode: ShowEpisode): MediaItem? {
+    val id = episodeMediaId(episode) ?: return null
+    val url = episode.url?.takeIf { it.isNotBlank() } ?: return null
+    return MediaItem.Builder()
+        .setMediaId(id)
+        .setUri(Uri.parse(url))
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(episode.title)
+                .setArtist(episode.show?.name)
+                .setAlbumTitle(episode.show?.name)
+                .setArtworkUri(episode.show?.art?.full?.let(Uri::parse))
+                .build(),
+        )
+        .build()
+}
+
+@Composable
+private fun ErrorBanner(message: String) {
+    Text(
+        text = message,
+        style = MaterialTheme.typography.bodySmall,
+        color = ErrorText,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun LoadingRow() {
+    Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+    }
+}
+
+@Composable
+private fun EmptyFeed(message: String) {
+    Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+        Text(message, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -408,18 +767,19 @@ private fun DetailScreen(
     activeTrackId: String,
     busy: Boolean,
     onBack: () -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    canPlayTrack: (Track) -> Boolean,
     onToggleTrack: (Track) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.background)
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(IconBack, contentDescription = "Back")
-            }
+            IconButton(onClick = onBack) { Icon(IconBack, contentDescription = "Back") }
             Text(
                 text = state.title,
                 style = MaterialTheme.typography.titleMedium,
@@ -428,62 +788,180 @@ private fun DetailScreen(
             )
         }
 
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    CoverArt(url = state.image?.full, size = 200.dp)
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = state.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val subtitle = state.subtitle
-                    if (subtitle != null) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+        val artist = state.artist
+        if (artist != null) {
+            ArtistProfile(
+                artist = artist,
+                tracks = state.tracks,
+                activeTrackId = activeTrackId,
+                busy = busy,
+                error = state.error,
+                canPlayTrack = canPlayTrack,
+                onToggleTrack = onToggleTrack,
+                onOpenAlbum = onOpenAlbum,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                if (busy && state.tracks.isEmpty()) {
+                    item { LoadingRow() }
+                } else {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            CoverArt(url = state.image?.full, size = 200.dp)
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = state.title,
+                                style = MaterialTheme.typography.headlineSmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            state.subtitle?.let { subtitle ->
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (state.tracks.isNotEmpty()) {
+                                Spacer(Modifier.height(12.dp))
+                                TextButton(
+                                    onClick = { state.tracks.firstOrNull(canPlayTrack)?.let(onToggleTrack) },
+                                    enabled = state.tracks.any(canPlayTrack),
+                                ) {
+                                    Icon(IconPlay, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Play")
+                                }
+                            }
+                        }
+                    }
+                    state.error?.let { message -> item { ErrorBanner(message) } }
+                    if (state.tracks.isEmpty() && !busy && state.error == null) {
+                        item { EmptyFeed("No tracks are available right now.") }
+                    }
+                    items(state.tracks) { track ->
+                        TrackRow(
+                            track = track,
+                            active = track.id != null && track.id == activeTrackId,
+                            busy = busy && track.id != null && track.id == activeTrackId,
+                            enabled = canPlayTrack(track),
+                            onToggle = { onToggleTrack(track) },
                         )
                     }
-                    if (state.tracks.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        TextButton(onClick = { onToggleTrack(state.tracks.first()) }) {
-                            Icon(IconPlay, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Play")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistProfile(
+    artist: Artist,
+    tracks: List<Track>,
+    activeTrackId: String,
+    busy: Boolean,
+    error: String?,
+    canPlayTrack: (Track) -> Boolean,
+    onToggleTrack: (Track) -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(modifier = modifier.fillMaxSize()) {
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(132.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                ) {
+                    CoverArt(url = artist.picture?.full, size = 132.dp)
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    artist.name.orEmpty(),
+                    style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = buildList {
+                        artist.fans?.let { add("${artist.fansString} fans") }
+                        (artist.albumCount ?: artist.albums.size).takeIf { it > 0 }?.let { add("$it releases") }
+                    }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(10.dp))
+                TextButton(
+                    onClick = { tracks.firstOrNull(canPlayTrack)?.let(onToggleTrack) },
+                    enabled = tracks.any(canPlayTrack),
+                ) {
+                    Icon(IconPlay, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Play top tracks")
+                }
+            }
+        }
+
+        error?.let { message -> item { ErrorBanner(message) } }
+        if (busy && tracks.isEmpty()) item { LoadingRow() }
+
+        if (artist.albums.isNotEmpty()) {
+            item {
+                Text("Albums", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 8.dp))
+            }
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(artist.albums) { album ->
+                        Column(
+                            modifier = Modifier
+                                .width(150.dp)
+                                .clickable(enabled = !album.id.isNullOrBlank()) {
+                                    album.id?.let(onOpenAlbum)
+                                },
+                        ) {
+                            CoverArt(url = album.art?.full, size = 150.dp)
+                            Spacer(Modifier.height(6.dp))
+                            Text(album.title.orEmpty(), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(album.releaseDate.orEmpty().take(4), style = MaterialTheme.typography.bodySmall, maxLines = 1)
                         }
                     }
                 }
             }
+        }
 
-            val error = state.error
-            if (error != null) {
-                item {
-                    Text(
-                        text = error,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ErrorText,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
+        if (tracks.isNotEmpty()) {
+            item {
+                Text("Top tracks", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, top = 22.dp, bottom = 6.dp))
             }
-
-            items(state.tracks) { track ->
+            items(tracks) { track ->
                 TrackRow(
                     track = track,
                     active = track.id != null && track.id == activeTrackId,
                     busy = busy && track.id != null && track.id == activeTrackId,
+                    enabled = canPlayTrack(track),
                     onToggle = { onToggleTrack(track) },
                 )
             }
+        }
+        if (artist.albums.isEmpty() && tracks.isEmpty() && !busy && error == null) {
+            item { EmptyFeed("No artist releases are available right now.") }
         }
     }
 }
@@ -494,19 +972,35 @@ private fun DetailScreen(
 private fun SearchScreen(
     state: BrowseState.Search,
     onQuery: (String) -> Unit,
+    onSettings: () -> Unit,
     activeTrackId: String,
+    canPlayTrack: (Track) -> Boolean,
     onToggleTrack: (Track) -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenPlaylist: (String) -> Unit,
+    onOpenShow: (Show) -> Unit,
+    canPlayEpisode: (ShowEpisode) -> Boolean,
+    onPlayEpisode: (ShowEpisode) -> Unit,
 ) {
     // The box holds what the user typed, which is not always what is on screen: while a search
     // is in flight the results are still the previous ones, and the two diverge for the length
     // of a round trip. Binding the field to state.query would fight the keyboard over that.
-    var query by remember { mutableStateOf(state.query) }
+    var query by remember(state.query) { mutableStateOf(state.query) }
     val results = state.results
 
     Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Search", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            IconButton(onClick = onSettings) {
+                Icon(IconSettings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onBackground)
+            }
+        }
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
@@ -535,12 +1029,20 @@ private fun SearchScreen(
         }
 
         when {
-            state.busy && results.isEmpty -> CenteredSpinner()
+            state.busy && results.isEmpty -> Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator()
+            }
 
-            results.isEmpty -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            results.isEmpty -> Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
                     text = if (state.query.isEmpty()) {
-                        "Search for tracks, albums, artists or playlists."
+                        "Search for tracks, albums, artists, playlists or shows."
                     } else {
                         "Nothing found for “${state.query}”."
                     },
@@ -549,12 +1051,13 @@ private fun SearchScreen(
                 )
             }
 
-            else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+            else -> LazyColumn(modifier = Modifier.weight(1f)) {
                 items(results.tracks) { track ->
                     TrackRow(
                         track = track,
                         active = track.id != null && track.id == activeTrackId,
                         busy = false,
+                        enabled = canPlayTrack(track),
                         onToggle = { onToggleTrack(track) },
                     )
                 }
@@ -563,6 +1066,7 @@ private fun SearchScreen(
                         title = album.title,
                         subtitle = album.artistString,
                         imageUrl = album.art?.full,
+                        enabled = !album.id.isNullOrBlank(),
                         onClick = { album.id?.let(onOpenAlbum) },
                     )
                 }
@@ -571,6 +1075,8 @@ private fun SearchScreen(
                         title = artist.name,
                         subtitle = null,
                         imageUrl = artist.picture?.full,
+                        circle = true,
+                        enabled = !artist.id.isNullOrBlank(),
                         onClick = { artist.id?.let(onOpenArtist) },
                     )
                 }
@@ -579,7 +1085,25 @@ private fun SearchScreen(
                         title = playlist.title,
                         subtitle = playlist.user?.name,
                         imageUrl = playlist.image?.full,
+                        enabled = !playlist.id.isNullOrBlank(),
                         onClick = { playlist.id?.let(onOpenPlaylist) },
+                    )
+                }
+                items(results.shows) { show ->
+                    ResultRow(
+                        title = show.name,
+                        subtitle = show.description,
+                        imageUrl = show.art?.full,
+                        enabled = !show.id.isNullOrBlank(),
+                        onClick = { onOpenShow(show) },
+                    )
+                }
+                items(results.episodes) { episode ->
+                    EpisodeRow(
+                        episode = episode,
+                        active = episodeMediaId(episode) == activeTrackId,
+                        enabled = canPlayEpisode(episode),
+                        onClick = { onPlayEpisode(episode) },
                     )
                 }
             }
@@ -592,7 +1116,7 @@ private fun SearchScreen(
 /** Tab names live here rather than on the enum, which stays free of anything to do with a UI. */
 private val LibrarySection.label: String
     get() = when (this) {
-        LibrarySection.TRACKS -> "Favourites"
+        LibrarySection.TRACKS -> "Tracks"
         LibrarySection.ALBUMS -> "Albums"
         LibrarySection.ARTISTS -> "Artists"
         LibrarySection.PLAYLISTS -> "Playlists"
@@ -602,88 +1126,100 @@ private val LibrarySection.label: String
 private fun LibraryScreen(
     state: BrowseState.Library,
     onSection: (LibrarySection) -> Unit,
+    onSettings: () -> Unit,
     activeTrackId: String,
+    canPlayTrack: (Track) -> Boolean,
     onToggleTrack: (Track) -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenPlaylist: (String) -> Unit,
 ) {
+    var query by remember(state.section) { mutableStateOf("") }
+    val needle = query.trim()
+    val tracks = state.tracks.filter { needle.isEmpty() || it.title.orEmpty().contains(needle, ignoreCase = true) || it.artistString.orEmpty().contains(needle, ignoreCase = true) }
+    val albums = state.albums.filter { needle.isEmpty() || it.title.orEmpty().contains(needle, ignoreCase = true) || it.artistString.orEmpty().contains(needle, ignoreCase = true) }
+    val artists = state.artists.filter { needle.isEmpty() || it.name.orEmpty().contains(needle, ignoreCase = true) }
+    val playlists = state.playlists.filter { needle.isEmpty() || it.title.orEmpty().contains(needle, ignoreCase = true) }
+    val empty = tracks.isEmpty() && albums.isEmpty() && artists.isEmpty() && playlists.isEmpty()
+
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            LibrarySection.entries.forEach { section ->
-                TextButton(
-                    onClick = { onSection(section) },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        text = section.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (section == state.section) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Your Library", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            IconButton(onClick = onSettings) {
+                Icon(IconSettings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onBackground)
             }
         }
-
-        val error = state.error
-        if (error != null) {
-            Text(
-                text = error,
-                style = MaterialTheme.typography.bodySmall,
-                color = ErrorText,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-        }
-
-        val empty = state.tracks.isEmpty() && state.albums.isEmpty() &&
-            state.artists.isEmpty() && state.playlists.isEmpty()
-
-        when {
-            empty && state.busy -> CenteredSpinner()
-
-            empty -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = "Nothing saved here yet.",
-                    style = MaterialTheme.typography.bodySmall,
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(LibrarySection.entries) { section ->
+                CategoryChip(
+                    section.label,
+                    selected = section == state.section,
+                    onClick = { onSection(section) },
                 )
             }
+        }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("Search ${state.section.label.lowercase()}") },
+            singleLine = true,
+            trailingIcon = { Icon(IconSearch, contentDescription = null, modifier = Modifier.padding(end = 12.dp)) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+        )
 
-            else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(state.tracks) { track ->
+        state.error?.let { ErrorBanner(it) }
+        when {
+            empty && state.busy -> LoadingRow()
+            empty -> EmptyFeed(if (needle.isEmpty()) "Nothing saved here yet." else "No matches in your library.")
+            else -> LazyColumn(modifier = Modifier.weight(1f)) {
+                items(tracks) { track ->
                     TrackRow(
                         track = track,
                         active = track.id != null && track.id == activeTrackId,
                         busy = false,
+                        enabled = canPlayTrack(track),
                         onToggle = { onToggleTrack(track) },
                     )
                 }
-                items(state.albums) { album ->
+                items(albums) { album ->
                     ResultRow(
                         title = album.title,
                         subtitle = album.artistString,
                         imageUrl = album.art?.full,
+                        enabled = !album.id.isNullOrBlank(),
                         onClick = { album.id?.let(onOpenAlbum) },
                     )
                 }
-                items(state.artists) { artist ->
+                items(artists) { artist ->
                     ResultRow(
                         title = artist.name,
                         subtitle = null,
                         imageUrl = artist.picture?.full,
+                        circle = true,
+                        enabled = !artist.id.isNullOrBlank(),
                         onClick = { artist.id?.let(onOpenArtist) },
                     )
                 }
-                items(state.playlists) { playlist ->
+                items(playlists) { playlist ->
                     ResultRow(
                         title = playlist.title,
                         subtitle = playlist.user?.name,
                         imageUrl = playlist.image?.full,
+                        enabled = !playlist.id.isNullOrBlank(),
                         onClick = { playlist.id?.let(onOpenPlaylist) },
                     )
                 }
-                if (state.busy) {
-                    item { CenteredSpinner() }
-                }
+                if (state.busy) item { LoadingRow() }
             }
         }
     }
@@ -691,40 +1227,59 @@ private fun LibraryScreen(
 
 // --------------------------------------------------------------------------- tab bar
 
+private val BrowseTab.index: Int
+    get() = when (this) {
+        BrowseTab.HOME -> 0
+        BrowseTab.EXPLORE -> 1
+        BrowseTab.LIBRARY -> 2
+    }
+
 @Composable
 private fun TabBar(
     current: BrowseState,
     onHome: () -> Unit,
-    onSearch: () -> Unit,
+    onExplore: () -> Unit,
     onLibrary: () -> Unit,
 ) {
-    // A detail screen opened from search belongs to search, which is what the Flutter UI's
-    // bottom bar does too: it highlights the tab the stack came from.
     val selected = when (current) {
-        is BrowseState.Search -> 1
+        is BrowseState.Explore, is BrowseState.Search -> 1
         is BrowseState.Library -> 2
+        is BrowseState.Channel -> current.originTab.index
+        is BrowseState.ShowPage -> current.originTab.index
+        is BrowseState.Detail -> current.originTab.index
         else -> 0
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface),
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
     ) {
-        TabItem("Home", selected == 0, onHome, Modifier.weight(1f))
-        TabItem("Search", selected == 1, onSearch, Modifier.weight(1f))
-        TabItem("Library", selected == 2, onLibrary, Modifier.weight(1f))
+        TabItem("Home", IconHome, selected == 0, onHome, Modifier.weight(1f))
+        TabItem("Explore", IconExplore, selected == 1, onExplore, Modifier.weight(1f))
+        TabItem("Library", IconLibrary, selected == 2, onLibrary, Modifier.weight(1f))
     }
 }
 
 @Composable
-private fun TabItem(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    TextButton(onClick = onClick, modifier = modifier) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurface,
-        )
+private fun TabItem(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(21.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1)
     }
 }
 

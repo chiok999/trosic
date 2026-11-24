@@ -18,10 +18,10 @@ class PlaybackErrorTest {
     fun `the cause is what gets shown, not the wrapper`() = run {
         // DeezerDataSource throws a DataSourceException around the real reason, and the wrapper's
         // own message is generic. The useful text is one level down.
-        val wrapper = IOException("playback failed", IllegalStateException("no Deezer resolver installed"))
+        val wrapper = IOException("playback failed", IllegalStateException("Trosic could not resolve this stream"))
 
         assertEquals(
-            "no Deezer resolver installed - playback failed (code 2000)",
+            "Trosic could not resolve this stream - playback failed (code 2000)",
             describeFailure("playback failed", 2000, wrapper),
         )
     }

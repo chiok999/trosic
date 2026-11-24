@@ -65,7 +65,7 @@ internal fun SettingsScreen(
 
         SettingsSection("Account")
         SettingsRow(
-            title = "Deezer account",
+            title = "Music account",
             subtitle = if (signedIn) "Signed in on this device" else "Not signed in",
             trailing = if (signedIn) "Sign out" else null,
             onClick = if (signedIn) {
@@ -147,8 +147,8 @@ internal fun SettingsScreen(
     if (confirmSignOut) {
         AlertDialog(
             onDismissRequest = { confirmSignOut = false },
-            title = { Text("Sign out of Deezer?") },
-            text = { Text("You can sign in again with Deezer or paste your session cookie.") },
+            title = { Text("Sign out of your account?") },
+            text = { Text("You can reconnect from Trosic or paste your account session again.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmSignOut = false

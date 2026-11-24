@@ -58,7 +58,7 @@ class DeezerApi(
      * Why the last [rawAuthorize] failed, in the gateway's own words, or null when it has not
      * been tried or it succeeded.
      *
-     * It exists because "Deezer did not accept that ARL" is a *guess* about the credential, and
+     * It exists because "the account provider did not accept that ARL" is a *guess* about the credential, and
      * the guess is wrong often enough to matter: a missing `results` block is what an expired
      * ARL looks like, but it is equally what a refused session looks like, and the second one
      * has nothing to do with the ARL. Cost a device round trip and a read of Sonora's client to
@@ -305,7 +305,7 @@ class DeezerApi(
                 return false
             }
             if (id == 0L) {
-                lastAuthError = "Deezer answered with user id 0, which is what an expired or revoked ARL looks like"
+                lastAuthError = "the account service returned user id 0, which usually means the ARL expired or was revoked"
                 return false
             }
             token = results.optString("checkForm")
@@ -344,7 +344,7 @@ class DeezerApi(
      * This is not a courtesy call and it is not optional. The `checkForm` CSRF token that
      * `deezer.getUserData` hands back is bound to that session, so a `getUserData` made without
      * a `sid` comes back with no usable results - and because a missing `results` block is also
-     * what an expired ARL looks like, the app reported "Deezer did not accept that ARL" for an
+     * what an expired ARL looks like, the app blamed the account session on the ARL for an
      * ARL that had been minted seconds earlier. Verified against Sonora
      * (`crates/music/src/deezer/client.rs`), which pings first and says why in its own comment.
      *
