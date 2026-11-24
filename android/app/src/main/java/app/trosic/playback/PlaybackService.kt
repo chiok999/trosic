@@ -29,6 +29,7 @@ import app.trosic.DeezerStreaming
 import app.trosic.QueueStore
 import app.trosic.SettingsStore
 import app.trosic.TrosicSession
+import app.trosic.TrosicStreamServer
 import app.trosic.core.deezer.AutoLibrary
 import app.trosic.core.deezer.AutoTarget
 import app.trosic.core.deezer.BrowseRow
@@ -274,6 +275,9 @@ class PlaybackService : MediaLibraryService() {
         // has run at all. Installing the resolver here means those paths can play too; attach is
         // idempotent and both entry points use the same TrosicSession.api.
         DeezerStreaming.attach(api)
+        // The stream proxy has to be up before ExoPlayer opens its first HTTP range. Starting it
+        // here as well as in the activity covers a cold start from a media button or the car.
+        TrosicStreamServer.ensureStarted()
 
         // handleAudioFocus: media3 pauses and ducks for calls and other apps, which is what
         // audio_service was doing for us until now.
@@ -560,7 +564,7 @@ class PlaybackService : MediaLibraryService() {
                     trackToken = source.trackToken ?: "",
                     mediaVersion = source.mediaVersion ?: "",
                     md5Origin = source.md5Origin ?: "",
-                ).toUriString(),
+                ).toProxyUrl(),
             )
         }
         return builder.build()
@@ -610,6 +614,7 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         libraryScope.cancel()
+        TrosicStreamServer.stop()
         session?.run {
             player.release()
             release()

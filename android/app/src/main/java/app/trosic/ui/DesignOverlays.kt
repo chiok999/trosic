@@ -278,9 +278,16 @@ internal fun TrosicSettingsContent(
                     val share = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_STREAM, uri)
+                        // Also send the text itself: apps that ignore EXTRA_STREAM still get the
+                        // report, and this was the row that reported "length=37; index=38" before
+                        // the FileProvider root was changed from the file to its directory.
+                        putExtra(Intent.EXTRA_TEXT, runCatching { crashLog.readText() }.getOrDefault(""))
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                    context.startActivity(Intent.createChooser(share, "Send crash log"))
+                    context.startActivity(
+                        Intent.createChooser(share, "Send crash log")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                    )
                 }.onFailure { onToast(it.message ?: "Cannot share crash log") }
             }
         }

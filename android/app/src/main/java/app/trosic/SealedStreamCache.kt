@@ -118,9 +118,9 @@ class SealedStreamCache(
             entry.inputStream().use { input ->
                 val magic = ByteArray(MAGIC.size)
                 if (input.read(magic) != MAGIC.size || !magic.contentEquals(MAGIC)) return Facts()
-                input.readNBytes(4) // block tag; not part of the facts document
-                val length = ByteBuffer.wrap(input.readNBytes(4)).order(ByteOrder.BIG_ENDIAN).int
-                Facts.read(input.readNBytes(length).toString(Charsets.UTF_8))
+                input.readExactly(4) // block tag; not part of the facts document
+                val length = ByteBuffer.wrap(input.readExactly(4)).order(ByteOrder.BIG_ENDIAN).int
+                Facts.read(input.readExactly(length).toString(Charsets.UTF_8))
             }
         } catch (_: Exception) {
             Facts()
@@ -177,21 +177,21 @@ class SealedStreamCache(
     private fun unseal(input: InputStream): ByteArray {
         val magic = ByteArray(MAGIC.size)
         check(input.read(magic) == MAGIC.size && magic.contentEquals(MAGIC))
-        val blockTag = input.readNBytes(BLOCK_TAG_BYTES)
+        val blockTag = input.readExactly(BLOCK_TAG_BYTES)
         check(blockTag.size == BLOCK_TAG_BYTES)
-        val documentLength = ByteBuffer.wrap(input.readNBytes(4)).order(ByteOrder.BIG_ENDIAN).int
+        val documentLength = ByteBuffer.wrap(input.readExactly(4)).order(ByteOrder.BIG_ENDIAN).int
         check(documentLength in 0..MAX_FACTS_BYTES)
-        input.readNBytes(documentLength)
+        input.readExactly(documentLength)
 
         val out = ByteArrayOutputStream()
         var index = 0L
         while (true) {
-            val header = input.readNBytes(4)
+            val header = input.readExactly(4)
             check(header.size == 4)
             val length = ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN).int
             if (length == 0) break
             check(length in 1..CHUNK_BYTES + TAG_BYTES)
-            val sealed = input.readNBytes(length)
+            val sealed = input.readExactly(length)
             check(sealed.size == length)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, nonce(index, blockTag)))
@@ -251,4 +251,23 @@ object StreamVaultKey {
         ).apply { init(spec) }
         return generator.generateKey() as SecretKey
     }
+}
+
+
+/**
+ * API-33-free replacement for [InputStream.readNBytes].
+ *
+ * The repo already documents this trap in Http.kt: `readNBytes` is a JDK 9 member of
+ * InputStream, so a call to it is a `NoSuchMethodError` on the Android 8-12 devices this app
+ * still supports. The cache must never be the reason a song kills the process.
+ */
+private fun InputStream.readExactly(count: Int): ByteArray {
+    val out = ByteArray(count)
+    var offset = 0
+    while (offset < count) {
+        val read = read(out, offset, count - offset)
+        if (read < 0) break
+        offset += read
+    }
+    return if (offset == count) out else out.copyOf(offset)
 }

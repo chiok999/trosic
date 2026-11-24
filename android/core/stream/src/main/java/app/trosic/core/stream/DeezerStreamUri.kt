@@ -28,26 +28,34 @@ data class DeezerStreamUri(
     val md5Origin: String,
 ) {
 
-    fun toUriString(): String = buildString {
-        append(SCHEME)
-        append("://track?q=")
-        append(quality)
-        append("&id=")
-        append(encode(trackId))
-        append("&streamTrackId=")
-        append(encode(streamTrackId))
-        append("&trackToken=")
-        append(encode(trackToken))
-        append("&mv=")
-        append(encode(mediaVersion))
-        append("&md5origin=")
-        append(encode(md5Origin))
+    fun toUriString(): String = "$SCHEME://track?${queryString()}"
+
+    /**
+     * The same stream, as the localhost URL ReFreezer's player used.
+     *
+     * The native rewrite's custom DataSource moved decryption onto a media3 thread and killed
+     * the process when it failed. Going through the proxy keeps ExoPlayer on an ordinary HTTP
+     * range request; the same tokens and fallback id travel in the query.
+     */
+    fun toProxyUrl(port: Int = PROXY_PORT): String =
+        "http://127.0.0.1:$port/?${queryString()}"
+
+    private fun queryString(): String = buildString {
+        append("q=").append(quality)
+        append("&id=").append(encode(trackId))
+        append("&streamTrackId=").append(encode(streamTrackId))
+        append("&trackToken=").append(encode(trackToken))
+        append("&mv=").append(encode(mediaVersion))
+        append("&md5origin=").append(encode(md5Origin))
     }
 
     override fun toString(): String = toUriString()
 
     companion object {
         const val SCHEME = "trosic-stream"
+
+        /** Port the ReFreezer stream proxy binds on 127.0.0.1. */
+        const val PROXY_PORT = 36958
 
         private val KEYS = listOf(
             "q", "id", "streamTrackId", "trackToken", "mv", "md5origin",

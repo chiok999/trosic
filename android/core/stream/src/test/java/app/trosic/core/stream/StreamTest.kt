@@ -29,6 +29,16 @@ class DeezerStreamUriTest {
     }
 
     @Test
+    fun `the proxy url carries the same tokens on the proven localhost path`() {
+        assertEquals(
+            "http://127.0.0.1:36958/?q=3&id=3135556&streamTrackId=916424" +
+                "&trackToken=a%2Bb%2Fc%3D%3D&mv=5" +
+                "&md5origin=4d5d3f0d0b1a2c3d4e5f60718293a4b5",
+            uri.toProxyUrl(),
+        )
+    }
+
+    @Test
     fun `a plus sign is a plus sign, not a space`() {
         // Track tokens are opaque. Decoding + as ' ' would corrupt a token that contains one,
         // and the CDN would answer 403 for every seek.
