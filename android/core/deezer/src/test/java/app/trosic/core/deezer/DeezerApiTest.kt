@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
@@ -325,15 +326,28 @@ class DeezerApiTest {
 
     @Test
     fun `a public quota refusal waits and retries instead of emptying a rail`() = runTest {
-        val http = FakeHttp()
-        http.enqueueBody("""{"error":{"code":4,"message":"Quota exceeded"}}""")
-        http.enqueueBody("""{"data":[{"id":"1","title":"a track"}]}""")
-        val api = api(http)
+        // FakeHttp deliberately answers public paths with empty charts so presenter tests do
+        // not consume their gateway fixtures. Here the public answer *is* the subject, so use
+        // a small queue of raw responses instead.
+        val responses = ArrayDeque(
+            listOf(
+                HttpResponse(200, """{"error":{"code":4,"message":"Quota exceeded"}}"""),
+                HttpResponse(200, """{"data":[{"id":"1","title":"a track"}]}"""),
+            ),
+        )
+        var calls = 0
+        val http = object : Http {
+            override fun execute(request: HttpRequest): HttpResponse {
+                calls++
+                return responses.removeFirst()
+            }
+        }
+        val api = DeezerApi(http)
 
         val answer = api.callPublicApiCached("chart/0/tracks?limit=1")
 
         assertEquals(1, answer.objects("data").size)
-        assertEquals(2, http.requests.size)
+        assertEquals(2, calls)
     }
 
     // ------------------------------------------------------------------ CSRF handling
