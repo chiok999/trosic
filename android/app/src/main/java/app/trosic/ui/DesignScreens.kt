@@ -466,7 +466,7 @@ internal fun TrosicDesignApp(
                                     onMode = { homeMode = it },
                                     onPlay = ::playHomeMode,
                                     onSeeAll = ::onSectionSeeAll,
-                                    onSearch = { presenter.showSearch() },
+                                    onSearch = ::searchFor,
                                 )
                                 is BrowseState.Explore -> ExploreDesignScreen(
                                     state = current,
@@ -841,7 +841,7 @@ private fun HomeDesignScreen(
     onMode: (String) -> Unit,
     onPlay: () -> Unit,
     onSeeAll: (String) -> Unit,
-    onSearch: () -> Unit,
+    onSearch: (String) -> Unit,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(
@@ -1182,7 +1182,7 @@ private fun LibraryDesignScreen(
             item { Text("Nothing here yet.", style = TrosicType.emptyText, color = T.c.t3, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp)) }
         } else {
             items(visible.chunked(2)) { row ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     row.forEach { item -> LibraryCard(item, likedCount, Modifier.weight(1f)) { onItem(item) } }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
@@ -1550,7 +1550,7 @@ private fun SearchDesignOverlay(
                 TrosicIcon("x", size = 16.dp, tint = T.c.t1, contentDescription = "Close search")
             }
         }
-        if (state.error != null) Text(state.error, style = TrosicType.settingSub, color = T.c.danger, modifier = Modifier.padding(horizontal = 20.dp))
+        state.error?.let { error -> Text(error, style = TrosicType.settingSub, color = T.c.danger, modifier = Modifier.padding(horizontal = 20.dp)) }
         if (query.isBlank()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 40.dp)) {
                 item {
