@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import app.trosic.SettingsPreferences
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
 import app.trosic.core.deezer.DeezerLinkType
@@ -145,8 +146,15 @@ class MainActivity : ComponentActivity() {
 
     private val settings by lazy { SettingsStore(filesDir, this) }
 
-    /** Loaded off Main from the shared settings file and passed to the Settings composables. */
-    private var userSettings by mutableStateOf(settings.readPreferences())
+    /**
+     * Loaded off Main from the shared settings file and passed to the Settings composables.
+     *
+     * Must start from defaults, not `settings.readPreferences()`: property initializers run in
+     * the Activity constructor, before Android calls `attach()`, so `filesDir` there throws and
+     * the app dies before `onCreate`. `refreshUserSettings()` runs from `setContent` and
+     * `onResume` and replaces this with the real values immediately afterwards.
+     */
+    private var userSettings by mutableStateOf(SettingsPreferences())
 
     private val queueStore by lazy { QueueStore(filesDir) }
 
