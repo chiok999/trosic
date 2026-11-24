@@ -331,8 +331,8 @@ class DeezerApiTest {
         // a small queue of raw responses instead.
         val responses = ArrayDeque(
             listOf(
-                HttpResponse(200, """{"error":{"code":4,"message":"Quota exceeded"}}"""),
-                HttpResponse(200, """{"data":[{"id":"1","title":"a track"}]}"""),
+                HttpResponse(200, """{"error":{"code":4,"message":"Quota exceeded"}}""", emptyMap()),
+                HttpResponse(200, """{"data":[{"id":"1","title":"a track"}]}""", emptyMap()),
             ),
         )
         var calls = 0
