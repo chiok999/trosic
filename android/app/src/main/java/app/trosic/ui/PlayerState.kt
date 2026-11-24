@@ -133,6 +133,19 @@ class PlayerActions(val controller: MediaController) {
         controller.removeMediaItem(index)
     }
 
+    /** Clear queued entries while retaining the current item and its real playback position. */
+    fun clearQueueKeepCurrent() {
+        val count = controller.mediaItemCount
+        val current = controller.currentMediaItemIndex
+        if (count == 0) return
+        if (current !in 0 until count) {
+            controller.clearMediaItems()
+            return
+        }
+        for (index in count - 1 downTo current + 1) controller.removeMediaItem(index)
+        for (index in current - 1 downTo 0) controller.removeMediaItem(index)
+    }
+
     fun previous() = controller.seekToPrevious()
 
     fun seekTo(positionMs: Long) = controller.seekTo(positionMs)

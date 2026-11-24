@@ -2,9 +2,17 @@ package app.trosic.core.deezer
 
 import com.google.gson.JsonObject
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CancellationException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.random.Random
@@ -80,6 +88,10 @@ class DeezerApi(
 
     /** Every cookie Deezer set that is not the arl or the sid. See [adoptCookies]. */
     private val jar = LinkedHashMap<String, String>()
+
+    private data class PublicCacheEntry(val fetchedAtMs: Long, val value: JsonObject)
+    private val publicJsonCache = ConcurrentHashMap<String, PublicCacheEntry>()
+    private val publicPathLocks = ConcurrentHashMap<String, Mutex>()
 
     /** Drop everything derived from the ARL. The ARL itself is the caller's to clear. */
     fun clearSession() {
@@ -226,6 +238,119 @@ class DeezerApi(
             "api.deezer.com/$path returned ${response.status}",
         )
     }
+
+    /**
+     * Cached, single-flight read for the public Explore additions. Same-path callers share one
+     * request; unrelated paths remain parallel. Cache values are copied so a screen cannot
+     * mutate the cached JSON tree. A failed/cancelled call is never cached.
+     */
+    suspend fun callPublicApiCached(path: String, ttlMs: Long = PUBLIC_BROWSE_TTL_MS): JsonObject {
+        require(path.isNotBlank() && !path.startsWith('/') && !path.contains("..")) {
+            "Public Deezer paths must be relative API paths"
+        }
+        val pathLock = publicPathLocks.computeIfAbsent(path) { Mutex() }
+        return pathLock.withLock {
+            val now = clock()
+            val cached = publicJsonCache[path]
+            if (cached != null && now >= cached.fetchedAtMs && now - cached.fetchedAtMs < ttlMs) {
+                return@withLock cached.value.deepCopy()
+            }
+            val value = fetchPublicApiWithRetry(path)
+            publicJsonCache[path] = PublicCacheEntry(clock(), value.deepCopy())
+            value.deepCopy()
+        }
+    }
+
+    /** Public, sample-backed chart data used by Explore. */
+    suspend fun publicExplore(): DeezerPublicExplore = coroutineScope {
+        val tracks = async { callPublicApiCached("chart/0/tracks?limit=6") }
+        val albums = async { callPublicApiCached("chart/0/albums?limit=5") }
+        val podcasts = async { callPublicApiCached("chart/0/podcasts?limit=4") }
+        val genres = async { callPublicApiCached("genre?limit=20") }
+        DeezerPublicExplore.fromResponses(
+            tracks = tracks.await(),
+            albums = albums.await(),
+            podcasts = podcasts.await(),
+            genres = genres.await(),
+        )
+    }
+
+    /** Artists for a public genre. This response shape is captured at genre 132 (Pop). */
+    suspend fun publicGenreArtists(genreId: String, limit: Int = 3): List<DeezerPublicArtist> {
+        val id = genreId.toLongOrNull()?.toString()
+            ?: throw DeezerApiException("Genre id is not numeric")
+        val boundedLimit = limit.coerceIn(1, 50)
+        return callPublicApiCached("genre/$id/artists?limit=$boundedLimit")
+            .objects("data")
+            .mapNotNull { DeezerPublicArtist.fromJson(it) }
+    }
+
+    private suspend fun fetchPublicApiWithRetry(path: String): JsonObject {
+        var attempt = 0
+        while (attempt < PUBLIC_RETRY_ATTEMPTS) {
+            val response = try {
+                executePublicGetCancellable(path)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (attempt + 1 >= PUBLIC_RETRY_ATTEMPTS) throw e
+                delay(PUBLIC_BACKOFF_MS[attempt])
+                attempt++
+                continue
+            }
+
+            if (response.status == 429 || response.status in 500..599) {
+                if (attempt + 1 >= PUBLIC_RETRY_ATTEMPTS) {
+                    throw DeezerApiException("api.deezer.com/$path returned HTTP ${response.status}")
+                }
+                val retryAfter = response.headersNamed("Retry-After").firstOrNull()?.trim()?.toLongOrNull()
+                val waitMs = retryAfter?.let {
+                    it.coerceIn(0L, PUBLIC_MAX_RETRY_AFTER_MS / 1_000L) * 1_000L
+                } ?: PUBLIC_BACKOFF_MS[attempt]
+                delay(waitMs)
+                attempt++
+                continue
+            }
+            if (response.status !in 200..299) {
+                throw DeezerApiException("api.deezer.com/$path returned HTTP ${response.status}")
+            }
+            val json = response.json() as? JsonObject ?: throw DeezerApiException(
+                "api.deezer.com/$path returned a body that is not a JSON object",
+            )
+            if (json.has("error")) {
+                val error = json.optObject("error")?.optString("message")
+                throw DeezerApiException(error ?: "api.deezer.com/$path returned an API error")
+            }
+            return json
+        }
+        throw DeezerApiException("api.deezer.com/$path failed after retries")
+    }
+
+    /** Run a blocking URLConnection on a worker that disconnects when its caller is cancelled. */
+    private suspend fun executePublicGetCancellable(path: String): HttpResponse =
+        suspendCancellableCoroutine { continuation: CancellableContinuation<HttpResponse> ->
+            val cancellation = HttpCancellation()
+            val worker = Thread({
+                try {
+                    val response = http.execute(
+                        HttpRequest(
+                            method = "GET",
+                            url = "$PUBLIC_API/$path",
+                            cancellation = cancellation,
+                        ),
+                    )
+                    if (continuation.isActive) continuation.resume(response)
+                } catch (e: Throwable) {
+                    if (continuation.isActive) continuation.resumeWithException(e)
+                }
+            }, "Trosic-Deezer-public")
+            worker.isDaemon = true
+            continuation.invokeOnCancellation {
+                cancellation.cancel()
+                worker.interrupt()
+            }
+            worker.start()
+        }
 
     /** The JWT the pipe endpoint wants. Short-lived; fetched per pipe call, as in Dart. */
     suspend fun getJsonWebToken(): String {
@@ -749,6 +874,11 @@ class DeezerApi(
         const val GW_LIGHT = "https://www.deezer.com/ajax/gw-light.php"
         const val PUBLIC_API = "https://api.deezer.com"
         const val METHOD_USER_DATA = "deezer.getUserData"
+
+        const val PUBLIC_BROWSE_TTL_MS = 5 * 60 * 1_000L
+        private const val PUBLIC_RETRY_ATTEMPTS = 3
+        private const val PUBLIC_MAX_RETRY_AFTER_MS = 5_000L
+        private val PUBLIC_BACKOFF_MS = longArrayOf(250L, 500L)
 
         /** The bootstrap call that mints the session id. See [ping]. */
         const val METHOD_PING = "deezer.ping"

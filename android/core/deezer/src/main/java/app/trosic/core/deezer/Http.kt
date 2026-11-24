@@ -4,6 +4,9 @@ import com.google.gson.JsonElement
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The whole of this module's view of the network.
@@ -17,6 +20,35 @@ interface Http {
     fun execute(request: HttpRequest): HttpResponse
 }
 
+/** A cancellation handle for public requests whose caller has become stale. */
+class HttpCancellation {
+    private val cancelled = AtomicBoolean(false)
+    private val activeConnection = AtomicReference<HttpURLConnection?>(null)
+
+    val isCancelled: Boolean get() = cancelled.get()
+
+    fun cancel() {
+        cancelled.set(true)
+        activeConnection.getAndSet(null)?.disconnect()
+    }
+
+    internal fun attach(connection: HttpURLConnection) {
+        if (cancelled.get()) {
+            connection.disconnect()
+            throw CancellationException("HTTP request was cancelled")
+        }
+        activeConnection.set(connection)
+        if (cancelled.get()) {
+            activeConnection.getAndSet(null)?.disconnect()
+            throw CancellationException("HTTP request was cancelled")
+        }
+    }
+
+    internal fun detach(connection: HttpURLConnection) {
+        activeConnection.compareAndSet(connection, null)
+    }
+}
+
 data class HttpRequest(
     val method: String,
     val url: String,
@@ -27,6 +59,8 @@ data class HttpRequest(
     val followRedirects: Boolean = true,
     val connectTimeoutMs: Int = 15_000,
     val readTimeoutMs: Int = 30_000,
+    /** Optional cancellation for transient public browse calls; gateway behavior stays unchanged. */
+    val cancellation: HttpCancellation? = null,
 )
 
 data class HttpResponse(
@@ -116,6 +150,7 @@ class UrlConnectionHttp : Http {
     override fun execute(request: HttpRequest): HttpResponse {
         val connection = URL(request.url).openConnection() as HttpURLConnection
         try {
+            request.cancellation?.attach(connection)
             connection.requestMethod = request.method
             connection.instanceFollowRedirects = request.followRedirects
             connection.connectTimeout = request.connectTimeoutMs
@@ -144,6 +179,7 @@ class UrlConnectionHttp : Http {
             }
             return HttpResponse(status, body, collected)
         } finally {
+            request.cancellation?.detach(connection)
             connection.disconnect()
         }
     }

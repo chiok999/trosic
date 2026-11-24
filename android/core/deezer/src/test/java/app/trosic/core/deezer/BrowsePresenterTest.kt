@@ -731,6 +731,36 @@ class BrowsePresenterTest {
     }
 
     @Test
+    fun `standalone favourites loads from Deezer and removes only after the refreshed list confirms it`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        http.enqueueResults(
+            """{"DATA":{"PLAYLIST_ID":"777","NB_SONG":1},
+               "SONGS":{"total":1,"data":[{"SNG_ID":"1","SNG_TITLE":"Loved"}]}}""".trimIndent(),
+        )
+
+        presenter.showFavourites()
+        advanceUntilIdle()
+
+        val loaded = presenter.state.value as BrowseState.Favourites
+        assertEquals("Loved", loaded.tracks.single().title)
+        assertEquals(1, loaded.totalTracks)
+        assertTrue(http.callsTo("deezer.pagePlaylist").single().body.orEmpty().contains("\"nb\":100000"))
+
+        http.enqueueResults("{}") // favorite_song.remove
+        http.enqueueResults(
+            """{"DATA":{"PLAYLIST_ID":"777","NB_SONG":0},"SONGS":{"total":0,"data":[]}}""",
+        )
+        presenter.removeFavouriteTrack("1")
+        advanceUntilIdle()
+
+        val emptied = presenter.state.value as BrowseState.Favourites
+        assertTrue(emptied.tracks.isEmpty())
+        assertEquals(0, emptied.totalTracks)
+    }
+
+    @Test
     fun `an account with no favourites playlist is an error, not a request for an empty id`() = runTest {
         val http = FakeHttp()
         // A user with no LOVEDTRACKS_ID.

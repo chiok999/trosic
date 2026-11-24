@@ -2,11 +2,29 @@ package app.trosic.core.deezer
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+private const val SEARCH_DEBOUNCE_MS = 250L
+
+private suspend fun <T> attemptBrowse(block: suspend () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Result.failure(e)
+}
 
 /**
  * What the native UI needs from wherever the settings live.
@@ -46,8 +64,25 @@ sealed interface BrowseState {
     /** The Explore landing page, loaded from the service's curated browse channel. */
     data class Explore(
         val sections: List<HomePageSection> = emptyList(),
+        val publicBrowse: DeezerPublicExplore? = null,
         val busy: Boolean = false,
         val error: String? = null,
+    ) : BrowseState
+
+    data class Favourites(
+        val tracks: List<Track> = emptyList(),
+        val totalTracks: Int? = null,
+        val busy: Boolean = false,
+        val error: String? = null,
+        val removingTrackIds: Set<String> = emptySet(),
+    ) : BrowseState
+
+    data class PublicGenrePage(
+        val genre: DeezerPublicGenre,
+        val artists: List<DeezerPublicArtist> = emptyList(),
+        val busy: Boolean = false,
+        val error: String? = null,
+        val originTab: BrowseTab = BrowseTab.EXPLORE,
     ) : BrowseState
 
     /** A category/channel opened from Explore or a home-feed section. */
@@ -94,6 +129,8 @@ sealed interface BrowseState {
         val results: SearchResults = SearchResults(),
         val busy: Boolean = false,
         val error: String? = null,
+        /** The browse tab behind the native full-screen search overlay. */
+        val originTab: BrowseTab = BrowseTab.HOME,
     ) : BrowseState
 
     /** One tab of the library: favourite tracks, or the saved albums, artists and playlists. */
@@ -110,7 +147,7 @@ sealed interface BrowseState {
 
 enum class DetailKind { ALBUM, PLAYLIST, ARTIST, FLOW, SMARTTRACKLIST }
 
-enum class BrowseTab { HOME, EXPLORE, LIBRARY, SEARCH }
+enum class BrowseTab { HOME, EXPLORE, LIBRARY, FAVOURITES }
 
 /** The library's tabs. Tracks on top, then the three saved collections. */
 enum class LibrarySection { TRACKS, ALBUMS, ARTISTS, PLAYLISTS }
@@ -132,7 +169,7 @@ class BrowsePresenter(
     private val api: DeezerApi,
     private val settings: AppSettings,
     private val login: DeezerLogin? = null,
-    io: CoroutineDispatcher = Dispatchers.IO,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
     /**
@@ -176,7 +213,19 @@ class BrowsePresenter(
 
     /** The Explore landing page and channels stay warm as the user moves between tabs. */
     private var explore: BrowseState.Explore? = null
+    private var exploreJob: Job? = null
+    private var exploreGeneration = 0
+    private var genreJob: Job? = null
+    private var genreGeneration = 0
     private val channelCache = mutableMapOf<String, BrowseState.Channel>()
+
+    /** The separate Favourites tab is still backed by the account's real loved-tracks playlist. */
+    private var favourites: BrowseState.Favourites? = null
+    private var favouritesJob: Job? = null
+    private var favouritesGeneration = 0
+    private val favouritesMutationMutex = Mutex()
+    private var searchOriginTab = BrowseTab.HOME
+    private var searchJob: Job? = null
 
     /**
      * The screens `back` returns to, most recent last.
@@ -201,6 +250,22 @@ class BrowsePresenter(
      * network that is often "d", so the results stop matching what is in the box.
      */
     private var searchGeneration = 0
+
+    /** Cancel stale public REST work before a route/tab change; the HTTP seam disconnects sockets. */
+    private fun cancelPublicBrowseRequests() {
+        exploreGeneration++
+        exploreJob?.cancel()
+        exploreJob = null
+        genreGeneration++
+        genreJob?.cancel()
+        genreJob = null
+    }
+
+    private fun cancelSearchRequest() {
+        searchGeneration++
+        searchJob?.cancel()
+        searchJob = null
+    }
 
     /** Reads the stored ARL and either lands on the home page or asks for one. */
     fun start() {
@@ -266,11 +331,16 @@ class BrowsePresenter(
     }
 
     fun signOut() {
+        cancelPublicBrowseRequests()
+        cancelSearchRequest()
+        favouritesJob?.cancel()
+        favouritesGeneration++
         settings.saveArl(null)
         api.arl = null
         api.clearSession()
         home = null
         explore = null
+        favourites = null
         channelCache.clear()
         stack.clear()
         libraryCache.clear()
@@ -280,6 +350,10 @@ class BrowsePresenter(
 
     /** The home tab. Restores the page that is already loaded instead of asking again. */
     fun showHome() {
+        cancelPublicBrowseRequests()
+        cancelSearchRequest()
+        favouritesJob?.cancel()
+        favouritesGeneration++
         stack.clear()
         val cached = home
         if (cached != null) {
@@ -289,35 +363,57 @@ class BrowsePresenter(
         }
     }
 
-    /** The Explore tab: curated categories plus the provider's channel sections. */
+    /** Explore combines the existing account feed with sample-backed, public chart metadata. */
     fun showExplore() {
+        cancelSearchRequest()
+        favouritesJob?.cancel()
+        favouritesGeneration++
+        cancelPublicBrowseRequests()
         stack.clear()
         val cached = explore
         _state.value = cached?.copy(busy = true, error = null) ?: BrowseState.Explore(busy = true)
-        scope.launch {
-            try {
-                val next = BrowseState.Explore(sections = api.getChannel("channels/explore").sections)
-                explore = next
-                _state.value = next
-            } catch (e: Exception) {
+        val generation = exploreGeneration
+        exploreJob = scope.launch {
+            val next = coroutineScope {
+                val accountFeed = async { attemptBrowse { api.getChannel("channels/explore") } }
+                val publicFeed = async { attemptBrowse { api.publicExplore() } }
+                val accountResult = accountFeed.await()
+                val publicResult = publicFeed.await()
                 val previous = explore
-                _state.value = BrowseState.Explore(
-                    sections = previous?.sections.orEmpty(),
-                    error = describe(e),
+                val errors = listOfNotNull(
+                    accountResult.exceptionOrNull()?.let(::describe),
+                    publicResult.exceptionOrNull()?.let(::describe),
+                )
+                BrowseState.Explore(
+                    sections = accountResult.getOrNull()?.sections ?: previous?.sections.orEmpty(),
+                    publicBrowse = publicResult.getOrNull() ?: previous?.publicBrowse,
+                    error = errors.takeIf { it.isNotEmpty() }?.joinToString(" · "),
                 )
             }
+            if (generation != exploreGeneration) return@launch
+            explore = next
+            _state.value = next
         }
     }
 
-    /** The search page, with whatever the last search found still on screen. */
+    /** Search is a full-screen overlay; keep the current route on the back stack. */
     fun showSearch() {
-        stack.clear()
-        _state.value = lastSearch ?: BrowseState.Search()
+        cancelPublicBrowseRequests()
+        favouritesJob?.cancel()
+        favouritesGeneration++
+        val current = _state.value
+        if (current !is BrowseState.Search) {
+            cancelSearchRequest()
+            searchOriginTab = tabFor(current)
+            stack.addLast(current)
+        }
+        _state.value = lastSearch?.copy(originTab = searchOriginTab) ?: BrowseState.Search(originTab = searchOriginTab)
     }
 
     /** Open one curated channel while keeping the page it came from on the back stack. */
     fun openChannel(target: String, title: String) {
         val path = target.removePrefix("/").takeIf { it.isNotBlank() } ?: return
+        cancelSearchRequest()
         scope.launch {
             val parent = _state.value
             val originTab = tabFor(parent)
@@ -342,6 +438,45 @@ class BrowsePresenter(
         }
     }
 
+    /** Resolve public metadata through the existing authenticated gateway before playback. */
+    suspend fun resolvePublicTrack(trackId: String): Track {
+        val id = trackId.toLongOrNull()?.toString()
+            ?: throw DeezerApiException("Track id is not numeric")
+        return withContext(io) { api.track(id) }
+    }
+
+    /** Open one public genre's artist list using the captured `/genre/{id}/artists` shape. */
+    fun openPublicGenre(genre: DeezerPublicGenre) {
+        val id = genre.id?.takeIf { it.isNotBlank() && it != "0" } ?: return
+        cancelSearchRequest()
+        cancelPublicBrowseRequests()
+        val parent = _state.value
+        val originTab = tabFor(parent)
+        stack.addLast(parent)
+        val generation = genreGeneration
+        _state.value = BrowseState.PublicGenrePage(genre = genre, busy = true, originTab = originTab)
+        genreJob = scope.launch {
+            try {
+                val artists = api.publicGenreArtists(id, limit = 3)
+                if (generation != genreGeneration) return@launch
+                _state.value = BrowseState.PublicGenrePage(
+                    genre = genre,
+                    artists = artists,
+                    originTab = originTab,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != genreGeneration) return@launch
+                _state.value = BrowseState.PublicGenrePage(
+                    genre = genre,
+                    error = describe(e),
+                    originTab = originTab,
+                )
+            }
+        }
+    }
+
     /**
      * Runs a search.
      *
@@ -350,32 +485,53 @@ class BrowsePresenter(
      */
     fun search(query: String) {
         val trimmed = query.trim()
-        searchGeneration += 1
+        val originTab = (_state.value as? BrowseState.Search)?.originTab ?: searchOriginTab
+        searchOriginTab = originTab
+        searchGeneration++
+        val generation = searchGeneration
+        searchJob?.cancel()
+        searchJob = null
         if (trimmed.isEmpty()) {
             lastSearch = null
-            _state.value = BrowseState.Search()
+            _state.value = BrowseState.Search(originTab = originTab)
             return
         }
         val previous = (_state.value as? BrowseState.Search)?.results ?: SearchResults()
-        scope.launch {
-            val generation = searchGeneration
-            _state.value = BrowseState.Search(query = trimmed, results = previous, busy = true)
+        _state.value = BrowseState.Search(
+            query = trimmed,
+            results = previous,
+            busy = true,
+            originTab = originTab,
+        )
+        searchJob = scope.launch {
             try {
+                delay(SEARCH_DEBOUNCE_MS)
                 val results = api.search(trimmed)
-                // A newer keystroke has already superseded this one, so its answer is stale.
+                // A newer keystroke or route has already superseded this answer.
                 if (generation != searchGeneration) return@launch
-                val next = BrowseState.Search(query = trimmed, results = results)
+                val next = BrowseState.Search(query = trimmed, results = results, originTab = originTab)
                 lastSearch = next
                 _state.value = next
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 if (generation != searchGeneration) return@launch
-                _state.value = BrowseState.Search(query = trimmed, results = previous, error = describe(e))
+                _state.value = BrowseState.Search(
+                    query = trimmed,
+                    results = previous,
+                    error = describe(e),
+                    originTab = originTab,
+                )
             }
         }
     }
 
     /** The library tab. [section] decides which of the four lists is loaded. */
     fun showLibrary(section: LibrarySection) {
+        cancelPublicBrowseRequests()
+        cancelSearchRequest()
+        favouritesJob?.cancel()
+        favouritesGeneration++
         stack.clear()
         // Set before launching, not inside it: a tab that was visited a moment ago shows what
         // it had the instant it is tapped, and refreshes behind that instead of blanking.
@@ -413,12 +569,109 @@ class BrowsePresenter(
         }
     }
 
+    /** The standalone Favourites tab; it reads Deezer's loved-tracks playlist, never local mock data. */
+    fun showFavourites() {
+        cancelPublicBrowseRequests()
+        cancelSearchRequest()
+        stack.clear()
+        val generation = ++favouritesGeneration
+        val cached = favourites
+        _state.value = cached?.copy(busy = true, error = null, removingTrackIds = emptySet())
+            ?: BrowseState.Favourites(busy = true)
+        favouritesJob?.cancel()
+        favouritesJob = scope.launch {
+            try {
+                val playlistId = api.favoritesPlaylistId
+                val next = if (playlistId.isNullOrBlank()) {
+                    BrowseState.Favourites(error = "This account has no favourites playlist.")
+                } else {
+                    val playlist = api.fullPlaylist(playlistId)
+                    BrowseState.Favourites(tracks = playlist.tracks, totalTracks = playlist.trackCount)
+                }
+                if (generation != favouritesGeneration) return@launch
+                favourites = next
+                libraryCache[LibrarySection.TRACKS] = BrowseState.Library(
+                    section = LibrarySection.TRACKS,
+                    tracks = next.tracks,
+                    error = next.error,
+                )
+                _state.value = next
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != favouritesGeneration) return@launch
+                val previous = favourites
+                val next = BrowseState.Favourites(
+                    tracks = previous?.tracks.orEmpty(),
+                    totalTracks = previous?.totalTracks,
+                    error = describe(e),
+                )
+                favourites = next
+                _state.value = next
+            }
+        }
+    }
+
+    /** Remove a favourite and verify against the refreshed Deezer playlist before changing UI state. */
+    fun removeFavouriteTrack(trackId: String) {
+        val playlistId = api.favoritesPlaylistId ?: return
+        val current = _state.value as? BrowseState.Favourites ?: return
+        if (trackId in current.removingTrackIds) return
+        val generation = favouritesGeneration
+        val pending = current.copy(error = null, removingTrackIds = current.removingTrackIds + trackId)
+        favourites = pending
+        _state.value = pending
+        scope.launch {
+            try {
+                val playlist = favouritesMutationMutex.withLock {
+                    if (generation != favouritesGeneration) return@withLock null
+                    api.removeFavorite(trackId)
+                    api.fullPlaylist(playlistId).also { refreshed ->
+                        if (refreshed.tracks.any { it.id == trackId }) {
+                            throw DeezerApiException("Deezer did not confirm that this track was removed.")
+                        }
+                    }
+                } ?: return@launch
+                if (generation != favouritesGeneration) return@launch
+                val latest = favourites ?: pending
+                val next = BrowseState.Favourites(
+                    tracks = playlist.tracks,
+                    totalTracks = playlist.trackCount,
+                    removingTrackIds = latest.removingTrackIds - trackId,
+                )
+                favourites = next
+                libraryCache[LibrarySection.TRACKS] = BrowseState.Library(
+                    section = LibrarySection.TRACKS,
+                    tracks = playlist.tracks,
+                )
+                if (_state.value is BrowseState.Favourites) _state.value = next
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != favouritesGeneration) return@launch
+                val latest = favourites ?: pending
+                val next = latest.copy(
+                    error = describe(e),
+                    removingTrackIds = latest.removingTrackIds - trackId,
+                )
+                favourites = next
+                if (_state.value is BrowseState.Favourites) _state.value = next
+            }
+        }
+    }
+
     fun refresh() {
         scope.launch { loadHome() }
     }
 
     /** Back to wherever this screen was opened from, without refetching it. */
     fun back() {
+        if (_state.value is BrowseState.Search) cancelSearchRequest()
+        if (_state.value is BrowseState.PublicGenrePage) {
+            genreGeneration++
+            genreJob?.cancel()
+            genreJob = null
+        }
         _state.value = stack.removeLastOrNull() ?: home ?: BrowseState.SignedOut()
     }
 
@@ -627,11 +880,13 @@ class BrowsePresenter(
 
     private fun tabFor(state: BrowseState): BrowseTab = when (state) {
         is BrowseState.Explore -> BrowseTab.EXPLORE
-        is BrowseState.Search -> BrowseTab.SEARCH
+        is BrowseState.Search -> state.originTab
+        is BrowseState.PublicGenrePage -> state.originTab
         is BrowseState.Channel -> state.originTab
         is BrowseState.ShowPage -> state.originTab
         is BrowseState.Detail -> state.originTab
         is BrowseState.Library -> BrowseTab.LIBRARY
+        is BrowseState.Favourites -> BrowseTab.FAVOURITES
         is BrowseState.Home, is BrowseState.Loading, is BrowseState.SignedOut -> BrowseTab.HOME
     }
 

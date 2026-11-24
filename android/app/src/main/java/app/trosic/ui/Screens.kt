@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -40,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +57,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.text.NumberFormat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import app.trosic.BuildConfig
@@ -64,6 +69,12 @@ import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.Artist
 import app.trosic.core.deezer.BrowseState
 import app.trosic.core.deezer.BrowseTab
+import app.trosic.core.deezer.DeezerApiException
+import app.trosic.core.deezer.DeezerPublicAlbum
+import app.trosic.core.deezer.DeezerPublicArtist
+import app.trosic.core.deezer.DeezerPublicGenre
+import app.trosic.core.deezer.DeezerPublicPodcast
+import app.trosic.core.deezer.DeezerPublicTrack
 import app.trosic.core.deezer.HomePageItem
 import app.trosic.core.deezer.HomePageItemType
 import app.trosic.core.deezer.HomePageSection
@@ -96,10 +107,41 @@ fun BrowseApp(
     onTheme: (SettingsTheme) -> Unit,
 ) {
     val state by presenter.state.collectAsStateWithLifecycle()
+    val searchState = state as? BrowseState.Search
     val miniPositionMs = rememberTickingPosition(actions?.controller, snapshot.hasItem && snapshot.playing)
     var playerOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(SettingsPage.NONE) }
     val uriHandler = LocalUriHandler.current
+    val uiScope = rememberCoroutineScope()
+    var resolvingPublicTrack by remember { mutableStateOf<String?>(null) }
+    var publicTrackError by remember { mutableStateOf<String?>(null) }
+
+    fun playPublicTrack(publicTrack: DeezerPublicTrack) {
+        val id = publicTrack.id?.takeIf { it.isNotBlank() } ?: return
+        if (resolvingPublicTrack != null) return
+        val playerActions = actions ?: run {
+            publicTrackError = "Playback is unavailable right now."
+            return
+        }
+        uiScope.launch {
+            resolvingPublicTrack = id
+            publicTrackError = null
+            try {
+                val resolved = presenter.resolvePublicTrack(id)
+                val item = mediaItemFor(resolved) ?: throw DeezerApiException(
+                    "Deezer did not provide playback credentials for this track.",
+                )
+                playerActions.playQueue(listOf(item), 0)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                publicTrackError = e.message ?: e.javaClass.simpleName
+            } finally {
+                if (resolvingPublicTrack == id) resolvingPublicTrack = null
+            }
+        }
+    }
+
     val openHomeItem: (HomePageItem) -> Unit = { item ->
         val target = (item.target?.takeIf { it.isNotBlank() } ?: item.channel?.target)
             ?.trim()
@@ -127,7 +169,11 @@ fun BrowseApp(
 
     // The full player is an overlay, not a screen in the column: the mini player and the
     // content underneath stay composed, so closing it is instant and the queue is untouched.
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(modifier = Modifier.widthIn(max = 430.dp).fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -175,7 +221,32 @@ fun BrowseApp(
                             state = current,
                             onOpen = openHomeItem,
                             onOpenChannel = presenter::openChannel,
+                            onOpenPublicTrack = ::playPublicTrack,
+                            playbackAvailable = actions != null && resolvingPublicTrack == null,
+                            pendingTrackId = resolvingPublicTrack,
+                            trackError = publicTrackError,
+                            onOpenAlbum = presenter::openAlbum,
+                            onOpenGenre = presenter::openPublicGenre,
+                            onOpenPodcast = { link -> runCatching { uriHandler.openUri(link) } },
+                            onSearch = presenter::showSearch,
                             onSettings = { settingsPage = SettingsPage.ROOT },
+                        )
+
+                        is BrowseState.Favourites -> FavouritesScreen(
+                            state = current,
+                            activeTrackId = snapshot.nowPlaying.trackId,
+                            canPlayTrack = { track -> canPlayTrack(track, actions) },
+                            onToggleTrack = { track -> toggleTrack(track, current.tracks, snapshot, actions) },
+                            onRemoveTrack = presenter::removeFavouriteTrack,
+                            onPlay = { shuffled -> playTrackCollection(current.tracks, actions, shuffled) },
+                            onExplore = presenter::showExplore,
+                            onSettings = { settingsPage = SettingsPage.ROOT },
+                        )
+
+                        is BrowseState.PublicGenrePage -> PublicGenreScreen(
+                            state = current,
+                            onBack = presenter::back,
+                            onOpenArtist = presenter::openArtist,
                         )
 
                         is BrowseState.Channel -> ChannelScreen(
@@ -205,23 +276,8 @@ fun BrowseApp(
                             onToggleTrack = { track -> toggleTrack(track, current.tracks, snapshot, actions) },
                         )
 
-                        is BrowseState.Search -> SearchScreen(
-                            state = current,
-                            onQuery = presenter::search,
-                            onSettings = { settingsPage = SettingsPage.ROOT },
-                            activeTrackId = snapshot.nowPlaying.trackId,
-                            canPlayTrack = { track -> canPlayTrack(track, actions) },
-                            onToggleTrack = { track ->
-                                toggleTrack(track, current.results.tracks, snapshot, actions)
-                            },
-                            onOpenAlbum = presenter::openAlbum,
-                            onOpenArtist = presenter::openArtist,
-                            onOpenPlaylist = presenter::openPlaylist,
-                            onOpenShow = presenter::openShow,
-                            canPlayEpisode = { episode -> canPlayEpisode(episode, actions) },
-                            onPlayEpisode = { episode ->
-                                toggleEpisode(episode, listOf(episode), snapshot, actions)
-                            },
+                        is BrowseState.Search -> Box(
+                            modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
                         )
 
                         is BrowseState.Library -> LibraryScreen(
@@ -267,7 +323,7 @@ fun BrowseApp(
                     onHome = presenter::showHome,
                     onExplore = presenter::showExplore,
                     onLibrary = { presenter.showLibrary(LibrarySection.TRACKS) },
-                    onSearch = presenter::showSearch,
+                    onFavourites = presenter::showFavourites,
                 )
             }
         }
@@ -280,10 +336,29 @@ fun BrowseApp(
                 onClose = { playerOpen = false },
             )
         }
+        if (settingsPage == SettingsPage.NONE && searchState != null) {
+            SearchScreen(
+                state = searchState,
+                onQuery = presenter::search,
+                onDismiss = presenter::back,
+                activeTrackId = snapshot.nowPlaying.trackId,
+                canPlayTrack = { track -> canPlayTrack(track, actions) },
+                onToggleTrack = { track -> toggleTrack(track, searchState.results.tracks, snapshot, actions) },
+                onOpenAlbum = presenter::openAlbum,
+                onOpenArtist = presenter::openArtist,
+                onOpenPlaylist = presenter::openPlaylist,
+                onOpenShow = presenter::openShow,
+                canPlayEpisode = { episode -> canPlayEpisode(episode, actions) },
+                onPlayEpisode = { episode ->
+                    toggleEpisode(episode, searchState.results.episodes, snapshot, actions)
+                },
+            )
+        }
+        }
     }
 
     // Back closes overlays first, then the current detail/channel, without losing its parent.
-    val canReturnFromBrowsePage =
+    val canReturnFromBrowsePage = state is BrowseState.Search || state is BrowseState.PublicGenrePage ||
         state is BrowseState.Detail || state is BrowseState.Channel || state is BrowseState.ShowPage
     BackHandler(enabled = playerOpen || settingsPage != SettingsPage.NONE || canReturnFromBrowsePage) {
         when {
@@ -303,6 +378,14 @@ private enum class SettingsPage { NONE, ROOT, UPDATES }
  * Queueing the whole list rather than the one track is what makes next/previous work at all —
  * a queue of one is why "skip" feels broken in a lot of music apps.
  */
+private fun playTrackCollection(tracks: List<Track>, actions: PlayerActions?, shuffle: Boolean) {
+    val player = actions ?: return
+    val items = tracks.mapNotNull(::mediaItemFor)
+    if (items.isEmpty()) return
+    if (player.controller.shuffleModeEnabled != shuffle) player.toggleShuffle()
+    player.playQueue(items, 0)
+}
+
 private fun toggleTrack(
     track: Track,
     list: List<Track>,
@@ -872,6 +955,14 @@ private fun ExploreScreen(
     state: BrowseState.Explore,
     onOpen: (HomePageItem) -> Unit,
     onOpenChannel: (String, String) -> Unit,
+    onOpenPublicTrack: (DeezerPublicTrack) -> Unit,
+    playbackAvailable: Boolean,
+    pendingTrackId: String?,
+    trackError: String?,
+    onOpenAlbum: (String) -> Unit,
+    onOpenGenre: (DeezerPublicGenre) -> Unit,
+    onOpenPodcast: (String) -> Unit,
+    onSearch: () -> Unit,
     onSettings: () -> Unit,
 ) {
     val featuredCategoryIndex = remember(state.sections) {
@@ -881,6 +972,10 @@ private fun ExploreScreen(
                 section.items.all(::isCategoryItem)
         }
     }
+    val public = state.publicBrowse
+    val genres = public?.genres.orEmpty().filter { genre ->
+        !genre.name.isNullOrBlank() && genre.id?.toLongOrNull()?.let { it > 0L } == true
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -889,12 +984,63 @@ private fun ExploreScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Explore", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            IconButton(onClick = onSearch) {
+                Icon(IconSearch, contentDescription = "Search", tint = MaterialTheme.colorScheme.onBackground)
+            }
             IconButton(onClick = onSettings) {
                 Icon(IconSettings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onBackground)
             }
         }
         LazyColumn(modifier = Modifier.weight(1f)) {
             state.error?.let { message -> item { ErrorBanner(message) } }
+            trackError?.let { message -> item { ErrorBanner(message) } }
+
+            if (public != null) {
+                item { PublicSectionHeader("Top charts") }
+                itemsIndexed(public.tracks) { index, track ->
+                    PublicChartTrackRow(
+                        track = track,
+                        rank = track.position ?: index + 1,
+                        enabled = playbackAvailable,
+                        loading = track.id != null && track.id == pendingTrackId,
+                        onClick = { onOpenPublicTrack(track) },
+                    )
+                }
+
+                if (public.albums.isNotEmpty()) {
+                    item { PublicSectionHeader("Top albums") }
+                    item {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(public.albums) { album ->
+                                PublicAlbumCard(album = album, onClick = { album.id?.let(onOpenAlbum) })
+                            }
+                        }
+                    }
+                }
+
+                if (genres.isNotEmpty()) {
+                    item { PublicSectionHeader("Genres") }
+                    item { PublicGenreGrid(genres = genres, onOpen = onOpenGenre) }
+                }
+
+                if (public.podcasts.isNotEmpty()) {
+                    item { PublicSectionHeader("Podcasts") }
+                    item {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(public.podcasts) { podcast ->
+                                PublicPodcastCard(podcast = podcast, onOpen = onOpenPodcast)
+                            }
+                        }
+                    }
+                }
+            }
+
             itemsIndexed(state.sections) { index, section ->
                 FeedSection(
                     section = section,
@@ -904,8 +1050,385 @@ private fun ExploreScreen(
                 )
             }
             if (state.busy) item { LoadingRow() }
-            if (state.sections.isEmpty() && !state.busy && state.error == null) {
+            if (public == null && state.sections.isEmpty() && !state.busy && state.error == null) {
                 item { EmptyFeed("More music is on the way.") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PublicSectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun PublicChartTrackRow(
+    track: DeezerPublicTrack,
+    rank: Int,
+    enabled: Boolean,
+    loading: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled && !track.id.isNullOrBlank(), onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = rank.toString(),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(23.dp),
+        )
+        CoverArt(url = track.album?.coverMedium ?: track.artist?.pictureMedium, size = 46.dp, cornerRadius = 8.dp)
+        Spacer(Modifier.width(11.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = track.title.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (track.explicitLyrics == true) {
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        "E",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(horizontal = 3.dp, vertical = 1.dp),
+                    )
+                }
+            }
+            Text(
+                text = track.artist?.name.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        when {
+            loading -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            enabled && !track.id.isNullOrBlank() -> Icon(
+                IconPlay,
+                contentDescription = "Play ${track.title.orEmpty()}",
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PublicAlbumCard(album: DeezerPublicAlbum, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .width(148.dp)
+            .then(if (album.id.isNullOrBlank()) Modifier else Modifier.clickable(onClick = onClick)),
+    ) {
+        CoverArt(url = album.coverXl ?: album.coverMedium, size = 148.dp, cornerRadius = 14.dp)
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = album.title.orEmpty(),
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = album.artist?.name.orEmpty(),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun PublicGenreGrid(genres: List<DeezerPublicGenre>, onOpen: (DeezerPublicGenre) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        genres.chunked(2).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                row.forEach { genre ->
+                    PublicGenreTile(genre, Modifier.weight(1f)) { onOpen(genre) }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PublicGenreTile(genre: DeezerPublicGenre, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(
+        modifier = modifier.then(
+            if (genre.id.isNullOrBlank()) Modifier else Modifier.clickable(onClick = onClick),
+        ),
+    ) {
+        CoverArt(
+            url = genre.pictureMedium ?: genre.pictureXl,
+            size = null,
+            modifier = Modifier.fillMaxWidth().height(72.dp),
+            cornerRadius = 14.dp,
+        )
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = genre.name.orEmpty(),
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun PublicPodcastCard(podcast: DeezerPublicPodcast, onOpen: (String) -> Unit) {
+    val link = podcast.link?.takeIf { it.startsWith("https://", ignoreCase = true) }
+    Column(
+        modifier = Modifier
+            .width(136.dp)
+            .then(if (link != null && podcast.available != false) Modifier.clickable { onOpen(link) } else Modifier),
+    ) {
+        CoverArt(url = podcast.pictureXl ?: podcast.pictureMedium, size = 136.dp, cornerRadius = 14.dp)
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = podcast.title.orEmpty(),
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        podcast.fans?.let { fans ->
+            Text(
+                text = "${NumberFormat.getIntegerInstance().format(fans)} fans",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PublicGenreScreen(
+    state: BrowseState.PublicGenrePage,
+    onBack: () -> Unit,
+    onOpenArtist: (String) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) { Icon(IconBack, contentDescription = "Back") }
+            Text(
+                text = state.genre.name.orEmpty(),
+                style = MaterialTheme.typography.headlineSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        LazyColumn(modifier = Modifier.weight(1f)) {
+            item {
+                CoverArt(
+                    url = state.genre.pictureXl ?: state.genre.pictureMedium,
+                    size = 180.dp,
+                    modifier = Modifier.padding(16.dp),
+                    cornerRadius = 18.dp,
+                )
+            }
+            item { PublicSectionHeader("Artists") }
+            state.error?.let { message -> item { ErrorBanner(message) } }
+            if (state.busy && state.artists.isEmpty()) item { LoadingRow() }
+            items(state.artists) { artist ->
+                ResultRow(
+                    title = artist.name,
+                    subtitle = null,
+                    imageUrl = artist.pictureMedium,
+                    circle = true,
+                    enabled = !artist.id.isNullOrBlank(),
+                    onClick = { artist.id?.let(onOpenArtist) },
+                )
+            }
+            if (state.artists.isEmpty() && !state.busy && state.error == null) {
+                item { EmptyFeed("No artists are available for this genre.") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FavouritesScreen(
+    state: BrowseState.Favourites,
+    activeTrackId: String,
+    canPlayTrack: (Track) -> Boolean,
+    onToggleTrack: (Track) -> Unit,
+    onRemoveTrack: (String) -> Unit,
+    onPlay: (Boolean) -> Unit,
+    onExplore: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Favourites", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            IconButton(onClick = onSettings) {
+                Icon(IconSettings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onBackground)
+            }
+        }
+        LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier.size(66.dp).clip(RoundedCornerShape(20.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(IconHeart, contentDescription = null, modifier = Modifier.size(30.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    Column {
+                        Text("YOUR COLLECTION", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text("Favourites", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            text = "${state.totalTracks ?: state.tracks.size} ${if ((state.totalTracks ?: state.tracks.size) == 1) "track" else "tracks"} · songs you save",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TextButton(
+                        onClick = { onPlay(false) },
+                        enabled = state.tracks.any(canPlayTrack),
+                    ) {
+                        Icon(IconPlay, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Play")
+                    }
+                    TextButton(
+                        onClick = { onPlay(true) },
+                        enabled = state.tracks.any(canPlayTrack),
+                    ) {
+                        Icon(IconShuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Shuffle")
+                    }
+                }
+            }
+            state.error?.let { message -> item { ErrorBanner(message) } }
+            if (state.busy && state.tracks.isEmpty()) item { LoadingRow() }
+            items(state.tracks) { track ->
+                FavouriteTrackRow(
+                    track = track,
+                    active = track.id != null && track.id == activeTrackId,
+                    enabled = canPlayTrack(track),
+                    removing = track.id != null && track.id in state.removingTrackIds,
+                    onToggle = { onToggleTrack(track) },
+                    onRemove = { track.id?.let(onRemoveTrack) },
+                )
+            }
+            if (state.tracks.isEmpty() && !state.busy && state.error == null) {
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(top = 36.dp, start = 24.dp, end = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(IconHeart, contentDescription = null, modifier = Modifier.size(38.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text("No favourite tracks yet", style = MaterialTheme.typography.titleMedium)
+                        TextButton(onClick = onExplore) { Text("Explore music") }
+                    }
+                }
+            }
+            if (state.busy && state.tracks.isNotEmpty()) item { LoadingRow() }
+        }
+    }
+}
+
+@Composable
+private fun FavouriteTrackRow(
+    track: Track,
+    active: Boolean,
+    enabled: Boolean,
+    removing: Boolean,
+    onToggle: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f).clickable(enabled = enabled, onClick = onToggle),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CoverArt(url = track.albumArt?.thumb, size = 46.dp, cornerRadius = 8.dp)
+            Spacer(Modifier.width(11.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        track.title.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (track.explicit == true) {
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            "E",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clip(RoundedCornerShape(3.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(horizontal = 3.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+                Text(
+                    track.artistString.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(track.durationString.orEmpty(), style = MaterialTheme.typography.bodySmall)
+        }
+        IconButton(onClick = onRemove, enabled = !removing && !track.id.isNullOrBlank()) {
+            if (removing) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(IconHeart, contentDescription = "Remove ${track.title.orEmpty()} from Favourites", tint = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -1301,7 +1824,7 @@ private fun ArtistProfile(
 private fun SearchScreen(
     state: BrowseState.Search,
     onQuery: (String) -> Unit,
-    onSettings: () -> Unit,
+    onDismiss: () -> Unit,
     activeTrackId: String,
     canPlayTrack: (Track) -> Boolean,
     onToggleTrack: (Track) -> Unit,
@@ -1325,27 +1848,25 @@ private fun SearchScreen(
                 .padding(start = 16.dp, end = 8.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Search", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-            IconButton(onClick = onSettings) {
-                Icon(IconSettings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onBackground)
-            }
+            OutlinedTextField(
+                value = query,
+                onValueChange = {
+                    query = it
+                    onQuery(it)
+                },
+                placeholder = { Text("What do you want to hear?") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onQuery(query) }),
+                leadingIcon = { Icon(IconSearch, contentDescription = null) },
+                trailingIcon = {
+                    IconButton(onClick = onDismiss) {
+                        Icon(IconClose, contentDescription = "Close search")
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
         }
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            label = { Text("Search") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onQuery(query) }),
-            trailingIcon = {
-                IconButton(onClick = { onQuery(query) }) {
-                    Icon(IconSearch, contentDescription = "Search")
-                }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-        )
 
         val error = state.error
         if (error != null) {
@@ -1561,7 +2082,7 @@ private val BrowseTab.index: Int
         BrowseTab.HOME -> 0
         BrowseTab.EXPLORE -> 1
         BrowseTab.LIBRARY -> 2
-        BrowseTab.SEARCH -> 3
+        BrowseTab.FAVOURITES -> 3
     }
 
 @Composable
@@ -1570,16 +2091,18 @@ private fun TabBar(
     onHome: () -> Unit,
     onExplore: () -> Unit,
     onLibrary: () -> Unit,
-    onSearch: () -> Unit,
+    onFavourites: () -> Unit,
 ) {
     val selected = when (current) {
-        is BrowseState.Explore -> 1
-        is BrowseState.Library -> 2
-        is BrowseState.Search -> 3
+        is BrowseState.Explore -> BrowseTab.EXPLORE.index
+        is BrowseState.Library -> BrowseTab.LIBRARY.index
+        is BrowseState.Favourites -> BrowseTab.FAVOURITES.index
+        is BrowseState.Search -> current.originTab.index
+        is BrowseState.PublicGenrePage -> current.originTab.index
         is BrowseState.Channel -> current.originTab.index
         is BrowseState.ShowPage -> current.originTab.index
         is BrowseState.Detail -> current.originTab.index
-        else -> 0
+        else -> BrowseTab.HOME.index
     }
     Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
         Box(
@@ -1598,7 +2121,7 @@ private fun TabBar(
             TabItem("Home", IconHome, selected == 0, onHome, Modifier.weight(1f))
             TabItem("Explore", IconExplore, selected == 1, onExplore, Modifier.weight(1f))
             TabItem("Library", IconLibrary, selected == 2, onLibrary, Modifier.weight(1f))
-            TabItem("Search", IconSearch, selected == 3, onSearch, Modifier.weight(1f))
+            TabItem("Favourites", IconHeart, selected == 3, onFavourites, Modifier.weight(1f))
         }
     }
 }
@@ -1646,10 +2169,22 @@ private fun TabItem(
 internal fun QueueList(snapshot: PlayerSnapshot, actions: PlayerActions?) {
     val controller = actions?.controller ?: return
     val count = controller.mediaItemCount
-    if (count == 0) return
+    if (count == 0) {
+        EmptyFeed("Nothing playing. Tap any track to start.")
+        return
+    }
 
+    val upNextCount = (count - snapshot.currentIndex - 1).coerceAtLeast(0)
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text("Up next", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Up next · $upNextCount", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { actions.clearQueueKeepCurrent() }, enabled = count > 1) {
+                Text("Clear")
+            }
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
