@@ -7,7 +7,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.view.WindowCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,7 +28,7 @@ import app.trosic.core.lyrics.LyricsCache
 import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.playback.PlaybackService
 import app.trosic.updates.AppUpdateNotifier
-import app.trosic.ui.TrosicDesignApp
+import app.trosic.ui.BrowseApp
 import app.trosic.ui.FileLyricsCacheStore
 import app.trosic.ui.PlayerActions
 import app.trosic.ui.StreamQuality
@@ -147,14 +146,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.statusBarColor = android.graphics.Color.TRANSPARENT
-        window.navigationBarColor = android.graphics.Color.TRANSPARENT
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            window.isStatusBarContrastEnforced = false
-            window.isNavigationBarContrastEnforced = false
-        }
-
         // Deezer can hand back a fresh ARL mid-session, at which point the one on disk is no
         // longer the credential. Storing the new one is the difference between this session
         // working and the *next* launch failing on an ARL that was good yesterday - which reads
@@ -202,7 +193,10 @@ class MainActivity : ComponentActivity() {
                     // Once, when the controller arrives: it is null until then, and a restore
                     // started before that would find nothing to restore into.
                     LaunchedEffect(connected) { restoreQueue(connected) }
-                    TrosicDesignApp(
+                    // Keep production on the existing data-backed browse screens. The visual
+                    // prototype in DesignScreens.kt contains sample catalogue content and is not
+                    // ready to own live playback or account navigation.
+                    BrowseApp(
                         presenter = presenter,
                         snapshot = snapshot,
                         actions = actions,

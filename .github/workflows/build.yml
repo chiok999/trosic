@@ -93,6 +93,32 @@ jobs:
       - name: Build release APK (R8)
         run: set -o pipefail; ( cd android && ./gradlew :app:assembleRelease --console=plain ) 2>&1 | tee /tmp/build-release.log
 
+      # Build/test previously stopped at compilation. Launch both installable variants on a
+      # clean API 35 emulator so a dead Activity or an R8-only startup crash fails this job.
+      - name: Launch app smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            for variant in debug release; do
+              if [ "$variant" = debug ]; then application=app.trosic.debug; else application=app.trosic; fi
+              adb install "android/app/build/outputs/apk/$variant/app-$variant.apk"
+              adb shell pm grant "$application" android.permission.POST_NOTIFICATIONS
+              adb shell am start -W -n "$application/app.trosic.MainActivity"
+              sleep 5
+              pid="$(adb shell pidof "$application")"
+              resumed="$(adb shell dumpsys activity activities | grep -m1 -E 'mResumedActivity|topResumedActivity')"
+              if [ -z "$pid" ] || ! printf '%s' "$resumed" | grep -q "$application/app.trosic.MainActivity"; then
+                adb logcat -d -t 3000 | grep -A40 -B10 -E 'FATAL EXCEPTION|Process: app.trosic' || true
+                echo "Trosic $variant did not remain in the foreground after launch (pid=$pid, activity=$resumed)"
+                exit 1
+              fi
+            done
+
       - name: Report APK sizes
         run: |
           cd build/app/outputs/apk
