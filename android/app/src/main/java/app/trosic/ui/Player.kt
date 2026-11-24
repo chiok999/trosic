@@ -112,8 +112,8 @@ internal fun NowPlayingScreen(
         TrackInfo(nowPlaying = snapshot.nowPlaying, hasTrack = snapshot.hasItem)
 
         // A failed stream and a paused one are otherwise identical: the transport sits still and
-        // nothing says why. This is the line that would have named "no Deezer resolver
-        // installed" on the device instead of leaving an infinite spinner to guess at.
+        // nothing says why. This is where a Trosic stream-resolution failure is shown instead
+        // of leaving an infinite spinner to guess at.
         snapshot.error?.let { message ->
             Spacer(Modifier.height(8.dp))
             Text(

@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.trosic.core.deezer.HomePageItem
+import app.trosic.core.deezer.HomePageItemType
 import app.trosic.core.deezer.Track
 import coil.compose.SubcomposeAsyncImage
 
@@ -78,15 +81,32 @@ fun CoverArt(url: String?, size: Dp, modifier: Modifier = Modifier, cornerRadius
 /** A home-page tile: art on top, title and subtitle under it. */
 @Composable
 fun Tile(item: HomePageItem, onClick: () -> Unit) {
-    // Read once into a local: these are computed properties, so the compiler will not smart
+    // Read once into locals: these are computed properties, so the compiler will not smart
     // cast them across the null check, and reading them twice would run the getter twice.
     val subtitle = item.subtitle
+    val canOpen = when (item.type) {
+        HomePageItemType.FLOW -> item.flow != null
+        HomePageItemType.SMARTTRACKLIST -> item.smartTrackList?.let {
+            !it.id.isNullOrBlank() || it.tracks.isNotEmpty()
+        } == true
+        HomePageItemType.PLAYLIST -> !item.playlist?.id.isNullOrBlank()
+        HomePageItemType.ARTIST -> !item.artist?.id.isNullOrBlank()
+        HomePageItemType.CHANNEL -> !item.channel?.target.isNullOrBlank()
+        HomePageItemType.ALBUM -> !item.album?.id.isNullOrBlank()
+        HomePageItemType.SHOW -> !item.show?.id.isNullOrBlank()
+    }
     Column(
         modifier = Modifier
             .width(150.dp)
-            .clickable(onClick = onClick),
+            .then(if (canOpen) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
-        CoverArt(url = item.imageUrl, size = 150.dp)
+        if (item.type == HomePageItemType.ARTIST) {
+            Box(modifier = Modifier.size(150.dp).clip(CircleShape)) {
+                CoverArt(url = item.imageUrl, size = 150.dp)
+            }
+        } else {
+            CoverArt(url = item.imageUrl, size = 150.dp)
+        }
         Spacer(Modifier.height(6.dp))
         Text(
             text = item.title ?: "",
@@ -113,12 +133,18 @@ fun Tile(item: HomePageItem, onClick: () -> Unit) {
  * cache and reads as a dead button otherwise.
  */
 @Composable
-fun TrackRow(track: Track, active: Boolean, busy: Boolean, onToggle: () -> Unit) {
+fun TrackRow(
+    track: Track,
+    active: Boolean,
+    busy: Boolean,
+    enabled: Boolean = true,
+    onToggle: () -> Unit,
+) {
     val artist = track.artistString
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggle)
+            .clickable(enabled = enabled, onClick = onToggle)
             .padding(vertical = 8.dp, horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -161,15 +187,28 @@ fun TrackRow(track: Track, active: Boolean, busy: Boolean, onToggle: () -> Unit)
  * a list of fifty results, where the user is scanning titles rather than covers.
  */
 @Composable
-fun ResultRow(title: String?, subtitle: String?, imageUrl: String?, onClick: () -> Unit) {
+fun ResultRow(
+    title: String?,
+    subtitle: String?,
+    imageUrl: String?,
+    circle: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 8.dp, horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverArt(url = imageUrl, size = 48.dp)
+        if (circle) {
+            Box(modifier = Modifier.size(48.dp).clip(CircleShape)) {
+                CoverArt(url = imageUrl, size = 48.dp)
+            }
+        } else {
+            CoverArt(url = imageUrl, size = 48.dp)
+        }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -196,31 +235,69 @@ data class NowPlaying(
     val coverUrl: String? = null,
 )
 
-/** The bar above the tab bar that keeps the current track one tap away from anywhere. */
+/** Compact, always-available transport above the bottom navigation. */
 @Composable
-fun MiniPlayer(item: NowPlaying, onExpand: () -> Unit) {
-    Row(
+fun MiniPlayer(
+    item: NowPlaying,
+    playing: Boolean,
+    progress: Float,
+    onExpand: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onExpand)
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
-        CoverArt(url = item.coverUrl, size = 40.dp)
-        Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = item.subtitle ?: "",
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onExpand)
+                .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CoverArt(url = item.coverUrl, size = 42.dp, cornerRadius = 8.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = item.subtitle ?: "",
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = onTogglePlay) {
+                Icon(
+                    imageVector = if (playing) IconPause else IconPlay,
+                    contentDescription = if (playing) "Pause" else "Play",
+                )
+            }
+            IconButton(onClick = onNext) {
+                Icon(IconNext, contentDescription = "Next track")
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp)
+                .height(2.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(progress.coerceIn(0f, 1f))
+                    .height(2.dp)
+                    .background(MaterialTheme.colorScheme.primary),
             )
         }
     }

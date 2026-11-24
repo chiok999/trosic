@@ -32,8 +32,8 @@ sealed interface BrowseState {
     /**
      * No usable ARL. The only state that offers a way to sign in.
      *
-     * [error] is why the last attempt failed, so the login screen can say "Deezer rejected
-     * that ARL" instead of silently showing an empty form again.
+     * [error] is why the last attempt failed, so the login screen can explain why the account
+     * session was rejected instead of silently showing an empty form again.
      */
     data class SignedOut(val error: String? = null) : BrowseState
 
@@ -43,12 +43,40 @@ sealed interface BrowseState {
         val error: String? = null,
     ) : BrowseState
 
+    /** The Explore landing page, loaded from the service's curated browse channel. */
+    data class Explore(
+        val sections: List<HomePageSection> = emptyList(),
+        val busy: Boolean = false,
+        val error: String? = null,
+    ) : BrowseState
+
+    /** A category/channel opened from Explore or a home-feed section. */
+    data class Channel(
+        val title: String,
+        val sections: List<HomePageSection> = emptyList(),
+        val busy: Boolean = false,
+        val error: String? = null,
+        val originTab: BrowseTab = BrowseTab.EXPLORE,
+    ) : BrowseState
+
+    /** A service-backed show page and its playable episodes. */
+    data class ShowPage(
+        val show: Show,
+        val episodes: List<ShowEpisode> = emptyList(),
+        val busy: Boolean = false,
+        val error: String? = null,
+        val originTab: BrowseTab = BrowseTab.HOME,
+    ) : BrowseState
+
     data class Detail(
         val kind: DetailKind,
         val title: String,
         val subtitle: String? = null,
         val image: ImageDetails? = null,
         val tracks: List<Track> = emptyList(),
+        /** Full profile data is kept for the richer artist screen; other details remain generic. */
+        val artist: Artist? = null,
+        val originTab: BrowseTab = BrowseTab.HOME,
         val busy: Boolean = false,
         val error: String? = null,
     ) : BrowseState
@@ -80,9 +108,11 @@ sealed interface BrowseState {
     ) : BrowseState
 }
 
-enum class DetailKind { ALBUM, PLAYLIST, ARTIST }
+enum class DetailKind { ALBUM, PLAYLIST, ARTIST, FLOW, SMARTTRACKLIST }
 
-/** The library's tabs. Favourites on top, then the three lists the Flutter UI's tab shows. */
+enum class BrowseTab { HOME, EXPLORE, LIBRARY }
+
+/** The library's tabs. Tracks on top, then the three saved collections. */
 enum class LibrarySection { TRACKS, ALBUMS, ARTISTS, PLAYLISTS }
 
 /**
@@ -114,8 +144,8 @@ class BrowsePresenter(
      * is not merely slow, it throws `NetworkOnMainThreadException`.
      *
      * That exception is a `RuntimeException`, so `rawAuthorize`'s catch turned it into `false`,
-     * and the login screen reported "Deezer did not accept that ARL" for an ARL that had never
-     * been sent. Two device round trips went into hunting the credential because the real
+     * and the login screen reported that the account provider rejected the ARL, even though it
+     * had never been sent. Two device round trips went into hunting the credential because the real
      * answer - the thread - was caught and thrown away. Deriving the dispatcher here instead of
      * trusting the caller is what makes that unrepeatable: there is no scope a caller can pass
      * that puts a socket read on the main thread.
@@ -143,6 +173,10 @@ class BrowsePresenter(
 
     /** The home page, kept so `back` from a detail screen does not refetch it. */
     private var home: BrowseState.Home? = null
+
+    /** The Explore landing page and channels stay warm as the user moves between tabs. */
+    private var explore: BrowseState.Explore? = null
+    private val channelCache = mutableMapOf<String, BrowseState.Channel>()
 
     /**
      * The screens `back` returns to, most recent last.
@@ -211,7 +245,7 @@ class BrowsePresenter(
         val credentials = login
         if (credentials == null) {
             _state.value = BrowseState.SignedOut(
-                "This build has no Deezer client id, so paste an ARL instead.",
+                "This build does not include provider login credentials, so use an ARL instead.",
             )
             return
         }
@@ -224,7 +258,7 @@ class BrowsePresenter(
                 return@launch
             }
             if (arl == null) {
-                _state.value = BrowseState.SignedOut("Deezer did not return an ARL.")
+                _state.value = BrowseState.SignedOut("Your account provider did not return a session.")
             } else {
                 signInNow(arl)
             }
@@ -236,6 +270,8 @@ class BrowsePresenter(
         api.arl = null
         api.clearSession()
         home = null
+        explore = null
+        channelCache.clear()
         stack.clear()
         libraryCache.clear()
         lastSearch = null
@@ -253,10 +289,57 @@ class BrowsePresenter(
         }
     }
 
-    /** The search tab, with whatever the last search found still on screen. */
+    /** The Explore tab: curated categories plus the provider's channel sections. */
+    fun showExplore() {
+        stack.clear()
+        val cached = explore
+        _state.value = cached?.copy(busy = true, error = null) ?: BrowseState.Explore(busy = true)
+        scope.launch {
+            try {
+                val next = BrowseState.Explore(sections = api.getChannel("channels/explore").sections)
+                explore = next
+                _state.value = next
+            } catch (e: Exception) {
+                val previous = explore
+                _state.value = BrowseState.Explore(
+                    sections = previous?.sections.orEmpty(),
+                    error = describe(e),
+                )
+            }
+        }
+    }
+
+    /** The search page, with whatever the last search found still on screen. */
     fun showSearch() {
         stack.clear()
         _state.value = lastSearch ?: BrowseState.Search()
+    }
+
+    /** Open one curated channel while keeping the page it came from on the back stack. */
+    fun openChannel(target: String, title: String) {
+        val path = target.removePrefix("/").takeIf { it.isNotBlank() } ?: return
+        scope.launch {
+            val parent = _state.value
+            val originTab = tabFor(parent)
+            stack.addLast(parent)
+            val cached = channelCache[path]
+            if (cached != null) {
+                _state.value = cached.copy(title = title, originTab = originTab)
+                return@launch
+            }
+            _state.value = BrowseState.Channel(title = title, busy = true, originTab = originTab)
+            try {
+                val next = BrowseState.Channel(
+                    title = title,
+                    sections = api.getChannel(path).sections,
+                    originTab = originTab,
+                )
+                channelCache[path] = next
+                _state.value = next
+            } catch (e: Exception) {
+                _state.value = BrowseState.Channel(title = title, error = describe(e), originTab = originTab)
+            }
+        }
     }
 
     /**
@@ -345,39 +428,85 @@ class BrowsePresenter(
 
     fun openArtist(id: String) = open(DetailKind.ARTIST, id)
 
-    /**
-     * Opens whatever a home-screen tile points at.
-     *
-     * Flow, smart track lists, channels and shows have no native screen yet, so those taps do
-     * nothing: ignoring one is better than navigating somewhere empty.
-     */
+    fun openShow(show: Show) {
+        val id = show.id?.takeIf { it.isNotBlank() } ?: return
+        scope.launch {
+            val parent = _state.value
+            val originTab = tabFor(parent)
+            stack.addLast(parent)
+            _state.value = BrowseState.ShowPage(show = show, busy = true, originTab = originTab)
+            try {
+                val episodes = api.allShowEpisodes(id)
+                _state.value = BrowseState.ShowPage(
+                    show = episodes.firstOrNull()?.show ?: show,
+                    episodes = episodes,
+                    originTab = originTab,
+                )
+            } catch (e: Exception) {
+                _state.value = BrowseState.ShowPage(show = show, error = describe(e), originTab = originTab)
+            }
+        }
+    }
+
+    /** Opens a home-feed card or a curated channel. All supported item types use live service data. */
     fun open(item: HomePageItem) {
         when (item.type) {
             HomePageItemType.ALBUM -> item.album?.id?.let(::openAlbum)
             HomePageItemType.PLAYLIST -> item.playlist?.id?.let(::openPlaylist)
             HomePageItemType.ARTIST -> item.artist?.id?.let(::openArtist)
-            else -> Unit
+            HomePageItemType.CHANNEL -> item.channel?.let { channel ->
+                channel.target?.let { target -> openChannel(target, channel.title.orEmpty()) }
+            }
+            HomePageItemType.FLOW -> item.flow?.let { flow ->
+                open(DetailKind.FLOW, flow.id, title = flow.title, image = flow.cover)
+            }
+            HomePageItemType.SMARTTRACKLIST -> item.smartTrackList?.let { list ->
+                open(
+                    kind = DetailKind.SMARTTRACKLIST,
+                    id = list.id,
+                    title = list.title,
+                    image = list.cover,
+                    fallbackTracks = list.tracks,
+                )
+            }
+            HomePageItemType.SHOW -> item.show?.let(::openShow)
         }
     }
 
-    private fun open(kind: DetailKind, id: String) {
+    private fun open(
+        kind: DetailKind,
+        id: String?,
+        title: String? = null,
+        image: ImageDetails? = null,
+        fallbackTracks: List<Track> = emptyList(),
+    ) {
         scope.launch {
             // Pushed inside the coroutine, so two fast taps cannot push the same screen twice.
-            stack.addLast(_state.value)
-            _state.value = BrowseState.Detail(kind = kind, title = "", busy = true)
+            val parent = _state.value
+            val originTab = tabFor(parent)
+            stack.addLast(parent)
+            _state.value = BrowseState.Detail(
+                kind = kind,
+                title = title.orEmpty(),
+                image = image,
+                busy = true,
+                originTab = originTab,
+            )
             try {
+                val itemId = id?.takeIf { it.isNotBlank() }
                 _state.value = when (kind) {
-                    DetailKind.ALBUM -> api.album(id).let { album ->
+                    DetailKind.ALBUM -> api.album(itemId ?: throw DeezerApiException("Album has no id")).let { album ->
                         BrowseState.Detail(
                             kind = kind,
                             title = album.title.orEmpty(),
                             subtitle = album.artistString ?: album.releaseDate,
                             image = album.art,
                             tracks = album.tracks,
+                            originTab = originTab,
                         )
                     }
 
-                    DetailKind.PLAYLIST -> api.fullPlaylist(id).let { playlist ->
+                    DetailKind.PLAYLIST -> api.fullPlaylist(itemId ?: throw DeezerApiException("Playlist has no id")).let { playlist ->
                         val parts = listOfNotNull(
                             playlist.trackCount?.let { count -> "$count tracks" },
                             playlist.user?.name,
@@ -388,22 +517,50 @@ class BrowsePresenter(
                             subtitle = if (parts.isEmpty()) null else parts.joinToString(" · "),
                             image = playlist.image,
                             tracks = playlist.tracks,
+                            originTab = originTab,
                         )
                     }
 
-                    DetailKind.ARTIST -> api.artist(id).let { artist ->
+                    DetailKind.ARTIST -> api.artist(itemId ?: throw DeezerApiException("Artist has no id")).let { artist ->
                         BrowseState.Detail(
                             kind = kind,
                             title = artist.name.orEmpty(),
                             subtitle = artist.fans?.let { fans -> "${compactNumber(fans)} fans" },
                             image = artist.picture,
-                            // Top tracks for now; the discography is a screen of its own.
                             tracks = artist.topTracks,
+                            artist = artist,
+                            originTab = originTab,
+                        )
+                    }
+
+                    DetailKind.FLOW -> BrowseState.Detail(
+                        kind = kind,
+                        title = title?.takeIf { it.isNotBlank() } ?: "Flow",
+                        image = image,
+                        tracks = api.flow(itemId),
+                        originTab = originTab,
+                    )
+
+                    DetailKind.SMARTTRACKLIST -> {
+                        val list = if (itemId == null) null else api.smartTrackList(itemId)
+                        BrowseState.Detail(
+                            kind = kind,
+                            title = list?.title?.takeIf { it.isNotBlank() } ?: title.orEmpty(),
+                            subtitle = list?.subtitle ?: list?.description,
+                            image = list?.cover ?: image,
+                            tracks = list?.tracks?.ifEmpty { fallbackTracks } ?: fallbackTracks,
+                            originTab = originTab,
                         )
                     }
                 }
             } catch (e: Exception) {
-                _state.value = BrowseState.Detail(kind = kind, title = "", error = describe(e))
+                _state.value = BrowseState.Detail(
+                    kind = kind,
+                    title = title.orEmpty(),
+                    image = image,
+                    error = describe(e),
+                    originTab = originTab,
+                )
             }
         }
     }
@@ -457,8 +614,17 @@ class BrowsePresenter(
      */
     private fun arlRefused(): String {
         val reason = api.lastAuthError
-        return if (reason.isNullOrEmpty()) "Deezer did not accept that ARL."
-        else "Deezer did not accept that ARL - $reason."
+        return if (reason.isNullOrEmpty()) "Your account provider did not accept that ARL."
+        else "Your account provider did not accept that ARL - $reason."
+    }
+
+    private fun tabFor(state: BrowseState): BrowseTab = when (state) {
+        is BrowseState.Explore, is BrowseState.Search -> BrowseTab.EXPLORE
+        is BrowseState.Channel -> state.originTab
+        is BrowseState.ShowPage -> state.originTab
+        is BrowseState.Detail -> state.originTab
+        is BrowseState.Library -> BrowseTab.LIBRARY
+        is BrowseState.Home, is BrowseState.Loading, is BrowseState.SignedOut -> BrowseTab.HOME
     }
 
     private fun describe(e: Exception): String = e.message ?: e.javaClass.simpleName

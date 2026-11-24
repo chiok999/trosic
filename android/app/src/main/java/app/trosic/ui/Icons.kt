@@ -204,6 +204,41 @@ val IconMusicNote: ImageVector by lazy {
     }
 }
 
+val IconHome: ImageVector by lazy {
+    vector("Home") {
+        path(stroke = black, strokeLineWidth = 2f) {
+            moveTo(3f, 11f); lineTo(12f, 4f); lineTo(21f, 11f)
+            moveTo(5.5f, 10f); lineTo(5.5f, 20f); lineTo(10f, 20f); lineTo(10f, 14f)
+            lineTo(14f, 14f); lineTo(14f, 20f); lineTo(18.5f, 20f); lineTo(18.5f, 10f)
+        }
+    }
+}
+
+val IconExplore: ImageVector by lazy {
+    vector("Explore") {
+        path(stroke = black, strokeLineWidth = 2f) {
+            moveTo(21f, 12f)
+            arcTo(9f, 9f, 0f, isMoreThanHalf = true, isPositiveArc = true, 3f, 12f)
+            arcTo(9f, 9f, 0f, isMoreThanHalf = true, isPositiveArc = true, 21f, 12f)
+            close()
+        }
+        path(fill = black) {
+            moveTo(15.7f, 8.3f); lineTo(13.2f, 13.2f); lineTo(8.3f, 15.7f)
+            lineTo(10.8f, 10.8f); close()
+        }
+    }
+}
+
+val IconLibrary: ImageVector by lazy {
+    vector("Library") {
+        path(stroke = black, strokeLineWidth = 2f) {
+            moveTo(4f, 5f); lineTo(7f, 5f); lineTo(7f, 19f); lineTo(4f, 19f); close()
+            moveTo(10f, 4f); lineTo(14f, 4f); lineTo(14f, 20f); lineTo(10f, 20f); close()
+            moveTo(17f, 6f); lineTo(20f, 6f); lineTo(20f, 18f); lineTo(17f, 18f); close()
+        }
+    }
+}
+
 private fun vector(
     name: String,
     build: androidx.compose.ui.graphics.vector.ImageVector.Builder.() -> Unit,
