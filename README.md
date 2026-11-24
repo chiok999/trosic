@@ -67,7 +67,7 @@ docs/                    Migration record, playback surface, upstream README
 ```
 
 The four `core/*` modules are plain Kotlin with no Android imports where it can be avoided, which is
-why they can be unit-tested on a JVM with no emulator and no network — 336 tests, run in CI on
+why they can be unit-tested on a JVM with no emulator and no network — 340 tests, run in CI on
 every pull request.
 
 ## Signing in
@@ -102,7 +102,7 @@ ARLs expire — when one does, sign in again the same way.
 cd android
 ./gradlew :app:assembleDebug      # debug APK, no keystore needed
 ./gradlew :app:assembleRelease    # release APK, R8 on; debug-signed without key.properties
-./gradlew test                    # the 336 core unit tests
+./gradlew test                    # the 340 core unit tests
 ```
 
 APKs land in `build/app/outputs/apk/{debug,release}/` at the repository root — `android/build.gradle`

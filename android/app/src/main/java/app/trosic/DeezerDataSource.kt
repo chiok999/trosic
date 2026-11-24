@@ -168,6 +168,8 @@ private data class OpenedSource(
 class DeezerDataSource(
     private val httpFactory: HttpDataSource.Factory,
     private val resolver: StreamUrlResolver,
+    /** Sealed, pre-decryption cache. Null disables instant replay of recent tracks. */
+    private val vault: SealedStreamCache? = null,
 ) : DataSource {
 
     // BaseDataSource exists for this, but keeps its listener list private and addTransferListener
@@ -195,13 +197,33 @@ class DeezerDataSource(
         // 403/410 asks the resolver for a fresh URL at most three times, other failures go
         // straight to media3 so its own backoff policy can own them.
         var openedSource: OpenedSource? = null
+        var cacheEntry: File? = null
+        var resolved: ResolvedStream? = null
+        var cached: ByteArray? = null
         var renewals = 0
-        while (openedSource == null) {
+        while (openedSource == null && cached == null) {
+            if (resolved == null) {
+                resolved = try {
+                    if (renewals == 0) resolver.resolve(parsed) else resolver.renew(parsed)
+                } catch (e: IOException) {
+                    throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+                }
+            }
+            val current = resolved!!
+            // Check the sealed cache before opening the CDN connection. Resolving the signed
+            // URL still costs one get_url call, but a replay never downloads the same bytes.
+            if (renewals == 0 && current.encrypted && vault != null) {
+                val entry = vault.fileFor(parsed.trackId, StreamInfoLog.formatFor(current.quality))
+                cached = vault.read(entry)
+                cacheEntry = entry
+                if (cached != null) break
+            }
             openedSource = try {
-                openSource(dataSpec, parsed, if (renewals == 0) resolver::resolve else resolver::renew)
+                openSource(dataSpec, parsed, current)
             } catch (e: HttpDataSource.InvalidResponseCodeException) {
                 if ((e.responseCode == 403 || e.responseCode == 410) && renewals < MAX_URL_RENEWALS) {
                     renewals++
+                    resolved = null
                     null
                 } else {
                     throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
@@ -210,16 +232,27 @@ class DeezerDataSource(
                 throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
             }
         }
-        val result = openedSource ?: throw DataSourceException(
-            IOException("no playable stream after $MAX_URL_RENEWALS renewals"),
-            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
-        )
-        val resolved = result.resolved
-        val source = result.source
-        val sourceLength = result.length
+        val result = openedSource
+        val served = resolved!!
+        val source = result?.source
         val alignment = ChunkAlignment.of(dataSpec.position)
-        val skip = if (resolved.encrypted) alignment.skipBytes else 0
-        val upstreamPosition = if (resolved.encrypted) alignment.alignedPosition else dataSpec.position
+        val skip = if (served.encrypted) alignment.skipBytes else 0
+        val upstreamPosition = if (served.encrypted) alignment.alignedPosition else dataSpec.position
+
+        // A sealed hit is already the bytes the CDN sent, so it is served from memory and
+        // decrypted exactly as if it had just come off the network. Nothing plaintext is stored.
+        val sourceLength = when {
+            cached != null -> (cached.size - upstreamPosition).coerceAtLeast(0L)
+            else -> result?.length ?: C.LENGTH_UNSET.toLong()
+        }
+        // Only a whole-file, from-the-start request can populate the cache. A range is a
+        // fragment and must never become a "complete" entry that later plays short.
+        val partial = cacheEntry?.let { File(it.parentFile, "${it.name}.${System.nanoTime()}.part") }
+        val cacheWriter = if (cached == null && vault != null && cacheEntry != null &&
+            upstreamPosition == 0L && dataSpec.length == C.LENGTH_UNSET.toLong()
+        ) {
+            partial
+        } else null
 
         // What the caller may read: the extent it asked for, else whatever the CDN says is
         // left from the aligned position, minus the bytes that belonged to before it.
@@ -233,18 +266,25 @@ class DeezerDataSource(
         // position we asked for, so adding that position back gives the whole file - the same
         // arithmetic the localhost proxy did, and true for a seek as well as for track start.
         if (sourceLength != C.LENGTH_UNSET.toLong()) {
-            StreamInfoLog.recordStream(parsed.trackId, resolved.quality, upstreamPosition + sourceLength)
+            StreamInfoLog.recordStream(parsed.trackId, served.quality, upstreamPosition + sourceLength)
         }
 
-        stream = if (resolved.encrypted) {
+        stream = if (served.encrypted) {
+            val bytes = if (cached != null) {
+                ByteArrayByteSource(cached, upstreamPosition)
+            } else {
+                val upstream = ByteSourceAdapter(source!!)
+                if (cacheWriter != null) TeeByteSource(upstream, cacheWriter, vault!!, cacheEntry!!, parsed.trackId) else upstream
+            }
             ChunkedDecryptingStream(
-                ByteSourceAdapter(source),
+                bytes,
                 DeezerCrypto.trackKey(parsed.streamTrackId),
                 alignment,
                 available,
             )
         } else {
-            InputStreamPassthrough(source)
+            cacheWriter?.delete()
+            InputStreamPassthrough(source!!)
         }
 
         uri = dataSpec.uri
@@ -257,13 +297,8 @@ class DeezerDataSource(
     private fun openSource(
         dataSpec: DataSpec,
         parsed: DeezerStreamUri,
-        resolve: (DeezerStreamUri) -> ResolvedStream,
+        resolved: ResolvedStream,
     ): OpenedSource {
-        val resolved = try {
-            resolve(parsed)
-        } catch (e: IOException) {
-            throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
-        }
         val alignment = ChunkAlignment.of(dataSpec.position)
         val skip = if (resolved.encrypted) alignment.skipBytes else 0
         val upstreamPosition = if (resolved.encrypted) alignment.alignedPosition else dataSpec.position
@@ -338,6 +373,7 @@ class DeezerDataSource(
     class Factory(
         context: Context,
         private val resolverProvider: () -> StreamUrlResolver?,
+        private val vault: SealedStreamCache = StreamVault.get(context),
     ) : DataSource.Factory {
 
         private val httpFactory = DefaultHttpDataSource.Factory()
@@ -361,7 +397,7 @@ class DeezerDataSource(
 
         private inner class StreamingFactory : DataSource.Factory {
             override fun createDataSource(): DataSource =
-                resolverProvider()?.let { DeezerDataSource(httpFactory, it) } ?: UnresolvedDataSource()
+                resolverProvider()?.let { DeezerDataSource(httpFactory, it, vault) } ?: UnresolvedDataSource()
         }
     }
 
@@ -375,6 +411,59 @@ class DeezerDataSource(
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int = C.RESULT_END_OF_INPUT
         override fun getUri(): Uri? = null
         override fun close() = Unit
+    }
+
+    /** Serves cached ciphertext from memory, starting at the aligned upstream position. */
+    private class ByteArrayByteSource(bytes: ByteArray, position: Long) : ByteSource {
+        private val data = bytes
+        private var cursor = position.coerceAtLeast(0L).coerceAtMost(data.size.toLong())
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (length == 0) return 0
+            if (cursor >= data.size) return -1
+            val count = minOf(length.toLong(), data.size - cursor).toInt()
+            System.arraycopy(data, cursor.toInt(), buffer, offset, count)
+            cursor += count
+            return count
+        }
+
+        override fun close() = Unit
+    }
+
+    /**
+     * Tees the raw (still encrypted) bytes into a temporary file and seals it on a clean EOF.
+     * A paused or abandoned stream never becomes a cache entry: the temp file is deleted on
+     * close unless the upstream really reached the end.
+     */
+    private class TeeByteSource(
+        private val delegate: ByteSource,
+        private val partial: File,
+        private val vault: SealedStreamCache,
+        private val entry: File,
+        private val trackId: String,
+    ) : ByteSource {
+        private val output = partial.outputStream()
+        private var complete = false
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            val read = delegate.read(buffer, offset, length)
+            if (read > 0) output.write(buffer, offset, read)
+            if (read < 0 && !complete) {
+                complete = true
+                runCatching {
+                    output.close()
+                    vault.write(entry, partial, SealedStreamCache.Facts(effectiveId = trackId))
+                }
+                partial.delete()
+            }
+            return read
+        }
+
+        override fun close() {
+            delegate.close()
+            runCatching { output.close() }
+            if (!complete) partial.delete()
+        }
     }
 
     private class ByteSourceAdapter(private val source: HttpDataSource) : ByteSource {

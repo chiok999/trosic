@@ -1,0 +1,254 @@
+package app.trosic
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import app.trosic.core.deezer.optString
+import app.trosic.core.deezer.walk
+import android.security.keystore.KeyProperties
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.KeyStore
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.Mac
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * A cache of what the CDN sent, *before* Deezer's Blowfish decryption.
+ *
+ * The bytes on disk stay in Deezer's own striped format, sealed in AES-GCM chunks. A torn or
+ * reordered chunk fails authentication instead of quietly feeding garbage to the decoder, and a
+ * broken entry is deleted and re-fetched: one download, never a repeat of the same corruption.
+ * Plaintext audio only ever exists in memory on the way to the player.
+ *
+ * Filenames are keyed hashes, so the directory does not list the user's music. The name key is
+ * install-local, not the AEAD key: obfuscation of names is separate from confidentiality of
+ * bytes, and the AEAD key never leaves the Android KeyStore.
+ */
+class SealedStreamCache(
+    private val directory: File,
+    private val key: SecretKey,
+    private val maxBytes: Long = DEFAULT_MAX_BYTES,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    data class Facts(
+        val effectiveId: String = "",
+        val durationMs: Long? = null,
+        val lufs: Float? = null,
+    ) {
+        internal fun json(): String = JsonObject().apply {
+            addProperty("effective_id", effectiveId)
+            durationMs?.let { addProperty("duration_s", it / 1000.0) }
+            lufs?.let { addProperty("lufs", it.toDouble()) }
+        }.toString()
+
+        internal companion object {
+            fun read(json: String): Facts = try {
+                val root = JsonParser.parseString(json).asJsonObject
+                Facts(
+                    effectiveId = root.optString("effective_id") ?: "",
+                    durationMs = root.walk("duration_s")?.takeIf { it.isJsonPrimitive }
+                        ?.asJsonPrimitive?.asDouble?.let { (it * 1000).toLong() },
+                    lufs = root.walk("lufs")?.takeIf { it.isJsonPrimitive }
+                        ?.asJsonPrimitive?.asDouble?.toFloat(),
+                )
+            } catch (_: Exception) {
+                Facts()
+            }
+        }
+    }
+
+    /** The opaque file name for a track and the format Deezer actually served. */
+    fun fileFor(trackId: String, format: String): File {
+        val mac = Mac.getInstance("HMACSHA256").apply { init(NAME_KEY) }
+        val digest = mac.doFinal("$trackId\u0000$format".toByteArray(Charsets.UTF_8))
+        return File(directory, digest.joinToString("") { "%02x".format(it.toInt() and 0xFF) })
+    }
+
+    /**
+     * Seals [source] into one cache entry. Writes a temporary file and renames it, so a process
+     * killed mid-write leaves no half entry for the next launch to misread as a hit.
+     */
+    fun write(entry: File, source: File, facts: Facts = Facts()) {
+        directory.mkdirs()
+        val temp = File(directory, "${entry.name}.${System.nanoTime()}.tmp")
+        try {
+            source.inputStream().use { input ->
+                temp.outputStream().use { output -> seal(input, output, facts) }
+            }
+            if (!temp.renameTo(entry)) {
+                entry.delete()
+                if (!temp.renameTo(entry)) throw IOException("could not install sealed cache entry")
+            }
+            entry.setLastModified(clock())
+        } finally {
+            temp.delete()
+        }
+        evict()
+    }
+
+    /**
+     * Opens an entry, returning the *encrypted* bytes. Null means miss or damage; damage is
+     * removed here, which is what makes it cost exactly one re-download.
+     */
+    fun read(entry: File): ByteArray? {
+        if (!entry.isFile) return null
+        try {
+            val bytes = entry.inputStream().use { input -> unseal(input) }
+            entry.setLastModified(clock())
+            return bytes
+        } catch (_: Exception) {
+            entry.delete()
+            return null
+        }
+    }
+
+    fun facts(entry: File): Facts {
+        if (!entry.isFile) return Facts()
+        return try {
+            entry.inputStream().use { input ->
+                val magic = ByteArray(MAGIC.size)
+                if (input.read(magic) != MAGIC.size || !magic.contentEquals(MAGIC)) return Facts()
+                input.readNBytes(4) // block tag; not part of the facts document
+                val length = ByteBuffer.wrap(input.readNBytes(4)).order(ByteOrder.BIG_ENDIAN).int
+                Facts.read(input.readNBytes(length).toString(Charsets.UTF_8))
+            }
+        } catch (_: Exception) {
+            Facts()
+        }
+    }
+
+    fun clear() {
+        directory.listFiles()?.forEach { it.delete() }
+    }
+
+    /** Last-played LRU, using mtime: reading an entry refreshes it. */
+    fun evict() {
+        val files = directory.listFiles()?.filter { it.isFile } ?: return
+        var total = files.sumOf { it.length() }
+        var remaining = files.toMutableList()
+        while (total > maxBytes && remaining.isNotEmpty()) {
+            val oldest = remaining.minByOrNull { it.lastModified() } ?: break
+            total -= oldest.length()
+            oldest.delete()
+            remaining = remaining.filter { it !== oldest }.toMutableList()
+        }
+    }
+
+    private fun seal(input: InputStream, output: OutputStream, facts: Facts) {
+        val blockTag = ByteArray(BLOCK_TAG_BYTES).also { SecureRandom().nextBytes(it) }
+        val document = facts.json().toByteArray(Charsets.UTF_8)
+        output.write(MAGIC)
+        output.write(blockTag)
+        output.write(ByteBuffer.allocate(4).putInt(document.size).array())
+        output.write(document)
+
+        val buffer = ByteArray(CHUNK_BYTES)
+        var index = 0L
+        while (true) {
+            var read = 0
+            while (read < buffer.size) {
+                val count = input.read(buffer, read, buffer.size - read)
+                if (count < 0) break
+                if (count > 0) read += count
+            }
+            if (read == 0) break
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, nonce(index, blockTag)))
+            val sealed = cipher.doFinal(buffer, 0, read)
+            output.write(ByteBuffer.allocate(4).putInt(sealed.size).array())
+            output.write(sealed)
+            index++
+        }
+        // Zero-length terminator: truncation inside the last chunk is caught by GCM, truncation
+        // between chunks by this marker. Both delete the entry rather than playing short audio.
+        output.write(ByteBuffer.allocate(4).putInt(0).array())
+    }
+
+    private fun unseal(input: InputStream): ByteArray {
+        val magic = ByteArray(MAGIC.size)
+        check(input.read(magic) == MAGIC.size && magic.contentEquals(MAGIC))
+        val blockTag = input.readNBytes(BLOCK_TAG_BYTES)
+        check(blockTag.size == BLOCK_TAG_BYTES)
+        val documentLength = ByteBuffer.wrap(input.readNBytes(4)).order(ByteOrder.BIG_ENDIAN).int
+        check(documentLength in 0..MAX_FACTS_BYTES)
+        input.readNBytes(documentLength)
+
+        val out = ByteArrayOutputStream()
+        var index = 0L
+        while (true) {
+            val header = input.readNBytes(4)
+            check(header.size == 4)
+            val length = ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN).int
+            if (length == 0) break
+            check(length in 1..CHUNK_BYTES + TAG_BYTES)
+            val sealed = input.readNBytes(length)
+            check(sealed.size == length)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, nonce(index, blockTag)))
+            out.write(cipher.doFinal(sealed))
+            index++
+        }
+        return out.toByteArray()
+    }
+
+    private fun nonce(index: Long, blockTag: ByteArray): ByteArray =
+        ByteBuffer.allocate(8 + BLOCK_TAG_BYTES).order(ByteOrder.BIG_ENDIAN)
+            .putLong(index).put(blockTag).array()
+
+    companion object {
+        private const val CHUNK_BYTES = 64 * 1024
+        private const val TAG_BYTES = 16
+        private const val TAG_BITS = TAG_BYTES * 8
+        private const val BLOCK_TAG_BYTES = 4
+        private const val MAX_FACTS_BYTES = 4096
+        private const val DEFAULT_MAX_BYTES = 512L * 1024 * 1024
+        private val MAGIC = "TROSICV1".toByteArray(Charsets.US_ASCII)
+        private val NAME_KEY: SecretKey = SecretKeySpec(
+            "trosic stream vault names 1".toByteArray(Charsets.UTF_8),
+            "HmacSHA256",
+        )
+
+        /** The one cache for the app process, keyed by a non-exportable KeyStore AES key. */
+        @Volatile
+        private var instance: SealedStreamCache? = null
+
+        fun get(context: Context): SealedStreamCache = instance ?: synchronized(this) {
+            instance ?: SealedStreamCache(
+                directory = File(context.filesDir, "stream-vault"),
+                key = StreamVaultKey.get(),
+            ).also { instance = it }
+        }
+    }
+}
+
+/** A non-exportable AES key: the cache can be read by this app, not by a copy of its files. */
+object StreamVaultKey {
+    private const val ALIAS = "trosic_stream_vault_v1"
+
+    fun get(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        store.getKey(ALIAS, null)?.let { return it as SecretKey }
+        val spec = KeyGenParameterSpec.Builder(
+            ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        val generator = javax.crypto.KeyGenerator.getInstance(
+            KeyProperties.KEY_ALGORITHM_AES,
+            "AndroidKeyStore",
+        ).apply { init(spec) }
+        return generator.generateKey() as SecretKey
+    }
+}
