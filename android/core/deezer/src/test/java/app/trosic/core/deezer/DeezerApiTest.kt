@@ -303,10 +303,15 @@ class DeezerApiTest {
 
         val first = launch(start = CoroutineStart.UNDISPATCHED) { api.authorize() }
         assertTrue("handshake never started", entered.await(5, TimeUnit.SECONDS))
+        // Start the joiner *before* releasing the handshake. Otherwise the handshake can finish
+        // and clear its single-flight first, and the "joiner" legitimately becomes a fresh
+        // authorization - which has no fixture left and makes this test flaky under CI load.
+        // UNDISPATCHED makes the joiner reach await() before this line returns.
+        val joiner = async(start = CoroutineStart.UNDISPATCHED) { api.authorize() }
         first.cancel()
         release.countDown()
 
-        assertTrue(api.authorize())
+        assertTrue(joiner.await())
         assertEquals(1, http.pingCount)
         assertEquals(1, http.callsTo(DeezerApi.METHOD_USER_DATA).size)
     }

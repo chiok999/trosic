@@ -106,6 +106,7 @@ import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
 import app.trosic.core.deezer.BrowseTab
 import app.trosic.core.deezer.DeezerApiException
+import app.trosic.core.deezer.normalizationGain
 import app.trosic.core.deezer.DeezerPublicAlbum
 import app.trosic.core.deezer.DeezerPublicExplore
 import app.trosic.core.deezer.DeezerPublicGenre
@@ -254,6 +255,14 @@ internal fun TrosicDesignApp(
                 loadedLikedIds = true
             }
         }
+    }
+
+    LaunchedEffect(snapshot.nowPlaying.trackId) {
+        // Deezer's GAIN is LUFS. Applying it here keeps the per-track correction reversible and
+        // stops a quiet master from being followed by a blast on the next track.
+        val id = snapshot.nowPlaying.trackId
+        val track = knownTracks[id] ?: knownTracks.values.firstOrNull { it.id == id }
+        actions?.controller?.volume = normalizationGain(track?.let { it.fallback ?: it }?.gainLufs)
     }
 
     LaunchedEffect(
