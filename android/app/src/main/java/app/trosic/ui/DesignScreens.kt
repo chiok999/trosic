@@ -106,6 +106,7 @@ import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
 import app.trosic.core.deezer.BrowseTab
 import app.trosic.core.deezer.DeezerApiException
+import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.normalizationGain
 import app.trosic.core.deezer.DeezerPublicAlbum
 import app.trosic.core.deezer.DeezerPublicExplore
@@ -211,6 +212,8 @@ internal fun TrosicDesignApp(
     var resolvingPublicTrack by remember { mutableStateOf<String?>(null) }
     var publicTrackError by remember { mutableStateOf<String?>(null) }
     var playlistSaved by remember { mutableStateOf(false) }
+    var familyProfiles by remember { mutableStateOf<List<FamilyProfile>>(emptyList()) }
+    var activeProfileId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
     val haptics = LocalHapticFeedback.current
@@ -293,6 +296,15 @@ internal fun TrosicDesignApp(
             val serial = toastSerial
             delay(2100)
             if (serial == toastSerial) toastText = ""
+        }
+    }
+
+    LaunchedEffect(activeSheet, signedIn) {
+        // Only a family plan gets a picker, and only when the settings sheet is actually shown:
+        // asking for the child list on every sign-in would spend a gateway call on every user.
+        if (signedIn && activeSheet is DesignSheet.Settings && presenter.familyEnabled) {
+            familyProfiles = presenter.familyProfiles()
+            activeProfileId = presenter.activeProfileId
         }
     }
 
@@ -717,6 +729,19 @@ internal fun TrosicDesignApp(
                             wifiQuality = settings.wifiQuality,
                             mobileQuality = settings.mobileQuality,
                             signedIn = signedIn,
+                            familyProfiles = familyProfiles,
+                            activeProfileId = activeProfileId,
+                            onSelectProfile = { id ->
+                                scope.launch {
+                                    val error = presenter.selectFamilyProfile(id)
+                                    activeProfileId = presenter.activeProfileId
+                                    if (error == null) {
+                                        toast("Switched family profile")
+                                    } else {
+                                        toast(error)
+                                    }
+                                }
+                            },
                             version = BuildConfig.VERSION_NAME,
                             onPreview = ::savePreview,
                             onWifiQuality = onWifiQuality,

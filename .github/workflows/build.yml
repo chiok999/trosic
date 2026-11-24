@@ -55,7 +55,7 @@ jobs:
           count_deezer=$(cat $(find build -name 'TEST-*.xml' -path '*/deezer/*') 2>/dev/null | grep -c '<testcase')
           count_lyrics=$(cat $(find build -name 'TEST-*.xml' -path '*/lyrics/*') 2>/dev/null | grep -c '<testcase')
           count_app=$(cat $(find build -name 'TEST-*.xml' -path '*/app/*') 2>/dev/null | grep -c '<testcase')
-          for pair in "core:crypto:${count_crypto:-0}:17" "core:stream:${count_stream:-0}:26" "core:deezer:${count_deezer:-0}:167" "core:lyrics:${count_lyrics:-0}:101" "app:${count_app:-0}:18"; do
+          for pair in "core:crypto:${count_crypto:-0}:17" "core:stream:${count_stream:-0}:26" "core:deezer:${count_deezer:-0}:171" "core:lyrics:${count_lyrics:-0}:104" "app:${count_app:-0}:18"; do
             module=$(echo "$pair" | cut -d: -f1-2)
             found=$(echo "$pair" | cut -d: -f3)
             least=$(echo "$pair" | cut -d: -f4)

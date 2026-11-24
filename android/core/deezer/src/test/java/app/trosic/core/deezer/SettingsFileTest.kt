@@ -25,6 +25,16 @@ class SettingsFileTest {
     }
 
     @Test
+    fun `the family profile is stored next to the ARL without dropping other keys`() {
+        val withProfile = SettingsFile.withFamilyProfile(document, "654321")
+        assertEquals("654321", SettingsFile.familyProfile(withProfile))
+        assertEquals("stored-arL", SettingsFile.arl(withProfile))
+        assertEquals("de", SettingsFile.locale(withProfile).language)
+        assertTrue(withProfile.contains("nested"))
+        assertNull(SettingsFile.familyProfile(SettingsFile.withFamilyProfile(withProfile, null)))
+    }
+
+    @Test
     fun `a missing, blank or unreadable document has no ARL`() {
         assertNull(SettingsFile.arl(null))
         assertNull(SettingsFile.arl(""))

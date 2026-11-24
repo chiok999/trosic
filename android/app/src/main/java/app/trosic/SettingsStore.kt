@@ -109,13 +109,23 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
             SettingsFile.locale(readJson())
         }.getOrDefault(DeezerLocale())
 
+    override val familyProfile: String?
+        get() = runCatching { SettingsFile.familyProfile(readJson()) }.getOrNull()
+
+    override fun saveFamilyProfile(id: String?) {
+        runCatching { updateDocument { SettingsFile.withFamilyProfile(it, id) } }
+    }
+
     override fun saveArl(arl: String?) {
         runCatching {
             synchronized(writeLock) {
-                val updated = SettingsFile.withArl(
-                    json = if (file.exists()) file.readText() else null,
-                    arl = arl,
-                )
+                val current = if (file.exists()) file.readText() else null
+                var updated = SettingsFile.withArl(json = current, arl = arl)
+                // A profile id belongs to one credential. Reusing it with a new ARL would put
+                // the user in someone else's family (or fail the switch at every cold start).
+                if (SettingsFile.arl(current) != SettingsFile.arl(updated)) {
+                    updated = SettingsFile.withFamilyProfile(updated, null)
+                }
                 dir.mkdirs()
                 AtomicFile.write(file, updated)
             }

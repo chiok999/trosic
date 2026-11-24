@@ -84,6 +84,16 @@ class DeezerApi(
     var planIndex: Int = 3
         private set
 
+    /** Whether the signed-in account is on a family plan with loggable child profiles. */
+    @Volatile
+    var familyEnabled: Boolean = false
+        private set
+
+    /** The child profile this session is currently acting as, or null for the owner. */
+    @Volatile
+    var activeProfileId: String? = null
+        private set
+
     /**
      * Guards the session as one unit. The UI and the playback service call this client from
      * different coroutines: building the Cookie header iterated [jar] while `adoptCookies`
@@ -141,6 +151,8 @@ class DeezerApi(
         favoritesPlaylistId = null
         licenseToken = null
         planIndex = 3
+        familyEnabled = false
+        activeProfileId = null
     }
 
     /** Snapshot of the cookie/session state, built under the same lock that mutates it. */
@@ -504,6 +516,99 @@ class DeezerApi(
     }
 
     /**
+     * The loggable profiles on a family plan, empty for an individual account.
+     *
+     * Deezer returns the children in a gateway envelope whose inner collection has had several
+     * names over the years, so read the ones Sonora documents and accept a bare array too. A
+     * profile that the gateway says cannot be logged into is deliberately left out: offering it
+     * would produce a switch that always fails.
+     */
+    suspend fun familyProfiles(): List<FamilyProfile> {
+        if (!isAuthorized) return emptyList()
+        val answer = callGwApi("deezer.getChildAccounts", JsonObject())
+        val children = answer.optArray("results")
+            ?: answer.optObject("results")?.optArray("data")
+            ?: answer.optObject("results")?.optArray("CHILDREN")
+            ?: answer.optObject("results")?.optArray("ACCOUNTS")
+            ?: return emptyList()
+        return children.mapNotNull { element ->
+            val child = element as? JsonObject ?: return@mapNotNull null
+            val id = child.optString("USER_ID") ?: child.optString("ACCOUNT_ID")
+                ?: child.optString("account_id") ?: child.optString("id")
+            if (id.isNullOrBlank() || id == "0") return@mapNotNull null
+            if (child.optObject("EXTRA_FAMILY")?.optBoolean("IS_LOGGABLE_AS") == false ||
+                child.optBoolean("IS_LOGGABLE_AS") == false
+            ) return@mapNotNull null
+            val name = child.optString("BLOG_NAME") ?: child.optString("FIRSTNAME")
+                ?: child.optString("NAME") ?: child.optString("email") ?: id
+            FamilyProfile(id, name)
+        }
+    }
+
+    /**
+     * Makes the gateway answer as a child profile, then proves that it did.
+     *
+     * The `familyUserId` cookie has to be present *before* the next getUserData: without it an
+     * ARL login falls back to the owner even after a successful loginMulti. Verification is not
+     * defensive extra - it is the only thing that keeps a wrong account from silently playing
+     * someone else's queue when Deezer ignores the switch.
+     */
+    suspend fun switchProfile(id: String) {
+        require(id.isNotBlank()) { "A family profile id is required" }
+        rememberProfile(id)
+        if (userId == id && isAuthorized) return
+        val params = JsonObject().apply {
+            val numeric = id.toLongOrNull()
+            if (numeric != null) addProperty("account_id", numeric) else addProperty("account_id", id)
+        }
+        val switched = postGateway("user.loginMulti", params, null)
+        if (switched.hasError("VALID_TOKEN_REQUIRED")) {
+            clearProfileMembership()
+            throw DeezerApiException("Deezer refused the family profile switch: the session token expired")
+        }
+        // Best effort: a failure here is logged by the caller, not allowed to undo the switch.
+        runCatching { postGateway("deezer.userAutolog", JsonObject(), null) }
+        val ok = rawAuthorize()
+        if (!ok || userId != id) {
+            clearProfileMembership()
+            throw DeezerApiException(
+                "Deezer still answers as ${userId ?: "no account"} after switching to $id",
+            )
+        }
+    }
+
+    /**
+     * Attaches a remembered profile at connect time, switching if the gateway opened the
+     * session as a different member. Setting the cookie happens even when the ids already match,
+     * because a freshly restarted process has an empty jar while the session cache may still
+     * hold the user id from a previous authorize in this process.
+     */
+    suspend fun restoreProfile(id: String?) {
+        if (id.isNullOrBlank()) return
+        rememberProfile(id)
+        if (isAuthorized && userId == id) return
+        if (!isAuthorized) rawAuthorize()
+        if (isAuthorized && userId == id) return
+        switchProfile(id)
+    }
+
+    /** Remembers the chosen profile and attaches it to every future gateway call. */
+    fun rememberProfile(id: String?) = synchronized(sessionLock) {
+        if (id.isNullOrBlank()) {
+            jar.remove("familyUserId")
+            activeProfileId = null
+        } else {
+            jar["familyUserId"] = id
+            activeProfileId = id
+        }
+    }
+
+    private fun clearProfileMembership() = synchronized(sessionLock) {
+        jar.remove("familyUserId")
+        activeProfileId = null
+    }
+
+    /**
      * Exchanges the ARL for a session: CSRF token, user id, name, favourites playlist and the
      * licence token FLAC needs.
      *
@@ -547,6 +652,7 @@ class DeezerApi(
                 favoritesPlaylistId = results.optString("USER", "LOVEDTRACKS_ID")
                 licenseToken = results.optString("USER", "OPTIONS", "license_token")
                 planIndex = planIndexFromOptions(results.optObject("USER", "OPTIONS"))
+                familyEnabled = results.optBoolean("USER", "MULTI_ACCOUNT", "ENABLED") == true
             }
             true
         } catch (e: Exception) {

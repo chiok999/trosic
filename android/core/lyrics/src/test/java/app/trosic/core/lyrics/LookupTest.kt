@@ -148,4 +148,49 @@ class LookupTest {
             providers.map { it.answersByIdOnly },
         )
     }
+    /** A cache document in memory; no file or dispatcher is needed to test the ask set. */
+    private class MemoryStore : LyricsCacheStore {
+        var document: String? = null
+        override fun read(): String? = document
+        override fun write(document: String) { this.document = document }
+    }
+
+    @Test
+    fun `an answered miss is not asked again but a failed provider is`() = runTest {
+        val store = MemoryStore()
+        val cache = LyricsCache(store, this)
+        var calls = 0
+        val flaky = Fake("Flaky") {
+            if (calls++ == 0) throw IllegalStateException("host down") else listOf(sheet("Flaky", "Headlights"))
+        }
+        val quiet = Fake("Quiet") { emptyList() }
+        val lookup = LyricsLookup(listOf(quiet, flaky), cache = cache)
+
+        assertTrue(lookup.lookup(query) is LyricsOutcome.NotFound)
+        assertEquals(1, quiet.asked)
+        assertEquals(1, flaky.asked)
+
+        // Quiet gave a real empty answer, so it is not asked again. Flaky failed, so it is.
+        val second = lookup.lookup(query)
+        assertTrue(second is LyricsOutcome.Found)
+        assertEquals("Flaky", (second as LyricsOutcome.Found).hit.source)
+        assertEquals(1, quiet.asked)
+        assertEquals(2, flaky.asked)
+    }
+
+    @Test
+    fun `a cached hit is served without asking anyone again`() = runTest {
+        val cache = LyricsCache(MemoryStore(), this)
+        val provider = Fake("Good") { listOf(sheet("Good", "Headlights")) }
+        val lookup = LyricsLookup(listOf(provider), cache = cache)
+
+        val first = lookup.lookup(query)
+        val second = lookup.lookup(query)
+
+        assertTrue((first as LyricsOutcome.Found).cached.not())
+        assertTrue((second as LyricsOutcome.Found).cached)
+        assertEquals(1, provider.asked)
+        assertEquals(first.hit, second.hit)
+    }
+
 }

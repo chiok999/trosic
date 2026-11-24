@@ -153,6 +153,9 @@ data class ArtistHighlight(
     }
 }
 
+/** A loggable child profile on a Deezer family plan. */
+data class FamilyProfile(val id: String, val name: String)
+
 data class Track(
     val id: String? = null,
     val title: String? = null,

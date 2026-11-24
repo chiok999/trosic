@@ -32,7 +32,14 @@ interface LyricsCacheStore {
  * nobody has transcribed re-queries four providers every single time the screen opens — four HTTP
  * round trips per open, forever, for an answer that will not change.
  */
-data class CachedLyrics(val storedMs: Long, val hit: LyricsHit?) {
+data class CachedLyrics(
+    val storedMs: Long,
+    val hit: LyricsHit?,
+    /** Providers that answered, including those with an empty answer. Failures are not here. */
+    val answered: Set<String> = emptySet(),
+    /** The provider set that was asked when this entry was written. */
+    val enabled: Set<String> = emptySet(),
+) {
     val isMiss: Boolean get() = hit == null
 
     fun expired(missLifetimeMs: Long, hitLifetimeMs: Long, nowMs: Long): Boolean {
@@ -89,11 +96,22 @@ class LyricsCache(
         entry
     }
 
-    /** Stores a sheet, or a miss when [hit] is null. */
-    suspend fun write(key: String, hit: LyricsHit?) = mutex.withLock {
+    /**
+     * Stores a sheet, or a miss when [hit] is null, with the providers that have answered.
+     *
+     * [answered] is what makes a cached miss cheap *and* correct: the next lookup only asks the
+     * providers that have not spoken yet. A provider that failed is deliberately absent, so it
+     * gets another chance on the next open instead of having its outage cached for a week.
+     */
+    suspend fun write(
+        key: String,
+        hit: LyricsHit?,
+        answered: Set<String> = emptySet(),
+        enabled: Set<String> = emptySet(),
+    ) = mutex.withLock {
         load()
         entries.remove(key)
-        entries[key] = CachedLyrics(clock(), hit)
+        entries[key] = CachedLyrics(clock(), hit, answered, enabled)
         while (entries.size > CAPACITY) {
             val oldest = entries.keys.firstOrNull() ?: break
             entries.remove(oldest)
@@ -159,6 +177,12 @@ class LyricsCache(
                     JsonObject().apply {
                         addProperty("stored", entry.storedMs)
                         entry.hit?.let { add("hit", it.toJson()) }
+                        if (entry.answered.isNotEmpty()) {
+                            add("answered", JsonArray().apply { entry.answered.forEach { add(it) } })
+                        }
+                        if (entry.enabled.isNotEmpty()) {
+                            add("enabled", JsonArray().apply { entry.enabled.forEach { add(it) } })
+                        }
                     },
                 )
             }
@@ -180,7 +204,13 @@ class LyricsCache(
                     val entry = value as? JsonObject ?: continue
                     val stored = entry.get("stored")?.takeIf { it.isJsonPrimitive }?.asLong ?: continue
                     val hit = entry.get("hit") as? JsonObject
-                    out[key] = CachedLyrics(stored, hit?.let { lyricsHitFromJson(it) })
+                    val answered = (entry.get("answered") as? JsonArray)
+                        ?.mapNotNull { it.takeIf { value -> value.isJsonPrimitive }?.asString }
+                        ?.toSet().orEmpty()
+                    val enabled = (entry.get("enabled") as? JsonArray)
+                        ?.mapNotNull { it.takeIf { value -> value.isJsonPrimitive }?.asString }
+                        ?.toSet().orEmpty()
+                    out[key] = CachedLyrics(stored, hit?.let { lyricsHitFromJson(it) }, answered, enabled)
                 }
             } catch (error: Exception) {
                 // Half a document is still worth keeping, so return what parsed rather than
