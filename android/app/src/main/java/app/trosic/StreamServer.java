@@ -14,6 +14,7 @@ import javax.net.ssl.HttpsURLConnection;
 import app.trosic.core.crypto.DeezerCrypto;
 import app.trosic.core.deezer.DeezerApi;
 import fi.iki.elonen.NanoHTTPD;
+import fi.iki.elonen.NanoHTTPD.Response.Status;
 
 /**
  * The localhost stream proxy Trosic inherited from ReFreezer.
