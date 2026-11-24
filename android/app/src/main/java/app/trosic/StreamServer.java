@@ -7,6 +7,7 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
+import java.util.Arrays;
 import java.util.Objects;
 
 import javax.net.ssl.HttpsURLConnection;
@@ -147,31 +148,37 @@ public class StreamServer {
                     InputStream plaintext = new BufferedInputStream(new FilterInputStream(connection.getInputStream()) {
                         int counter = deezerStart / CHUNK;
                         int skipped = drop;
+                        byte[] ready = new byte[0];
+                        int readyAt = 0;
 
                         @Override
                         public int read(byte[] buffer, int offset, int length) throws IOException {
-                            byte[] chunk = new byte[CHUNK];
-                            int total = 0;
-                            while (total < CHUNK) {
-                                int read = in.read(chunk, total, CHUNK - total);
-                                if (read < 0) break;
-                                total += read;
-                            }
-                            if (total == 0) return -1;
-                            // Only whole chunks of a striped stream are encrypted.
-                            if (total == CHUNK && counter % 3 == 0) {
-                                chunk = DeezerCrypto.INSTANCE.decryptChunk(key, chunk);
-                            }
-                            if (skipped > 0 && total == CHUNK) {
-                                int kept = CHUNK - skipped;
-                                System.arraycopy(chunk, skipped, buffer, offset, kept);
+                            if (length == 0) return 0;
+                            while (readyAt >= ready.length) {
+                                byte[] chunk = new byte[CHUNK];
+                                int total = 0;
+                                while (total < CHUNK) {
+                                    int read = in.read(chunk, total, CHUNK - total);
+                                    if (read < 0) break;
+                                    total += read;
+                                }
+                                if (total == 0) return -1;
+                                // Only whole chunks of a striped stream are encrypted.
+                                if (total == CHUNK && counter % 3 == 0) {
+                                    chunk = DeezerCrypto.INSTANCE.decryptChunk(key, chunk);
+                                }
+                                // A seek into an encrypted chunk asks us to drop the bytes that
+                                // belong to the position before the one ExoPlayer requested.
+                                ready = skipped > 0
+                                        ? Arrays.copyOfRange(chunk, Math.min(skipped, total), total)
+                                        : Arrays.copyOf(chunk, total);
                                 skipped = 0;
+                                readyAt = 0;
                                 counter++;
-                                return kept;
                             }
-                            int count = Math.min(total - skipped, length);
-                            System.arraycopy(chunk, skipped, buffer, offset, count);
-                            counter++;
+                            int count = Math.min(length, ready.length - readyAt);
+                            System.arraycopy(ready, readyAt, buffer, offset, count);
+                            readyAt += count;
                             return count;
                         }
                     }, CHUNK);
