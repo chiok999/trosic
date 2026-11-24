@@ -94,14 +94,16 @@ jobs:
         run: set -o pipefail; ( cd android && ./gradlew :app:assembleRelease --console=plain ) 2>&1 | tee /tmp/build-release.log
 
       # Build/test previously stopped at compilation. Launch both installable variants on a
-      # clean API 35 emulator so a dead Activity or an R8-only startup crash fails this job.
+      # clean API 34 AOSP emulator so a dead Activity or an R8-only startup crash fails this job.
       - name: Launch app smoke test
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
-          target: google_apis
+          api-level: 34
+          target: default
           arch: x86_64
           profile: pixel_2
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: |
             for variant in debug release; do
