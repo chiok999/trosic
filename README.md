@@ -117,10 +117,12 @@ tree (`core/deezer/Json.kt`) and has no generated sources at all.
 
 Stated plainly, because "it builds and CI is green" is not the same as "it works":
 
-- **No icon picker, download folder or language UI.** The settings sheet does expose theme and
-  separate Wi-Fi/mobile stream quality, both persisted to `settings.json`.
-- **No downloads or library scanner UI.** `DownloadService` and the tag reader are present and
-  compiling; nothing on screen starts them. Playlist management has API methods but no UI.
+- **No icon picker, download folder or language UI.** The settings sheet does expose theme,
+  separate Wi-Fi/mobile stream quality and family-profile switching, all persisted to
+  `settings.json`.
+- **No download UI or library scanner.** The unreachable download service was quarantined under
+  `android/legacy/` and its manifest service and storage permissions removed. Recently played
+  encrypted tracks are kept in the sealed cache for instant replay; playlist Save is live.
 - **No scrobbling and no share card.** The in-app updater *does* exist and checks GitHub releases.
 - **Compose typography uses bundled Manrope/Outfit fonts.** The `MabryPro*.otf` files in
   `assets/fonts/` are upstream leftovers and are not used.

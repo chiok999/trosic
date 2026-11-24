@@ -1,3 +1,8 @@
+> **Historical document.** This describes the Dart-era lyrics screen (`lib/ui/lyrics.dart`),
+> which no longer exists. The live Compose player uses `core/lyrics` (`LyricsLookup`,
+> `LyricsCache`, `Rank`) and `ui/Lyrics.kt`; see `README.md` and the Sonora playbook notes in
+> `docs/native-playback-migration.md` for the current pipeline.
+
 # Lyrics
 
 Trosic used to show whatever Deezer's own lyrics endpoint returned for a track. It now runs

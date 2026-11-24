@@ -775,3 +775,12 @@ internal fun TrosicAppBackground(modifier: Modifier = Modifier) {
 
 private fun Modifier.offsetX(value: Dp): Modifier = offset(x = value)
 private fun Modifier.offsetY(value: Dp): Modifier = offset(y = value)
+
+internal fun formatClock(totalSeconds: Long): String {
+    if (totalSeconds < 0) return "0:00"
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    val mm = if (hours > 0) minutes.toString().padStart(2, '0') else minutes.toString()
+    return if (hours > 0) "$hours:$mm:${seconds.toString().padStart(2, '0')}" else "$mm:${seconds.toString().padStart(2, '0')}"
+}
