@@ -387,7 +387,9 @@ class BrowsePresenterTest {
         http.enqueueResults(homeResults)
         http.enqueueResults(homeResults) // channels/explore
         http.enqueueResults(homeResults) // channels/charts
-        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+        val api = DeezerApi(http)
+        api.publicExplore() // Prime public responses; this test is about the account-channel back stack.
+        val presenter = BrowsePresenter(this, api, FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
         presenter.start()
         advanceUntilIdle()
 
