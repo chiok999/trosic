@@ -713,7 +713,7 @@ class DeezerApiTest {
             listOf(FamilyProfile("111", "Alex"), FamilyProfile("333", "Sam")),
             api.familyProfiles(),
         )
-        assertEquals("deezer.getChildAccounts", http.methodOf(1))
+        assertEquals(1, http.callsTo("deezer.getChildAccounts").size)
     }
 
     @Test
@@ -734,8 +734,8 @@ class DeezerApiTest {
         val userData = http.callsTo(DeezerApi.METHOD_USER_DATA).last()
         val cookie = userData.headers["Cookie"].orEmpty()
         assertTrue("member cookie missing: $cookie", cookie.contains("familyUserId=654321"))
-        assertEquals("user.loginMulti", http.methodOf(1))
-        assertEquals("""{"account_id":654321}""", http.request(1).body)
+        val switchCall = http.callsTo("user.loginMulti").single()
+        assertEquals("""{"account_id":654321}""", switchCall.body)
     }
 
     @Test
@@ -757,6 +757,10 @@ class DeezerApiTest {
             assertTrue(e.message!!.contains("123456"))
         }
         assertNull(api.activeProfileId)
+        // The failed attempt itself carried the cookie - it has to, to test the switch. What
+        // matters is that the *next* call is not silently made as the rejected member.
+        http.enqueueResults(userResults)
+        assertTrue(api.authorize())
         val after = http.callsTo(DeezerApi.METHOD_USER_DATA).last()
         assertFalse(after.headers["Cookie"]!!.contains("familyUserId"))
     }
