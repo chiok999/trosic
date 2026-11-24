@@ -172,10 +172,15 @@ class UrlConnectionHttp : Http {
             // HttpURLConnection exposes headers by index because one name can repeat - which is
             // exactly the Set-Cookie case, so the values have to stay a list.
             val collected = LinkedHashMap<String, MutableList<String>>()
-            for (index in 0 until 64) {
-                val name = connection.getHeaderFieldKey(index) ?: continue
-                val value = connection.getHeaderField(index) ?: continue
+            // ARL rotation lands in a late Set-Cookie. HttpURLConnection numbers every header,
+            // so walking until the name disappears is the only way to see them all. Index 0 is
+            // the status line and has no key.
+            var index = 1
+            while (true) {
+                val name = connection.getHeaderFieldKey(index) ?: break
+                val value = connection.getHeaderField(index) ?: break
                 collected.getOrPut(name) { mutableListOf() }.add(value)
+                index++
             }
             return HttpResponse(status, body, collected)
         } finally {

@@ -3,6 +3,7 @@ package app.trosic
 import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import app.trosic.core.deezer.AtomicFile
 import app.trosic.core.deezer.QueueEntry
 import app.trosic.core.deezer.QueueFile
 import app.trosic.core.deezer.SavedPlayback
@@ -23,9 +24,14 @@ class QueueStore(private val dir: File) {
 
     private val file: File get() = File(dir, QueueFile.FILE_NAME)
 
+    /** Both writers - the service and the activity's restore - share this lock. */
+    private val fileLock = Any()
+
     /** The saved queue, or null when there is none (or the file is gone or unreadable). */
     fun read(): SavedPlayback? = runCatching {
-        if (!file.exists()) null else QueueFile.read(file.readText())
+        synchronized(fileLock) {
+            if (!file.exists()) null else QueueFile.read(file.readText())
+        }
     }.getOrNull()
 
     /**
@@ -37,9 +43,10 @@ class QueueStore(private val dir: File) {
      */
     fun write(playback: SavedPlayback) {
         runCatching {
-            val previous = if (file.exists()) file.readText() else null
-            dir.mkdirs()
-            file.writeText(QueueFile.withPlayback(previous, playback))
+            synchronized(fileLock) {
+                val previous = if (file.exists()) file.readText() else null
+                AtomicFile.write(File(dir, QueueFile.FILE_NAME), QueueFile.withPlayback(previous, playback))
+            }
         }
         // A queue that fails to persist is a queue that does not survive the process. That is
         // worth less than a crash in a media service, which would take playback with it.
@@ -58,12 +65,14 @@ class QueueStore(private val dir: File) {
             index: Int,
             positionMs: Long,
             repeatMode: Int,
+            shuffleModeEnabled: Boolean = false,
         ): SavedPlayback? {
             if (items.isEmpty()) return null
             return SavedPlayback(
                 index = index.coerceIn(0, items.size - 1),
                 positionMs = positionMs.coerceAtLeast(0L),
                 repeatMode = repeatMode,
+                shuffleModeEnabled = shuffleModeEnabled,
                 queue = items.map { entryOf(it) },
             )
         }

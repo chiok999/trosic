@@ -1,6 +1,7 @@
 package app.trosic
 
 import app.trosic.core.deezer.AppSettings
+import app.trosic.core.deezer.AtomicFile
 import app.trosic.core.deezer.DeezerLocale
 import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
@@ -64,7 +65,7 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
             val current = if (file.exists()) file.readText() else null
             val updated = update(current)
             dir.mkdirs()
-            file.writeText(updated)
+            AtomicFile.write(file, updated)
             true
         } catch (_: Exception) {
             false
@@ -116,7 +117,7 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
                     arl = arl,
                 )
                 dir.mkdirs()
-                file.writeText(updated)
+                AtomicFile.write(file, updated)
             }
         }
         // A failure to persist is not worth crashing the app over: the session still works for

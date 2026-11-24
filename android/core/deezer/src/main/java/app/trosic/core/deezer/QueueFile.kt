@@ -44,6 +44,7 @@ object QueueFile {
             index = (root.optInt("index") ?: 0).coerceIn(0, queue.size - 1),
             positionMs = (root.optLong("position") ?: 0L).coerceAtLeast(0L),
             repeatMode = root.optInt("loopMode") ?: REPEAT_OFF,
+            shuffleModeEnabled = root.optBoolean("shuffle") == true,
             queue = queue,
             queueSource = root.get("queueSource").present(),
         )
@@ -60,6 +61,7 @@ object QueueFile {
         root.put("index", playback.index)
         root.put("position", playback.positionMs)
         root.put("loopMode", playback.repeatMode)
+        root.put("shuffle", playback.shuffleModeEnabled)
         playback.queueSource?.let { root.add("queueSource", it) }
         root.add(
             "queue",
@@ -129,6 +131,8 @@ data class SavedPlayback(
     val index: Int = 0,
     val positionMs: Long = 0L,
     val repeatMode: Int = QueueFile.REPEAT_OFF,
+    /** media3 has a shuffle flag too; losing it across restarts made the toggle look broken. */
+    val shuffleModeEnabled: Boolean = false,
     val queue: List<QueueEntry> = emptyList(),
     /**
      * Where the queue came from, as the Dart wrote it.

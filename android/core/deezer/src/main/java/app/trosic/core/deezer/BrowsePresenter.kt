@@ -105,6 +105,8 @@ sealed interface BrowseState {
 
     data class Detail(
         val kind: DetailKind,
+        /** Deezer id of this album/playlist/artist, when it came from one. */
+        val id: String? = null,
         val title: String,
         val subtitle: String? = null,
         val image: ImageDetails? = null,
@@ -251,6 +253,23 @@ class BrowsePresenter(
      */
     private var searchGeneration = 0
 
+    /**
+     * Guards the screens that load asynchronously - channel, show, detail, library and home.
+     *
+     * These used to apply whatever answer arrived last: a slow album load could replace the
+     * screen the user had navigated to while it was in flight. Every one of them now captures a
+     * generation when it starts and drops its answer if a tab change, `back()` or another route
+     * has moved on in the meantime.
+     */
+    private var navigationGeneration = 0
+    private var navigationJob: Job? = null
+
+    private fun cancelNavigation() {
+        navigationGeneration++
+        navigationJob?.cancel()
+        navigationJob = null
+    }
+
     /** Cancel stale public REST work before a route/tab change; the HTTP seam disconnects sockets. */
     private fun cancelPublicBrowseRequests() {
         exploreGeneration++
@@ -335,6 +354,7 @@ class BrowsePresenter(
         cancelSearchRequest()
         favouritesJob?.cancel()
         favouritesGeneration++
+        cancelNavigation()
         settings.saveArl(null)
         api.arl = null
         api.clearSession()
@@ -354,6 +374,7 @@ class BrowsePresenter(
         cancelSearchRequest()
         favouritesJob?.cancel()
         favouritesGeneration++
+        cancelNavigation()
         stack.clear()
         val cached = home
         if (cached != null) {
@@ -368,6 +389,7 @@ class BrowsePresenter(
         cancelSearchRequest()
         favouritesJob?.cancel()
         favouritesGeneration++
+        cancelNavigation()
         cancelPublicBrowseRequests()
         stack.clear()
         val cached = explore
@@ -401,6 +423,7 @@ class BrowsePresenter(
         cancelPublicBrowseRequests()
         favouritesJob?.cancel()
         favouritesGeneration++
+        cancelNavigation()
         val current = _state.value
         if (current !is BrowseState.Search) {
             cancelSearchRequest()
@@ -414,7 +437,9 @@ class BrowsePresenter(
     fun openChannel(target: String, title: String) {
         val path = target.removePrefix("/").takeIf { it.isNotBlank() } ?: return
         cancelSearchRequest()
-        scope.launch {
+        cancelNavigation()
+        val generation = navigationGeneration
+        navigationJob = scope.launch {
             val parent = _state.value
             val originTab = tabFor(parent)
             stack.addLast(parent)
@@ -430,9 +455,13 @@ class BrowsePresenter(
                     sections = api.getChannel(path).sections,
                     originTab = originTab,
                 )
+                if (generation != navigationGeneration) return@launch
                 channelCache[path] = next
                 _state.value = next
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                if (generation != navigationGeneration) return@launch
                 _state.value = BrowseState.Channel(title = title, error = describe(e), originTab = originTab)
             }
         }
@@ -532,12 +561,14 @@ class BrowsePresenter(
         cancelSearchRequest()
         favouritesJob?.cancel()
         favouritesGeneration++
+        cancelNavigation()
+        val generation = navigationGeneration
         stack.clear()
         // Set before launching, not inside it: a tab that was visited a moment ago shows what
         // it had the instant it is tapped, and refreshes behind that instead of blanking.
         _state.value = libraryCache[section]?.copy(busy = true)
             ?: BrowseState.Library(section = section, busy = true)
-        scope.launch {
+        navigationJob = scope.launch {
             try {
                 val next = when (section) {
                     LibrarySection.TRACKS -> {
@@ -561,9 +592,13 @@ class BrowsePresenter(
                     LibrarySection.PLAYLISTS ->
                         BrowseState.Library(section = section, playlists = api.getPlaylists())
                 }
+                if (generation != navigationGeneration) return@launch
                 libraryCache[section] = next
                 _state.value = next
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                if (generation != navigationGeneration) return@launch
                 _state.value = BrowseState.Library(section = section, error = describe(e))
             }
         }
@@ -574,6 +609,7 @@ class BrowsePresenter(
         cancelPublicBrowseRequests()
         cancelSearchRequest()
         stack.clear()
+        cancelNavigation()
         val generation = ++favouritesGeneration
         val cached = favourites
         _state.value = cached?.copy(busy = true, error = null, removingTrackIds = emptySet())
@@ -685,14 +721,35 @@ class BrowsePresenter(
 
     /** Back to wherever this screen was opened from, without refetching it. */
     fun back() {
-        if (_state.value is BrowseState.Search) cancelSearchRequest()
-        if (_state.value is BrowseState.PublicGenrePage) {
+        val current = _state.value
+        if (current is BrowseState.Search) cancelSearchRequest()
+        if (current is BrowseState.PublicGenrePage) {
             genreGeneration++
             genreJob?.cancel()
             genreJob = null
         }
-        _state.value = stack.removeLastOrNull() ?: home ?: BrowseState.SignedOut()
+        cancelNavigation()
+        val previous = stack.removeLastOrNull()
+        _state.value = when {
+            previous != null -> previous
+            home != null -> home!!
+            // Back pressed while the first home load is still in flight is not a sign-out:
+            // there simply is nowhere to go back to yet.
+            current is BrowseState.Loading -> current
+            else -> BrowseState.SignedOut()
+        }
     }
+
+    /** Whether a playlist is in this account's library. A failed lookup says "not saved". */
+    suspend fun isPlaylistSaved(id: String): Boolean = runCatching {
+        api.getPlaylists().any { it.id == id }
+    }.getOrDefault(false)
+
+    /** Persist a library change, returning false when Deezer refused it. */
+    suspend fun setPlaylistSaved(id: String, saved: Boolean): Boolean = runCatching {
+        if (saved) api.addPlaylist(id) else api.removePlaylist(id)
+        true
+    }.getOrDefault(false)
 
     fun openAlbum(id: String) = open(DetailKind.ALBUM, id)
 
@@ -700,21 +757,54 @@ class BrowsePresenter(
 
     fun openArtist(id: String) = open(DetailKind.ARTIST, id)
 
+    /**
+     * A track link has no detail page of its own. Resolve it and show the one-track result
+     * screen the search sheet already renders, so a shared link lands on a row that can be
+     * played instead of being dropped at Home.
+     */
+    fun openTrack(id: String) {
+        cancelNavigation()
+        val generation = navigationGeneration
+        val originTab = tabFor(_state.value)
+        navigationJob = scope.launch {
+            try {
+                val track = withContext(io) { api.track(id) }
+                if (generation != navigationGeneration) return@launch
+                _state.value = BrowseState.Search(
+                    query = track.title.orEmpty(),
+                    results = SearchResults(tracks = listOf(track)),
+                    originTab = originTab,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != navigationGeneration) return@launch
+                _state.value = BrowseState.Search(query = id, error = describe(e), originTab = originTab)
+            }
+        }
+    }
+
     fun openShow(show: Show) {
         val id = show.id?.takeIf { it.isNotBlank() } ?: return
-        scope.launch {
+        cancelNavigation()
+        val generation = navigationGeneration
+        navigationJob = scope.launch {
             val parent = _state.value
             val originTab = tabFor(parent)
             stack.addLast(parent)
             _state.value = BrowseState.ShowPage(show = show, busy = true, originTab = originTab)
             try {
                 val episodes = api.allShowEpisodes(id)
+                if (generation != navigationGeneration) return@launch
                 _state.value = BrowseState.ShowPage(
                     show = episodes.firstOrNull()?.show ?: show,
                     episodes = episodes,
                     originTab = originTab,
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                if (generation != navigationGeneration) return@launch
                 _state.value = BrowseState.ShowPage(show = show, error = describe(e), originTab = originTab)
             }
         }
@@ -759,13 +849,18 @@ class BrowsePresenter(
         image: ImageDetails? = null,
         fallbackTracks: List<Track> = emptyList(),
     ) {
-        scope.launch {
-            // Pushed inside the coroutine, so two fast taps cannot push the same screen twice.
+        // Cancel the previous route before this one captures its parent. Pushing the parent
+        // inside the coroutine is not enough: two fast taps would each push the same parent
+        // and the slower answer would overwrite the screen the user is looking at.
+        cancelNavigation()
+        val generation = navigationGeneration
+        navigationJob = scope.launch {
             val parent = _state.value
             val originTab = tabFor(parent)
             stack.addLast(parent)
             _state.value = BrowseState.Detail(
                 kind = kind,
+                id = id,
                 title = title.orEmpty(),
                 image = image,
                 busy = true,
@@ -773,10 +868,12 @@ class BrowsePresenter(
             )
             try {
                 val itemId = id?.takeIf { it.isNotBlank() }
+                if (generation != navigationGeneration) return@launch
                 _state.value = when (kind) {
                     DetailKind.ALBUM -> api.album(itemId ?: throw DeezerApiException("Album has no id")).let { album ->
                         BrowseState.Detail(
                             kind = kind,
+                            id = itemId,
                             title = album.title.orEmpty(),
                             subtitle = album.artistString ?: album.releaseDate,
                             image = album.art,
@@ -792,6 +889,7 @@ class BrowsePresenter(
                         )
                         BrowseState.Detail(
                             kind = kind,
+                            id = itemId,
                             title = playlist.title.orEmpty(),
                             subtitle = if (parts.isEmpty()) null else parts.joinToString(" · "),
                             image = playlist.image,
@@ -803,6 +901,7 @@ class BrowsePresenter(
                     DetailKind.ARTIST -> api.artist(itemId ?: throw DeezerApiException("Artist has no id")).let { artist ->
                         BrowseState.Detail(
                             kind = kind,
+                            id = itemId,
                             title = artist.name.orEmpty(),
                             subtitle = artist.fans?.let { fans -> "${compactNumber(fans)} fans" },
                             image = artist.picture,
@@ -832,9 +931,13 @@ class BrowsePresenter(
                         )
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                if (generation != navigationGeneration) return@launch
                 _state.value = BrowseState.Detail(
                     kind = kind,
+                    id = id,
                     title = title.orEmpty(),
                     image = image,
                     error = describe(e),
@@ -845,6 +948,8 @@ class BrowsePresenter(
     }
 
     private suspend fun loadHome() {
+        cancelNavigation()
+        val generation = navigationGeneration
         val previous = home
         _state.value = BrowseState.Home(
             sections = previous?.sections ?: emptyList(),
@@ -852,9 +957,13 @@ class BrowsePresenter(
         )
         try {
             val next = BrowseState.Home(sections = api.homePage().sections)
+            if (generation != navigationGeneration) return
             home = next
             _state.value = next
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
+            if (generation != navigationGeneration) return
             // The old sections stay: a screen that empties because the network blipped is
             // worse than one that says so and keeps showing what it had.
             _state.value = BrowseState.Home(

@@ -151,6 +151,28 @@ class AutoLibraryTest {
     }
 
     @Test
+    fun `a fallback row carries the effective stream id beside the fallback tokens`() {
+        // The key is derived from the stream id, not the queue id. If a row ever carries
+        // the fallback's tokens with the original id, the car plays white noise.
+        val fallback = Track(
+            id = "916424",
+            playbackDetails = StreamSource(md5Origin = "fb-md5", mediaVersion = "9", trackToken = "fb-tok"),
+        )
+        val row = AutoLibrary.trackRows(
+            listOf(track.copy(fallback = fallback, playbackDetailsFallback = fallback.playbackDetails)),
+        ).single()
+        assertEquals("track:3135556", row.id)
+        assertEquals("916424", row.streamTrackId)
+        assertEquals(fallback.playbackDetails, row.source)
+    }
+
+    @Test
+    fun `an ordinary row keeps its own stream id`() {
+        val row = AutoLibrary.trackRows(listOf(track)).single()
+        assertEquals("3135556", row.streamTrackId)
+    }
+
+    @Test
     fun `a folder has no stream source`() {
         assertNull(AutoLibrary.albumRows(listOf(album))[0].source)
         assertNull(AutoLibrary.rootRows()[0].source)

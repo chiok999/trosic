@@ -90,8 +90,7 @@ class DeezerLogin(
          * ways, and using one UA for both is how a login starts failing with no change here.
          */
         val DEFAULT_HEADERS = linkedMapOf(
-            "User-Agent" to
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/67.0.3396.99 Safari/537.36",
+            "User-Agent" to DeezerUserAgent.VALUE,
             "X-User-IP" to "1.1.1.1",
             "x-deezer-client-ip" to "1.1.1.1",
             "Accept" to "*/*",

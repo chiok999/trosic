@@ -2,6 +2,7 @@ package app.trosic
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,8 +10,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,10 +23,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.trosic.core.deezer.BrowsePresenter
+import app.trosic.core.deezer.BrowseState
+import app.trosic.core.deezer.DeezerLinkType
 import app.trosic.core.deezer.DeezerApi
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.UrlConnectionHttp
@@ -44,6 +52,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -79,6 +88,9 @@ class MainActivity : ComponentActivity() {
     /** Null until the controller connects; the UI shows a spinner until then. */
     private var controller by mutableStateOf<MediaController?>(null)
 
+    /** A failed connection is an error with a retry, never an endless spinner. */
+    private var controllerError by mutableStateOf<String?>(null)
+
     private lateinit var controllerFuture: ListenableFuture<MediaController>
 
     /**
@@ -88,7 +100,7 @@ class MainActivity : ComponentActivity() {
      * `sid` cookie it harvested at authorization. Two clients would authorize twice, and the
      * second token invalidates the first.
      */
-    private val api: DeezerApi by lazy { DeezerApi() }
+    private val api: DeezerApi get() = TrosicSession.api
 
     /**
      * The lyrics pipeline.
@@ -97,12 +109,14 @@ class MainActivity : ComponentActivity() {
      * and dies with the activity rather than leaking. `Dispatchers.IO` because the cache's
      * debounced write touches a file.
      */
+    private val lyricsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val lyrics: LyricsLookup by lazy {
         LyricsLookup(
             providers = LyricsLookup.defaultProviders(UrlConnectionHttp(), api),
             cache = LyricsCache(
                 store = FileLyricsCacheStore(File(filesDir, "lyrics_cache.json")),
-                scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+                scope = lyricsScope,
             ),
         )
     }
@@ -127,7 +141,7 @@ class MainActivity : ComponentActivity() {
     private val settings by lazy { SettingsStore(filesDir, this) }
 
     /** Loaded off Main from the shared settings file and passed to the Settings composables. */
-    private var userSettings by mutableStateOf(SettingsPreferences())
+    private var userSettings by mutableStateOf(settings.readPreferences())
 
     private val queueStore by lazy { QueueStore(filesDir) }
 
@@ -147,6 +161,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TrosicSession.primeStreamSecret(uiScope)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
@@ -169,12 +184,7 @@ class MainActivity : ComponentActivity() {
         // client authorizes when the browse tree first needs it.
         DeezerStreaming.attach(api)
 
-        val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        controllerFuture = MediaController.Builder(this, token).buildAsync()
-        controllerFuture.addListener(
-            { controller = try { controllerFuture.get() } catch (t: Throwable) { null } },
-            MoreExecutors.directExecutor(),
-        )
+        connectController()
 
         // API 33 is where POST_NOTIFICATIONS became runtime; below that it is granted by the
         // manifest declaration alone and asking would be a no-op dialog.
@@ -186,6 +196,9 @@ class MainActivity : ComponentActivity() {
         }
 
         presenter.start()
+        // The manifest advertises six VIEW filters; a share link used to open Home with the
+        // URI discarded. singleTop in the manifest means a second link arrives via onNewIntent.
+        openDeepLink(intent)
         scheduleUpdateCheck()
 
         setContent {
@@ -194,7 +207,17 @@ class MainActivity : ComponentActivity() {
                 val connected = controller
                 if (connected == null) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                        val failure = controllerError
+                        if (failure == null) {
+                            CircularProgressIndicator()
+                        } else {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(failure, modifier = Modifier.padding(horizontal = 24.dp))
+                                Button(onClick = { connectController() }, modifier = Modifier.padding(top = 12.dp)) {
+                                    Text("Try again")
+                                }
+                            }
+                        }
                     }
                 } else {
                     val snapshot = rememberPlayerSnapshot(connected)
@@ -215,6 +238,57 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Binds (or rebinds) the media session, reporting failures instead of spinning forever. */
+    private fun connectController() {
+        if (::controllerFuture.isInitialized) MediaController.releaseFuture(controllerFuture)
+        controller = null
+        controllerError = null
+        val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
+        controllerFuture = MediaController.Builder(this, token).buildAsync()
+        controllerFuture.addListener(
+            {
+                try {
+                    controller = controllerFuture.get()
+                    controllerError = null
+                } catch (t: Throwable) {
+                    controller = null
+                    controllerError = "Could not connect to the player: ${t.message ?: t::class.simpleName}"
+                }
+            },
+            MoreExecutors.directExecutor(),
+        )
+    }
+
+    /**
+     * Opens a deezer.com / short-link URI once the initial browse has settled.
+     *
+     * Waiting matters: `presenter.start()` sets Home after authorization, and that answer would
+     * otherwise replace the detail screen the link just opened.
+     */
+    private fun openDeepLink(intent: Intent?) {
+        val url = intent?.data?.toString() ?: return
+        uiScope.launch {
+            val link = withContext(Dispatchers.IO) {
+                runCatching { api.parseLink(url) }.getOrNull()
+            } ?: return@launch
+            val id = link.id?.takeIf { it.isNotBlank() } ?: return@launch
+            presenter.state.first { it !is BrowseState.Loading }
+            when (link.type) {
+                DeezerLinkType.TRACK -> presenter.openTrack(id)
+                DeezerLinkType.ALBUM -> presenter.openAlbum(id)
+                DeezerLinkType.ARTIST -> presenter.openArtist(id)
+                DeezerLinkType.PLAYLIST -> presenter.openPlaylist(id)
+                null -> Unit
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openDeepLink(intent)
     }
 
     /**
@@ -260,6 +334,7 @@ class MainActivity : ComponentActivity() {
 
         if (resolved.isEmpty()) return
         connected.repeatMode = saved.repeatMode
+        connected.shuffleModeEnabled = saved.shuffleModeEnabled
         connected.setMediaItems(resolved, index.coerceIn(0, resolved.size - 1), saved.positionMs)
         connected.prepare()
     }
@@ -315,6 +390,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         MediaController.releaseFuture(controllerFuture)
+        lyricsScope.cancel()
         uiScope.cancel()
         super.onDestroy()
     }

@@ -7,7 +7,12 @@ import java.util.concurrent.CancellationException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -41,26 +46,46 @@ class DeezerApi(
     private val clock: () -> Long = { System.currentTimeMillis() },
     /** Authorization failures are reported here and return false, as they did in Dart. */
     private val onError: ((Throwable) -> Unit)? = null,
+    /** Blocking handshake work belongs on IO; tests use Unconfined to keep their fake clock. */
+    private val authorizationDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
     /** The account cookie. Everything else is derived from it by [authorize]. */
+    @Volatile
     var arl: String? = null
 
+    @Volatile
     var token: String? = null
         private set
 
     /** Session cookie, picked up from the first `deezer.getUserData` answer. */
+    @Volatile
     var sid: String? = null
         private set
 
+    @Volatile
     var userId: String? = null
         private set
+
+    @Volatile
     var userName: String? = null
         private set
+
+    @Volatile
     var favoritesPlaylistId: String? = null
         private set
+
+    @Volatile
     var licenseToken: String? = null
         private set
+
+    /**
+     * Guards the session as one unit. The UI and the playback service call this client from
+     * different coroutines: building the Cookie header iterated [jar] while `adoptCookies`
+     * wrote to it, which is a ConcurrentModificationException waiting for the first rotated
+     * cookie. Reads and writes of the whole session now happen under this lock.
+     */
+    private val sessionLock = Any()
 
     /**
      * Why the last [rawAuthorize] failed, in the gateway's own words, or null when it has not
@@ -93,8 +118,16 @@ class DeezerApi(
     private val publicJsonCache = ConcurrentHashMap<String, PublicCacheEntry>()
     private val publicPathLocks = ConcurrentHashMap<String, Mutex>()
 
+    /**
+     * One global pacing slot for the public REST API. Deezer allows roughly 50 calls in five
+     * seconds per address; four parallel Explore sections used to burst at once and trip quota
+     * errors that then appeared as blank rails. Every caller takes the next 110 ms slot.
+     */
+    private val publicPaceLock = Any()
+    private var publicPaceSlot = 0L
+
     /** Drop everything derived from the ARL. The ARL itself is the caller's to clear. */
-    fun clearSession() {
+    fun clearSession() = synchronized(sessionLock) {
         token = null
         sid = null
         jar.clear()
@@ -104,8 +137,9 @@ class DeezerApi(
         licenseToken = null
     }
 
-    private val headers: Map<String, String>
-        get() = linkedMapOf(
+    /** Snapshot of the cookie/session state, built under the same lock that mutates it. */
+    private fun headers(): Map<String, String> = synchronized(sessionLock) {
+        linkedMapOf(
             "User-Agent" to USER_AGENT,
             "Content-Language" to "${locale.language}-${locale.country}",
             "Content-Type" to "text/plain;charset=UTF-8",
@@ -125,6 +159,7 @@ class DeezerApi(
                 for ((name, value) in jar) append("; ").append(name).append('=').append(value)
             },
         )
+    }
 
     // ------------------------------------------------------------------------- gateway
 
@@ -142,7 +177,13 @@ class DeezerApi(
         gatewayInput: String? = null,
     ): JsonObject {
         val body = postGateway(method, params, gatewayInput)
-        if (method != METHOD_USER_DATA && body.hasError("VALID_TOKEN_REQUIRED") && rawAuthorize()) {
+        // A rejected CSRF token is an authorization failure like any other. Going through
+        // authorize() rather than rawAuthorize() makes this retry join the single-flight
+        // instead of running a second handshake that invalidates a caller's fresh token.
+        // The two bootstrap calls must never refresh: getUserData is what mints the token,
+        // and ping is inside rawAuthorize, where joining would mean awaiting ourselves.
+        val canRefresh = method != METHOD_USER_DATA && method != METHOD_PING
+        if (canRefresh && body.hasError("VALID_TOKEN_REQUIRED") && authorize()) {
             return postGateway(method, params, gatewayInput)
         }
         return body
@@ -169,7 +210,7 @@ class DeezerApi(
             HttpRequest(
                 method = "POST",
                 url = "$GW_LIGHT?" + buildQuery(query),
-                headers = headers,
+                headers = headers(),
                 // A gw-light call always has a body; an endpoint with no parameters gets "null".
                 body = params?.toString() ?: "null",
             ),
@@ -197,27 +238,32 @@ class DeezerApi(
  * Runs on every answer rather than only `getUserData`: rotation can happen on any call.
  */
     private fun adoptCookies(response: HttpResponse) {
-        for (setCookie in response.setCookies) {
-            val segments = setCookie.split(';')
-            val pair = segments.firstOrNull()?.trim().orEmpty()
-            val index = pair.indexOf('=')
-            if (index <= 0) continue
-            val name = pair.substring(0, index).trim()
-            val value = pair.substring(index + 1).trim()
-            val expired = isExpired(segments)
+        val rotated = mutableListOf<String>()
+        synchronized(sessionLock) {
+            for (setCookie in response.setCookies) {
+                val segments = setCookie.split(';')
+                val pair = segments.firstOrNull()?.trim().orEmpty()
+                val index = pair.indexOf('=')
+                if (index <= 0) continue
+                val name = pair.substring(0, index).trim()
+                val value = pair.substring(index + 1).trim()
+                val expired = isExpired(segments)
 
-            when {
-                name.equals("arl", ignoreCase = true) ->
-                    if (!expired && looksLikeArl(value) && value != arl) {
-                        arl = value
-                        onArlRotated?.invoke(value)
-                    }
-                name.equals("sid", ignoreCase = true) ->
-                    sid = if (expired || value.isEmpty()) null else value
-                !expired && value.isNotEmpty() -> jar[name] = value
-                else -> jar.remove(name)
+                when {
+                    name.equals("arl", ignoreCase = true) ->
+                        if (!expired && looksLikeArl(value) && value != arl) {
+                            arl = value
+                            rotated += value
+                        }
+                    name.equals("sid", ignoreCase = true) ->
+                        sid = if (expired || value.isEmpty()) null else value
+                    !expired && value.isNotEmpty() -> jar[name] = value
+                    else -> jar.remove(name)
+                }
             }
         }
+        // The callback writes to disk; never call application code while holding the lock.
+        rotated.forEach { onArlRotated?.invoke(it) }
     }
 
     /** `deleted`, an empty value, or a non-positive `max-age` all mean the cookie is gone. */
@@ -285,9 +331,23 @@ class DeezerApi(
             .mapNotNull { DeezerPublicArtist.fromJson(it) }
     }
 
+    /** Milliseconds until this caller's slot; the reservation is made atomically. */
+    private fun reservePublicSlot(): Long = synchronized(publicPaceLock) {
+        val now = clock()
+        val mine = maxOf(publicPaceSlot, now)
+        publicPaceSlot = mine + PUBLIC_PACE_MS
+        (mine - now).coerceAtLeast(0)
+    }
+
+    /** A refusal spends the quota for everyone: hold all queued callers back too. */
+    private fun holdPublicSlot(ms: Long) = synchronized(publicPaceLock) {
+        publicPaceSlot = maxOf(publicPaceSlot, clock() + ms)
+    }
+
     private suspend fun fetchPublicApiWithRetry(path: String): JsonObject {
         var attempt = 0
         while (attempt < PUBLIC_RETRY_ATTEMPTS) {
+            delay(reservePublicSlot())
             val response = try {
                 executePublicGetCancellable(path)
             } catch (e: CancellationException) {
@@ -317,9 +377,22 @@ class DeezerApi(
             val json = response.json() as? JsonObject ?: throw DeezerApiException(
                 "api.deezer.com/$path returned a body that is not a JSON object",
             )
-            if (json.has("error")) {
-                val error = json.optObject("error")?.optString("message")
-                throw DeezerApiException(error ?: "api.deezer.com/$path returned an API error")
+            val errorObject = json.optObject("error")
+            if (errorObject != null) {
+                val code = errorObject.optInt("code")
+                if ((code == 4 || code == 700) && attempt + 1 < PUBLIC_RETRY_ATTEMPTS) {
+                    // Quota (4) and service-busy (700) are the two refusals worth waiting out.
+                    // Backoff doubles, and the shared slot keeps the other sections from
+                    // immediately using the quota that just got spent.
+                    val wait = PUBLIC_BACKOFF_MS[attempt]
+                    holdPublicSlot(wait)
+                    delay(wait)
+                    attempt++
+                    continue
+                }
+                throw DeezerApiException(
+                    errorObject.optString("message") ?: "api.deezer.com/$path returned an API error",
+                )
             }
             return json
         }
@@ -355,14 +428,14 @@ class DeezerApi(
     /** The JWT the pipe endpoint wants. Short-lived; fetched per pipe call, as in Dart. */
     suspend fun getJsonWebToken(): String {
         val response = http.execute(
-            HttpRequest("POST", "https://auth.deezer.com/login/arl?jo=p&rto=c&i=c", headers = headers),
+            HttpRequest("POST", "https://auth.deezer.com/login/arl?jo=p&rto=c&i=c", headers = headers()),
         )
         return response.json()?.optString("jwt").orEmpty()
     }
 
     suspend fun callPipeApi(params: JsonObject?): JsonObject {
         val jwt = getJsonWebToken()
-        val pipeHeaders = LinkedHashMap(headers)
+        val pipeHeaders = LinkedHashMap(headers())
         pipeHeaders["Authorization"] = "Bearer $jwt"
         pipeHeaders["Content-Type"] = "application/json"
         val response = http.execute(
@@ -375,8 +448,17 @@ class DeezerApi(
 
     // ------------------------------------------------------------------------- authorization
 
-    private val authorizeMutex = Mutex()
+    /** Guards only the single-flight field. Held for non-suspending work, so a Java lock is enough. */
+    private val authorizingLock = Any()
     private var authorizing: Deferred<Boolean>? = null
+
+    /**
+     * The single-flight's owner. A `Deferred` started in a caller's `coroutineScope` is a child
+     * of that caller: cancel the first caller (the activity is destroyed, a search is cancelled)
+     * and every innocent joiner's `await()` throws CancellationException. The handshake belongs
+     * to the session, not to whichever caller happened to start it.
+     */
+    private val authorizationScope = CoroutineScope(SupervisorJob() + authorizationDispatcher)
 
     /**
      * Authorizes, or returns the result of the authorization already in flight.
@@ -385,15 +467,34 @@ class DeezerApi(
      * screen - and without the single-flight they would each run `getUserData` and each grab a
      * different CSRF token, so the last one to finish would invalidate the others.
      */
-    suspend fun authorize(): Boolean = coroutineScope {
-        val inflight = authorizeMutex.withLock {
-            authorizing ?: async { rawAuthorize() }.also { authorizing = it }
+    suspend fun authorize(): Boolean {
+        val inflight = synchronized(authorizingLock) {
+            authorizing ?: authorizationScope.async(start = CoroutineStart.LAZY) {
+                rawAuthorize()
+            }.also { deferred ->
+                // Publish first, then start: an eager async on an immediate dispatcher can
+                // finish the handshake before the field is set, letting a joiner start a
+                // second one. LAZY + start() keeps the register-then-run order.
+                authorizing = deferred
+                // Clear on completion, not when the first waiter returns. Clearing in a
+                // caller's finally let a joiner that had not been scheduled yet start a
+                // second handshake while the first was still finishing.
+                deferred.invokeOnCompletion {
+                    synchronized(authorizingLock) {
+                        if (authorizing === deferred) authorizing = null
+                    }
+                }
+                deferred.start()
+            }
         }
-        try {
-            inflight.await()
-        } finally {
-            authorizeMutex.withLock { if (authorizing === inflight) authorizing = null }
+        val result = inflight.await()
+        // The completion handler is not guaranteed to run before await() resumes this caller.
+        // Clear here too, so a later sequential call cannot join an already-finished handshake
+        // and inherit its stale answer. A still-running handshake is left alone for joiners.
+        synchronized(authorizingLock) {
+            if (authorizing === inflight && inflight.isCompleted) authorizing = null
         }
+        return result
     }
 
     /**
@@ -433,11 +534,13 @@ class DeezerApi(
                 lastAuthError = "the account service returned user id 0, which usually means the ARL expired or was revoked"
                 return false
             }
-            token = results.optString("checkForm")
-            userId = id.toString()
-            userName = results.optString("USER", "BLOG_NAME")
-            favoritesPlaylistId = results.optString("USER", "LOVEDTRACKS_ID")
-            licenseToken = results.optString("USER", "OPTIONS", "license_token")
+            synchronized(sessionLock) {
+                token = results.optString("checkForm")
+                userId = id.toString()
+                userName = results.optString("USER", "BLOG_NAME")
+                favoritesPlaylistId = results.optString("USER", "LOVEDTRACKS_ID")
+                licenseToken = results.optString("USER", "OPTIONS", "license_token")
+            }
             true
         } catch (e: Exception) {
             lastAuthError = e.message ?: e.javaClass.simpleName
@@ -489,11 +592,11 @@ class DeezerApi(
                         "api_token" to "",
                     ),
                 ),
-                headers = headers,
+                headers = headers(),
             ),
         )
         val session = (response.json() as? JsonObject)?.optString("results", "SESSION")
-        if (!session.isNullOrEmpty()) sid = session
+        if (!session.isNullOrEmpty()) synchronized(sessionLock) { sid = session }
     }
 
     // ------------------------------------------------------------------------- endpoints
@@ -845,21 +948,26 @@ class DeezerApi(
         } catch (e: Exception) {
             return null
         }
-        val host = uri.host?.lowercase() ?: return null
+        val host = uri.host?.lowercase()
+
+        // The official app hands its own links over as deezer://track/123 (kind in the host
+        // position) as well as deezer://www.deezer.com/track/123.
+        if (uri.scheme?.lowercase() == "deezer" && !host.isNullOrEmpty()) {
+            val segments = listOf(host) + uri.path.orEmpty().split('/').filter { it.isNotEmpty() }
+            return linkFromSegments(segments)
+        }
+        if (host == null) return null
 
         if (host == "www.deezer.com" || host == "deezer.com") {
             val segments = uri.path?.split('/')?.filter { it.isNotEmpty() } ?: return null
-            if (segments.size < 2) return null
-            return DeezerLinkResponse(
-                type = DeezerLinkResponse.typeFromString(segments[segments.size - 2]),
-                id = segments[segments.size - 1],
-            )
+            return linkFromSegments(segments)
         }
 
         // A share link is a 302 to the real URL; the redirect target is the whole answer.
-        if (host == "dzr.page.link" || host == "www.dzr.page.link") {
+        // Deezer has used three short domains; the manifest declares all of them.
+        if (host in SHORT_LINK_HOSTS) {
             if (redirectsLeft <= 0) return null
-            val response = http.execute(HttpRequest("HEAD", url, headers = headers, followRedirects = false))
+            val response = http.execute(HttpRequest("HEAD", url, headers = headers(), followRedirects = false))
             val location = response.headersNamed("Location").firstOrNull() ?: return null
             return parseLink(location, redirectsLeft - 1)
         }
@@ -867,9 +975,16 @@ class DeezerApi(
         return null
     }
 
+    /** The last two path segments are the kind and the numeric id, past any language segment. */
+    private fun linkFromSegments(segments: List<String>): DeezerLinkResponse? {
+        if (segments.size < 2) return null
+        val type = DeezerLinkResponse.typeFromString(segments[segments.size - 2]) ?: return null
+        val id = segments.last().takeIf { it.all(Char::isDigit) } ?: return null
+        return DeezerLinkResponse(type = type, id = id)
+    }
+
     companion object {
-        const val USER_AGENT =
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/96.0.4664.110 Safari/537.36"
+        const val USER_AGENT = DeezerUserAgent.VALUE
 
         const val GW_LIGHT = "https://www.deezer.com/ajax/gw-light.php"
         const val PUBLIC_API = "https://api.deezer.com"
@@ -877,11 +992,19 @@ class DeezerApi(
 
         const val PUBLIC_BROWSE_TTL_MS = 5 * 60 * 1_000L
         private const val PUBLIC_RETRY_ATTEMPTS = 3
+        private const val PUBLIC_PACE_MS = 110L
         private const val PUBLIC_MAX_RETRY_AFTER_MS = 5_000L
         private val PUBLIC_BACKOFF_MS = longArrayOf(250L, 500L)
 
         /** The bootstrap call that mints the session id. See [ping]. */
         const val METHOD_PING = "deezer.ping"
+
+        /** Short-link hosts declared in the manifest; each resolves with a HEAD redirect. */
+        val SHORT_LINK_HOSTS = setOf(
+            "link.deezer.com",
+            "deezer.page.link", "www.deezer.page.link",
+            "dzr.page.link", "www.dzr.page.link",
+        )
 
         /** The item types this app can draw in a grid; anything else Deezer keeps to itself. */
         private val GRID_TYPES =

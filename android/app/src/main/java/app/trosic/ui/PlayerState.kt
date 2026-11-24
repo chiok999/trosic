@@ -16,7 +16,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import app.trosic.core.deezer.AutoLibrary
 import app.trosic.core.deezer.Track
-import app.trosic.core.stream.DeezerStreamUri
+import app.trosic.core.deezer.deezerStreamUri
 
 /**
  * The seam between the Compose screens and the media3 session.
@@ -55,6 +55,8 @@ data class PlayerSnapshot(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val currentIndex: Int = 0,
+    /** The observed queue, so a pure reorder/removal recomposes instead of waiting for another event. */
+    val queue: List<MediaItem> = emptyList(),
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val shuffle: Boolean = false,
     val hasItem: Boolean = false,
@@ -79,16 +81,11 @@ data class PlayerSnapshot(
  */
 fun mediaItemFor(track: Track, quality: Int = StreamQuality.value): MediaItem? {
     val id = track.id ?: return null
-    val source = track.playbackDetails ?: track.playbackDetailsFallback ?: return null
-    if (!source.isComplete) return null
-    val uri = DeezerStreamUri(
-        quality = quality,
-        trackId = id,
-        streamTrackId = track.id ?: id,
-        trackToken = source.trackToken ?: "",
-        mediaVersion = source.mediaVersion ?: "",
-        md5Origin = source.md5Origin ?: "",
-    )
+    // One rule for the whole app: when Deezer serves a FALLBACK record, its id derives the
+    // Blowfish key and its tokens resolve the stream. Building the URI inline here used to pair
+    // the original id with the fallback's tokens, which decrypted every fallback track into
+    // white noise. The helper in :core:deezer is tested - use it instead of a second copy.
+    val uri = track.deezerStreamUri(quality) ?: return null
     return MediaItem.Builder()
         .setMediaId(id)
         .setUri(uri.toUriString())
@@ -125,6 +122,38 @@ class PlayerActions(val controller: MediaController) {
         if (index < 0 || index >= controller.mediaItemCount) return
         controller.seekToDefaultPosition(index)
         controller.play()
+    }
+
+    /**
+     * Screens hold a queue *item*, never a positional index: between the draw and the tap a
+     * different event can reorder or remove entries, and the old index then acts on a different
+     * track. Resolve it against the controller at the moment of the click instead.
+     */
+    private fun indexOf(item: MediaItem): Int {
+        val uri = item.requestMetadata.mediaUri?.toString()
+        return (0 until controller.mediaItemCount).firstOrNull { index ->
+            val candidate = controller.getMediaItemAt(index)
+            candidate.mediaId == item.mediaId && candidate.requestMetadata.mediaUri?.toString() == uri
+        } ?: -1
+    }
+
+    fun jumpTo(item: MediaItem) {
+        val index = indexOf(item)
+        if (index >= 0) jumpTo(index)
+    }
+
+    /** Take an entry out of the queue by identity, not by a captured index. */
+    fun remove(item: MediaItem) {
+        val index = indexOf(item)
+        if (index >= 0) removeAt(index)
+    }
+
+    /** Move an entry one place earlier or later in the queue. */
+    fun move(item: MediaItem, offset: Int) {
+        val from = indexOf(item)
+        val to = from + offset
+        if (from < 0 || to < 0 || to >= controller.mediaItemCount) return
+        controller.moveMediaItem(from, to)
     }
 
     /** Add a real media item to the current queue, either immediately after the current item or last. */
@@ -218,6 +247,7 @@ private fun snapshotOf(player: Player): PlayerSnapshot {
         positionMs = player.currentPosition.coerceAtLeast(0),
         durationMs = if (player.duration == C.TIME_UNSET) 0 else player.duration.coerceAtLeast(0),
         currentIndex = player.currentMediaItemIndex,
+        queue = (0 until player.mediaItemCount).map(player::getMediaItemAt),
         repeatMode = player.repeatMode,
         shuffle = player.shuffleModeEnabled,
         hasItem = item != null,

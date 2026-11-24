@@ -41,7 +41,7 @@ import app.trosic.models.SynchronizedLyric;
 
 public class Deezer {
 
-    static String USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/79.0.3945.130 Safari/537.36";
+    static String USER_AGENT = app.trosic.core.deezer.DeezerUserAgent.VALUE;
     DownloadLog logger;
     String token;
     String arl;
@@ -106,6 +106,10 @@ public class Deezer {
             URL url = new URL(_url);
             HttpsURLConnection connection = (HttpsURLConnection) url.openConnection();
             connection.setConnectTimeout(20000);
+            // Every open and seek goes through get_url. Without a read timeout a stalled CDN
+            // reply parks a media3 loader thread forever and the player buffers without end.
+            // Media reads retry on a short timeout; they must never wait indefinitely.
+            connection.setReadTimeout(8000);
             connection.setDoOutput(true);
             connection.setRequestMethod("POST");
             connection.setRequestProperty("User-Agent", USER_AGENT);
@@ -127,7 +131,22 @@ public class Deezer {
                 }
             }
 
-            //Get response
+            //Get response. The gateway reports application errors in JSON with HTTP 200, but
+            // media.deezer.com and the pipe can answer with a real 4xx/5xx. Consume the error
+            // stream (leaving it unread leaks the connection) and hand back an empty object
+            // rather than null, so callers get "no results" instead of a confusing JSONException.
+            int status = connection.getResponseCode();
+            if (status >= 400) {
+                StringBuilder body = new StringBuilder();
+                InputStream errorStream = connection.getErrorStream();
+                if (errorStream != null) {
+                    try (Scanner scanner = new Scanner(errorStream)) {
+                        while (scanner.hasNext() && body.length() < 2048) body.append(scanner.nextLine());
+                    }
+                }
+                logger.warn("Deezer POST " + _url + " returned HTTP " + status + ": " + body);
+                return "{}";
+            }
             try (Scanner scanner = new Scanner(connection.getInputStream())) {
                 StringBuilder output = new StringBuilder();
                 while (scanner.hasNext()) {

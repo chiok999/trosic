@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.media3.common.MediaItem
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -41,6 +42,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,19 +57,26 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Track
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal sealed interface DesignSheet {
     data object Settings : DesignSheet
     data class Section(val key: String, val title: String) : DesignSheet
     data class TrackActions(val track: Track) : DesignSheet
+    /** A queued entry. The screen resolves its current index when an action is chosen. */
+    data class QueueActions(val item: MediaItem) : DesignSheet
+    data object SleepTimer : DesignSheet
 }
 
 /** Shared bottom-sheet host, with explicit height, insets, scrim and spring curve from the spec. */
@@ -136,9 +145,13 @@ internal fun BoxScope.TrosicBottomSheet(
 internal fun TrosicSettingsContent(
     preview: PreviewSettings,
     theme: SettingsTheme,
+    wifiQuality: Int,
+    mobileQuality: Int,
     signedIn: Boolean,
     version: String,
     onPreview: (PreviewSettings) -> Unit,
+    onWifiQuality: (Int) -> Unit,
+    onMobileQuality: (Int) -> Unit,
     onTheme: (SettingsTheme) -> Unit,
     onClearCache: () -> Unit,
     onSignOut: () -> Unit,
@@ -146,6 +159,14 @@ internal fun TrosicSettingsContent(
     onToast: (String) -> Unit,
 ) {
     var selectedTheme by remember(theme) { mutableStateOf(theme) }
+    val context = LocalContext.current
+    var cacheSize by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        cacheSize = withContext(Dispatchers.IO) {
+            val bytes = context.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            "%.0f MB".format(bytes / (1024f * 1024f))
+        }
+    }
 
     SettingsGroup("Playback · preview controls") {
         SettingToggle("Autoplay", "Continue with a fresh Flow mix at queue end", preview.autoplay) { onPreview(preview.copy(autoplay = it)) }
@@ -153,18 +174,31 @@ internal fun TrosicSettingsContent(
         SettingToggle("Gapless playback", "Keep consecutive tracks in one queue", preview.gapless) { onPreview(preview.copy(gapless = it)) }
         SettingToggle("Normalise volume", "Volume preference for the audio mock", preview.normalize) { onPreview(preview.copy(normalize = it)) }
         SettingToggle("Allow explicit content", "Turn off to hide tracks marked [E]", preview.explicit) { onPreview(preview.copy(explicit = it)) }
-        SettingsColumnRow(title = "Streaming quality") {
+    }
+
+    // Two real settings, not one preview choice: Wi-Fi and mobile data have different quality
+    // defaults for a reason. Writing one value to both used to turn "Balanced" into 128 kbps on
+    // Wi-Fi as well, and the control always showed the prototype's "Auto" instead of what was
+    // actually stored in settings.json.
+    SettingsGroup("Streaming quality") {
+        SettingsColumnRow(title = "Wi-Fi") {
             TrosicSegmentedControl(
-                options = listOf("Auto", "Balanced", "High", "HiFi"),
-                selected = preview.quality,
+                options = QUALITY_LABELS,
+                selected = qualityLabel(wifiQuality),
                 modifier = Modifier.fillMaxWidth(),
-                onSelected = {
-                    onPreview(preview.copy(quality = it))
-                    onToast("Quality · $it")
-                },
+                onSelected = { onWifiQuality(qualityValue(it)) },
+            )
+        }
+        SettingsColumnRow(title = "Mobile data", bottomPadding = 16.dp) {
+            TrosicSegmentedControl(
+                options = QUALITY_LABELS,
+                selected = qualityLabel(mobileQuality),
+                modifier = Modifier.fillMaxWidth(),
+                onSelected = { onMobileQuality(qualityValue(it)) },
             )
             Text(
-                "HiFi uses up to 4× more data. Selection is saved for this preview.",
+                "Saved to settings.json. HiFi uses up to 4× more data; Deezer may serve a lower " +
+                    "format if your plan does not include it.",
                 style = TrosicType.settingSub,
                 color = T.c.t3,
                 modifier = Modifier.padding(top = 10.dp),
@@ -189,6 +223,23 @@ internal fun TrosicSettingsContent(
         SettingToggle("Haptic feedback", "Vibrate on tap when supported by your device", preview.haptics, divider = false) { onPreview(preview.copy(haptics = it)) }
     }
 
+    // NOTICE requires the upstream attribution to be visible in the app itself; it used to
+    // live in a settings screen that no longer ships, which left the obligation unmet.
+    SettingsGroup("About", bottomPadding = 16.dp) {
+        Text(
+            "Trosic $version — a Deezer client for your own account.",
+            style = TrosicType.settingSub,
+            color = T.c.t2,
+        )
+        Text(
+            "Based on ReFreezer and Freezer by DJDoubleD. Licensed GPL-3.0-or-later; " +
+                "see LICENSE and NOTICE.",
+            style = TrosicType.settingSub,
+            color = T.c.t3,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+
     SettingsGroup("Data & storage") {
         SettingToggle("Data saver", "Save preference for lower-bandwidth playback", preview.dataSaver) { onPreview(preview.copy(dataSaver = it)) }
         SettingsColumnRow(title = "Cache limit", value = "${preview.cacheLimit.toFixedOne()} GB", bottomPadding = 16.dp) {
@@ -198,7 +249,7 @@ internal fun TrosicSettingsContent(
                 Text("10 GB", style = TrosicType.settingSub, color = T.c.t3)
             }
         }
-        ActionSettingRow("dl", "Clear cache", trailing = "148 MB", onClick = onClearCache)
+        ActionSettingRow("dl", "Clear cache", trailing = cacheSize ?: "…", onClick = onClearCache)
     }
 
     SettingsGroup("Notifications") {
@@ -229,6 +280,24 @@ internal fun TrosicSettingsContent(
         Text("v$version", style = TrosicType.settingSub, color = T.c.t3, maxLines = 1)
         TrosicIcon("right", size = 16.dp, tint = T.c.t3)
     }
+}
+
+
+private val QUALITY_LABELS = listOf("Auto", "Balanced", "High", "HiFi")
+
+private fun qualityLabel(value: Int): String = when (value) {
+    SettingsFile.QUALITY_ASK -> "Auto"
+    SettingsFile.QUALITY_MP3_128 -> "Balanced"
+    SettingsFile.QUALITY_MP3_320 -> "High"
+    SettingsFile.QUALITY_FLAC -> "HiFi"
+    else -> "High"
+}
+
+private fun qualityValue(label: String): Int = when (label) {
+    "Auto" -> SettingsFile.QUALITY_ASK
+    "Balanced" -> SettingsFile.QUALITY_MP3_128
+    "HiFi" -> SettingsFile.QUALITY_FLAC
+    else -> SettingsFile.QUALITY_MP3_320
 }
 
 @Composable
@@ -286,6 +355,34 @@ private fun SettingsColumnRow(
         content()
         Spacer(Modifier.height(bottomPadding - 14.dp))
         DesignDivider()
+    }
+}
+
+@Composable
+internal fun TrosicSleepTimerContent(onMinutes: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        listOf(0, 15, 30, 45, 60).forEach { minutes ->
+            ActionSettingRow(
+                "clock",
+                if (minutes == 0) "Off" else "$minutes minutes",
+                onClick = { onMinutes(minutes) },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun TrosicQueueActionsContent(
+    onPlayNext: () -> Unit,
+    onMoveEarlier: () -> Unit,
+    onMoveLater: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        ActionSettingRow("play", "Play now", onClick = onPlayNext)
+        ActionSettingRow("arrow-up", "Move earlier", onClick = onMoveEarlier)
+        ActionSettingRow("next", "Move later", onClick = onMoveLater)
+        ActionSettingRow("x", "Remove from queue", danger = true, onClick = onRemove)
     }
 }
 
@@ -384,11 +481,10 @@ internal fun TrosicTrackActionsContent(
     TrackActionRow("heart", if (liked) "Remove from Favourites" else "Add to Favourites") { onAction(TrackAction.ToggleFavourite) }
     TrackActionRow("plus", "Add to queue") { onAction(TrackAction.AddToQueue) }
     TrackActionRow("share", "Share") { onAction(TrackAction.Share) }
-    TrackActionRow("dl", "Download") { onAction(TrackAction.Download) }
     TrackActionRow("user", "Go to artist") { onAction(TrackAction.GoToArtist) }
 }
 
-internal enum class TrackAction { ToggleFavourite, AddToQueue, Share, Download, GoToArtist }
+internal enum class TrackAction { ToggleFavourite, AddToQueue, Share, GoToArtist }
 
 @Composable
 private fun TrackActionRow(icon: String, label: String, onClick: () -> Unit) {

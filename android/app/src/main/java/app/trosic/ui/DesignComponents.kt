@@ -48,15 +48,47 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import coil.compose.AsyncImage
+
+/**
+ * A real cover when Deezer supplied one, with the deterministic design tile as fallback.
+ *
+ * Only HTTPS is accepted: a feed-supplied cleartext URL would be both a broken image on a
+ * strict-traffic device and an easy MITM hook, and the tile is a perfectly good answer.
+ */
+@Composable
+internal fun DesignCoverImage(
+    url: String?,
+    modifier: Modifier = Modifier,
+    fallback: @Composable () -> Unit,
+) {
+    val secureUrl = url?.takeIf { it.startsWith("https://") }
+    if (secureUrl == null) {
+        fallback()
+        return
+    }
+    Box(modifier) {
+        fallback()
+        // A failed or still-loading image draws nothing, so the tile stays visible behind it.
+        AsyncImage(
+            model = secureUrl,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+        )
+    }
+}
 
 /** All design motion is switched off by the user preference or the OS animator setting. */
 @Composable
@@ -90,6 +122,7 @@ internal fun Modifier.pressScale(
 
 @Composable
 internal fun TrosicHeader(
+    accountName: String? = null,
     themeIsDark: Boolean,
     onSearch: () -> Unit,
     onToggleTheme: () -> Unit,
@@ -131,7 +164,14 @@ internal fun TrosicHeader(
                         .pressScale(.92f, onSettings),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("PZ", style = TrosicType.avatar, color = Color.White, maxLines = 1)
+                    val initials = accountName.orEmpty().trim()
+                        .split(Regex("\\s+"))
+                        .mapNotNull { it.firstOrNull() }
+                        .take(2)
+                        .joinToString("")
+                        .uppercase()
+                        .ifBlank { "T" }
+                    Text(initials, style = TrosicType.avatar, color = Color.White, maxLines = 1)
                 }
             }
         }
@@ -195,6 +235,7 @@ private fun TabButton(
 internal fun TrosicMiniPlayer(
     title: String,
     artist: String,
+    coverUrl: String? = null,
     progress: Float,
     playing: Boolean,
     liked: Boolean,
@@ -228,7 +269,9 @@ internal fun TrosicMiniPlayer(
                 Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(art.color),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(title.take(1).uppercase(), style = TrosicType.miniArt, color = art.onColor(), maxLines = 1)
+                DesignCoverImage(coverUrl, Modifier.fillMaxSize()) {
+                    Text(title.take(1).uppercase(), style = TrosicType.miniArt, color = art.onColor(), maxLines = 1)
+                }
             }
             Column(
                 modifier = Modifier.weight(1f).pressScale(.96f, onOpen),
@@ -263,6 +306,7 @@ internal fun BoxScope.TrosicFloatingMiniPlayer(
     visible: Boolean,
     title: String,
     artist: String,
+    coverUrl: String? = null,
     progress: Float,
     playing: Boolean,
     liked: Boolean,
@@ -285,6 +329,7 @@ internal fun BoxScope.TrosicFloatingMiniPlayer(
         TrosicMiniPlayer(
             title = title,
             artist = artist,
+            coverUrl = coverUrl,
             progress = progress,
             playing = playing,
             liked = liked,
@@ -347,6 +392,7 @@ internal fun TrosicCard(
     small: Boolean = false,
     explicit: Boolean = false,
     note: String? = null,
+    coverUrl: String? = null,
     onClick: () -> Unit,
 ) {
     val art = designArt(title, seed)
@@ -372,14 +418,23 @@ internal fun TrosicCard(
                     val center = Offset(size.width * .82f, size.height * .22f)
                     drawCircle(if (art.light) Color.Black.copy(alpha = .09f) else Color.White.copy(alpha = .13f), diameter / 2f, center)
                 }
-                .border(1.dp, T.c.artRing, RoundedCornerShape(14.dp))
-                .padding(coverPadding),
+                .border(1.dp, T.c.artRing, RoundedCornerShape(14.dp)),
         ) {
+            // A fetched cover fills the tile. The printed title stays legible on any photo via
+            // a bottom scrim; without a cover the original deterministic tile is unchanged.
+            DesignCoverImage(coverUrl, Modifier.fillMaxSize(), fallback = {})
+            if (coverUrl != null) {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .78f))),
+                    ),
+                )
+            }
             Text(
                 title.uppercase(),
-                modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(.94f),
+                modifier = Modifier.align(Alignment.BottomStart).padding(coverPadding).fillMaxWidth(.94f),
                 style = coverStyle,
-                color = art.onColor(),
+                color = if (coverUrl == null) art.onColor() else Color.White,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -418,19 +473,27 @@ internal fun ExplicitBadge() {
 }
 
 @Composable
-internal fun TrosicArtTile(title: String, size: Dp, corner: Dp = 8.dp, fontSize: Int = 14) {
+internal fun TrosicArtTile(
+    title: String,
+    size: Dp,
+    corner: Dp = 8.dp,
+    fontSize: Int = 14,
+    coverUrl: String? = null,
+) {
     val art = designArt(title)
     Box(
         Modifier.size(size).clip(RoundedCornerShape(corner)).background(art.color)
             .border(1.dp, T.c.artRing, RoundedCornerShape(corner)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            title.take(1).uppercase(),
-            style = if (fontSize == 15) TrosicType.chartArtInitial else TrosicType.rowArtInitial,
-            color = art.onColor(),
-            maxLines = 1,
-        )
+        DesignCoverImage(coverUrl, Modifier.fillMaxSize()) {
+            Text(
+                title.take(1).uppercase(),
+                style = if (fontSize == 15) TrosicType.chartArtInitial else TrosicType.rowArtInitial,
+                color = art.onColor(),
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -443,6 +506,7 @@ internal fun TrosicTrackRow(
     active: Boolean = false,
     numbered: Int? = null,
     removeAction: Boolean = false,
+    coverUrl: String? = null,
     onClick: () -> Unit,
     onMore: (() -> Unit)? = null,
 ) {
@@ -459,9 +523,9 @@ internal fun TrosicTrackRow(
     ) {
         if (numbered != null) {
             Text(numbered.toString(), modifier = Modifier.width(18.dp), style = TrosicType.chartNumber, color = T.c.t3, textAlign = TextAlign.Center, maxLines = 1)
-            TrosicArtTile(title, 46.dp, corner = 9.dp, fontSize = 15)
+            TrosicArtTile(title, 46.dp, corner = 9.dp, fontSize = 15, coverUrl = coverUrl)
         } else {
-            TrosicArtTile(title, 46.dp, corner = 8.dp)
+            TrosicArtTile(title, 46.dp, corner = 8.dp, coverUrl = coverUrl)
         }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

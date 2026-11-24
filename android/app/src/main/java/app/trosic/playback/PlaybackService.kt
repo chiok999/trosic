@@ -1,12 +1,17 @@
 package app.trosic.playback
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.ExoPlayer
@@ -15,10 +20,14 @@ import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import app.trosic.DeezerDataSource
+import app.trosic.R
 import app.trosic.DeezerStreaming
 import app.trosic.QueueStore
 import app.trosic.SettingsStore
+import app.trosic.TrosicSession
 import app.trosic.core.deezer.AutoLibrary
 import app.trosic.core.deezer.AutoTarget
 import app.trosic.core.deezer.BrowseRow
@@ -37,6 +46,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 
 /**
@@ -57,15 +67,11 @@ class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
 
     /**
-     * The gateway client the library browses with.
-     *
-     * Its own instance rather than one shared with the UI's. Both read the same ARL out of
-     * `settings.json`, so they are the same account, but they do different work - this one
-     * browses a library tree for Auto, that one paginates album grids - and neither needs the
-     * other's CSRF token. Sharing one would mean one side's re-authorization invalidating the
-     * other's mid-request.
+     * The gateway client the library browses with: the same process-wide session the activity
+     * uses. Two handshakes for one account meant the second CSRF token invalidated the first;
+     * [DeezerApi.authorize] single-flights the handshake now that both callers share a client.
      */
-    private val api = DeezerApi()
+    private val api: DeezerApi get() = TrosicSession.api
 
     private val settings by lazy { SettingsStore(filesDir, this) }
 
@@ -98,6 +104,7 @@ class PlaybackService : MediaLibraryService() {
             index = player.currentMediaItemIndex,
             positionMs = player.currentPosition,
             repeatMode = player.repeatMode,
+            shuffleModeEnabled = player.shuffleModeEnabled,
         ) ?: return
         saveJob?.cancel()
         saveJob = libraryScope.launch { queueStore.write(snapshot) }
@@ -118,9 +125,134 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onRepeatModeChanged(repeatMode: Int) = saveQueue()
 
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.contains(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) saveQueue()
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (!isPlaying) saveQueue()
         }
+    }
+
+    /**
+     * The playback failure ladder (Sonora's policy, adapted to media3).
+     *
+     * A session that has gone stale is worth one reconnect at the same position; an ordinary
+     * bad track gets a one-second cooldown so a broken entry cannot spin through the whole
+     * queue, and three in a row stop playback with a lasting notification naming the cause.
+     * Media3 deliberately does not auto-skip: the app has to own this decision.
+     */
+    private val errorCooldown = mutableMapOf<String, Long>()
+    private var consecutiveFailures = 0
+    private var lastActivityMs = SystemClock.elapsedRealtime()
+
+    private val errorListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) {
+                lastActivityMs = SystemClock.elapsedRealtime()
+                consecutiveFailures = 0
+            }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            lastActivityMs = SystemClock.elapsedRealtime()
+        }
+
+        override fun onPlayerError(error: PlaybackException) = handlePlayerError(error)
+    }
+
+    private fun failureText(error: PlaybackException): String =
+        generateSequence<Throwable>(error) { it.cause }
+            .mapNotNull { it.message?.takeIf(String::isNotBlank) }
+            .firstOrNull { it != error.message }
+            ?: error.message?.takeIf(String::isNotBlank)
+            ?: "code ${error.errorCode}"
+
+    private fun looksStale(error: PlaybackException): Boolean {
+        val text = generateSequence<Throwable>(error) { it.cause }
+            .joinToString(" ") { it.message.orEmpty() }
+            .lowercase()
+        return error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+            listOf("csrf", "token", "401", "403", "expired", "forbidden", "unauthorized")
+                .any { text.contains(it) }
+    }
+
+    private fun handlePlayerError(error: PlaybackException) {
+        val player = session?.player ?: return
+        val index = player.currentMediaItemIndex
+        val position = player.currentPosition.coerceAtLeast(0)
+        val trackId = player.currentMediaItem?.mediaId.orEmpty()
+        val now = SystemClock.elapsedRealtime()
+        val reason = failureText(error)
+        consecutiveFailures++
+
+        // An idle session (car launch after a long pause, a phone left on a notification) is
+        // the case where the ARL/CSRF pair can have expired while nobody was watching.
+        if (now - lastActivityMs > 30_000L && looksStale(error)) {
+            libraryScope.launch {
+                val arl = settings.arl
+                if (arl.isNullOrBlank()) {
+                    withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        player.stop()
+                        postFailure("Deezer sign-in expired", "Sign in again to keep listening.")
+                    }
+                    return@launch
+                }
+                api.arl = arl
+                api.locale = settings.locale
+                val reconnected = api.authorize()
+                withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    if (!reconnected) {
+                        player.stop()
+                        postFailure("Deezer sign-in expired", reason)
+                    } else if (index in 0 until player.mediaItemCount && index == player.currentMediaItemIndex) {
+                        // The resolver reads the shared session fresh on every open, so a
+                        // successful handshake is all the rebinding it needs.
+                        player.seekTo(index, position)
+                        player.prepare()
+                        player.play()
+                        consecutiveFailures = 0
+                    }
+                }
+            }
+            return
+        }
+
+        if (trackId.isNotEmpty() && now - (errorCooldown[trackId] ?: 0L) < 1_000L) {
+            // Same track failed again within a second: do not spin through the queue.
+            return
+        }
+        if (trackId.isNotEmpty()) errorCooldown[trackId] = now
+
+        if (consecutiveFailures >= 3) {
+            player.stop()
+            postFailure("Playback stopped after 3 failures", reason)
+        } else {
+            if (player.mediaItemCount > 1) player.seekToNext()
+            postFailure("Track unavailable", "$reason — moving on")
+        }
+    }
+
+    private fun postFailure(title: String, text: String) {
+        val notifications = NotificationManagerCompat.from(this)
+        if (!notifications.areNotificationsEnabled()) return
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(
+            NotificationChannel(
+                ERROR_CHANNEL,
+                "Playback problems",
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply { description = "Why a track could not play" },
+        )
+        val notification = NotificationCompat.Builder(this, ERROR_CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification_playback)
+            .setContentTitle(title)
+            .setContentText(text.take(180))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .build()
+        runCatching { notifications.notify(ERROR_NOTIFICATION_ID, notification) }
     }
 
     private val authMutex = Mutex()
@@ -130,6 +262,12 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
+        TrosicSession.primeStreamSecret(libraryScope)
+
+        // A media browser or a restored notification can bind this service before MainActivity
+        // has run at all. Installing the resolver here means those paths can play too; attach is
+        // idempotent and both entry points use the same TrosicSession.api.
+        DeezerStreaming.attach(api)
 
         // handleAudioFocus: media3 pauses and ducks for calls and other apps, which is what
         // audio_service was doing for us until now.
@@ -151,6 +289,7 @@ class PlaybackService : MediaLibraryService() {
             .build()
 
         player.addListener(queueListener)
+        player.addListener(errorListener)
 
         session = MediaLibrarySession.Builder(this, player, LibraryCallback())
             .setId(SESSION_ID)
@@ -361,11 +500,13 @@ class PlaybackService : MediaLibraryService() {
             val source = row.source ?: return null
             if (!source.isComplete) return null
             val trackId = (AutoLibrary.parse(row.id) as? AutoTarget.Track)?.id ?: return null
+            // FALLBACK rows carry the effective id beside the tokens. Using the queue id here
+            // would derive the key from the wrong recording and play white noise in the car.
             builder.setUri(
                 DeezerStreamUri(
                     quality = AutoLibrary.DEFAULT_QUALITY,
                     trackId = trackId,
-                    streamTrackId = trackId,
+                    streamTrackId = row.streamTrackId ?: trackId,
                     trackToken = source.trackToken ?: "",
                     mediaVersion = source.mediaVersion ?: "",
                     md5Origin = source.md5Origin ?: "",
@@ -387,6 +528,8 @@ class PlaybackService : MediaLibraryService() {
         const val ACTION_AUDIO_SESSION_ID = "app.trosic.audioSessionId"
         const val KEY_AUDIO_SESSION_ID = "audioSessionId"
         const val SESSION_ID = "app.trosic.playback"
+        private const val ERROR_CHANNEL = "trosic_playback_errors"
+        private const val ERROR_NOTIFICATION_ID = 4_307
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
@@ -412,6 +555,7 @@ class PlaybackService : MediaLibraryService() {
                     index = player.currentMediaItemIndex,
                     positionMs = player.currentPosition,
                     repeatMode = player.repeatMode,
+                    shuffleModeEnabled = player.shuffleModeEnabled,
                 )?.let { queueStore.write(it) }
             }
         }

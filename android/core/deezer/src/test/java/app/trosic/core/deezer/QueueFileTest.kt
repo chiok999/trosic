@@ -133,6 +133,18 @@ class QueueFileTest {
     }
 
     @Test
+    fun `shuffle survives the trip in both directions`() {
+        val saved = QueueFile.read(
+            """{"shuffle":true,"queue":[{"id":"1","duration":1}]}""",
+        )!!
+        assertTrue(saved.shuffleModeEnabled)
+        assertTrue(QueueFile.withPlayback(null, saved).parseJson()!!.optBoolean("shuffle") == true)
+
+        val off = QueueFile.read("""{"queue":[{"id":"1","duration":1}]}""")!!
+        assertFalse(off.shuffleModeEnabled)
+    }
+
+    @Test
     fun `a queue written here is readable by the rules the dart uses`() {
         val written = QueueFile.withPlayback(
             null,

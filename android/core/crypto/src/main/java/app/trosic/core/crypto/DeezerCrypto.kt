@@ -32,7 +32,9 @@ object DeezerCrypto {
     /** Every third chunk is encrypted, counting from the first. */
     private const val CHUNK_CYCLE = 3
 
-    private const val SECRET = "g4el58wc0zvf9na1"
+    /** A verified, runtime-extracted secret replaces this only when it passes the MD5 pin. */
+    @Volatile
+    private var activeSecret: ByteArray = StreamSecret.FALLBACK
     private const val URL_MAGIC = 164
     private const val URL_AES_KEY = "jo6aey6haid2Teih"
 
@@ -59,9 +61,21 @@ object DeezerCrypto {
         val hex = MessageDigest.getInstance("MD5")
             .digest(trackId.toByteArray(Charsets.UTF_8))
             .toHex()
+        // Read once: swapping the secret mid-track would splice bytes decrypted with two keys.
+        val secret = activeSecret
         return ByteArray(16) { i ->
-            (hex[i].code xor hex[i + 16].code xor SECRET[i].code).toByte()
+            (hex[i].code xor hex[i + 16].code xor (secret[i].toInt() and 0xFF)).toByte()
         }
+    }
+
+    /**
+     * Install a secret learned at runtime. Invalid input is ignored: the fallback is known to
+     * work, and an unvalidated rotation is worse than an old secret.
+     */
+    fun installSecret(secret: ByteArray): Boolean {
+        if (!StreamSecret.isValid(secret)) return false
+        activeSecret = secret.copyOf()
+        return true
     }
 
     /**

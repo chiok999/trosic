@@ -1,9 +1,15 @@
 package app.trosic.core.deezer
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import java.util.ArrayDeque
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -30,7 +36,9 @@ class DeezerApiTest {
     private val sidCookie = mapOf("Set-Cookie" to listOf("sid=abc123; path=/; domain=.deezer.com; Max-Age=3600"))
 
     private fun api(http: FakeHttp, arl: String? = "arl-value"): DeezerApi {
-        val api = DeezerApi(http)
+        // A real dispatcher keeps authorize() suspended at await(), so the concurrency tests
+        // really do have five callers in flight at once.
+        val api = DeezerApi(http, authorizationDispatcher = Dispatchers.Default)
         api.arl = arl
         return api
     }
@@ -235,19 +243,72 @@ class DeezerApiTest {
     @Test
     fun `concurrent authorizations share one request`() = runTest {
         val http = FakeHttp()
-        val api = api(http)
         http.enqueueResults(userResults, headers = sidCookie)
+        // Hold the handshake open until every caller has reached authorize(). Without the
+        // barrier a fast fake can finish before the later coroutines are scheduled, which makes
+        // a second handshake legitimate and the assertion flaky rather than meaningful.
+        val ready = CountDownLatch(5)
+        val release = CountDownLatch(1)
+        val blocking = object : Http by http {
+            override fun execute(request: HttpRequest): HttpResponse {
+                if (request.url.contains("method=${DeezerApi.METHOD_USER_DATA}")) {
+                    release.await(5, TimeUnit.SECONDS)
+                }
+                return http.execute(request)
+            }
+        }
+        val api = DeezerApi(blocking, authorizationDispatcher = Dispatchers.Default)
+            .also { it.arl = "arl-value" }
 
         // A cold start asks from the app, the queue restore and the home screen at once. Three
         // getUserData calls would mean three CSRF tokens, and the last one invalidates the rest.
         val results = coroutineScope {
-            List(5) { async { api.authorize() } }.awaitAll()
+            val jobs = List(5) {
+                async(Dispatchers.Default) {
+                    ready.countDown()
+                    api.authorize()
+                }
+            }
+            check(ready.await(5, TimeUnit.SECONDS)) { "callers never entered authorize" }
+            Thread.sleep(50)
+            release.countDown()
+            jobs.awaitAll()
         }
 
         assertEquals(5, results.size)
         assertTrue(results.all { it })
         assertEquals(1, http.callsTo(DeezerApi.METHOD_USER_DATA).size)
         assertEquals(1, http.pingCount)
+    }
+
+    @Test
+    fun `cancelling the caller that started authorization does not cancel its joiners`() = runTest {
+        val http = FakeHttp()
+        http.enqueueResults(userResults, headers = sidCookie)
+        // Hold getUserData open until the first caller has gone away. An authorization owned
+        // by that caller's scope would be cancelled with it, and the next caller would await
+        // an already-cancelled Deferred instead of getting the session.
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val blocking = object : Http by http {
+            override fun execute(request: HttpRequest): HttpResponse {
+                if (request.url.contains("method=${DeezerApi.METHOD_USER_DATA}")) {
+                    entered.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                }
+                return http.execute(request)
+            }
+        }
+        val api = DeezerApi(blocking, authorizationDispatcher = Dispatchers.Default).also { it.arl = "arl-value" }
+
+        val first = launch(start = CoroutineStart.UNDISPATCHED) { api.authorize() }
+        assertTrue("handshake never started", entered.await(5, TimeUnit.SECONDS))
+        first.cancel()
+        release.countDown()
+
+        assertTrue(api.authorize())
+        assertEquals(1, http.pingCount)
+        assertEquals(1, http.callsTo(DeezerApi.METHOD_USER_DATA).size)
     }
 
     @Test
@@ -261,6 +322,32 @@ class DeezerApiTest {
         assertTrue(api.authorize())
         assertEquals(2, http.callsTo(DeezerApi.METHOD_USER_DATA).size)
         assertEquals(2, http.pingCount)
+    }
+
+    @Test
+    fun `a public quota refusal waits and retries instead of emptying a rail`() = runTest {
+        // FakeHttp deliberately answers public paths with empty charts so presenter tests do
+        // not consume their gateway fixtures. Here the public answer *is* the subject, so use
+        // a small queue of raw responses instead.
+        val responses = ArrayDeque(
+            listOf(
+                HttpResponse(200, """{"error":{"code":4,"message":"Quota exceeded"}}""", emptyMap()),
+                HttpResponse(200, """{"data":[{"id":"1","title":"a track"}]}""", emptyMap()),
+            ),
+        )
+        var calls = 0
+        val http = object : Http {
+            override fun execute(request: HttpRequest): HttpResponse {
+                calls++
+                return responses.removeFirst()
+            }
+        }
+        val api = DeezerApi(http)
+
+        val answer = api.callPublicApiCached("chart/0/tracks?limit=1")
+
+        assertEquals(1, answer.objects("data").size)
+        assertEquals(2, calls)
     }
 
     // ------------------------------------------------------------------ CSRF handling
@@ -468,6 +555,29 @@ class DeezerApiTest {
         assertNull(api.parseLink("https://example.com/album/1"))
         assertNull(api.parseLink("not a url at all"))
         assertEquals(0, http.requests.size)
+    }
+
+    @Test
+    fun `every link shape the manifest accepts resolves to a kind and an id`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueBody("", status = 302, headers = mapOf("Location" to listOf("https://www.deezer.com/album/302127")))
+        http.enqueueBody("", status = 302, headers = mapOf("Location" to listOf("https://www.deezer.com/track/3135556")))
+
+        assertEquals(
+            DeezerLinkType.ALBUM,
+            api.parseLink("https://deezer.page.link/AbCdEf")?.type,
+        )
+        assertEquals(
+            DeezerLinkType.TRACK,
+            api.parseLink("https://link.deezer.com/s/AbCdEf")?.type,
+        )
+        assertEquals(
+            DeezerLinkType.ARTIST,
+            api.parseLink("deezer://artist/27")?.type,
+        )
+        assertEquals("27", api.parseLink("deezer://www.deezer.com/artist/27")?.id)
+        assertNull(api.parseLink("https://www.deezer.com/album/not-an-id"))
     }
 
     @Test

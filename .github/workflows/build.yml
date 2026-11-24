@@ -55,7 +55,7 @@ jobs:
           count_deezer=$(cat $(find build -name 'TEST-*.xml' -path '*/deezer/*') 2>/dev/null | grep -c '<testcase')
           count_lyrics=$(cat $(find build -name 'TEST-*.xml' -path '*/lyrics/*') 2>/dev/null | grep -c '<testcase')
           count_app=$(cat $(find build -name 'TEST-*.xml' -path '*/app/*') 2>/dev/null | grep -c '<testcase')
-          for pair in "core:crypto:${count_crypto:-0}:14" "core:stream:${count_stream:-0}:26" "core:deezer:${count_deezer:-0}:138" "core:lyrics:${count_lyrics:-0}:101" "app:${count_app:-0}:18"; do
+          for pair in "core:crypto:${count_crypto:-0}:17" "core:stream:${count_stream:-0}:26" "core:deezer:${count_deezer:-0}:165" "core:lyrics:${count_lyrics:-0}:101" "app:${count_app:-0}:18"; do
             module=$(echo "$pair" | cut -d: -f1-2)
             found=$(echo "$pair" | cut -d: -f3)
             least=$(echo "$pair" | cut -d: -f4)
@@ -153,7 +153,10 @@ jobs:
           # Kotlin compiler messages sit above "What went wrong" in the gradle log, so the
           # window above never shows them. Surface those lines directly. R8 warnings are the
           # same shape (`Warning:` / `Missing class`) and matter just as much.
-          kotlin=$(grep -hE '(^| )(e: |Warning: |Missing class )' /tmp/build-apk.log /tmp/build-release.log 2>/dev/null | head -n 40 | tr -d '\r' | tr '\n' '\t')
+          # The unit-test step also compiles :app, so its log is where a Compose or Kotlin
+          # error in a test-only run shows up. Leaving it out made a red test step say only
+          # "compilation error" with no file or line.
+          kotlin=$(grep -hE '(^| )(e: |Warning: |Missing class )' /tmp/kotlin-test.log /tmp/build-apk.log /tmp/build-release.log 2>/dev/null | head -n 40 | tr -d '\r' | tr '\n' '\t')
           if [ -n "$kotlin" ]; then
             echo "::error title=kotlin/r8::$(echo "$kotlin" | cut -c1-20000)"
           fi
