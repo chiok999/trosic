@@ -262,7 +262,7 @@ internal fun TrosicDesignApp(
         // stops a quiet master from being followed by a blast on the next track.
         val id = snapshot.nowPlaying.trackId
         val track = knownTracks[id] ?: knownTracks.values.firstOrNull { it.id == id }
-        actions?.controller?.volume = normalizationGain(track?.let { it.fallback ?: it }.gainLufs)
+        actions?.controller?.volume = normalizationGain(track?.let { it.fallback ?: it }?.gainLufs)
     }
 
     LaunchedEffect(
