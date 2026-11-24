@@ -172,6 +172,8 @@ data class Track(
     val fallback: Track? = null,
     val playbackDetails: StreamSource? = null,
     val playbackDetailsFallback: StreamSource? = null,
+    /** Deezer's integrated loudness in LUFS, filtered to the sane range (-70, 0]. */
+    val gainLufs: Float? = null,
 ) {
     val artistString: String? get() = if (artists.isEmpty()) null else artists.joinToString(", ") { it.name ?: "" }
 
@@ -218,6 +220,8 @@ data class Track(
                 diskNumber = json.optInt("DISK_NUMBER") ?: 1,
                 explicit = json.optString("EXPLICIT_LYRICS") == "1",
                 addedDate = json.optInt("DATE_ADD"),
+                gainLufs = json.optString("GAIN")?.toFloatOrNull()
+                    ?.takeIf { it.isFinite() && it in -70f..0f },
                 fallback = fallbackJson?.let { fromPrivateJson(it) },
                 playbackDetailsFallback = fallbackJson?.let {
                     StreamSource(

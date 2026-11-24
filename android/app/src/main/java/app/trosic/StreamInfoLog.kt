@@ -26,10 +26,17 @@ object StreamInfoLog {
         )
     }
 
-    /** Quality 9 is FLAC; everything on the ladder below it is MP3 at some bitrate. */
-    fun formatFor(quality: Int): String = if (quality == QUALITY_FLAC) "FLAC" else "MP3"
+    /** The format Deezer actually served, not the one the settings screen asked for. */
+    fun formatFor(quality: Int): String = when (quality) {
+        QUALITY_FLAC -> "FLAC"
+        QUALITY_MP3_320 -> "MP3 320 kbps"
+        QUALITY_ASK -> "Auto"
+        else -> "MP3 128 kbps"
+    }
 
     private const val QUALITY_FLAC = 9
+    private const val QUALITY_MP3_320 = 3
+    private const val QUALITY_ASK = 8
     private const val MAX_ENTRIES = 200
 
     private val infos = ConcurrentHashMap<String, StreamInfo>()

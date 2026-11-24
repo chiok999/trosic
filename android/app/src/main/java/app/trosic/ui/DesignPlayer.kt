@@ -1,5 +1,6 @@
 package app.trosic.ui
 
+import app.trosic.StreamInfoLog
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -200,6 +201,9 @@ internal fun BoxScope.TrosicFullPlayer(
                 Column(Modifier.weight(1f)) {
                     Text(snapshot.nowPlaying.title.ifBlank { "Nothing playing" }, style = TrosicType.fullTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(snapshot.nowPlaying.subtitle.orEmpty(), style = TrosicType.fullArtist, color = T.c.t2, modifier = Modifier.padding(top = 3.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    StreamInfoLog.get(currentId)?.format?.let { format ->
+                        Text(format, style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(top = 4.dp), maxLines = 1)
+                    }
                 }
                 PlayerIconButton(
                     icon = "heart",

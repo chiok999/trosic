@@ -79,6 +79,11 @@ class DeezerApi(
     var licenseToken: String? = null
         private set
 
+    /** Format ceiling from the account's OPTIONS: 0 = lossless, 2 = HQ, 3 = 128 kbps. */
+    @Volatile
+    var planIndex: Int = 3
+        private set
+
     /**
      * Guards the session as one unit. The UI and the playback service call this client from
      * different coroutines: building the Cookie header iterated [jar] while `adoptCookies`
@@ -135,6 +140,7 @@ class DeezerApi(
         userName = null
         favoritesPlaylistId = null
         licenseToken = null
+        planIndex = 3
     }
 
     /** Snapshot of the cookie/session state, built under the same lock that mutates it. */
@@ -540,6 +546,7 @@ class DeezerApi(
                 userName = results.optString("USER", "BLOG_NAME")
                 favoritesPlaylistId = results.optString("USER", "LOVEDTRACKS_ID")
                 licenseToken = results.optString("USER", "OPTIONS", "license_token")
+                planIndex = planIndexFromOptions(results.optObject("USER", "OPTIONS"))
             }
             true
         } catch (e: Exception) {

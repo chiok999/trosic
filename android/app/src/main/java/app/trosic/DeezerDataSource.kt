@@ -14,6 +14,7 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.trosic.core.crypto.DeezerCrypto
 import app.trosic.core.deezer.DeezerApi
+import app.trosic.core.deezer.planQualityCap
 import app.trosic.core.stream.ByteSource
 import app.trosic.core.stream.ChunkAlignment
 import app.trosic.core.stream.ChunkedDecryptingStream
@@ -89,8 +90,12 @@ class DeezerUrlResolver(private val api: DeezerApi) : StreamUrlResolver {
         // the browse client, and a stale copy here surfaces as a CSRF error rather than
         // anything that names the real cause.
         deezer.adoptSession(api.arl, api.sid, api.token, api.licenseToken)
+        // The account decides the ceiling, the user only decides where on the ladder to start.
+        // Asking above the plan just wastes a get_url round trip on a format Deezer will refuse.
+        val requested = if (uri.quality > 0) uri.quality else 1
+        val capped = minOf(requested, planQualityCap(api.planIndex)).coerceAtLeast(1)
         val info = Deezer.QualityInfo(
-            uri.quality,
+            capped,
             uri.streamTrackId,
             uri.trackToken,
             uri.md5Origin,
