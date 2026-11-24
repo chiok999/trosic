@@ -26,7 +26,7 @@ class SealedStreamCacheTest {
     @Test
     fun `a sealed entry round trips its encrypted bytes and facts`() {
         val (dir, vault) = cache()
-        val source = File(dir, "incoming").apply {
+        val source = File.createTempFile("trosic-incoming", "").apply {
             writeBytes(ByteArray(150_000) { (it % 251).toByte() })
         }
         val entry = vault.fileFor("3135556", "MP3 320 kbps")
@@ -45,14 +45,15 @@ class SealedStreamCacheTest {
     @Test
     fun `a torn or reordered entry is deleted instead of played short`() {
         val (dir, vault) = cache()
-        val source = File(dir, "incoming").apply { writeBytes(ByteArray(4096) { it.toByte() }) }
+        val source = File.createTempFile("trosic-incoming", "").apply { writeBytes(ByteArray(4096) { it.toByte() }) }
         val entry = vault.fileFor("42", "FLAC")
         vault.write(entry, source, SealedStreamCache.Facts("42"))
         val bytes = entry.readBytes()
 
         // Flip a byte inside the first sealed chunk: GCM must refuse it.
         val damaged = File(dir, "damaged")
-        damaged.writeBytes(bytes.copyOf().also { it[MAGIC_AND_HEADER + 8] = (it[MAGIC_AND_HEADER + 8] + 1).toByte() })
+        // Flip a byte in the sealed chunk, not the facts header (which is not authenticated).
+        damaged.writeBytes(bytes.copyOf().also { it[it.size - 10] = (it[it.size - 10] + 1).toByte() })
         assertNull(vault.read(damaged))
         assertFalse(damaged.exists())
 
@@ -68,7 +69,9 @@ class SealedStreamCacheTest {
     @Test
     fun `the least recently used entry is evicted first`() {
         val (dir, vault) = cache(maxBytes = 12_000)
-        val source = File(dir, "incoming").apply { writeBytes(ByteArray(4000) { Random(7).nextInt(256).toByte() }) }
+        val source = File.createTempFile("trosic-incoming", "").apply {
+            writeBytes(ByteArray(4000) { Random(7).nextInt(256).toByte() })
+        }
         val first = vault.fileFor("one", "MP3 128 kbps")
         val second = vault.fileFor("two", "MP3 128 kbps")
         val third = vault.fileFor("three", "MP3 128 kbps")
@@ -90,9 +93,5 @@ class SealedStreamCacheTest {
     fun `a different format gets a different opaque name`() {
         val (_, vault) = cache()
         assertNotEquals(vault.fileFor("3135556", "FLAC").name, vault.fileFor("3135556", "MP3 320 kbps").name)
-    }
-
-    private companion object {
-        const val MAGIC_AND_HEADER = 8 + 4 + 4
     }
 }
