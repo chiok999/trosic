@@ -116,6 +116,7 @@ internal fun BoxScope.TrosicFullPlayer(
             label = "playerFlip",
         )
         val density = LocalDensity.current
+        val colors = T.c
         val art = designArt(snapshot.nowPlaying.title)
         val currentId = snapshot.nowPlaying.trackId
         val active = actions != null && snapshot.hasItem
@@ -241,13 +242,13 @@ internal fun BoxScope.TrosicFullPlayer(
                     val trackHeight = 4.dp.toPx()
                     val y = size.height / 2f
                     drawRoundRect(
-                        color = T.c.s3,
+                        color = colors.s3,
                         topLeft = Offset(0f, y - trackHeight / 2f),
                         size = Size(size.width, trackHeight),
                         cornerRadius = CornerRadius(trackHeight / 2f),
                     )
                     drawRoundRect(
-                        color = T.c.brand,
+                        color = colors.brand,
                         topLeft = Offset(0f, y - trackHeight / 2f),
                         size = Size(size.width * actualFraction, trackHeight),
                         cornerRadius = CornerRadius(trackHeight / 2f),
@@ -255,8 +256,8 @@ internal fun BoxScope.TrosicFullPlayer(
                     if (snapshot.durationMs > 0L) {
                         val radius = 7.dp.toPx()
                         val x = (size.width * actualFraction).coerceIn(radius, (size.width - radius).coerceAtLeast(radius))
-                        drawCircle(T.c.shadow, radius, Offset(x, y + 1.dp.toPx()))
-                        drawCircle(T.c.rangeThumb, radius, Offset(x, y))
+                        drawCircle(colors.shadow, radius, Offset(x, y + 1.dp.toPx()))
+                        drawCircle(colors.rangeThumb, radius, Offset(x, y))
                     }
                 }
             }
@@ -299,7 +300,7 @@ internal fun BoxScope.TrosicFullPlayer(
 
             Row(
                 Modifier.fillMaxWidth().padding(top = 12.dp).drawBehind {
-                    drawLine(T.c.line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
+                    drawLine(colors.line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
                 }.padding(top = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,

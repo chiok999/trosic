@@ -405,15 +405,15 @@ internal fun TrosicDesignApp(
         }
     }
 
-    val selectedTab = when (state) {
+    val selectedTab = when (val currentState = state) {
         is BrowseState.Explore -> 1
         is BrowseState.Library -> 2
         is BrowseState.Favourites -> 3
-        is BrowseState.Search -> state.originTab.index
-        is BrowseState.PublicGenrePage -> state.originTab.index
-        is BrowseState.Channel -> state.originTab.index
-        is BrowseState.ShowPage -> state.originTab.index
-        is BrowseState.Detail -> state.originTab.index
+        is BrowseState.Search -> currentState.originTab.index
+        is BrowseState.PublicGenrePage -> currentState.originTab.index
+        is BrowseState.Channel -> currentState.originTab.index
+        is BrowseState.ShowPage -> currentState.originTab.index
+        is BrowseState.Detail -> currentState.originTab.index
         else -> 0
     }
     val detailPage = state is BrowseState.Detail

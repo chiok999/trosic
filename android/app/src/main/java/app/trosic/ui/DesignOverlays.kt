@@ -79,6 +79,7 @@ internal fun BoxScope.TrosicBottomSheet(
     body: @Composable ColumnScope.() -> Unit,
 ) {
     val motion = designMotionDuration(340)
+    val sheetBorder = T.c.line2
     val scrimAlpha by animateFloatAsState(
         if (visible) 1f else 0f,
         animationSpec = tween(designMotionDuration(220)),
@@ -112,7 +113,7 @@ internal fun BoxScope.TrosicBottomSheet(
                 .heightIn(max = maxHeight)
                 .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .background(T.c.s1)
-                .drawBehind { drawLine(T.c.line2, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
+                .drawBehind { drawLine(sheetBorder, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
                 .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 14.dp),
         ) {
             SheetHandle()
@@ -317,6 +318,9 @@ private fun ActionSettingRow(
 
 @Composable
 private fun CacheLimitSlider(value: Int, onValue: (Int) -> Unit) {
+    val trackColor = T.c.s3
+    val shadowColor = T.c.shadow
+    val thumbColor = T.c.rangeThumb
     var size by remember { mutableStateOf(IntSize.Zero) }
     Box(
         Modifier
@@ -327,11 +331,11 @@ private fun CacheLimitSlider(value: Int, onValue: (Int) -> Unit) {
                 val inset = 9.dp.toPx()
                 val y = this.size.height / 2f
                 val endX = (this.size.width - inset).coerceAtLeast(inset)
-                drawLine(T.c.s3, Offset(inset, y), Offset(endX, y), strokeWidth = 4.dp.toPx())
+                drawLine(trackColor, Offset(inset, y), Offset(endX, y), strokeWidth = 4.dp.toPx())
                 val fraction = ((value - 1) / 9f).coerceIn(0f, 1f)
                 val x = inset + (endX - inset) * fraction
-                drawCircle(T.c.shadow.copy(alpha = T.c.shadow.alpha), 11.dp.toPx(), Offset(x, y + 1.dp.toPx()))
-                drawCircle(T.c.rangeThumb, 9.dp.toPx(), Offset(x, y))
+                drawCircle(shadowColor.copy(alpha = shadowColor.alpha), 11.dp.toPx(), Offset(x, y + 1.dp.toPx()))
+                drawCircle(thumbColor, 9.dp.toPx(), Offset(x, y))
             }
             .pointerInput(size) {
                 fun setAt(x: Float) {

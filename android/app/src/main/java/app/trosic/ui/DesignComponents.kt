@@ -1,7 +1,7 @@
 package app.trosic.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -94,6 +95,7 @@ internal fun TrosicHeader(
     onToggleTheme: () -> Unit,
     onSettings: () -> Unit,
 ) {
+    val headerLine = T.c.line
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -104,7 +106,7 @@ internal fun TrosicHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(58.dp)
-                .drawBehind { drawLine(T.c.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
+                .drawBehind { drawLine(headerLine, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
                 .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -148,13 +150,14 @@ private fun HeaderIconButton(icon: String, label: String, onClick: () -> Unit) {
 
 @Composable
 internal fun TrosicTabBar(selected: Int, onSelect: (Int) -> Unit) {
+    val tabBarLine = T.c.line
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .height(62.dp + safeBottom)
             .background(T.c.glass2)
-            .drawBehind { drawLine(T.c.line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
+            .drawBehind { drawLine(tabBarLine, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
             .zIndex(40f),
     ) {
         Row(Modifier.fillMaxWidth().height(62.dp), verticalAlignment = Alignment.CenterVertically) {
