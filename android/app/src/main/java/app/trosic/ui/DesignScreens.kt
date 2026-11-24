@@ -1200,6 +1200,7 @@ private fun PublicChartRow(track: DeezerPublicTrack, rank: Int, loading: Boolean
                 duration = track.durationValue?.takeIf { it > 0 }?.asClock().orEmpty(),
                 explicit = track.explicitLyrics == true,
                 numbered = rank,
+                coverUrl = track.album?.coverXl ?: track.album?.coverMedium,
                 onClick = onClick,
             )
         }
@@ -1414,6 +1415,7 @@ private fun FavouritesDesignScreen(
                     explicit = track.explicit == true,
                     active = track.id == activeId,
                     removeAction = true,
+                    coverUrl = track.albumArt?.full,
                     onClick = { onToggle(track) },
                     onMore = { onRemove(track) },
                 )
@@ -1486,6 +1488,7 @@ private fun DetailDesignScreen(
                 duration = track.durationString.orEmpty(),
                 explicit = track.explicit == true,
                 active = track.id == activeId,
+                coverUrl = track.albumArt?.full,
                 onClick = { onTrack(track) },
                 onMore = { onTrackActions(track) },
             )
@@ -1579,6 +1582,7 @@ private fun QueueScreen(
                         snapshot.nowPlaying.subtitle.orEmpty(),
                         if (snapshot.durationMs > 0) (snapshot.durationMs / 1000L).toInt().asClock() else "",
                         active = true,
+                        coverUrl = snapshot.nowPlaying.coverUrl,
                         onClick = { actions?.togglePlay() },
                         onMore = null,
                     )
@@ -1602,6 +1606,7 @@ private fun QueueScreen(
                     artist = metadata.artist?.toString().orEmpty(),
                     duration = track?.durationString.orEmpty(),
                     explicit = track?.explicit == true,
+                    coverUrl = metadata.artworkUri?.toString(),
                     onClick = { actions.jumpTo(item) },
                     onMore = { onMore(item) },
                 )
@@ -1735,14 +1740,14 @@ private fun SearchResultsContent(
             item {
                 Column(Modifier.padding(top = 4.dp)) {
                     Text("Top result", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.padding(bottom = 8.dp))
-                    TrosicTrackRow(tracks.first().title.orEmpty(), tracks.first().artistString.orEmpty(), tracks.first().durationString.orEmpty(), tracks.first().explicit == true, onClick = { onTrack(tracks.first()) }, onMore = { onTrackActions(tracks.first()) })
+                    TrosicTrackRow(tracks.first().title.orEmpty(), tracks.first().artistString.orEmpty(), tracks.first().durationString.orEmpty(), tracks.first().explicit == true, coverUrl = tracks.first().albumArt?.full, onClick = { onTrack(tracks.first()) }, onMore = { onTrackActions(tracks.first()) })
                 }
             }
             item {
                 Text("Tracks", style = TrosicType.searchSubhead, color = T.c.t1, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
             }
             items(tracks.drop(1), key = { "track:${it.id}" }) {
-                TrosicTrackRow(it.title.orEmpty(), it.artistString.orEmpty(), it.durationString.orEmpty(), it.explicit == true, onClick = { onTrack(it) }, onMore = { onTrackActions(it) })
+                TrosicTrackRow(it.title.orEmpty(), it.artistString.orEmpty(), it.durationString.orEmpty(), it.explicit == true, coverUrl = it.albumArt?.full, onClick = { onTrack(it) }, onMore = { onTrackActions(it) })
             }
         }
         if (results.artists.isNotEmpty()) {

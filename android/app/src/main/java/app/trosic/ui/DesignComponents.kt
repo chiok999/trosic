@@ -473,19 +473,27 @@ internal fun ExplicitBadge() {
 }
 
 @Composable
-internal fun TrosicArtTile(title: String, size: Dp, corner: Dp = 8.dp, fontSize: Int = 14) {
+internal fun TrosicArtTile(
+    title: String,
+    size: Dp,
+    corner: Dp = 8.dp,
+    fontSize: Int = 14,
+    coverUrl: String? = null,
+) {
     val art = designArt(title)
     Box(
         Modifier.size(size).clip(RoundedCornerShape(corner)).background(art.color)
             .border(1.dp, T.c.artRing, RoundedCornerShape(corner)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            title.take(1).uppercase(),
-            style = if (fontSize == 15) TrosicType.chartArtInitial else TrosicType.rowArtInitial,
-            color = art.onColor(),
-            maxLines = 1,
-        )
+        DesignCoverImage(coverUrl, Modifier.fillMaxSize()) {
+            Text(
+                title.take(1).uppercase(),
+                style = if (fontSize == 15) TrosicType.chartArtInitial else TrosicType.rowArtInitial,
+                color = art.onColor(),
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -498,6 +506,7 @@ internal fun TrosicTrackRow(
     active: Boolean = false,
     numbered: Int? = null,
     removeAction: Boolean = false,
+    coverUrl: String? = null,
     onClick: () -> Unit,
     onMore: (() -> Unit)? = null,
 ) {
@@ -514,9 +523,9 @@ internal fun TrosicTrackRow(
     ) {
         if (numbered != null) {
             Text(numbered.toString(), modifier = Modifier.width(18.dp), style = TrosicType.chartNumber, color = T.c.t3, textAlign = TextAlign.Center, maxLines = 1)
-            TrosicArtTile(title, 46.dp, corner = 9.dp, fontSize = 15)
+            TrosicArtTile(title, 46.dp, corner = 9.dp, fontSize = 15, coverUrl = coverUrl)
         } else {
-            TrosicArtTile(title, 46.dp, corner = 8.dp)
+            TrosicArtTile(title, 46.dp, corner = 8.dp, coverUrl = coverUrl)
         }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
