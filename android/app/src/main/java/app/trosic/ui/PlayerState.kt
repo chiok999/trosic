@@ -130,10 +130,10 @@ class PlayerActions(val controller: MediaController) {
      * track. Resolve it against the controller at the moment of the click instead.
      */
     private fun indexOf(item: MediaItem): Int {
-        val uri = item.requestMetadata.uri?.toString()
+        val uri = item.requestMetadata.mediaUri?.toString()
         return (0 until controller.mediaItemCount).firstOrNull { index ->
             val candidate = controller.getMediaItemAt(index)
-            candidate.mediaId == item.mediaId && candidate.requestMetadata.uri?.toString() == uri
+            candidate.mediaId == item.mediaId && candidate.requestMetadata.mediaUri?.toString() == uri
         } ?: -1
     }
 

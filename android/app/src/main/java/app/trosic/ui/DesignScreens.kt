@@ -631,6 +631,7 @@ internal fun TrosicDesignApp(
                                     snapshot = snapshot,
                                     onBack = presenter::back,
                                     explicitAllowed = previewSettings.explicit,
+                                    onError = ::toast,
                                 )
                                 is BrowseState.Search -> Box(Modifier.fillMaxSize().background(T.c.bg))
                                 else -> Box(Modifier.fillMaxSize().background(T.c.bg))
@@ -1541,7 +1542,7 @@ private fun QueueScreen(
     // on the wrong entry when the user tapped it.
     val seen = mutableMapOf<String, Int>()
     val nextKeys = nextItems.map { item ->
-        val base = "${item.mediaId}|${item.requestMetadata.uri}"
+        val base = "${item.mediaId}|${item.requestMetadata.mediaUri}"
         val occurrence = seen.getOrDefault(base, 0)
         seen[base] = occurrence + 1
         "$base#$occurrence"
@@ -1835,6 +1836,7 @@ private fun ShowDesignScreen(
     snapshot: PlayerSnapshot,
     onBack: () -> Unit,
     explicitAllowed: Boolean,
+    onError: (String) -> Unit,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
@@ -1863,7 +1865,7 @@ private fun ShowDesignScreen(
                 episode.show?.name.orEmpty(),
                 episode.durationSeconds?.asClock().orEmpty(),
                 active = episodeMediaId(episode) == activeId,
-                onClick = { playEpisode(episode, state.episodes, snapshot, actions, ::toast) },
+                onClick = { playEpisode(episode, state.episodes, snapshot, actions, onError) },
             )
         }
         if (state.episodes.isEmpty() && !state.busy) item { Text("No episodes are available.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(22.dp), textAlign = TextAlign.Center) }
