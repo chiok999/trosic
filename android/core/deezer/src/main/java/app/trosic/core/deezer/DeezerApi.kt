@@ -147,6 +147,7 @@ class DeezerApi(
                 for ((name, value) in jar) append("; ").append(name).append('=').append(value)
             },
         )
+    }
 
     // ------------------------------------------------------------------------- gateway
 
