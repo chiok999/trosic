@@ -890,5 +890,5 @@ class BrowsePresenter(
         is BrowseState.Home, is BrowseState.Loading, is BrowseState.SignedOut -> BrowseTab.HOME
     }
 
-    private fun describe(e: Exception): String = e.message ?: e.javaClass.simpleName
+    private fun describe(e: Throwable): String = e.message ?: e.javaClass.simpleName
 }
