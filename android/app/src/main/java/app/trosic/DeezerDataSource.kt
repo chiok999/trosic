@@ -49,7 +49,11 @@ class DeezerUrlResolver(private val api: DeezerApi) : StreamUrlResolver {
     private val logger = DownloadLog()
     private val deezer = Deezer().also { it.init(logger, api.arl.orEmpty()) }
 
+    @Synchronized
     override fun resolve(uri: DeezerStreamUri): ResolvedStream {
+        // media3 can resolve several tracks in parallel; the Java client underneath holds five
+        // mutable session fields. adoptSession writes them non-atomically, so resolves have to
+        // be serialized or two loaders can read a half-updated session.
         // Borrow the app's one authorized session rather than opening a second one. Read fresh
         // on every resolve: the ARL can rotate mid-session and the CSRF token is refreshed by
         // the browse client, and a stale copy here surfaces as a CSRF error rather than

@@ -207,6 +207,23 @@ internal fun TrosicSettingsContent(
         SettingToggle("Haptic feedback", "Vibrate on tap when supported by your device", preview.haptics, divider = false) { onPreview(preview.copy(haptics = it)) }
     }
 
+    // NOTICE requires the upstream attribution to be visible in the app itself; it used to
+    // live in a settings screen that no longer ships, which left the obligation unmet.
+    SettingsGroup("About", bottomPadding = 16.dp) {
+        Text(
+            "Trosic $version — a Deezer client for your own account.",
+            style = TrosicType.settingSub,
+            color = T.c.t2,
+        )
+        Text(
+            "Based on ReFreezer and Freezer by DJDoubleD. Licensed GPL-3.0-or-later; " +
+                "see LICENSE and NOTICE.",
+            style = TrosicType.settingSub,
+            color = T.c.t3,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+
     SettingsGroup("Data & storage") {
         SettingToggle("Data saver", "Save preference for lower-bandwidth playback", preview.dataSaver) { onPreview(preview.copy(dataSaver = it)) }
         SettingsColumnRow(title = "Cache limit", value = "${preview.cacheLimit.toFixedOne()} GB", bottomPadding = 16.dp) {

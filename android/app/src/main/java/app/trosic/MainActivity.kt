@@ -10,8 +10,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -83,6 +88,9 @@ class MainActivity : ComponentActivity() {
     /** Null until the controller connects; the UI shows a spinner until then. */
     private var controller by mutableStateOf<MediaController?>(null)
 
+    /** A failed connection is an error with a retry, never an endless spinner. */
+    private var controllerError by mutableStateOf<String?>(null)
+
     private lateinit var controllerFuture: ListenableFuture<MediaController>
 
     /**
@@ -101,12 +109,14 @@ class MainActivity : ComponentActivity() {
      * and dies with the activity rather than leaking. `Dispatchers.IO` because the cache's
      * debounced write touches a file.
      */
+    private val lyricsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val lyrics: LyricsLookup by lazy {
         LyricsLookup(
             providers = LyricsLookup.defaultProviders(UrlConnectionHttp(), api),
             cache = LyricsCache(
                 store = FileLyricsCacheStore(File(filesDir, "lyrics_cache.json")),
-                scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+                scope = lyricsScope,
             ),
         )
     }
@@ -173,12 +183,7 @@ class MainActivity : ComponentActivity() {
         // client authorizes when the browse tree first needs it.
         DeezerStreaming.attach(api)
 
-        val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        controllerFuture = MediaController.Builder(this, token).buildAsync()
-        controllerFuture.addListener(
-            { controller = try { controllerFuture.get() } catch (t: Throwable) { null } },
-            MoreExecutors.directExecutor(),
-        )
+        connectController()
 
         // API 33 is where POST_NOTIFICATIONS became runtime; below that it is granted by the
         // manifest declaration alone and asking would be a no-op dialog.
@@ -201,7 +206,17 @@ class MainActivity : ComponentActivity() {
                 val connected = controller
                 if (connected == null) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                        val failure = controllerError
+                        if (failure == null) {
+                            CircularProgressIndicator()
+                        } else {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(failure, modifier = Modifier.padding(horizontal = 24.dp))
+                                Button(onClick = { connectController() }, modifier = Modifier.padding(top = 12.dp)) {
+                                    Text("Try again")
+                                }
+                            }
+                        }
                     }
                 } else {
                     val snapshot = rememberPlayerSnapshot(connected)
@@ -222,6 +237,27 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Binds (or rebinds) the media session, reporting failures instead of spinning forever. */
+    private fun connectController() {
+        if (::controllerFuture.isInitialized) MediaController.releaseFuture(controllerFuture)
+        controller = null
+        controllerError = null
+        val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
+        controllerFuture = MediaController.Builder(this, token).buildAsync()
+        controllerFuture.addListener(
+            {
+                try {
+                    controller = controllerFuture.get()
+                    controllerError = null
+                } catch (t: Throwable) {
+                    controller = null
+                    controllerError = "Could not connect to the player: ${t.message ?: t::class.simpleName}"
+                }
+            },
+            MoreExecutors.directExecutor(),
+        )
     }
 
     /**
@@ -353,6 +389,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         MediaController.releaseFuture(controllerFuture)
+        lyricsScope.cancel()
         uiScope.cancel()
         super.onDestroy()
     }
