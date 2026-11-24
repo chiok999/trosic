@@ -1,0 +1,20 @@
+{
+  "id": 1125768002,
+  "title": "Rooted",
+  "cover_medium": "https://cdn-images.dzcdn.net/images/cover/eab3a7e91f30d8a6f8328a8c98c17070/250x250-000000-80-0-0.jpg",
+  "cover_xl": "https://cdn-images.dzcdn.net/images/cover/eab3a7e91f30d8a6f8328a8c98c17070/1000x1000-000000-80-0-0.jpg",
+  "genre_id": 85,
+  "nb_tracks": 10,
+  "duration": 2626,
+  "release_date": "2026-11-05",
+  "record_type": "album",
+  "explicit_lyrics": false,
+  "artist": {
+    "id": 8819084,
+    "name": "Midnight Generation",
+    "picture_medium": "https://cdn-images.dzcdn.net/images/artist/822c406e3fba2b53b78b629e90f80537/250x250-000000-80-0-0.jpg",
+    "picture_xl": "https://cdn-images.dzcdn.net/images/artist/822c406e3fba2b53b78b629e90f80537/1000x1000-000000-80-0-0.jpg",
+    "type": "artist"
+  },
+  "type": "album"
+}

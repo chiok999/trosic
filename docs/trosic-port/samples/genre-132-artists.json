@@ -1,0 +1,25 @@
+{
+  "data": [
+    {
+      "id": 246791,
+      "name": "Drake",
+      "picture_medium": "https://cdn-images.dzcdn.net/images/artist/eb0ed5b21d1ea5af021fc074ded0e91f/250x250-000000-80-0-0.jpg",
+      "picture_xl": "https://cdn-images.dzcdn.net/images/artist/eb0ed5b21d1ea5af021fc074ded0e91f/1000x1000-000000-80-0-0.jpg",
+      "type": "artist"
+    },
+    {
+      "id": 12246,
+      "name": "Taylor Swift",
+      "picture_medium": "https://cdn-images.dzcdn.net/images/artist/cc2495870fe1a792ad0cdb05501ad5ec/250x250-000000-80-0-0.jpg",
+      "picture_xl": "https://cdn-images.dzcdn.net/images/artist/cc2495870fe1a792ad0cdb05501ad5ec/1000x1000-000000-80-0-0.jpg",
+      "type": "artist"
+    },
+    {
+      "id": 10583405,
+      "name": "Bad Bunny",
+      "picture_medium": "https://cdn-images.dzcdn.net/images/artist/044a3f315b041864887a8dd8709e6926/250x250-000000-80-0-0.jpg",
+      "picture_xl": "https://cdn-images.dzcdn.net/images/artist/044a3f315b041864887a8dd8709e6926/1000x1000-000000-80-0-0.jpg",
+      "type": "artist"
+    }
+  ]
+}

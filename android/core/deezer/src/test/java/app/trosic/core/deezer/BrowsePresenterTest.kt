@@ -387,7 +387,9 @@ class BrowsePresenterTest {
         http.enqueueResults(homeResults)
         http.enqueueResults(homeResults) // channels/explore
         http.enqueueResults(homeResults) // channels/charts
-        val presenter = BrowsePresenter(this, DeezerApi(http), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+        val api = DeezerApi(http)
+        api.publicExplore() // Prime public responses; this test is about the account-channel back stack.
+        val presenter = BrowsePresenter(this, api, FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
         presenter.start()
         advanceUntilIdle()
 
@@ -403,7 +405,8 @@ class BrowsePresenterTest {
 
         presenter.back()
         assertTrue(presenter.state.value is BrowseState.Explore)
-        assertEquals(4, http.callCount)
+        assertEquals(3, http.callsTo("page.get").size)
+        assertEquals(4, http.requests.count { it.url.startsWith(DeezerApi.PUBLIC_API) })
     }
 
     @Test
@@ -638,14 +641,12 @@ class BrowsePresenterTest {
     }
 
     @Test
-    fun `the last search wins, even when an earlier one answers later`() = runTest {
+    fun `multiple keystrokes during the debounce issue only the latest search`() = runTest {
         val http = FakeHttp()
         val presenter = signedInPresenter(http)
         advanceUntilIdle()
-        http.enqueueResults(searchResults("Stale"))
         http.enqueueResults(searchResults("Fresh"))
 
-        // Two keystrokes, both fired before either has answered.
         presenter.search("d")
         presenter.search("da")
         advanceUntilIdle()
@@ -653,6 +654,8 @@ class BrowsePresenterTest {
         val state = search(presenter.state.value)
         assertEquals("da", state.query)
         assertEquals("Fresh", state.results.tracks[0].title)
+        assertEquals(1, http.callsTo("deezer.pageSearch").size)
+        assertTrue(http.callsTo("deezer.pageSearch").single().body.orEmpty().contains("\"query\":\"da\""))
     }
 
     @Test
@@ -728,6 +731,36 @@ class BrowsePresenterTest {
         assertEquals("deezer.pagePlaylist", http.methodOf(http.requests.size - 1))
         assertEquals(1, library(presenter.state.value).tracks.size)
         assertEquals("Loved", library(presenter.state.value).tracks[0].title)
+    }
+
+    @Test
+    fun `standalone favourites loads from Deezer and removes only after the refreshed list confirms it`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        http.enqueueResults(
+            """{"DATA":{"PLAYLIST_ID":"777","NB_SONG":1},
+               "SONGS":{"total":1,"data":[{"SNG_ID":"1","SNG_TITLE":"Loved"}]}}""".trimIndent(),
+        )
+
+        presenter.showFavourites()
+        advanceUntilIdle()
+
+        val loaded = presenter.state.value as BrowseState.Favourites
+        assertEquals("Loved", loaded.tracks.single().title)
+        assertEquals(1, loaded.totalTracks)
+        assertTrue(http.callsTo("deezer.pagePlaylist").single().body.orEmpty().contains("\"nb\":100000"))
+
+        http.enqueueResults("{}") // favorite_song.remove
+        http.enqueueResults(
+            """{"DATA":{"PLAYLIST_ID":"777","NB_SONG":0},"SONGS":{"total":0,"data":[]}}""",
+        )
+        presenter.removeFavouriteTrack("1")
+        advanceUntilIdle()
+
+        val emptied = presenter.state.value as BrowseState.Favourites
+        assertTrue(emptied.tracks.isEmpty())
+        assertEquals(0, emptied.totalTracks)
     }
 
     @Test

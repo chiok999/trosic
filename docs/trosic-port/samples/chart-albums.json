@@ -1,0 +1,82 @@
+{
+  "data": [
+    {
+      "id": 1125768002,
+      "title": "Rooted",
+      "link": "https://www.deezer.com/album/1125768002",
+      "cover_medium": "https://cdn-images.dzcdn.net/images/cover/eab3a7e91f30d8a6f8328a8c98c17070/250x250-000000-80-0-0.jpg",
+      "cover_xl": "https://cdn-images.dzcdn.net/images/cover/eab3a7e91f30d8a6f8328a8c98c17070/1000x1000-000000-80-0-0.jpg",
+      "record_type": "album",
+      "explicit_lyrics": false,
+      "position": 1,
+      "artist": {
+        "id": 8819084,
+        "name": "Midnight Generation",
+        "picture_medium": "https://cdn-images.dzcdn.net/images/artist/822c406e3fba2b53b78b629e90f80537/250x250-000000-80-0-0.jpg",
+        "picture_xl": "https://cdn-images.dzcdn.net/images/artist/822c406e3fba2b53b78b629e90f80537/1000x1000-000000-80-0-0.jpg"
+      },
+      "type": "album"
+    },
+    {
+      "id": 217864252,
+      "title": "FILMS",
+      "link": "https://www.deezer.com/album/217864252",
+      "cover_medium": "https://cdn-images.dzcdn.net/images/cover/4175256b83fd74742dcfc176018473aa/250x250-000000-80-0-0.jpg",
+      "cover_xl": "https://cdn-images.dzcdn.net/images/cover/4175256b83fd74742dcfc176018473aa/1000x1000-000000-80-0-0.jpg",
+      "position": 2,
+      "artist": {
+        "id": 1684522,
+        "name": "Thibault Cauvin",
+        "picture_medium": "https://cdn-images.dzcdn.net/images/artist/0f38d019da6bff2cca68c291ecc43eef/250x250-000000-80-0-0.jpg",
+        "picture_xl": "https://cdn-images.dzcdn.net/images/artist/0f38d019da6bff2cca68c291ecc43eef/1000x1000-000000-80-0-0.jpg"
+      },
+      "type": "album"
+    },
+    {
+      "id": 1005509,
+      "title": "The Plateau Phase",
+      "link": "https://www.deezer.com/album/1005509",
+      "cover_medium": "https://cdn-images.dzcdn.net/images/cover/238b87035cd1ffe4c0f79a05f0a21cf2/250x250-000000-80-0-0.jpg",
+      "cover_xl": "https://cdn-images.dzcdn.net/images/cover/238b87035cd1ffe4c0f79a05f0a21cf2/1000x1000-000000-80-0-0.jpg",
+      "position": 3,
+      "artist": {
+        "id": 173549,
+        "name": "Crispy Ambulance",
+        "picture_medium": "https://cdn-images.dzcdn.net/images/artist/c744bc39e471e601932bca101a51918c/250x250-000000-80-0-0.jpg",
+        "picture_xl": "https://cdn-images.dzcdn.net/images/artist/c744bc39e471e601932bca101a51918c/1000x1000-000000-80-0-0.jpg"
+      },
+      "type": "album"
+    },
+    {
+      "id": 224401,
+      "title": "Souvlaki",
+      "link": "https://www.deezer.com/album/224401",
+      "cover_medium": "https://cdn-images.dzcdn.net/images/cover/4e045f8b3ff1cfc02bbd6211b87497d8/250x250-000000-80-0-0.jpg",
+      "cover_xl": "https://cdn-images.dzcdn.net/images/cover/4e045f8b3ff1cfc02bbd6211b87497d8/1000x1000-000000-80-0-0.jpg",
+      "position": 4,
+      "artist": {
+        "id": 2021,
+        "name": "Slowdive",
+        "picture_medium": "https://cdn-images.dzcdn.net/images/artist/16417737fe6efb615f826ef4902e7faf/250x250-000000-80-0-0.jpg",
+        "picture_xl": "https://cdn-images.dzcdn.net/images/artist/16417737fe6efb615f826ef4902e7faf/1000x1000-000000-80-0-0.jpg"
+      },
+      "type": "album"
+    },
+    {
+      "id": 1139040131,
+      "title": "Echo",
+      "link": "https://www.deezer.com/album/1139040131",
+      "cover_medium": "https://cdn-images.dzcdn.net/images/cover/4669f5f0dda4fdf49392d2c78ed1f59c/250x250-000000-80-0-0.jpg",
+      "cover_xl": "https://cdn-images.dzcdn.net/images/cover/4669f5f0dda4fdf49392d2c78ed1f59c/1000x1000-000000-80-0-0.jpg",
+      "position": 5,
+      "artist": {
+        "id": 6073616,
+        "name": "Ecco2k",
+        "picture_medium": "https://cdn-images.dzcdn.net/images/artist/0311cb01721233b9a8f3062c4ae63ed0/250x250-000000-80-0-0.jpg",
+        "picture_xl": "https://cdn-images.dzcdn.net/images/artist/0311cb01721233b9a8f3062c4ae63ed0/1000x1000-000000-80-0-0.jpg"
+      },
+      "type": "album"
+    }
+  ],
+  "total": 5
+}
