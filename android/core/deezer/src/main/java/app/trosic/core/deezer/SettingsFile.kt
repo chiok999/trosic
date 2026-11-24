@@ -77,7 +77,7 @@ object SettingsFile {
 
     /**
      * The display theme selected by the native UI, read from the keys the Dart app already
-     * writes. Light matches the browse reference when no choice exists; a Flutter user's saved
+     * writes. Dark is the design prototype's default when no choice exists; a user's saved
      * System/Light/Dark choice continues to win after the migration.
      */
     fun themeMode(json: String?): SettingsTheme {
@@ -86,7 +86,7 @@ object SettingsFile {
         return when (root.optString("theme")) {
             "Light" -> SettingsTheme.LIGHT
             "Dark", "Deezer", "Black" -> SettingsTheme.DARK
-            else -> SettingsTheme.LIGHT
+            else -> SettingsTheme.DARK
         }
     }
 

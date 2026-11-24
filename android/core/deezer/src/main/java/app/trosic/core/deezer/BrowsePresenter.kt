@@ -612,23 +612,35 @@ class BrowsePresenter(
         }
     }
 
-    /** Remove a favourite and verify against the refreshed Deezer playlist before changing UI state. */
-    fun removeFavouriteTrack(trackId: String) {
+    /** Loved-track ids shared by the custom player controls and the account's favourites page. */
+    suspend fun favouriteTrackIds(): Set<String> = withContext(io) {
+        api.getFavoriteTrackIds().orEmpty().toSet()
+    }
+
+    /** Add or remove a loved track, then verify against Deezer's refreshed playlist. */
+    fun setFavouriteTrack(trackId: String, favourite: Boolean) {
         val playlistId = api.favoritesPlaylistId ?: return
-        val current = _state.value as? BrowseState.Favourites ?: return
-        if (trackId in current.removingTrackIds) return
+        val current = _state.value as? BrowseState.Favourites
+        if (current != null && trackId in current.removingTrackIds) return
         val generation = favouritesGeneration
-        val pending = current.copy(error = null, removingTrackIds = current.removingTrackIds + trackId)
-        favourites = pending
-        _state.value = pending
+        val pending = current?.copy(
+            error = null,
+            removingTrackIds = current.removingTrackIds + trackId,
+        )
+        if (pending != null) {
+            favourites = pending
+            _state.value = pending
+        }
         scope.launch {
             try {
                 val playlist = favouritesMutationMutex.withLock {
                     if (generation != favouritesGeneration) return@withLock null
-                    api.removeFavorite(trackId)
+                    if (favourite) api.addFavoriteTrack(trackId) else api.removeFavorite(trackId)
                     api.fullPlaylist(playlistId).also { refreshed ->
-                        if (refreshed.tracks.any { it.id == trackId }) {
-                            throw DeezerApiException("Deezer did not confirm that this track was removed.")
+                        val present = refreshed.tracks.any { it.id == trackId }
+                        if (present != favourite) {
+                            val action = if (favourite) "added" else "removed"
+                            throw DeezerApiException("Deezer did not confirm that this track was $action.")
                         }
                     }
                 } ?: return@launch
@@ -637,7 +649,7 @@ class BrowsePresenter(
                 val next = BrowseState.Favourites(
                     tracks = playlist.tracks,
                     totalTracks = playlist.trackCount,
-                    removingTrackIds = latest.removingTrackIds - trackId,
+                    removingTrackIds = latest?.removingTrackIds.orEmpty() - trackId,
                 )
                 favourites = next
                 libraryCache[LibrarySection.TRACKS] = BrowseState.Library(
@@ -650,15 +662,22 @@ class BrowsePresenter(
             } catch (e: Exception) {
                 if (generation != favouritesGeneration) return@launch
                 val latest = favourites ?: pending
-                val next = latest.copy(
+                val restored = latest?.copy(
                     error = describe(e),
                     removingTrackIds = latest.removingTrackIds - trackId,
                 )
-                favourites = next
-                if (_state.value is BrowseState.Favourites) _state.value = next
+                if (restored != null) {
+                    favourites = restored
+                    if (_state.value is BrowseState.Favourites) _state.value = restored
+                }
             }
         }
     }
+
+    /** Keep the existing removal entry point used by the favourites list. */
+    fun removeFavouriteTrack(trackId: String) = setFavouriteTrack(trackId, favourite = false)
+
+    fun addFavouriteTrack(trackId: String) = setFavouriteTrack(trackId, favourite = true)
 
     fun refresh() {
         scope.launch { loadHome() }

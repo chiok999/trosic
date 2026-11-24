@@ -1,22 +1,100 @@
 package app.trosic.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.trosic.R
 
 /**
- * The handful of glyphs the native player needs, drawn as paths.
- *
- * `material-icons-extended` has all of these, but it carries several thousand vectors and the
- * debug APK is the number the migration plan tracks; pulling it in to save forty lines here
- * would add more weight than the whole `:core:deezer` module. These are the material shapes,
- * re-expressed, so the controls look the same as they do everywhere else on Android.
- *
- * The fill colour is a placeholder: `Icon` tints these, so black is only what the path is
- * painted with before the tint is applied.
+ * The source HTML's SVG symbol paths, generated as small Android vector drawables in `res/drawable`.
+ * The screen never substitutes Material's icon geometry or another icon pack.
  */
+@Composable
+internal fun TrosicIcon(
+    name: String,
+    size: Dp = 20.dp,
+    modifier: Modifier = Modifier,
+    tint: Color = T.c.t1,
+    filled: Boolean = false,
+    contentDescription: String? = null,
+) {
+    val resource = trosicIconResource(name, filled)
+    Icon(
+        painter = painterResource(resource),
+        contentDescription = contentDescription,
+        modifier = modifier.then(Modifier.size(size)),
+        tint = tint,
+    )
+}
+
+private fun trosicIconResource(name: String, filled: Boolean): Int {
+    val key = name.lowercase().replace('-', '_')
+    if (filled && key in setOf("play", "pause", "prev", "next", "heart")) {
+        return when (key) {
+            "play" -> R.drawable.ic_trosic_play_fill
+            "pause" -> R.drawable.ic_trosic_pause_fill
+            "prev" -> R.drawable.ic_trosic_prev_fill
+            "next" -> R.drawable.ic_trosic_next_fill
+            else -> R.drawable.ic_trosic_heart_fill
+        }
+    }
+    return when (key) {
+        "play" -> R.drawable.ic_trosic_play
+        "pause" -> R.drawable.ic_trosic_pause
+        "prev" -> R.drawable.ic_trosic_prev
+        "next" -> R.drawable.ic_trosic_next
+        "shuffle" -> R.drawable.ic_trosic_shuffle
+        "repeat" -> R.drawable.ic_trosic_repeat
+        "heart" -> R.drawable.ic_trosic_heart
+        "search" -> R.drawable.ic_trosic_search
+        "home" -> R.drawable.ic_trosic_home
+        "compass", "explore" -> R.drawable.ic_trosic_compass
+        "lib", "library" -> R.drawable.ic_trosic_lib
+        "list" -> R.drawable.ic_trosic_list
+        "sun" -> R.drawable.ic_trosic_sun
+        "moon" -> R.drawable.ic_trosic_moon
+        "music" -> R.drawable.ic_trosic_music
+        "bell" -> R.drawable.ic_trosic_bell
+        "plus" -> R.drawable.ic_trosic_plus
+        "x", "close" -> R.drawable.ic_trosic_x
+        "down" -> R.drawable.ic_trosic_down
+        "right" -> R.drawable.ic_trosic_right
+        "more" -> R.drawable.ic_trosic_more
+        "share" -> R.drawable.ic_trosic_share
+        "dl", "download" -> R.drawable.ic_trosic_dl
+        "back" -> R.drawable.ic_trosic_back
+        "cast" -> R.drawable.ic_trosic_cast
+        "lyrics" -> R.drawable.ic_trosic_lyrics
+        "clock" -> R.drawable.ic_trosic_clock
+        "check" -> R.drawable.ic_trosic_check
+        "queue" -> R.drawable.ic_trosic_queue
+        "arrow_up" -> R.drawable.ic_trosic_arrow_up
+        "smile" -> R.drawable.ic_trosic_smile
+        "bolt" -> R.drawable.ic_trosic_bolt
+        "umbrella" -> R.drawable.ic_trosic_umbrella
+        "drop" -> R.drawable.ic_trosic_drop
+        "spark" -> R.drawable.ic_trosic_spark
+        "heart_pulse" -> R.drawable.ic_trosic_heart_pulse
+        "target" -> R.drawable.ic_trosic_target
+        "disc" -> R.drawable.ic_trosic_disc
+        "chart" -> R.drawable.ic_trosic_chart
+        "layers" -> R.drawable.ic_trosic_layers
+        "mic" -> R.drawable.ic_trosic_mic
+        "ticket" -> R.drawable.ic_trosic_ticket
+        "radio" -> R.drawable.ic_trosic_radio
+        "help" -> R.drawable.ic_trosic_help
+        "user" -> R.drawable.ic_trosic_user
+        else -> error("Unknown Trosic source icon: $name")
+    }
+}
 private val black = SolidColor(Color.Black)
 
 val IconPlay: ImageVector by lazy {

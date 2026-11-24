@@ -13,7 +13,7 @@ import java.io.File
 data class SettingsPreferences(
     val wifiQuality: Int = SettingsFile.QUALITY_MP3_320,
     val mobileQuality: Int = SettingsFile.QUALITY_MP3_128,
-    val theme: SettingsTheme = SettingsTheme.LIGHT,
+    val theme: SettingsTheme = SettingsTheme.DARK,
 )
 
 /**

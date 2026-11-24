@@ -1,0 +1,713 @@
+package app.trosic.ui
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+
+/** All design motion is switched off by the user preference or the OS animator setting. */
+@Composable
+internal fun designMotionDuration(duration: Int): Int = if (LocalReduceMotion.current) 0 else duration
+
+@Composable
+internal fun Modifier.pressScale(
+    scale: Float,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val currentScale by animateFloatAsState(
+        targetValue = if (pressed && enabled) scale else 1f,
+        animationSpec = tween(
+            durationMillis = designMotionDuration(120),
+            easing = CubicBezierEasing(.2f, .8f, .2f, 1f),
+        ),
+        label = "trosicPressScale",
+    )
+    return this
+        .graphicsLayer { scaleX = currentScale; scaleY = currentScale }
+        .clickable(
+            interactionSource = source,
+            indication = null,
+            enabled = enabled,
+            onClick = onClick,
+        )
+}
+
+@Composable
+internal fun TrosicHeader(
+    themeIsDark: Boolean,
+    onSearch: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    val headerLine = T.c.line
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(T.c.glass)
+            .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(58.dp)
+                .drawBehind { drawLine(headerLine, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
+                .padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(T.c.t1),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("T", style = TrosicType.brandMark, color = T.c.bg, maxLines = 1)
+                }
+                Text("trosic", style = TrosicType.brandName, color = T.c.t1, maxLines = 1)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                HeaderIconButton("search", "Search", onSearch)
+                HeaderIconButton(if (themeIsDark) "sun" else "moon", "Switch theme", onToggleTheme)
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(T.c.brand)
+                        .pressScale(.92f, onSettings),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("PZ", style = TrosicType.avatar, color = Color.White, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeaderIconButton(icon: String, label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier.size(40.dp).clip(CircleShape).pressScale(.92f, onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        TrosicIcon(icon, size = 20.dp, tint = T.c.t1, contentDescription = label)
+    }
+}
+
+@Composable
+internal fun TrosicTabBar(selected: Int, onSelect: (Int) -> Unit) {
+    val tabBarLine = T.c.line
+    val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(62.dp + safeBottom)
+            .background(T.c.glass2)
+            .drawBehind { drawLine(tabBarLine, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
+            .zIndex(40f),
+    ) {
+        Row(Modifier.fillMaxWidth().height(62.dp), verticalAlignment = Alignment.CenterVertically) {
+            TabButton(0, "Home", "home", selected, onSelect, Modifier.weight(1f))
+            TabButton(1, "Explore", "compass", selected, onSelect, Modifier.weight(1f))
+            TabButton(2, "Library", "lib", selected, onSelect, Modifier.weight(1f))
+            TabButton(3, "Favourites", "heart", selected, onSelect, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(safeBottom))
+    }
+}
+
+@Composable
+private fun TabButton(
+    index: Int,
+    label: String,
+    icon: String,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier,
+) {
+    val active = selected == index
+    Column(
+        modifier = modifier.fillMaxSize().pressScale(.94f, { onSelect(index) }),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        TrosicIcon(icon, size = 20.dp, tint = if (active) T.c.brand else T.c.t3, contentDescription = label)
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = TrosicType.tabLabel, color = if (active) T.c.t1 else T.c.t3, maxLines = 1)
+    }
+}
+
+@Composable
+internal fun TrosicMiniPlayer(
+    title: String,
+    artist: String,
+    progress: Float,
+    playing: Boolean,
+    liked: Boolean,
+    onOpen: () -> Unit,
+    onLike: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val art = designArt(title)
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(designMotionDuration(250), easing = LinearEasing),
+        label = "miniPlayerProgress",
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(58.dp)
+            .shadow(14.dp, RoundedCornerShape(17.dp), ambientColor = T.c.shadow, spotColor = T.c.shadow)
+            .clip(RoundedCornerShape(17.dp))
+            .background(T.c.s2)
+            .border(1.dp, T.c.line2, RoundedCornerShape(17.dp))
+            .zIndex(39f),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(start = 9.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(11.dp),
+        ) {
+            Box(
+                Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(art.color),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(title.take(1).uppercase(), style = TrosicType.miniArt, color = art.onColor(), maxLines = 1)
+            }
+            Column(
+                modifier = Modifier.weight(1f).pressScale(.96f, onOpen),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(title, style = TrosicType.miniTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(artist, style = TrosicType.miniSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            MiniButton("heart", "${if (liked) "Remove from" else "Add to"} favourites", onLike, tint = if (liked) T.c.brand else T.c.t1, filled = liked)
+            MiniButton(if (playing) "pause" else "play", if (playing) "Pause" else "Play", onPlayPause, tint = T.c.t1, filled = true)
+            MiniButton("next", "Next track", onNext, size = 17.dp, tint = T.c.t1, filled = true)
+        }
+        Box(
+            Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth(animatedProgress)
+                .height(2.dp)
+                .background(T.c.brand),
+        )
+    }
+}
+
+@Composable
+private fun MiniButton(icon: String, description: String, onClick: () -> Unit, tint: Color, filled: Boolean = false, size: Dp = 20.dp) {
+    Box(Modifier.size(40.dp).clip(CircleShape).pressScale(.90f, onClick), contentAlignment = Alignment.Center) {
+        TrosicIcon(icon, size = size, tint = tint, filled = filled, contentDescription = description)
+    }
+}
+
+@Composable
+internal fun BoxScope.TrosicFloatingMiniPlayer(
+    visible: Boolean,
+    title: String,
+    artist: String,
+    progress: Float,
+    playing: Boolean,
+    liked: Boolean,
+    onOpen: () -> Unit,
+    onLike: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+) {
+    if (!visible) return
+    val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Box(
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp)
+            .padding(bottom = 72.dp + safeBottom)
+            .widthIn(max = 410.dp)
+            .height(58.dp),
+    ) {
+        TrosicMiniPlayer(
+            title = title,
+            artist = artist,
+            progress = progress,
+            playing = playing,
+            liked = liked,
+            onOpen = onOpen,
+            onLike = onLike,
+            onPlayPause = onPlayPause,
+            onNext = onNext,
+        )
+    }
+}
+
+@Composable
+internal fun TrosicChip(label: String, selected: Boolean = false, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = Modifier
+            .height(36.dp)
+            .clip(shape)
+            .background(if (selected) T.c.t1 else T.c.s1)
+            .border(if (selected) 0.dp else 1.dp, if (selected) Color.Transparent else T.c.line, shape)
+            .pressScale(.96f, onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = TrosicType.chip, color = if (selected) T.c.bg else T.c.t2, maxLines = 1)
+    }
+}
+
+@Composable
+internal fun RailHeader(
+    title: String,
+    subtitle: String? = null,
+    seeAll: String = "See all",
+    onSeeAll: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = TrosicType.railTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            subtitle?.let { Text(it, style = TrosicType.railSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp)) }
+        }
+        if (onSeeAll != null) {
+            Box(Modifier.pressScale(.96f, onSeeAll).padding(horizontal = 2.dp, vertical = 4.dp)) {
+                Text(seeAll, style = TrosicType.seeAll, color = T.c.t3, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TrosicCard(
+    title: String,
+    subtitle: String,
+    seed: Int,
+    width: Dp,
+    large: Boolean = false,
+    small: Boolean = false,
+    explicit: Boolean = false,
+    note: String? = null,
+    onClick: () -> Unit,
+) {
+    val art = designArt(title, seed)
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        if (pressed) .965f else 1f,
+        animationSpec = tween(designMotionDuration(180), easing = CubicBezierEasing(.2f, .8f, .2f, 1f)),
+        label = "coverPress",
+    )
+    val coverPadding = when { large -> 14.dp; else -> 12.dp }
+    val coverStyle = when { large -> TrosicType.coverNameLarge; small -> TrosicType.coverNameSmall; else -> TrosicType.coverName }
+    Column(Modifier.width(width).clickable(source, indication = null, onClick = onClick)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .clip(RoundedCornerShape(14.dp))
+                .background(art.color)
+                .drawBehind {
+                    val diameter = size.width * .72f
+                    val center = Offset(size.width * .82f, size.height * .22f)
+                    drawCircle(if (art.light) Color.Black.copy(alpha = .09f) else Color.White.copy(alpha = .13f), diameter / 2f, center)
+                }
+                .border(1.dp, T.c.artRing, RoundedCornerShape(14.dp))
+                .padding(coverPadding),
+        ) {
+            Text(
+                title.uppercase(),
+                modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(.94f),
+                style = coverStyle,
+                color = art.onColor(),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (pressed) {
+                Box(
+                    Modifier.align(Alignment.BottomEnd).padding(10.dp).size(34.dp).clip(CircleShape).background(Color.White.copy(alpha = .94f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TrosicIcon("play", size = 15.dp, tint = T.c.artInk, filled = true, modifier = Modifier.padding(start = 2.dp))
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(top = 9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = TrosicType.cardTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (explicit) ExplicitBadge()
+            }
+            if (subtitle.isNotEmpty()) {
+                Text(subtitle, style = TrosicType.cardSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            note?.takeIf(String::isNotBlank)?.let {
+                Text(it, style = TrosicType.libraryNote, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ExplicitBadge() {
+    Box(
+        modifier = Modifier.padding(start = 5.dp).clip(RoundedCornerShape(3.dp)).border(1.dp, T.c.line2, RoundedCornerShape(3.dp)).padding(horizontal = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("E", style = TrosicType.explicit, color = T.c.t3, maxLines = 1)
+    }
+}
+
+@Composable
+internal fun TrosicArtTile(title: String, size: Dp, corner: Dp = 8.dp, fontSize: Int = 14) {
+    val art = designArt(title)
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(corner)).background(art.color)
+            .border(1.dp, T.c.artRing, RoundedCornerShape(corner)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            title.take(1).uppercase(),
+            style = if (fontSize == 15) TrosicType.chartArtInitial else TrosicType.rowArtInitial,
+            color = art.onColor(),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+internal fun TrosicTrackRow(
+    title: String,
+    artist: String,
+    duration: String,
+    explicit: Boolean = false,
+    active: Boolean = false,
+    numbered: Int? = null,
+    removeAction: Boolean = false,
+    onClick: () -> Unit,
+    onMore: (() -> Unit)? = null,
+) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (pressed) T.c.s1 else Color.Transparent)
+            .clickable(source, indication = null, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = if (numbered != null) 7.dp else 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (numbered != null) 14.dp else 12.dp),
+    ) {
+        if (numbered != null) {
+            Text(numbered.toString(), modifier = Modifier.width(18.dp), style = TrosicType.chartNumber, color = T.c.t3, textAlign = TextAlign.Center, maxLines = 1)
+            TrosicArtTile(title, 46.dp, corner = 9.dp, fontSize = 15)
+        } else {
+            TrosicArtTile(title, 46.dp, corner = 8.dp)
+        }
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = if (numbered != null) TrosicType.chartTitle else TrosicType.rowTitle, color = if (active) T.c.brand else T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (explicit) ExplicitBadge()
+                if (active && !removeAction) {
+                    Spacer(Modifier.width(7.dp))
+                    MiniEqualizer()
+                }
+            }
+            Text(artist, style = TrosicType.rowSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
+        }
+        Text(duration, style = TrosicType.duration, color = T.c.t3, maxLines = 1)
+        if (onMore != null || removeAction) {
+            Box(
+                Modifier
+                    .padding(end = (-8).dp)
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .pressScale(.92f, onMore ?: onClick),
+                contentAlignment = Alignment.Center,
+            ) {
+                TrosicIcon(if (removeAction) "heart" else "more", size = if (removeAction) 19.dp else 16.dp, tint = if (removeAction) T.c.brand else T.c.t3, filled = removeAction, contentDescription = if (removeAction) "Remove from favourites" else "More actions")
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniEqualizer() {
+    val reduce = LocalReduceMotion.current
+    val infinite = rememberInfiniteTransition(label = "equalizer")
+    Row(
+        modifier = Modifier.height(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        repeat(3) { index ->
+            val fixed = listOf(5f, 9f, 6f)[index]
+            val height = if (reduce) {
+                fixed
+            } else {
+                val animated by infinite.animateFloat(
+                    initialValue = 4f,
+                    targetValue = 12f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 350, delayMillis = index * 180),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "eq$index",
+                )
+                animated
+            }
+            Box(
+                Modifier.width(2.5.dp)
+                    .height(height.dp)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(T.c.brand),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun TrosicButton(
+    label: String,
+    icon: String? = null,
+    solid: Boolean,
+    selected: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(23.dp)
+    Row(
+        modifier = modifier
+            .height(46.dp)
+            .clip(shape)
+            .background(
+                when {
+                    solid -> T.c.t1
+                    selected -> T.c.brandWash
+                    else -> T.c.s2
+                },
+            )
+            .border(
+                when { solid -> 0.dp; selected -> 1.dp; else -> 1.dp },
+                when { solid -> Color.Transparent; selected -> T.c.brand; else -> T.c.line },
+                shape,
+            )
+            .pressScale(.96f, onClick)
+            .padding(horizontal = if (solid) 22.dp else 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (icon != null) TrosicIcon(icon, size = 16.dp, tint = if (solid) T.c.bg else if (selected) T.c.brand else T.c.t1, filled = icon in setOf("play", "shuffle"))
+        Text(label, style = if (solid) TrosicType.solidButton else TrosicType.ghostButton, color = if (solid) T.c.bg else if (selected) T.c.brand else T.c.t1, maxLines = 1)
+    }
+}
+
+@Composable
+internal fun TrosicToggle(checked: Boolean, onChange: (Boolean) -> Unit) {
+    val x by animateDpAsState(
+        targetValue = if (checked) 18.dp else 0.dp,
+        animationSpec = tween(designMotionDuration(180), easing = CubicBezierEasing(.3f, .9f, .3f, 1f)),
+        label = "toggleKnob",
+    )
+    val background by animateColorAsState(
+        targetValue = if (checked) T.c.brand else T.c.s3,
+        animationSpec = tween(designMotionDuration(180)),
+        label = "toggleBackground",
+    )
+    Box(
+        Modifier
+            .size(44.dp, 26.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(background)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!checked) }
+            .padding(3.dp),
+    ) {
+        Box(Modifier.offsetX(x).size(20.dp).clip(CircleShape).background(Color.White))
+    }
+}
+
+@Composable
+internal fun TrosicSegmentedControl(
+    options: List<String>,
+    selected: String,
+    onSelected: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.clip(RoundedCornerShape(11.dp)).background(T.c.s2).padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        options.forEach { value ->
+            val active = value == selected
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (active) T.c.s3 else Color.Transparent)
+                    .pressScale(.96f, { onSelected(value) })
+                    .padding(horizontal = 11.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(value, style = TrosicType.segment, color = if (active) T.c.t1 else T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TrosicGenreTile(genre: DesignGenre, small: Boolean = false, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    val minHeight = if (small) 68.dp else 86.dp
+    val padding = if (small) 12.dp else 14.dp
+    val style = if (small) TrosicType.genreSmall else TrosicType.genre
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(minHeight)
+            .clip(shape)
+            .background(genre.color)
+            .pressScale(.97f, onClick)
+            .padding(padding),
+    ) {
+        Box(
+            Modifier.align(Alignment.TopEnd).size(64.dp).then(Modifier.offsetX(16.dp)).offsetY((-16).dp).clip(CircleShape)
+                .background(if (genre.light) Color.Black.copy(alpha = .10f) else Color.White.copy(alpha = .16f)),
+        )
+        Text(genre.name.uppercase(), style = style, color = if (genre.light) T.c.artInk else T.c.onBrand, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.BottomStart))
+    }
+}
+
+@Composable
+internal fun BoxScope.TrosicToast(message: String, safeBottom: Dp, visible: Boolean) {
+    val alpha by animateFloatAsState(
+        if (visible) 1f else 0f,
+        animationSpec = tween(designMotionDuration(200)),
+        label = "toastAlpha",
+    )
+    val offset by animateDpAsState(
+        if (visible) 0.dp else 14.dp,
+        animationSpec = tween(designMotionDuration(200)),
+        label = "toastOffset",
+    )
+    if (message.isNotBlank()) {
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(bottom = 166.dp + safeBottom)
+                .graphicsLayer { this.alpha = alpha; translationY = offset.toPx() }
+                .zIndex(70f),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Box(
+                Modifier
+                    .shadow(10.dp, RoundedCornerShape(20.dp), ambientColor = T.c.shadow, spotColor = T.c.shadow)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(T.c.t1)
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+            ) {
+                Text(message, style = TrosicType.toast, color = T.c.bg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SheetHandle() {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Box(Modifier.size(38.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(T.c.s3))
+    }
+}
+
+@Composable
+internal fun SheetTitleRow(title: String, onClose: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = TrosicType.sheetTitle, color = T.c.t1, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.size(40.dp).clip(CircleShape).pressScale(.92f, onClose), contentAlignment = Alignment.Center) {
+            TrosicIcon("x", size = 20.dp, tint = T.c.t1, contentDescription = "Close")
+        }
+    }
+}
+
+@Composable
+internal fun DesignSectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(text.uppercase(), style = TrosicType.groupTitle, color = T.c.t3, modifier = modifier.padding(start = 2.dp, bottom = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+internal fun DesignDivider() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(T.c.line))
+}
+
+@Composable
+internal fun TrosicAppBackground(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize().background(T.c.bg))
+}
+
+private fun Modifier.offsetX(value: Dp): Modifier = offset(x = value)
+private fun Modifier.offsetY(value: Dp): Modifier = offset(y = value)

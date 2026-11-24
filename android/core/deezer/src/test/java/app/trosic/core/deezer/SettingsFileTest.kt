@@ -88,8 +88,8 @@ class SettingsFileTest {
     }
 
     @Test
-    fun `theme mode reads existing Flutter choices and defaults light for a fresh file`() {
-        assertEquals(SettingsTheme.LIGHT, SettingsFile.themeMode("{}"))
+    fun `theme mode reads existing Flutter choices and defaults dark for a fresh file`() {
+        assertEquals(SettingsTheme.DARK, SettingsFile.themeMode("{}"))
         assertEquals(
             SettingsTheme.SYSTEM,
             SettingsFile.themeMode("""{"theme":"Light","useSystemTheme":true}"""),
