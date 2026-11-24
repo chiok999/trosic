@@ -223,7 +223,7 @@ internal val DESIGN_LIBRARY_ITEMS = listOf(
 
 internal data class HomeModeCopy(val kicker: String, val title: String, val description: String, val stats: String)
 internal val DESIGN_HOME_MODES = linkedMapOf(
-    "Flow" to HomeModeCopy("Your daily mix", "Flow", "Made for Priam. Updated every morning.", "60 tracks · 3h 12m"),
+    "Flow" to HomeModeCopy("Your daily mix", "Flow", "Made for you. Updated every morning.", "60 tracks · 3h 12m"),
     "Favourites" to HomeModeCopy("Made from your likes", "Your favourites", "All the tracks you have saved.", "Your saved music"),
     "Recently played" to HomeModeCopy("Pick up where you left off", "Recently played", "Your latest listening, all in one place.", "Your recent tracks"),
     "Workout" to HomeModeCopy("Your energy mix", "Workout Flow", "High-energy tracks for your next session.", "20 tracks · 1h 8m"),

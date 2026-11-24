@@ -41,6 +41,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -64,6 +66,8 @@ import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Track
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal sealed interface DesignSheet {
     data object Settings : DesignSheet
@@ -151,6 +155,14 @@ internal fun TrosicSettingsContent(
     onToast: (String) -> Unit,
 ) {
     var selectedTheme by remember(theme) { mutableStateOf(theme) }
+    val context = LocalContext.current
+    var cacheSize by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        cacheSize = withContext(Dispatchers.IO) {
+            val bytes = context.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            "%.0f MB".format(bytes / (1024f * 1024f))
+        }
+    }
 
     SettingsGroup("Playback · preview controls") {
         SettingToggle("Autoplay", "Continue with a fresh Flow mix at queue end", preview.autoplay) { onPreview(preview.copy(autoplay = it)) }
@@ -233,7 +245,7 @@ internal fun TrosicSettingsContent(
                 Text("10 GB", style = TrosicType.settingSub, color = T.c.t3)
             }
         }
-        ActionSettingRow("dl", "Clear cache", trailing = "148 MB", onClick = onClearCache)
+        ActionSettingRow("dl", "Clear cache", trailing = cacheSize ?: "…", onClick = onClearCache)
     }
 
     SettingsGroup("Notifications") {

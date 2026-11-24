@@ -60,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -97,6 +98,7 @@ import androidx.media3.common.Player
 import app.trosic.BuildConfig
 import app.trosic.R
 import app.trosic.SettingsPreferences
+import app.trosic.core.deezer.Album
 import app.trosic.core.deezer.Artist
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
@@ -113,6 +115,7 @@ import app.trosic.core.deezer.HomePageItemType
 import app.trosic.core.deezer.HomePageSection
 import app.trosic.core.deezer.HomePageSectionLayout
 import app.trosic.core.deezer.LibrarySection
+import app.trosic.core.deezer.Playlist
 import app.trosic.core.deezer.SearchResults
 import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
@@ -121,8 +124,51 @@ import app.trosic.core.deezer.ShowEpisode
 import app.trosic.core.deezer.Track
 import app.trosic.core.lyrics.LyricsLookup
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+
+/**
+ * The Library grid from the account the presenter already loaded.
+ *
+ * The prototype's DESIGN_LIBRARY_ITEMS showed the same nine playlists to every user; none of
+ * them were in this account. Loved tracks get their own card, and albums/artists/playlists carry
+ * a typed id so tapping them opens the real detail screen instead of searching a title.
+ */
+private fun libraryItems(state: BrowseState.Library): List<DesignLibraryItem> = buildList {
+    add(
+        DesignLibraryItem(
+            "favourite-tracks", "Favourite tracks", "", "${state.tracks.size} tracks",
+            "Personal", DesignLibraryItem.Kind.FAVOURITE, "heart",
+        ),
+    )
+    state.albums.filter { !it.id.isNullOrEmpty() }.forEach { album: Album ->
+        add(
+            DesignLibraryItem(
+                "album:${album.id}", album.title.orEmpty(), album.artistString.orEmpty(),
+                album.releaseDate.orEmpty(), "Added", DesignLibraryItem.Kind.EDITORIAL,
+            ),
+        )
+    }
+    state.artists.filter { !it.id.isNullOrEmpty() }.forEach { artist: Artist ->
+        add(
+            DesignLibraryItem(
+                "artist:${artist.id}", artist.name.orEmpty(), "",
+                artist.fans?.let { "$it fans" }.orEmpty(), "Other", DesignLibraryItem.Kind.EDITORIAL,
+            ),
+        )
+    }
+    state.playlists.filter { !it.id.isNullOrEmpty() }.forEach { playlist: Playlist ->
+        add(
+            DesignLibraryItem(
+                "playlist:${playlist.id}", playlist.title.orEmpty(), playlist.user?.name.orEmpty(),
+                playlist.trackCount?.let { "$it tracks" }.orEmpty(),
+                "Added", DesignLibraryItem.Kind.EDITORIAL,
+            ),
+        )
+    }
+}
 
 /**
  * Compose implementation of the complete Trosic v3 HTML prototype. The browser design's fixed
@@ -141,6 +187,7 @@ internal fun TrosicDesignApp(
     onTheme: (SettingsTheme) -> Unit,
 ) {
     val state by presenter.state.collectAsStateWithLifecycle()
+    val clearCacheScope = rememberCoroutineScope()
     val context = LocalContext.current
     val store = remember(context) { TrosicPreviewStore(context) }
     var previewSettings by remember(store) { mutableStateOf(store.readSettings()) }
@@ -401,12 +448,17 @@ internal fun TrosicDesignApp(
     }
 
     fun openLibraryItem(item: DesignLibraryItem) {
-        when (item.id) {
-            "history" -> onSectionSeeAll("history")
-            "favourite-tracks" -> presenter.showFavourites()
-            "top-tracks" -> onSectionSeeAll("charts")
-            "my-mp3s" -> toast("MP3 imports are not available in this design preview")
-            else -> searchFor(item.title)
+        when {
+            item.id.startsWith("album:") -> presenter.openAlbum(item.id.removePrefix("album:"))
+            item.id.startsWith("artist:") -> presenter.openArtist(item.id.removePrefix("artist:"))
+            item.id.startsWith("playlist:") -> presenter.openPlaylist(item.id.removePrefix("playlist:"))
+            else -> when (item.id) {
+                "history" -> onSectionSeeAll("history")
+                "favourite-tracks" -> presenter.showFavourites()
+                "top-tracks" -> onSectionSeeAll("charts")
+                "my-mp3s" -> toast("MP3 imports are not available in this design preview")
+                else -> searchFor(item.title)
+            }
         }
     }
 
@@ -468,10 +520,12 @@ internal fun TrosicDesignApp(
                             } else when (val current = state) {
                                 is BrowseState.Home -> HomeDesignScreen(
                                     mode = homeMode,
+                                    sections = current.sections,
                                     onMode = { homeMode = it },
                                     onPlay = ::playHomeMode,
                                     onSeeAll = ::onSectionSeeAll,
                                     onSearch = ::searchFor,
+                                    onOpenItem = ::openHomeItem,
                                 )
                                 is BrowseState.Explore -> ExploreDesignScreen(
                                     state = current,
@@ -504,6 +558,7 @@ internal fun TrosicDesignApp(
                                     onExplore = { presenter.showExplore() },
                                 )
                                 is BrowseState.Library -> LibraryDesignScreen(
+                                    items = libraryItems(current),
                                     filter = libraryFilter,
                                     query = libraryQuery,
                                     sort = librarySort,
@@ -630,8 +685,9 @@ internal fun TrosicDesignApp(
                             onMobileQuality = onMobileQuality,
                             onTheme = onTheme,
                             onClearCache = {
-                                runCatching {
-                                    context.cacheDir.deleteRecursively()
+                                // Deleting a grid of Coil images on Main would jank the sheet.
+                                clearCacheScope.launch(Dispatchers.IO) {
+                                    runCatching { context.cacheDir.deleteRecursively() }
                                 }
                                 toast("Cache cleared")
                             },
@@ -841,10 +897,12 @@ private fun DesignLoginScreen(error: String?, onSignIn: (String) -> Unit) {
 @Composable
 private fun HomeDesignScreen(
     mode: String,
+    sections: List<HomePageSection>,
     onMode: (String) -> Unit,
     onPlay: () -> Unit,
     onSeeAll: (String) -> Unit,
     onSearch: (String) -> Unit,
+    onOpenItem: (HomePageItem) -> Unit,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(
@@ -862,41 +920,37 @@ private fun HomeDesignScreen(
                 }
             }
         }
-        item {
+        // The account's real home feed. The prototype rails that used to sit here showed the
+        // same David Guetta/Rihanna/Drake tiles to every signed-in user, and the fetched feed was
+        // thrown away. Deezer tells us which card layouts it sent, so every section is drawn from
+        // that answer; tapping a card uses the same dispatcher as search and Explore.
+        items(sections) { section ->
             Column(Modifier.padding(top = 30.dp)) {
-                RailHeader("Your favourite artists", "Artists you keep coming back to", onSeeAll = { onSeeAll("artists") })
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(DESIGN_FAVOURITE_ARTISTS) { artist -> ArtistItem(artist) { onSearch(it) } }
-                }
-            }
-        }
-        item {
-            Column(Modifier.padding(top = 30.dp)) {
-                RailHeader("Made for you", onSeeAll = { onSeeAll("made") })
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(DESIGN_HOME_MADE) { card -> TrosicCard(card.title, card.subtitle, card.seed, 168.dp, large = true) { onSearch(card.title) } }
-                }
-            }
-        }
-        item {
-            Column(Modifier.padding(top = 30.dp)) {
-                RailHeader("Mixes inspired by…", "New tracks close to your favourites", onSeeAll = { onSeeAll("mixes") })
-                LazyRow(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(DESIGN_MIXES.chunked(2)) { pair ->
-                        Column(Modifier.width(118.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            pair.forEach { mix ->
-                                TrosicCard(mix.title, mix.artist, mix.seed, 118.dp, small = true, explicit = mix.explicit) { onSearch(mix.title) }
-                            }
+                RailHeader(
+                    section.title.orEmpty(),
+                    section.subtitle,
+                    onSeeAll = if (section.hasMore && !section.title.isNullOrBlank()) {
+                        { onSearch(section.title.orEmpty()) }
+                    } else null,
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(section.items) { item ->
+                        val title = item.title.orEmpty()
+                        TrosicCard(
+                            title = title,
+                            subtitle = item.subtitle.orEmpty(),
+                            seed = section.items.indexOf(item),
+                            width = 168.dp,
+                            large = true,
+                            explicit = item.track?.explicit == true,
+                            coverUrl = item.imageUrl,
+                        ) {
+                            if (item.isOpenable) onOpenItem(item) else onSearch(title)
                         }
                     }
-                }
-            }
-        }
-        item {
-            Column(Modifier.padding(top = 30.dp)) {
-                RailHeader("Fresh picks of the week", onSeeAll = { onSeeAll("fresh") })
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(DESIGN_FRESH_PICKS) { card -> TrosicCard(card.title, card.subtitle, card.seed, 168.dp, large = true) { onSearch(card.title) } }
                 }
             }
         }
@@ -1130,6 +1184,7 @@ private fun formatFans(fans: Int): String = java.text.NumberFormat.getIntegerIns
 
 @Composable
 private fun LibraryDesignScreen(
+    items: List<DesignLibraryItem>,
     filter: String,
     query: String,
     sort: String,
@@ -1141,7 +1196,7 @@ private fun LibraryDesignScreen(
     likedCount: Int,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val visible = DESIGN_LIBRARY_ITEMS.filter { item ->
+    val visible = items.filter { item ->
         (filter == "All" || item.category == filter) &&
             (query.isBlank() || "${item.title} ${item.creator} ${item.note}".contains(query.trim(), ignoreCase = true))
     }.let { list ->
@@ -1186,7 +1241,7 @@ private fun LibraryDesignScreen(
         } else {
             items(visible.chunked(2)) { row ->
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEach { item -> LibraryCard(item, likedCount, Modifier.weight(1f)) { onItem(item) } }
+                    row.forEach { item -> LibraryCard(item, items.indexOf(item), likedCount, Modifier.weight(1f)) { onItem(item) } }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(16.dp))
@@ -1212,7 +1267,7 @@ private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifie
 }
 
 @Composable
-private fun LibraryCard(item: DesignLibraryItem, likedCount: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun LibraryCard(item: DesignLibraryItem, seed: Int, likedCount: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
     BoxWithConstraints(modifier) {
         val cardWidth = maxWidth
         val outerClick = if (item.kind == DesignLibraryItem.Kind.EDITORIAL) Modifier else {
@@ -1235,7 +1290,7 @@ private fun LibraryCard(item: DesignLibraryItem, likedCount: Int, modifier: Modi
                 DesignLibraryItem.Kind.EDITORIAL -> TrosicCard(
                     title = item.title,
                     subtitle = item.creator,
-                    seed = DESIGN_LIBRARY_ITEMS.indexOf(item),
+                    seed = seed,
                     width = cardWidth,
                     note = item.note,
                     onClick = onClick,

@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
@@ -383,6 +384,7 @@ internal fun TrosicCard(
     small: Boolean = false,
     explicit: Boolean = false,
     note: String? = null,
+    coverUrl: String? = null,
     onClick: () -> Unit,
 ) {
     val art = designArt(title, seed)
@@ -408,14 +410,23 @@ internal fun TrosicCard(
                     val center = Offset(size.width * .82f, size.height * .22f)
                     drawCircle(if (art.light) Color.Black.copy(alpha = .09f) else Color.White.copy(alpha = .13f), diameter / 2f, center)
                 }
-                .border(1.dp, T.c.artRing, RoundedCornerShape(14.dp))
-                .padding(coverPadding),
+                .border(1.dp, T.c.artRing, RoundedCornerShape(14.dp)),
         ) {
+            // A fetched cover fills the tile. The printed title stays legible on any photo via
+            // a bottom scrim; without a cover the original deterministic tile is unchanged.
+            DesignCoverImage(coverUrl, Modifier.fillMaxSize(), fallback = {})
+            if (coverUrl != null) {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .78f))),
+                    ),
+                )
+            }
             Text(
                 title.uppercase(),
-                modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(.94f),
+                modifier = Modifier.align(Alignment.BottomStart).padding(coverPadding).fillMaxWidth(.94f),
                 style = coverStyle,
-                color = art.onColor(),
+                color = if (coverUrl == null) art.onColor() else Color.White,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
