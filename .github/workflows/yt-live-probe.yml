@@ -1,0 +1,81 @@
+# Trosic — live YouTube Music probe.
+#
+# Everything shipped so far is verified only against captured response shapes. This runs the
+# one test that talks to YouTube for real, and reports what it finds in the job summary.
+#
+# It is a separate workflow on purpose. The main build must stay deterministic: a test that
+# needs the public internet will fail on a runner without egress, or the morning Google
+# changes a shape, and either would look like a regression in Trosic. Here, a failure is
+# information.
+#
+# The probe deliberately does not assert on what YouTube returned — it fails only when it
+# cannot reach YouTube at all, which is a genuine configuration problem worth going red for.
+
+name: yt-live-probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ arena/f2069967-trosic ]
+    paths:
+      - 'android/app/src/main/java/app/trosic/youtube/**'
+      - 'android/app/src/test/java/app/trosic/youtube/YtLiveProbeTest.kt'
+      - '.github/workflows/yt-live-probe.yml'
+
+concurrency:
+  group: yt-live-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Confirm the runner can reach YouTube at all
+        run: |
+          set +e
+          curl -sS -o /dev/null -w "sw.js_data -> HTTP %{http_code}\n" --max-time 20 https://www.youtube.com/sw.js_data
+          echo "exit=$?"
+          echo "A non-200 here means the runner has no egress; the probe result below is then meaningless."
+
+      - name: Run the live probe
+        env:
+          TROSIC_YT_LIVE: '1'
+        run: |
+          set +e
+          ( cd android && ./gradlew :app:testDebugUnitTest \
+              --tests 'app.trosic.youtube.YtLiveProbeTest' \
+              --info --console=plain ) > /tmp/probe.log 2>&1
+          rc=$?
+          echo "--- probe output ---"
+          grep -E "\[YtProbe\]" /tmp/probe.log | sed 's/^.*\[YtProbe\] //' || true
+          echo "--- end ---"
+          if [ $rc -ne 0 ]; then
+            echo "::error::live probe failed (rc=$rc)"
+            grep -E "FAILED|e: |Exception|AssertionError" /tmp/probe.log | head -n 30
+          fi
+          # Publish the findings where a reviewer will actually see them.
+          {
+            echo "## YouTube live probe"
+            echo '```'
+            grep -E "\[YtProbe\]" /tmp/probe.log | sed 's/^.*\[YtProbe\] //' || echo "(no probe output - did the test run?)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+
+      - name: Upload probe log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yt-live-probe-log
+          path: /tmp/probe.log
+          if-no-files-found: warn
