@@ -840,8 +840,20 @@ class PlaybackService : MediaLibraryService() {
         // Keep playing when the user swipes the app away only if something is actually
         // playing; otherwise drop the service so it does not linger in the notification shade.
         val player = session?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+        // "Actually playing" includes a queue that is recovering rather than sounding: a held
+        // queue waiting for the network, a retry counting down, or a re-authorisation in flight.
+        // All three are playWhenReady but silent, so the old test killed the service mid-recovery
+        // - and with it the retry, the hold and the network watcher that was about to resume.
+        // Swiping the app away is not a request to cancel playback that is still being attempted.
+        val recovering = held ||
+            retryJob?.isActive == true ||
+            reconnectJob?.isActive == true
+        if (player == null) {
             stopSelf()
+            return
+        }
+        if (!player.playWhenReady || player.mediaItemCount == 0) {
+            if (!recovering) stopSelf()
         }
     }
 
