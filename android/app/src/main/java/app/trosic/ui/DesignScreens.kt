@@ -277,10 +277,13 @@ internal fun TrosicDesignApp(
         }
     }
 
-    LaunchedEffect(actions, previewSettings.autoplay) {
-        // Re-apply the stored choice on connect, so the switch reflects the player's real state.
-        actions?.setAutoplay(previewSettings.autoplay)
-    }
+    // Autoplay is deliberately NOT re-applied when the controller arrives. `actions` is
+    // `remember(connected)`, so this effect re-runs on every reconnect and every app resume, and
+    // setAutoplay *writes* the player's repeat mode: a user who had pressed Repeat to "repeat
+    // one" came back from a phone call on Repeat All, or off. The player already holds the
+    // repeat mode - the service persists it with the queue and restoreQueue puts it back - so
+    // the switch reads the player and only the switch writes it. One owner for one piece of
+    // state.
 
     LaunchedEffect(snapshot.nowPlaying.trackId, previewSettings.normalize) {
         // Deezer's GAIN is LUFS. Applying it here keeps the per-track correction reversible and
