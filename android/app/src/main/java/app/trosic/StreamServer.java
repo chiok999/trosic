@@ -31,7 +31,6 @@ import fi.iki.elonen.NanoHTTPD.Response.Status;
  */
 public class StreamServer {
 
-    public static final int PORT = 36958;
     private static final String TAG = "TrosicStreamServer";
     private static final String HOST = "127.0.0.1";
     private static final int CHUNK = 2048;
@@ -39,6 +38,7 @@ public class StreamServer {
     private final DownloadLog logger = new DownloadLog();
     private final Deezer deezer = new Deezer();
     private WebServer server;
+    private int boundPort = -1;
 
     public StreamServer() {
         deezer.init(logger, "");
@@ -46,16 +46,28 @@ public class StreamServer {
 
     public void start() {
         try {
-            server = new WebServer(HOST, PORT);
-            server.start();
+            // Port 0 lets the OS pick a free loopback port. A fixed 36958 collides with another
+            // local service (or a stale socket after an update), and every song then fails.
+            WebServer started = new WebServer(HOST, 0);
+            started.start();
+            server = started;
+            boundPort = started.getListeningPort();
+            Log.i(TAG, "stream server listening on " + HOST + ":" + boundPort);
         } catch (Exception e) {
+            boundPort = -1;
             Log.e(TAG, "could not start the localhost stream server", e);
         }
+    }
+
+    /** The actual loopback port, or -1 when the bind failed. */
+    public int port() {
+        return boundPort;
     }
 
     public void stop() {
         WebServer current = server;
         server = null;
+        boundPort = -1;
         if (current != null) current.stop();
     }
 

@@ -566,7 +566,7 @@ class PlaybackService : MediaLibraryService() {
                     trackToken = source.trackToken ?: "",
                     mediaVersion = source.mediaVersion ?: "",
                     md5Origin = source.md5Origin ?: "",
-                ).toProxyUrl(),
+                ).toProxyUrl(TrosicStreamServer.port()),
             )
         }
         return builder.build()
