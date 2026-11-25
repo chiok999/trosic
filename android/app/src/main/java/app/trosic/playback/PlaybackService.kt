@@ -163,6 +163,16 @@ class PlaybackService : MediaLibraryService() {
      */
     private val arbiter = FailureArbiter(clock = { SystemClock.elapsedRealtime() })
     private var retryJob: Job? = null
+
+    /**
+     * The re-authorisation attempt in flight.
+     *
+     * It needs its own field because [retryJob] is the one-failure-at-a-time guard, and a
+     * reconnect is not a scheduled retry: sharing the field would make each one cancel the
+     * other. It is cancelled wherever [retryJob] is, so a reconnect cannot outlive a track
+     * change or a service teardown and restart the track the listener just skipped.
+     */
+    private var reconnectJob: Job? = null
     private var lastActivityMs = SystemClock.elapsedRealtime()
 
     /** Set when the queue was held because the connection is the problem. */
@@ -238,6 +248,8 @@ class PlaybackService : MediaLibraryService() {
     private fun clearRetries() {
         retryJob?.cancel()
         retryJob = null
+        reconnectJob?.cancel()
+        reconnectJob = null
         arbiter.reset()
     }
 
@@ -260,6 +272,10 @@ class PlaybackService : MediaLibraryService() {
             lastActivityMs = SystemClock.elapsedRealtime()
             retryJob?.cancel()
             retryJob = null
+            // The listener moved on; a reconnect still in flight would reopen the track
+            // they just left.
+            reconnectJob?.cancel()
+            reconnectJob = null
         }
 
         override fun onPlayerError(error: PlaybackException) = handlePlayerError(error)
@@ -303,16 +319,16 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /** Rewind a track in place after a transient error, if the user has not changed tracks. */
-    private fun restartTrack(player: Player, index: Int, position: Long, trackId: String) {
-        if (session?.player !== player) return
-        if (player.currentMediaItemIndex != index || player.currentMediaItem?.mediaId != trackId) return
-        runCatching {
+    private fun restartTrack(player: Player, index: Int, position: Long, trackId: String): Boolean {
+        if (session?.player !== player) return false
+        if (player.currentMediaItemIndex != index || player.currentMediaItem?.mediaId != trackId) return false
+        return runCatching {
             player.seekTo(position.coerceAtLeast(0))
             player.prepare()
             player.play()
         }.onFailure { error ->
             android.util.Log.e("TrosicPlayback", "could not retry $trackId", error)
-        }
+        }.isSuccess
     }
 
     private fun scheduleRetry(player: Player, index: Int, position: Long, trackId: String, delayMs: Long) {
@@ -327,39 +343,65 @@ class PlaybackService : MediaLibraryService() {
         val player = session?.player ?: return
         // Several listeners can report the same player error. One decision per failure is enough.
         if (retryJob?.isActive == true) return
+        // Same guard for the other kind of work in flight: a second error arriving while the
+        // re-authorisation is still running is the same failure being reported twice, not a
+        // second failure, and it must not spend the track's budget again.
+        if (reconnectJob?.isActive == true) return
 
         val index = player.currentMediaItemIndex
         val position = player.currentPosition.coerceAtLeast(0)
         val trackId = player.currentMediaItem?.mediaId.orEmpty()
         val reason = SonoraStream.withoutUrl(failureText(error))
         val trouble = SonoraStream.trouble(chainText(error), statusOf(error))
-        val action = arbiter.onFailure(trackId, trouble)
 
         // An idle session (car launch after a long pause) is where the ARL/CSRF pair can have
         // expired. One reconnect is worth trying, but a failure here still follows the verdict
         // rather than stopping playback.
         if (SystemClock.elapsedRealtime() - lastActivityMs > 30_000L && looksStale(error)) {
-            libraryScope.launch {
-                val arl = settings.arl
-                val reconnected = if (arl.isNullOrBlank()) {
-                    false
-                } else {
-                    api.arl = arl
-                    api.locale = settings.locale
-                    runCatching { api.authorize() }.getOrDefault(false)
-                }
-                withContext(Dispatchers.Main) {
-                    if (reconnected) {
-                        restartTrack(player, index, position, trackId)
-                    } else {
-                        perform(action, player, index, position, trackId, trouble, reason)
-                    }
-                }
-            }
+            reconnectAndRetry(player, index, position, trackId, trouble, reason)
             return
         }
 
-        perform(action, player, index, position, trackId, trouble, reason)
+        // The decision is only taken once it is known to be needed. Asking the arbiter above
+        // this branch spent the track's budget on failures that a reconnect then fixed, so three
+        // recoverable re-authorisations could still push the queue towards StopQueue.
+        perform(arbiter.onFailure(trackId, trouble), player, index, position, trackId, trouble, reason)
+    }
+
+    /**
+     * Re-authorise, then reopen the same track - and if that is not enough, fall back to the
+     * verdict this failure would have got anyway.
+     *
+     * The fallback runs when the authorisation fails, and also when it succeeds but the restart
+     * does nothing because the listener has moved to another track. The old code returned
+     * silently in that second case: one failure, no retry, no message, no skip, nothing.
+     */
+    private fun reconnectAndRetry(
+        player: Player,
+        index: Int,
+        position: Long,
+        trackId: String,
+        trouble: StreamTrouble,
+        reason: String,
+    ) {
+        reconnectJob?.cancel()
+        reconnectJob = libraryScope.launch {
+            val arl = settings.arl
+            val reconnected = if (arl.isNullOrBlank()) {
+                false
+            } else {
+                api.arl = arl
+                api.locale = settings.locale
+                runCatching { api.authorize() }.getOrDefault(false)
+            }
+            withContext(Dispatchers.Main) {
+                val restarted = reconnected && restartTrack(player, index, position, trackId)
+                if (!restarted) {
+                    val action = arbiter.onFailure(trackId, trouble)
+                    perform(action, player, index, position, trackId, trouble, reason)
+                }
+            }
+        }
     }
 
     /**
