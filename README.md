@@ -130,6 +130,14 @@ Stated plainly, because "it builds and CI is green" is not the same as "it works
   its tests. Launch, the deep links, the notification, gaplessness and the queue restore have all
   never been observed working on a phone.
 
+  This is not a hypothetical risk. **v1.7.0 could not play a single track**, and CI was green.
+  `DeezerDataSource` tees each stream into the sealed replay cache, opening its temp file in a
+  field initialiser; the cache only created `filesDir/stream-vault` when it *finished* a
+  download, so on a fresh install the very first `open()` threw `FileNotFoundException` and
+  every song failed with "Track unavailable". Fixed in v1.7.1 by creating the directory in the
+  cache's constructor and by making the tee fail open — the cache is an accelerator and may
+  never be able to fail a stream. `TeeByteSourceTest` now covers the un-cacheable track.
+
 ## Release signing
 
 Tag builds are signed with the project's own key, supplied to CI as repository secrets

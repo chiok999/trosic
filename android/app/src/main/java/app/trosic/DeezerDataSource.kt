@@ -214,9 +214,17 @@ class DeezerDataSource(
             else -> dataSpec.length + skip
         }
 
-        // A vault hit is already the bytes the CDN sent; it needs no socket at all.
+        // A vault hit is already the bytes the CDN sent; it needs no socket at all. A damaged
+        // or unreadable entry is a miss, never a failed stream.
+        //
+        // Bound to a local first. `vault` is a constructor property, which the compiler will
+        // not smart-cast inside a lambda - `runCatching { vault.read(...) }` is a hard compile
+        // error without this line. CI caught exactly that.
+        val vault = this.vault
         val cached = if (served.encrypted && vault != null) {
-            vault.read(vault.fileFor(parsed.trackId, StreamInfoLog.formatFor(served.quality)))
+            runCatching {
+                vault.read(vault.fileFor(parsed.trackId, StreamInfoLog.formatFor(served.quality)))
+            }.getOrNull()
         } else null
 
         // This is Sonora's ranged reader: one signed URL until the CDN refuses it, then a
@@ -233,7 +241,9 @@ class DeezerDataSource(
         // Only a whole-file, from-the-start request may populate the cache. A seek is a fragment
         // and must never become a "complete" entry that later plays short.
         val cacheEntry = if (cached == null && vault != null && served.encrypted) {
-            vault.fileFor(parsed.trackId, StreamInfoLog.formatFor(served.quality))
+            runCatching {
+                vault.fileFor(parsed.trackId, StreamInfoLog.formatFor(served.quality))
+            }.getOrNull()
         } else null
         val partial = cacheEntry?.let { File(it.parentFile, "${it.name}.${System.nanoTime()}.part") }
         val cacheWriter = if (cached == null && vault != null && cacheEntry != null &&
@@ -327,7 +337,11 @@ class DeezerDataSource(
                             .build(),
                     )
                     if (expected == C.LENGTH_UNSET.toLong() && responseRemaining >= 0) {
-                        expected = responseRemaining
+                        // `expected` counts from `position`, but this response starts at
+                        // position + delivered. Adding the bytes already handed over keeps the
+                        // two on the same scale; without it a reconnect after a partial read
+                        // shrinks the track by 2 x delivered and the song ends early.
+                        expected = responseRemaining + delivered
                     }
                     source = next
                     http = next
@@ -498,8 +512,14 @@ class DeezerDataSource(
     ) : DataSource.Factory {
         // Resolved lazily so the Android KeyStore is not touched on the main thread at
         // construction time (and never in a JVM unit test that supplies its own cache).
-        private val streamVault: SealedStreamCache by lazy { vault ?: SealedStreamCache.get(context) }
-
+        //
+        // Null on failure, deliberately. The KeyStore can legitimately refuse on a device whose
+        // lock screen was removed, or where the key was invalidated - and that must cost the
+        // instant-replay cache, never playback itself. Before this, opening the vault threw out
+        // of the data source factory and every stream failed at once.
+        private val streamVault: SealedStreamCache? by lazy {
+            vault ?: runCatching { SealedStreamCache.get(context) }.getOrNull()
+        }
 
         private val httpFactory = DefaultHttpDataSource.Factory()
             .setConnectTimeoutMs(10_000)
@@ -604,35 +624,71 @@ private class SchemeDispatchDataSource(
      * Tees the raw (still encrypted) bytes into a temporary file and seals it on a clean EOF.
      * A paused or abandoned stream never becomes a cache entry: the temp file is deleted on
      * close unless the upstream really reached the end.
+     *
+     * **The cache is an optimisation and must never be able to fail a stream.** Every file
+     * operation here is best-effort: a missing directory, a full disk, a revoked permission or
+     * a failed seal all degrade to "do not cache this track", and the bytes the player asked
+     * for still flow through untouched. This class used to open its temp file in a field
+     * initialiser with no guard, so a single `FileNotFoundException` (the vault directory did
+     * not exist on a fresh install) propagated out of `DataSource.open()` and *every* track
+     * failed - the whole app silent, for a feature that is purely an accelerator.
      */
-    private class TeeByteSource(
+    internal class TeeByteSource(
         private val delegate: ByteSource,
         private val partial: File,
         private val vault: SealedStreamCache,
         private val entry: File,
         private val trackId: String,
     ) : ByteSource {
-        private val output = partial.outputStream()
+        private var output: java.io.OutputStream? = runCatching {
+            partial.parentFile?.mkdirs()
+            partial.outputStream()
+        }.getOrNull()
+
         private var complete = false
 
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
             val read = delegate.read(buffer, offset, length)
-            if (read > 0) output.write(buffer, offset, read)
+            if (read > 0) {
+                // A write failure stops the tee, not the track: drop the partial and carry on
+                // reading from the network.
+                output?.let { sink ->
+                    try {
+                        sink.write(buffer, offset, read)
+                    } catch (_: IOException) {
+                        stopTee()
+                    }
+                }
+            }
             if (read < 0 && !complete) {
                 complete = true
-                runCatching {
-                    output.close()
-                    vault.write(entry, partial, SealedStreamCache.Facts(effectiveId = trackId))
+                val sink = output
+                output = null
+                runCatching { sink?.close() }
+                if (sink != null) {
+                    runCatching {
+                        vault.write(entry, partial, SealedStreamCache.Facts(effectiveId = trackId))
+                    }
                 }
-                partial.delete()
+                runCatching { partial.delete() }
             }
             return read
         }
 
+        /** Abandons the copy; the delegate keeps streaming. */
+        private fun stopTee() {
+            val sink = output
+            output = null
+            runCatching { sink?.close() }
+            runCatching { partial.delete() }
+        }
+
         override fun close() {
             delegate.close()
-            runCatching { output.close() }
-            if (!complete) partial.delete()
+            val sink = output
+            output = null
+            runCatching { sink?.close() }
+            if (!complete) runCatching { partial.delete() }
         }
     }
 
