@@ -21,7 +21,7 @@
         android:strokeWidth="2"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M17 1l4 4-4 4M3 11V9a4 4 0 014-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 01-4 4H3" />
+        android:pathData="M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4 -4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1 -4 4H3" />
     <path
         android:fillColor="#FF000000"
         android:pathData="M10.3 10.6 L11.3 9.6 L12.9 9.6 L12.9 15.6 L11.3 15.6 L11.3 11.7 L10.3 12.6 Z" />
