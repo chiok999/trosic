@@ -57,14 +57,22 @@ jobs:
               --info --console=plain ) > /tmp/probe.log 2>&1
           rc=$?
           echo "--- probe output ---"
-          grep -E "\[YtProbe\]" /tmp/probe.log | sed 's/^.*\[YtProbe\] //' || true
+          grep -F "[YtProbe]" /tmp/probe.log | sed 's/^.*\[YtProbe\] //' || true
+          echo "--- end ---"
+          # The probe reports by printing, so when it goes red the interesting part is its
+          # own last lines, not the Gradle noise around them.
+          echo "--- probe tail ---"
+          grep -F "[YtProbe]" /tmp/probe.log | tail -n 12 || true
           echo "--- end ---"
           if [ $rc -ne 0 ]; then
             # Annotations are the only channel that survives a runner this repo's agent
             # cannot reach: the job log and the uploaded artifact both live on a blob host
             # that is blocked here. So the diagnosis goes into the annotation itself.
             echo "::error::live probe failed (rc=$rc)"
-            DIAG=$(grep -E "FAILED|e: |Exception|AssertionError|No tests found|Unresolved reference|error:" /tmp/probe.log | head -n 12)
+            DIAG=$(grep -F "[YtProbe]" /tmp/probe.log | sed 's/^.*\[YtProbe\] //' | tail -n 30)
+            if [ -z "$DIAG" ]; then
+              DIAG=$(grep -E "FAILED|e: |Exception|AssertionError|No tests found|Unresolved reference|error:" /tmp/probe.log | head -n 12)
+            fi
             if [ -z "$DIAG" ]; then
               DIAG=$(tail -n 25 /tmp/probe.log)
             fi
@@ -77,14 +85,14 @@ jobs:
           {
             echo "## YouTube live probe"
             echo '```'
-            grep -E "\[YtProbe\]" /tmp/probe.log | sed 's/^.*\[YtProbe\] //' || echo "(no probe output - did the test run?)"
+            grep -F "[YtProbe]" /tmp/probe.log | sed 's/^.*\[YtProbe\] //' || echo "(no probe output - did the test run?)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           # Also emit the findings as annotations, on success as well as failure. The job
           # log and the artifact both redirect to a blob host that this repo's agent cannot
           # reach, so annotations are the only readable channel - and a successful probe's
           # findings are exactly what we came for.
-          grep -E "\[YtProbe\]" /tmp/probe.log \
+          grep -F "[YtProbe]" /tmp/probe.log \
             | sed 's/^.*\[YtProbe\] //; s/%/%25/g; s/\r//g' \
             | while IFS= read -r line; do
                 [ -n "$line" ] && echo "::notice title=probe::$line"
