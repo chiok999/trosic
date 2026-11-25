@@ -14,7 +14,9 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
@@ -23,7 +25,6 @@ import androidx.media3.session.SessionResult
 import app.trosic.ui.mediaItemFor
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import app.trosic.DeezerDataSource
 import app.trosic.R
 import app.trosic.DeezerStreaming
 import app.trosic.QueueStore
@@ -271,9 +272,9 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         TrosicSession.primeStreamSecret(libraryScope)
 
-        // A media browser or a restored notification can bind this service before MainActivity
-        // has run at all. Installing the resolver here means those paths can play too; attach is
-        // idempotent and both entry points use the same TrosicSession.api.
+        // Legacy trosic-stream:// items from an old saved queue still need the resolver, though
+        // normal playback now goes through the localhost proxy. attach is idempotent and uses the
+        // same TrosicSession.api from both entry points.
         DeezerStreaming.attach(api)
         // The stream proxy has to be up before ExoPlayer opens its first HTTP range. Starting it
         // here as well as in the activity covers a cold start from a media button or the car.
@@ -281,10 +282,11 @@ class PlaybackService : MediaLibraryService() {
 
         // handleAudioFocus: media3 pauses and ducks for calls and other apps, which is what
         // audio_service was doing for us until now.
-        // trosic-stream:// URIs are decrypted by our own DataSource; file:// and https:// (the
-        // offline files and the podcast show links) still go through media3's default sources.
-        val mediaSourceFactory = DeezerDataSource.Factory(this, resolverProvider = { DeezerStreaming.resolver })
-            .mediaSourceFactory()
+        // Every queue item is an ordinary http:// URL to the localhost stream server, so the
+        // player must use media3's normal HTTP data source. The old DeezerDataSource was still
+        // installed as DefaultDataSource's base: it rejected those URLs with
+        // IllegalArgumentException "is not a trosic-stream:// URI" and playback never started.
+        val mediaSourceFactory = DefaultMediaSourceFactory(DefaultDataSource.Factory(this))
 
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
