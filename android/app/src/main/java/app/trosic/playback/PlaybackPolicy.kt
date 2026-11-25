@@ -79,6 +79,16 @@ internal class FailureArbiter(
             // played says the queue is healthy again.
             if (trouble == StreamTrouble.EXPIRED) {
                 // The signature is renewable and the data source already tried; re-open at once.
+                //
+                // But a CDN that answers 403 for *every* renewal never stops saying 403, and this
+                // branch used to re-open for ever without consulting a counter: one bad URL meant
+                // an eternal 250 ms loop, a frozen spinner and no skip, no hold, no message. The
+                // first renewal is still instant - a single expiry is normal - and only the
+                // repeats are bounded. Past [THROTTLE_LIMIT] renewals this is the same verdict as
+                // any other unusable connection: hold the position and tell the listener.
+                val renewals = refusals.getOrDefault(trackId, 0)
+                if (renewals >= THROTTLE_LIMIT) return FailureAction.HoldPaused
+                refusals[trackId] = renewals + 1
                 return FailureAction.RetrySameTrack(EXPIRED_RETRY_DELAY_MS)
             }
             val seen = refusals.getOrDefault(trackId, 0)
