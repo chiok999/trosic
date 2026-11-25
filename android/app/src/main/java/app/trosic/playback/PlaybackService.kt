@@ -4,6 +4,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -166,6 +168,73 @@ class PlaybackService : MediaLibraryService() {
     /** Set when the queue was held because the connection is the problem. */
     private var held = false
 
+    /** True while [networkWatcher] is registered, so it is registered at most once. */
+    private var watchRegistered = false
+
+    /** How many times this hold has resumed itself without a successful play in between. */
+    private var resumeAttempts = 0
+
+    /**
+     * Watches for the network coming back while a queue is held paused.
+     *
+     * `held` used to be a dead end: [perform] paused on "No connection" and told the listener
+     * "Will resume with the same track when the network is back", and nothing in the process ever
+     * came back to check. The music stayed silent until something unrelated re-opened playback.
+     * Registered only while a hold is in force - a permanent callback would wake the service for
+     * every wifi blip for the whole session - and it never overrules the user: a listener who
+     * paused on purpose sets `playWhenReady` false, and [resumeIfHeld] reads exactly that.
+     */
+    private val networkWatcher = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            libraryScope.launch(Dispatchers.Main) { resumeIfHeld() }
+        }
+    }
+
+    private fun watchNetwork() {
+        if (watchRegistered) return
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        watchRegistered = runCatching {
+            manager.registerDefaultNetworkCallback(networkWatcher)
+        }.isSuccess
+    }
+
+    private fun stopWatchingNetwork() {
+        if (!watchRegistered) return
+        watchRegistered = false
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        runCatching { manager.unregisterNetworkCallback(networkWatcher) }
+    }
+
+    /**
+     * The network came back while the queue was held: reopen the track that was held.
+     *
+     * Deliberately narrow. It only acts when [held] is still set, the same player is still
+     * attached, and the user has not left the queue paused - and it goes through
+     * [arbiter.retryAfterHold], so the track gets the connection allowance back rather than a
+     * free pass into the queue's dead-track budget.
+     */
+    private fun resumeIfHeld() {
+        if (!held) return
+        stopWatchingNetwork()
+        val player = session?.player ?: return
+        // A user pause is not a hold to clear: they asked for silence, the network asking again
+        // does not overrule them.
+        if (!player.playWhenReady || player.mediaItemCount == 0) return
+        // "A network exists" is not "the internet works": a wifi portal or a dead uplink reports
+        // available and then fails the stream again. Resuming on that would loop pause -> resume
+        // -> fail for ever, which is the same class of bug as the retry loop this work exists to
+        // remove. Two automatic tries, then the listener decides - pressing play always works.
+        if (resumeAttempts >= RESUME_ATTEMPTS) return
+        resumeAttempts++
+        held = false
+        player.currentMediaItem?.mediaId?.let(arbiter::retryAfterHold)
+        val position = player.currentPosition.coerceAtLeast(0)
+        runCatching {
+            player.seekTo(position)
+            player.prepare()
+        }
+    }
+
     private fun clearRetries() {
         retryJob?.cancel()
         retryJob = null
@@ -177,6 +246,9 @@ class PlaybackService : MediaLibraryService() {
             if (isPlaying) {
                 lastActivityMs = SystemClock.elapsedRealtime()
                 held = false
+                // Sound is coming out, so any earlier hold is finished: the next one starts
+                // with its full allowance of automatic resumes.
+                resumeAttempts = 0
                 // Only the *playing* track's budget is spent on success. Clearing everything
                 // here would hand a fresh 45 s window to a track that failed, was skipped, and
                 // is now queued again behind this one.
@@ -197,6 +269,9 @@ class PlaybackService : MediaLibraryService() {
             // connection counters but not a dead track's budget.
             if (playWhenReady && held) {
                 held = false
+                // An explicit press is a fresh instruction and outranks the automatic cap.
+                resumeAttempts = 0
+                stopWatchingNetwork()
                 session?.player?.currentMediaItem?.mediaId?.let(arbiter::retryAfterHold)
             }
         }
@@ -337,9 +412,18 @@ class PlaybackService : MediaLibraryService() {
             }
 
             FailureAction.HoldPaused -> {
+                // Deliberately does *not* reset [resumeAttempts]: a resume that fails comes back
+                // here, and starting the count over each time is exactly the endless
+                // pause -> resume -> fail loop this cap exists to stop. Only sound coming out,
+                // or the listener pressing play, clears it.
                 held = true
                 player.pause()
-                postFailure("No connection", "Will resume with the same track when the network is back.")
+                // The promise below is only worth making because the watcher keeps it.
+                watchNetwork()
+                postFailure(
+                    "No connection",
+                    "Paused here. Playback resumes on this track when the network returns.",
+                )
             }
 
             FailureAction.SkipTrack -> {
@@ -703,6 +787,8 @@ class PlaybackService : MediaLibraryService() {
         private const val ERROR_NOTIFICATION_ID = 4_307
         private const val ERROR_LOG_FILE = "playback-errors.log"
         private const val ERROR_LOG_LINES = 40
+        /** Automatic resumes per hold. Past this the listener has to press play. */
+        private const val RESUME_ATTEMPTS = 2
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
@@ -721,6 +807,7 @@ class PlaybackService : MediaLibraryService() {
         // Written here rather than left to the debounce: this is the last moment the queue
         // exists, and the file is the only copy of it that outlives the process.
         saveJob?.cancel()
+        stopWatchingNetwork()
         clearRetries()
         runCatching {
             session?.player?.let { player ->
