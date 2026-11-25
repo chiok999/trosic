@@ -523,7 +523,7 @@ internal fun TrosicSectionSheetContent(
     /** The real genre list already loaded for Explore. */
     genres: List<app.trosic.core.deezer.DeezerPublicGenre> = emptyList(),
     /** The real category tiles already derived from `channels/explore`. */
-    categories: List<CategoryTile> = emptyList(),
+    categories: List<DesignCategoryTile> = emptyList(),
     /** Live albums / podcasts the Explore rails are showing right now. */
     releases: List<DesignCard> = emptyList(),
     podcasts: List<DesignCard> = emptyList(),

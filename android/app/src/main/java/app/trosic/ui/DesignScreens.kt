@@ -840,7 +840,11 @@ internal fun TrosicDesignApp(
                             // Everything a sheet can draw comes from state the screens already
                             // hold. There is no catalogue to fall back to any more.
                             genres = (state as? BrowseState.Explore)?.publicBrowse?.genres.orEmpty(),
-                            categories = (state as? BrowseState.Explore)?.let { liveCategories(it.sections) },
+                            // Resolved explicitly rather than with `?.let`, so the value is a plain
+                            // non-null list at the call site.
+                            categories = (state as? BrowseState.Explore)
+                                ?.let { liveCategories(it.sections) }
+                                .orEmpty(),
                             releases = (state as? BrowseState.Explore)?.publicBrowse?.albums.orEmpty().mapIndexed { index, album ->
                                 DesignCard(
                                     title = album.title.orEmpty(),
@@ -1193,7 +1197,7 @@ private fun HomeHero(
 
 @Composable
 private fun HomeCategoryGrid(
-    tiles: List<CategoryTile>,
+    tiles: List<DesignCategoryTile>,
     onOpenChannel: (String) -> Unit,
 ) {
     if (tiles.isEmpty()) {

@@ -69,9 +69,9 @@ internal fun liveGenres(genres: List<DeezerPublicGenre>): List<Pair<DesignGenre,
  * gone. Titles without a usable target are dropped: a tile that cannot navigate is worse than a
  * shorter grid.
  */
-internal fun liveCategories(sections: List<HomePageSection>): List<CategoryTile> {
+internal fun liveCategories(sections: List<HomePageSection>): List<DesignCategoryTile> {
     val seen = mutableSetOf<String>()
-    val out = mutableListOf<CategoryTile>()
+    val out = mutableListOf<DesignCategoryTile>()
     for (section in sections) {
         for (item in section.items) {
             if (item.type != HomePageItemType.CHANNEL) continue
@@ -85,14 +85,14 @@ internal fun liveCategories(sections: List<HomePageSection>): List<CategoryTile>
             // designGenreFor is nullable because a channel with no title has no tile; the title is
             // already known here, so the result cannot be null, but it still must be handled.
             val genre = designGenreFor(channel) ?: continue
-            out += CategoryTile(title = title, target = target, genre = genre)
+            out += DesignCategoryTile(title = title, target = target, genre = genre)
         }
     }
     return out
 }
 
 /** One real category tile: the label to draw and the page it opens. */
-internal data class CategoryTile(
+internal data class DesignCategoryTile(
     val title: String,
     val target: String,
     val genre: DesignGenre,
