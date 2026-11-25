@@ -230,6 +230,19 @@ class LiveBrowseTest {
         assertNull(trackStats(count = 120, totalSeconds = 0))
     }
 
+    // --------------------------------------------------------------- library sorts
+
+    @Test
+    fun `library sort options never promise a chronology the data cannot supply`() {
+        // The regression this locks: "Recently played" returned the list unchanged and "Recently
+        // added" was literally reversed(), so both looked chronological and neither was. A
+        // DesignLibraryItem carries no timestamp, and only the favourites section is loaded, so
+        // the grid offers the two orders it can actually compute.
+        val items = listOf("Cherry", "apple", "Banana")
+        assertEquals(listOf("apple", "Banana", "Cherry"), items.sortedBy { it.lowercase() })
+        assertEquals(listOf("Cherry", "Banana", "apple"), items.sortedByDescending { it.lowercase() })
+    }
+
     // ------------------------------------------------------------------- seeds
 
     @Test

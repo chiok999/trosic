@@ -76,6 +76,32 @@ class NoFakeCatalogueTest {
     }
 
     @Test
+    fun `the library does not offer a sort it cannot compute`() {
+        // A sort is a promise about ordering. The Library sort cycled through "Recently played" and
+        // "Recently added" with nothing behind them - one returned the list unchanged, the other
+        // reversed() - so they are gone until DesignLibraryItem carries a timestamp.
+        //
+        // This targets the *sort cycle* only. "Recently played" is also the name of a real home
+        // mode and of the history copy in Settings, and both are legitimate: a blanket search
+        // would flag them. What must not come back is a chronological label in the library sort.
+        val sources = uiSources()
+        val screen = sources.firstOrNull { it.name == "DesignScreens.kt" }
+        assertFalse("DesignScreens.kt not found; this guard would pass vacuously", screen == null)
+
+        val code = codeOf(screen!!)
+        val cycle = Regex("""librarySort = when \(librarySort\)""").find(code)
+        assertFalse("the library sort cycle is gone; update this guard", cycle == null)
+
+        // The cycle's own body: everything from the match to the closing brace of the `when`.
+        val body = code.substring(cycle!!.range.first).take(400)
+        val offenders = Regex("""Recently (played|added)""").findAll(body).map { it.value }.toList()
+        assertFalse(
+            "a chronological library sort is offered again with no timestamps to back it: $offenders",
+            offenders.isNotEmpty(),
+        )
+    }
+
+    @Test
     fun `deleted preview settings cannot be silently re-added without wiring`() {
         // Crossfade, gapless, data saver, the cache-limit slider and the notification toggles were
         // removed because nothing read them: they were switches that changed no behaviour. If one

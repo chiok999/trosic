@@ -40,12 +40,14 @@ android {
         // Bump versionCode for every release; it has to be strictly increasing.
         //   33 -> v1.7.1
         //   34 -> v1.7.2  (the deleted-catalogue work branched from here)
-        //   35 -> v1.8.0  this change: the design preview no longer ships a fabricated catalogue,
-        //                 so every browse surface behaves differently. That is a minor bump, not a
-        //                 patch: 1.7.2 already exists and a re-used versionName can never be
-        //                 upgraded onto by the update notifier, which compares BuildConfig.VERSION_NAME.
-        versionCode 35
-        versionName "1.8.0"
+        //   35 -> v1.8.0  the design preview no longer ships a fabricated catalogue, so every
+        //                 browse surface behaves differently.
+        //   36 -> v1.8.1  fixes for that release: Autoplay could become untogglable, the Library
+        //                 tab failed silently, and its sort and filter options promised data the
+        //                 app does not load. Patch, because the behaviour they restore was the
+        //                 documented intent of 1.8.0 rather than new behaviour.
+        versionCode 36
+        versionName "1.8.1"
     }
 
     signingConfigs {
