@@ -1,5 +1,9 @@
 # Quarantined legacy code
 
+> **Status as of v1.8.2:** unchanged and still quarantined. Nothing here is reachable from the
+> app, and nothing in the current tree calls into it. The download stack has *not* been revived —
+> recently played tracks are served from `SealedStreamCache` instead.
+
 These files are outside every Gradle source set, so they are **not compiled or shipped**. They
 are kept only as a readable record of the pre-Compose UI and the unreachable download stack
 removed by the audit (P2). Do not copy them back into `app/src/main`; the download stack in
