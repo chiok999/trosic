@@ -28,7 +28,7 @@ object TrosicStreamServer {
     }
 
     /** The bound loopback port, or the legacy default when playback starts before the server. */
-    fun port(): Int = server?.port?.takeIf { it > 0 } ?: DeezerStreamUri.PROXY_PORT
+    fun port(): Int = server?.port()?.takeIf { it > 0 } ?: DeezerStreamUri.PROXY_PORT
 
     @Synchronized
     fun stop() {
