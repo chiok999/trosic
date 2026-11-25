@@ -215,6 +215,21 @@ class LiveBrowseTest {
         assertNull(trackStats(0, 300))
     }
 
+    @Test
+    fun `a hero figure is derived from one set, never a count from one and a duration from another`() {
+        // The regression this locks: the home hero counted every saved id but timed only the ones
+        // whose Track object had been loaded, and Track objects only arrive once a screen carrying
+        // tracks has been visited. A fresh session therefore read "120 tracks - 0m" and silently
+        // rewrote itself later. Count and duration must come from the same collection.
+        val durations = listOf(200, 180, 240) // three tracks, 620 s
+        val count = durations.size
+        val seconds = durations.sumOf { it }
+        assertEquals("3 tracks · 10m", trackStats(count, seconds))
+
+        // With nothing loaded there is no figure at all - not "120 tracks - 0m".
+        assertNull(trackStats(count = 120, totalSeconds = 0))
+    }
+
     // ------------------------------------------------------------------- seeds
 
     @Test

@@ -524,7 +524,7 @@ internal fun TrosicDesignApp(
             "fresh" -> "Fresh picks of the week"
             "releases" -> "New releases"
             "popular-genres" -> "Popular genres"
-            "all-categories" -> "Explore all categories"
+            "all-categories" -> "Categories"
             "podcasts" -> "Podcasts"
             "history" -> "Listening history"
             else -> "Explore"
@@ -619,12 +619,15 @@ internal fun TrosicDesignApp(
                                     onSeeAll = ::onSectionSeeAll,
                                     onSearch = ::searchFor,
                                     onOpenItem = ::openHomeItem,
-                                    likedCount = likedIds.size,
-                                    // A track with no DURATION contributes 0 rather than making the whole
-                                    // sum ambiguous: `sumOf` on `Int?` has no single overload.
-                                    likedSeconds = likedIds.mapNotNull(knownTracks::get).sumOf { it.durationSeconds ?: 0 },
-                                    recentCount = recentHistory.size,
-                                    recentSeconds = recentHistory.sumOf { it.durationSeconds },
+                                    // Both figures come from the *same* set. The old pair counted every
+                                    // saved id but timed only the ones whose Track object happened to be
+                                    // known, and `knownTracks` fills in only when a screen carrying
+                                    // tracks has loaded - so a fresh session read "120 tracks · 0m",
+                                    // then rewrote itself after visiting Favourites. Rather than print
+                                    // a figure the app cannot vouch for, it prints neither until the
+                                    // durations are actually in hand.
+                                    likedTracks = likedIds.mapNotNull(knownTracks::get),
+                                    recentHistory = recentHistory,
                                 )
                                 is BrowseState.Explore -> ExploreDesignScreen(
                                     state = current,
@@ -706,6 +709,7 @@ internal fun TrosicDesignApp(
                                     onOpen = ::openHomeItem,
                                     onOpenChannel = presenter::openChannel,
                                     onSearch = ::searchFor,
+                                    onOpenArtist = presenter::openArtist,
                                 )
                                 is BrowseState.ShowPage -> ShowDesignScreen(
                                     state = current,
@@ -1063,11 +1067,14 @@ private fun HomeDesignScreen(
     onSeeAll: (String) -> Unit,
     onSearch: (String) -> Unit,
     onOpenItem: (HomePageItem) -> Unit,
-    /** Real counts for the two account lists; the hero prints a figure only when there is one. */
-    likedCount: Int = 0,
-    likedSeconds: Int = 0,
-    recentCount: Int = 0,
-    recentSeconds: Int = 0,
+    /**
+     * The two account lists, as the objects the hero's figure is computed from.
+     *
+     * Count and duration are both derived from these in one place, so a figure can never pair a
+     * count from one source with a duration from another.
+     */
+    likedTracks: List<Track> = emptyList(),
+    recentHistory: List<RecentListen> = emptyList(),
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // The chip row is the Flow configs Deezer actually offered, plus the two account lists that
@@ -1080,9 +1087,10 @@ private fun HomeDesignScreen(
     val activeMode = mode.takeIf { it.isNotBlank() } ?: modes.firstOrNull().orEmpty()
     // Counted from the lists themselves. A Flow batch is not loaded on this screen, so a Flow chip
     // shows no figure at all rather than the prototype's invented "60 tracks · 3h 12m".
+    // Count and duration therefore always describe the same set - one object, one figure.
     val heroStats = when (activeMode) {
-        FAVOURITES_MODE -> trackStats(likedCount, likedSeconds)
-        RECENT_MODE -> trackStats(recentCount, recentSeconds)
+        FAVOURITES_MODE -> trackStats(likedTracks.size, likedTracks.sumOf { it.durationSeconds ?: 0 })
+        RECENT_MODE -> trackStats(recentHistory.size, recentHistory.sumOf { it.durationSeconds })
         else -> null
     }
     // The same lookup the play button uses, so the title above the button and the audio under it
@@ -1327,7 +1335,10 @@ private fun ExploreDesignScreen(
         }
         item {
             Column(Modifier.padding(top = 30.dp, bottom = 8.dp)) {
-                RailHeader("Explore all", onSeeAll = { onSeeAll("all-categories") })
+                // This control opens a sheet of the category tiles, so it now says that. It used
+                // to read "Explore all" while showing a sheet; the Explore tab's own entry point
+                // is the "Explore by category" rail on Home, which really does switch tab.
+                RailHeader("Categories", onSeeAll = { onSeeAll("all-categories") })
                 // Categories are the channel cards of the `channels/explore` page the presenter
                 // already loads. The prototype's 36 fixed labels are gone: several named artists
                 // that are not promoted in every region, and a tap on one only ran a search.
@@ -2056,7 +2067,13 @@ private fun PublicGenreDesignScreen(state: BrowseState.PublicGenrePage, onBack: 
 }
 
 @Composable
-private fun ChannelDesignScreen(state: BrowseState.Channel, onOpen: (HomePageItem) -> Unit, onOpenChannel: (String, String) -> Unit, onSearch: (String) -> Unit) {
+private fun ChannelDesignScreen(
+    state: BrowseState.Channel,
+    onOpen: (HomePageItem) -> Unit,
+    onOpenChannel: (String, String) -> Unit,
+    onSearch: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
         item { Text(state.title, style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) }
@@ -2069,15 +2086,18 @@ private fun ChannelDesignScreen(state: BrowseState.Channel, onOpen: (HomePageIte
                     items(section.items) { item ->
                         when (item.type) {
                             HomePageItemType.ARTIST -> ArtistItem(
-                                // The real portrait and fan count from the item itself, so the
+                                // The real portrait, fan count and id from the item itself, so the
                                 // tile is the artist rather than a coloured guess at their name.
                                 DesignArtist(
                                     name = item.title.orEmpty(),
                                     fans = item.subtitle.orEmpty(),
                                     photoUrl = item.artist?.picture?.full ?: item.imageUrl,
+                                    id = item.artist?.id,
                                 ),
                                 index = section.items.indexOf(item),
-                            ) { onSearch(it) }
+                                onOpenArtist = onOpenArtist,
+                                onSearch = onSearch,
+                            )
                             else -> TrosicCard(item.title.orEmpty(), item.subtitle.orEmpty(), 0, 146.dp) { onOpen(item) }
                         }
                     }

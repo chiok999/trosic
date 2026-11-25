@@ -38,8 +38,14 @@ android {
         // These used to be injected into local.properties by `flutter build`; pubspec is gone,
         // so the Android app version lives here now.
         // Bump versionCode for every release; it has to be strictly increasing.
-        versionCode 34
-        versionName "1.7.2"
+        //   33 -> v1.7.1
+        //   34 -> v1.7.2  (the deleted-catalogue work branched from here)
+        //   35 -> v1.8.0  this change: the design preview no longer ships a fabricated catalogue,
+        //                 so every browse surface behaves differently. That is a minor bump, not a
+        //                 patch: 1.7.2 already exists and a re-used versionName can never be
+        //                 upgraded onto by the update notifier, which compares BuildConfig.VERSION_NAME.
+        versionCode 35
+        versionName "1.8.0"
     }
 
     signingConfigs {

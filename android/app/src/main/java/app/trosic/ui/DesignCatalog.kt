@@ -21,10 +21,19 @@ internal data class DesignArt(val color: Color, val light: Boolean)
 
 internal fun DesignArt.onColor(): Color = if (light) Color(0xFF0E0D12) else Color.White
 /**
- * An artist tile. [name] and [fans] come from the account's own Deezer profile; [photoUrl] is the
- * real portrait when Deezer sent one, and the design's initials tile is the fallback.
+ * An artist tile.
+ *
+ * [name], [fans] and [photoUrl] come from the item Deezer sent; [photoUrl] falls back to the
+ * design's initials tile when there is none. [id] is the artist's own Deezer id, so a tap opens
+ * that artist rather than searching for their name - a search is what the prototype did and it
+ * lands on results, not on the person.
  */
-internal data class DesignArtist(val name: String, val fans: String, val photoUrl: String? = null)
+internal data class DesignArtist(
+    val name: String,
+    val fans: String,
+    val photoUrl: String? = null,
+    val id: String? = null,
+)
 internal data class DesignGenre(val name: String, val color: Color, val light: Boolean)
 /**
  * A row in the Library tab. Built from the account's own albums, artists and playlists by

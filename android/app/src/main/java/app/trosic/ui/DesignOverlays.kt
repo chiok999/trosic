@@ -583,7 +583,12 @@ private fun NothingYet(message: String) {
 }
 
 @Composable
-internal fun ArtistItem(artist: DesignArtist, index: Int = 0, onClick: (String) -> Unit) {
+internal fun ArtistItem(
+    artist: DesignArtist,
+    index: Int = 0,
+    onOpenArtist: (String) -> Unit,
+    onSearch: (String) -> Unit,
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by androidx.compose.animation.core.animateFloatAsState(
@@ -592,7 +597,12 @@ internal fun ArtistItem(artist: DesignArtist, index: Int = 0, onClick: (String) 
         label = "artistPress",
     )
     Column(
-        Modifier.width(78.dp).clickable(interactionSource = interaction, indication = null) { onClick(artist.name) },
+        // A real id opens the artist. A name is only a search query, and searching for an artist
+        // lands on a results list rather than on the person - so it is the fallback, not the route.
+        Modifier.width(78.dp).clickable(interactionSource = interaction, indication = null) {
+            val id = artist.id
+            if (id != null) onOpenArtist(id) else onSearch(artist.name)
+        },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Seeded from a live photo when Deezer sent one, otherwise from the name. No catalogue
