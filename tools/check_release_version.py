@@ -16,14 +16,31 @@ here and runs before Gradle, alongside the catalogue gate.
 
 What it verifies, using the tags this checkout actually has:
 
-  * `versionCode` is greater than every tag's `versionCode` on `v*` tags.
-  * `versionName` matches no existing `v*` tag.
+  * `versionCode` is greater than every *other* shipped tag's `versionCode`.
+  * `versionName` matches no *other* shipped tag.
+
+"Other" matters, and getting it wrong broke the v1.8.0 release: on a tag push the
+runner checks out the tag being built, so that tag is in the list. Comparing the
+build against itself reported `versionName "1.8.0" is already the tag v1.8.0`
+and blocked the release of the very version it was validating. `GITHUB_REF_NAME`,
+when it is a v* tag, is the tag under test and is excluded.
+
+The three kinds of run are therefore not the same question:
+
+  * A tag build is asking "may this version ship?" - it must beat every *other* tag.
+  * A pull request is asking "may this merge?" - it must beat every tag, because a
+    merged version that re-uses a shipped tag can never be released.
+  * A push to the default branch is the code that just shipped. Its version
+    legitimately equals the newest tag, so there is no question to ask and the
+    check steps aside. Without this, every merge to main would turn red until
+    somebody bumped a version that had only just been released.
 
 Usage:  python3 tools/check_release_version.py [android/app/build.gradle] [git-root]
 Exit:   0 clear to release, 1 a collision, 2 the file could not be read or parsed.
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -33,8 +50,34 @@ VERSION_CODE = re.compile(r'^\s*versionCode\s+(\d+)', re.MULTILINE)
 VERSION_NAME = re.compile(r'^\s*versionName\s+"([^"]+)"', re.MULTILINE)
 
 
-def tag_versions(root: Path) -> dict[str, int]:
-    """versionName -> versionCode for every v* tag reachable in this checkout."""
+def tag_under_test() -> str | None:
+    """The v* tag this run is building, if it is a tag run rather than a branch run.
+
+    `GITHUB_REF_NAME` is the branch name on a push to a branch and the tag name on a tag
+    push. Only a `v*` value means there is a tag whose own version must not be held
+    against it.
+    """
+    name = os.environ.get("GITHUB_REF_NAME", "")
+    return name if name.startswith("v") else None
+
+
+def is_post_release_default_branch() -> bool:
+    """True on the push to the default branch that carries an already-shipped version.
+
+    `GITHUB_REF` is `refs/heads/main` for that run and `refs/pull/N/merge` for a pull
+    request, so a pull request is never mistaken for it. Outside Actions there is no
+    `GITHUB_REF` and the check runs in full.
+    """
+    ref = os.environ.get("GITHUB_REF", "")
+    if not ref.startswith("refs/heads/"):
+        return False
+    # `GITHUB_EVENT_NAME` is "push" for both a branch push and a tag push; the tag case is
+    # already handled by tag_under_test, and refs/tags/ never reaches here.
+    return os.environ.get("GITHUB_EVENT_NAME", "") == "push"
+
+
+def tag_versions(root: Path, exclude: str | None = None) -> dict[str, int]:
+    """versionName -> versionCode for every shipped v* tag except [excluding]."""
     try:
         names = subprocess.run(
             ["git", "-C", str(root), "tag", "-l", "v*"],
@@ -44,6 +87,9 @@ def tag_versions(root: Path) -> dict[str, int]:
         # No git, or not a repository: nothing to compare against. Not a failure - CI has tags,
         # a source tarball does not, and failing there would be a false alarm.
         return {}
+
+    if exclude:
+        names = [n for n in names if n != exclude]
 
     out: dict[str, int] = {}
     for name in names:
@@ -78,7 +124,14 @@ def main(argv: list[str]) -> int:
     code = int(code_match.group(1))
     name = name_match.group(1)
 
-    shipped = tag_versions(root)
+    if is_post_release_default_branch():
+        # This is the code that just shipped, pushed to the default branch by the merge.
+        # Its version equals the newest tag by definition.
+        print(f":notice title=release version::{name} ({code}) is the default branch carrying a shipped version")
+        return 0
+
+    under_test = tag_under_test()
+    shipped = tag_versions(root, exclude=under_test)
     problems: list[str] = []
 
     if name in shipped:
@@ -101,7 +154,9 @@ def main(argv: list[str]) -> int:
         )
         return 1
 
-    print(f":notice title=release version::{name} ({code}) postdates every shipped tag")
+    comparing = "every other shipped tag" if under_test else "every shipped tag"
+    suffix = f"; building {under_test}" if under_test else ""
+    print(f":notice title=release version::{name} ({code}) postdates {comparing}{suffix}")
     return 0
 
 
