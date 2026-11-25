@@ -142,6 +142,15 @@ dependencies {
     // resolver that was never installed, and a stream-quality read placed after an early return,
     // both reached a phone before anyone noticed.
     testImplementation 'junit:junit:4.13.2'
+
+    // ── P1 PROBE (temporary; remove once the wall is confirmed down) ──────────────
+    // Metrolist's InnerTube client. GPL-3.0, and Trosic is GPL-3.0, so linking is
+    // licence-compatible; attribution lands with the real integration, not with a probe.
+    //
+    // The point of this line is narrower than it looks: it proves on a runner that
+    // JitPack resolves the artifact and that a Kotlin 2.4.21 compiler can read its
+    // metadata. Nothing imports it from production code yet.
+    implementation 'com.github.MetrolistGroup.innertubex:innertubex:v0.13.1'
 }
 
 // Kotlin 2.4 rejects `kotlinOptions { jvmTarget = ... }` as a hard error; this is the
