@@ -59,4 +59,41 @@ class SonoraStreamTest {
         assertFalse(clean.contains("token=secret"))
         assertTrue(clean.contains("403"))
     }
+
+    @Test
+    fun `the queue classifier separates the track from the connection`() {
+        // The connection. Every one of these must hold the queue, never skip.
+        assertEquals(StreamTrouble.OFFLINE, SonoraStream.trouble("Software caused connection abort: recv failed"))
+        assertEquals(StreamTrouble.OFFLINE, SonoraStream.trouble("Unable to resolve host \"e-cdns-proxy-1.dzcdn.net\": No address associated with hostname"))
+        assertEquals(StreamTrouble.OFFLINE, SonoraStream.trouble("network is unreachable"))
+        assertEquals(StreamTrouble.SLOW, SonoraStream.trouble("Read timed out"))
+        assertEquals(StreamTrouble.BUSY, SonoraStream.trouble("HTTP 503 Service Unavailable"))
+        assertEquals(StreamTrouble.BLOCKED, SonoraStream.trouble("the provider refuses requests from this network"))
+
+        // The track. Only these may be skipped.
+        assertEquals(StreamTrouble.TRACK, SonoraStream.trouble("Track unavailable"))
+        assertEquals(StreamTrouble.TRACK, SonoraStream.trouble("Unable to parse the file"))
+    }
+
+    @Test
+    fun `a status code outranks the text`() {
+        assertEquals(StreamTrouble.BUSY, SonoraStream.trouble("anything at all", 503))
+        assertEquals(StreamTrouble.BUSY, SonoraStream.trouble("anything at all", 429))
+        assertEquals(StreamTrouble.BUSY, SonoraStream.trouble("anything at all", 408))
+        assertEquals(StreamTrouble.EXPIRED, SonoraStream.trouble("anything at all", 403))
+        assertEquals(StreamTrouble.EXPIRED, SonoraStream.trouble("anything at all", 410))
+        // A 404 is the recording, so the text is allowed to decide - and it usually says "not found".
+        assertEquals(StreamTrouble.TRACK, SonoraStream.trouble("HTTP 404 Not Found", 404))
+        assertEquals(StreamTrouble.TRACK, SonoraStream.trouble("HTTP 416", 416))
+    }
+
+    @Test
+    fun `an offline message beats a timeout message in the same string`() {
+        // Real socket errors say both; the more specific reading must win, because it is the one
+        // that means "do not skip, the connection is gone".
+        assertEquals(
+            StreamTrouble.OFFLINE,
+            SonoraStream.trouble("Connection reset by peer: connection timed out"),
+        )
+    }
 }

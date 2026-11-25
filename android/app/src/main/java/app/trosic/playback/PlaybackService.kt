@@ -14,6 +14,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.LibraryResult
@@ -36,6 +37,9 @@ import app.trosic.core.deezer.BrowseRow
 import app.trosic.core.deezer.BrowseRowKind
 import app.trosic.core.deezer.DeezerApi
 import app.trosic.core.stream.DeezerStreamUri
+import app.trosic.core.stream.SonoraStream
+import app.trosic.core.stream.StreamTrouble
+import java.io.File
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -142,39 +146,60 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
-     * The playback failure ladder (Sonora's policy, adapted to media3).
+     * The playback failure policy (Sonora's, adapted to media3).
      *
-     * A stale session gets one reconnect. Every other failure retries the *same* track at the
-     * same position with a short doubling delay, for up to [RETRY_WINDOW_MS] or
-     * [MAX_PLAYBACK_RETRIES] attempts. Only then does the app move on, with a notification naming
-     * the cause. Skipping on the first error made healthy songs jump to a neighbour at random.
+     * [FailureArbiter] decides *whose fault* a failure was; this class only carries the verdict
+     * out. Three rules matter, and all three were missing before:
+     *
+     *  * a failure that is the connection - offline, slow, provider busy, network blocked - never
+     *    consumes a track's budget and never skips. The same track is re-opened at the same
+     *    position on a 2 s -> 30 s throttle ladder and held paused rather than skipped past;
+     *  * only a track's own failure, after 45 s or [MAX_PLAYBACK_RETRIES] attempts, earns one
+     *    skip with the cause named;
+     *  * [QUEUE_FAILURE_LIMIT] different tracks dead in a row stop the queue instead of marching
+     *    silently to the end of it.
      */
-    private val retryStart = mutableMapOf<String, Long>()
-    private val retryCount = mutableMapOf<String, Int>()
+    private val arbiter = FailureArbiter(clock = { SystemClock.elapsedRealtime() })
     private var retryJob: Job? = null
     private var lastActivityMs = SystemClock.elapsedRealtime()
+
+    /** Set when the queue was held because the connection is the problem. */
+    private var held = false
 
     private fun clearRetries() {
         retryJob?.cancel()
         retryJob = null
-        retryStart.clear()
-        retryCount.clear()
+        arbiter.reset()
     }
 
     private val errorListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) {
                 lastActivityMs = SystemClock.elapsedRealtime()
-                clearRetries()
+                held = false
+                // Only the *playing* track's budget is spent on success. Clearing everything
+                // here would hand a fresh 45 s window to a track that failed, was skipped, and
+                // is now queued again behind this one.
+                session?.player?.currentMediaItem?.mediaId?.let(arbiter::onPlaying)
             }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             lastActivityMs = SystemClock.elapsedRealtime()
-            clearRetries()
+            retryJob?.cancel()
+            retryJob = null
         }
 
         override fun onPlayerError(error: PlaybackException) = handlePlayerError(error)
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // Pressing play on a held queue is the user saying "try again". It restarts the
+            // connection counters but not a dead track's budget.
+            if (playWhenReady && held) {
+                held = false
+                session?.player?.currentMediaItem?.mediaId?.let(arbiter::retryAfterHold)
+            }
+        }
     }
 
     private fun failureText(error: PlaybackException): String =
@@ -184,10 +209,19 @@ class PlaybackService : MediaLibraryService() {
             ?: error.message?.takeIf(String::isNotBlank)
             ?: "code ${error.errorCode}"
 
-    private fun looksStale(error: PlaybackException): Boolean {
-        val text = generateSequence<Throwable>(error) { it.cause }
+    /** The HTTP status underneath a playback error, when there was one. */
+    private fun statusOf(error: PlaybackException): Int? =
+        generateSequence<Throwable>(error) { it.cause }
+            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+            .firstOrNull()?.responseCode
+
+    /** Every message on the chain, flattened the way Sonora's classifier expects. */
+    private fun chainText(error: PlaybackException): String =
+        generateSequence<Throwable>(error) { it.cause }
             .joinToString(" ") { it.message.orEmpty() }
-            .lowercase()
+
+    private fun looksStale(error: PlaybackException): Boolean {
+        val text = chainText(error).lowercase()
         return error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
             listOf("csrf", "token", "401", "403", "expired", "forbidden", "unauthorized")
                 .any { text.contains(it) }
@@ -216,31 +250,20 @@ class PlaybackService : MediaLibraryService() {
 
     private fun handlePlayerError(error: PlaybackException) {
         val player = session?.player ?: return
-        // Several listeners can report the same player error. One retry ladder is enough.
+        // Several listeners can report the same player error. One decision per failure is enough.
         if (retryJob?.isActive == true) return
 
         val index = player.currentMediaItemIndex
         val position = player.currentPosition.coerceAtLeast(0)
         val trackId = player.currentMediaItem?.mediaId.orEmpty()
-        val now = SystemClock.elapsedRealtime()
-        val reason = failureText(error)
-        val started = retryStart.getOrPut(trackId) { now }
-        val attempt = retryCount[trackId] ?: 0
-
-        if (now - started > RETRY_WINDOW_MS || attempt >= MAX_PLAYBACK_RETRIES) {
-            retryStart.remove(trackId)
-            retryCount.remove(trackId)
-            if (player.mediaItemCount > 1) player.seekToNext() else player.stop()
-            postFailure("Track unavailable", "$reason — moving on after $attempt retries")
-            return
-        }
-        retryCount[trackId] = attempt + 1
-        android.util.Log.w("TrosicPlayback", "retry $trackId at $position (attempt ${attempt + 1}): $reason")
+        val reason = SonoraStream.withoutUrl(failureText(error))
+        val trouble = SonoraStream.trouble(chainText(error), statusOf(error))
+        val action = arbiter.onFailure(trackId, trouble)
 
         // An idle session (car launch after a long pause) is where the ARL/CSRF pair can have
-        // expired. One reconnect is worth trying, but a failure here still retries the track
+        // expired. One reconnect is worth trying, but a failure here still follows the verdict
         // rather than stopping playback.
-        if (now - lastActivityMs > 30_000L && looksStale(error)) {
+        if (SystemClock.elapsedRealtime() - lastActivityMs > 30_000L && looksStale(error)) {
             libraryScope.launch {
                 val arl = settings.arl
                 val reconnected = if (arl.isNullOrBlank()) {
@@ -254,14 +277,85 @@ class PlaybackService : MediaLibraryService() {
                     if (reconnected) {
                         restartTrack(player, index, position, trackId)
                     } else {
-                        scheduleRetry(player, index, position, trackId, playbackRetryDelayMs(attempt))
+                        perform(action, player, index, position, trackId, trouble, reason)
                     }
                 }
             }
             return
         }
 
-        scheduleRetry(player, index, position, trackId, playbackRetryDelayMs(attempt))
+        perform(action, player, index, position, trackId, trouble, reason)
+    }
+
+    /**
+     * One line per failure verdict, on disk.
+     *
+     * This app has never been run on a device from this repository, so a report of "it skips"
+     * arrives without a cause. `logcat` needs a cable; this file needs only a file manager.
+     * Bounded to [ERROR_LOG_LINES] and rewritten atomically, because it must never be able to
+     * grow without limit or to fail a stream.
+     */
+    private fun recordFailure(trouble: StreamTrouble, action: FailureAction, reason: String) {
+        runCatching {
+            val file = File(filesDir, ERROR_LOG_FILE)
+            val existing = if (file.isFile) file.readLines() else emptyList()
+            val line = "${System.currentTimeMillis()} ${trouble.name} $action ${reason.take(200)}"
+            val kept = (existing + line).takeLast(ERROR_LOG_LINES)
+            val temp = File(filesDir, "$ERROR_LOG_FILE.tmp")
+            temp.writeText(kept.joinToString("\n", postfix = "\n"))
+            if (!temp.renameTo(file)) {
+                file.delete()
+                temp.renameTo(file)
+            }
+        }
+    }
+
+    private fun perform(
+        action: FailureAction,
+        player: Player,
+        index: Int,
+        position: Long,
+        trackId: String,
+        trouble: StreamTrouble,
+        reason: String,
+    ) {
+        recordFailure(trouble, action, reason)
+        when (action) {
+            is FailureAction.RetrySameTrack -> {
+                android.util.Log.w("TrosicPlayback", "retry $trackId: $reason")
+                scheduleRetry(player, index, position, trackId, action.delayMs)
+            }
+
+            is FailureAction.HoldAndRetry -> {
+                // A "still busy" message on every retry would be noise; Sonora toasts the first.
+                if (action.first) postFailure("Still trying", "$reason - reconnecting to the same track")
+                android.util.Log.w(
+                    "TrosicPlayback",
+                    "hold $trackId for ${action.delayMs} ms ($trouble): $reason",
+                )
+                scheduleRetry(player, index, position, trackId, action.delayMs)
+            }
+
+            FailureAction.HoldPaused -> {
+                held = true
+                player.pause()
+                postFailure("No connection", "Will resume with the same track when the network is back.")
+            }
+
+            FailureAction.SkipTrack -> {
+                if (player.mediaItemCount > 1) player.seekToNext() else player.stop()
+                postFailure("Track unavailable", "$reason - skipping this one")
+            }
+
+            FailureAction.StopQueue -> {
+                held = true
+                player.pause()
+                postFailure(
+                    "Playback stopped",
+                    "The last $QUEUE_FAILURE_LIMIT tracks could not be played. Press play to try again.",
+                )
+            }
+        }
     }
 
     private fun postFailure(title: String, text: String) {
@@ -607,6 +701,8 @@ class PlaybackService : MediaLibraryService() {
         const val SESSION_ID = "app.trosic.playback"
         private const val ERROR_CHANNEL = "trosic_playback_errors"
         private const val ERROR_NOTIFICATION_ID = 4_307
+        private const val ERROR_LOG_FILE = "playback-errors.log"
+        private const val ERROR_LOG_LINES = 40
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =

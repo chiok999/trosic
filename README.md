@@ -138,6 +138,26 @@ Stated plainly, because "it builds and CI is green" is not the same as "it works
   cache's constructor and by making the tee fail open — the cache is an accelerator and may
   never be able to fail a stream. `TeeByteSourceTest` now covers the un-cacheable track.
 
+  **v1.7.2** fixes the follow-on report: songs skipping by themselves.
+
+  1. *Every* failure was treated as the track's fault. A phone in a tunnel, a dropped socket or a
+     busy CDN spent the track's 45 s budget and then skipped — and repeated that for every song.
+     `FailureArbiter` now ports Sonora's split: `offline`/`slow`/`busy`/`blocked`/`expired` are the
+     connection and are re-attempted on a 2 s → 30 s throttle ladder, held paused past six
+     refusals; only a track's own failure earns one skip; and three dead tracks in a row stop the
+     queue instead of emptying it. Covered by `PlaybackPolicyTest` and `SonoraStreamTest`.
+  2. The classifier had no Android vocabulary. A dropped mobile connection arrives as
+     "Software caused connection abort" / "broken pipe" / "No address associated with hostname",
+     none of which were in the offline list, so a dead network read as a dead track. Added.
+  3. Defence in depth, *not* the cause: `SonoraLoadPolicy.getFallbackSelectionFor` now always
+     returns `null`. media3's default blacklists a URI and substitutes another source on
+     403/404/410/500/503, which advances the queue without any error reaching the app. For a
+     single progressive track media3 does not consult that hook (`ProgressiveMediaPeriod` only
+     asks for the retry delay), so this closes the hole if a multi-track source is ever added.
+
+  Every failure verdict is also appended to `filesDir/playback-errors.log` (last 40 lines), so a
+  user report can name the cause without a logcat session.
+
 ## Release signing
 
 Tag builds are signed with the project's own key, supplied to CI as repository secrets

@@ -72,6 +72,43 @@ object SonoraStream {
     }
 
     /**
+     * The same list, answering the question the *queue* asks rather than the one the retry loop
+     * asks: is this failure about the track, or about the connection?
+     *
+     * [classifyMessage] collapses everything retryable into `PASSING`, which is all the byte
+     * ladder needs. The queue needs more: a track that will not decode must eventually be
+     * skipped, while a phone in a tunnel must never be. Sonora splits those in `trouble.rs`
+     * (`offline()` / `timed_out()` / `busy()`) and holds the queue for all of them.
+     *
+     * The `LOST`/`SLOW`/`BUSY` order matters and follows Sonora: a reset is offline even when the
+     * same message also says "timed out".
+     */
+    @JvmStatic
+    fun trouble(message: String?): StreamTrouble = trouble(message, responseCode = null)
+
+    /**
+     * Classifies a failure using the HTTP status when there is one, because a 403 or 429 says
+     * more than any exception text does.
+     */
+    @JvmStatic
+    fun trouble(message: String?, responseCode: Int?): StreamTrouble {
+        val text = message.orEmpty().lowercase()
+        // 403/410 is a dead signature and 429/5xx is load shedding: both are the provider talking,
+        // not the recording. A 404 or a 416 is the track itself and stays [StreamTrouble.TRACK].
+        //
+        // Written as comparisons rather than `when (responseCode) { in 500..599 -> }` because the
+        // subject is nullable and an `in` branch needs a non-null `Int`.
+        val code = responseCode ?: 0
+        if (code in 500..599 || code == 408 || code == 429) return StreamTrouble.BUSY
+        if (code == 403 || code == 410) return StreamTrouble.EXPIRED
+        if (LOST.any { text.contains(it) }) return StreamTrouble.OFFLINE
+        if (SLOW.any { text.contains(it) }) return StreamTrouble.SLOW
+        if (BUSY.any { text.contains(it) }) return StreamTrouble.BUSY
+        if (BLOCKED.any { text.contains(it) }) return StreamTrouble.BLOCKED
+        return StreamTrouble.TRACK
+    }
+
+    /**
      * Signed CDN URLs are credentials. Sonora strips them from errors before logging; so do we.
      * This keeps a token out of logcat, crash reports and notification text.
      */
@@ -101,19 +138,50 @@ object SonoraStream {
 
     private val LOST = listOf(
         "connection refused", "connection reset", "connection closed", "connection aborted",
+        // Android and the Linux socket layer phrase a dead connection as "abort" and "broken
+        // pipe", not "aborted" and "closed". Without these, a dropped mobile connection read as
+        // a track fault and the queue skipped - which is exactly the bug this list prevents.
+        "connection abort", "broken pipe", "socket closed", "software caused connection abort",
         "connection timed out", "connect timeout", "network is unreachable", "network is down",
-        "host is unreachable", "no route to host", "dns error", "failed to lookup address",
-        "name resolution", "no such host", "unable to resolve host", "enetunreach",
+        "network unreachable", "host is unreachable", "no route to host", "dns error",
+        "failed to lookup address", "name resolution", "no such host", "unable to resolve host",
+        "no address associated with hostname", "enetunreach", "ehostunreach",
         "econnrefused", "econnreset", "econnaborted", "offline",
     )
-    private val SLOW = listOf("timed out", "timeout", "deadline has elapsed")
+    private val SLOW = listOf("timed out", "timeout", "deadline has elapsed", "etimedout")
     private val BUSY = listOf(
         "too many requests", "rate limit", "rate-limit", "ratelimit",
-        "service unavailable", "gateway is busy",
+        "service unavailable", "gateway is busy", "bad gateway", "gateway timeout",
+        "temporarily unavailable", "internal server error",
     )
+    private val BLOCKED = listOf("refuses requests from this network")
     private val URL_PATTERN = Regex("""https?://[^\s,;)"']+""")
 }
 
 enum class StreamFailure { EXPIRED, PASSING, FINAL }
+
+/**
+ * What a failure says about the *track*, as opposed to the connection. Sonora's `trouble.rs`
+ * exists to make exactly this distinction: only [TRACK] is a reason to leave a song behind.
+ */
+enum class StreamTrouble {
+    /** The network is gone: no route, DNS, connection reset, offline. Hold the queue. */
+    OFFLINE,
+
+    /** The provider or the wire was slow. Hold and re-attempt; it is not the recording's fault. */
+    SLOW,
+
+    /** Load shedding, quota or a very busy CDN (408/429/5xx). Hold and re-attempt. */
+    BUSY,
+
+    /** The provider refuses this network entirely. Holding is the only honest option. */
+    BLOCKED,
+
+    /** A dead signed URL. Renewable, so never a reason to skip. */
+    EXPIRED,
+
+    /** The track itself: a 404, an undecodable stream, a final refusal. This one may be skipped. */
+    TRACK,
+}
 
 data class ContentRange(val start: Long, val end: Long, val total: Long?)
