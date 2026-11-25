@@ -85,11 +85,33 @@ internal class YtResponseParser(
         val title = columns.firstOrNull()?.runTexts()?.firstOrNull()?.trim()
         if (title.isNullOrBlank()) return null
 
-        // Web-client subtitle: "Artist • Album • 3:42", separators arriving as their own
-        // runs. The trailing segment is a property of the row - a duration when there is
-        // one, "LIVE" when there is not - so it is dropped whenever there is more than one
-        // segment. Filtering it only when it parsed as a clock left live tracks credited to
-        // an artist called "LIVE".
+        // Web-client subtitle: "Artist • Album • 3:42", with the separators arriving as
+        // their own runs. Two kinds of run in there are not artists, and dropping only one
+        // of them is how this line went wrong twice.
+        //
+        // A trailing segment is a property of the row - a duration when there is one, "LIVE"
+        // when there is not - so it is dropped whenever there is more than one segment.
+        // Filtering it only when it parsed as a clock left live tracks credited to an artist
+        // called "LIVE".
+        //
+        // The album is the subtler one. "Queen • A Night at the Opera • 5:55" is three runs
+        // and only the first is an artist; without a discriminator the album is credited as
+        // a second artist, which reads as a plausible collaboration rather than as a bug and
+        // is therefore never reported. The text cannot tell them apart, and neither can the
+        // position - a row with no album has an artist where the album would have been.
+        //
+        // The browse id can. Album browse ids carry the "MPRE" prefix or contain
+        // "release_detail"; artist ids are UC-prefixed channels. That rule is not invented
+        // here: it is ytmusicapi's `parse_song_run`, which has run against the live service
+        // for years, and it is the reason this is checked on the raw runs rather than on the
+        // extracted text.
+        val albumNames =
+            columns.getOrNull(1)?.subtitleRuns()
+                .orEmpty()
+                .filter { run -> run.text !in SEPARATORS && isAlbumBrowseId(run.browseId) }
+                .map { run -> run.text }
+                .toSet()
+
         val parts = columns.getOrNull(1)?.runTexts().orEmpty()
             .map { it.trim() }
             .filter { it.isNotEmpty() }
@@ -101,6 +123,7 @@ internal class YtResponseParser(
                 .filterNot { it in SEPARATORS }
                 .filterNot { it.equals("Song", true) || it.equals("Video", true) }
                 .filterNot { it.equals("Explicit", true) }
+                .filterNot { it in albumNames }
                 .distinct()
 
         val thumbnail =
@@ -164,6 +187,38 @@ internal class YtResponseParser(
             numbers[0] * 3600 + numbers[1] * 60 + numbers[2]
         }
     }
+
+    /** One subtitle run's text, plus the browse id when the run links somewhere. */
+    private data class SubtitleRun(
+        val text: String,
+        val browseId: String?,
+    )
+
+    /**
+     * The subtitle's runs with their browse endpoints, so a run can be classified by where it
+     * points rather than by what it says.
+     *
+     * A run with no navigation endpoint - a duration, the word LIVE, a bare artist name -
+     * carries a null [SubtitleRun.browseId], which is also why this cannot simply reuse
+     * [runTexts]: the text alone has thrown the discriminator away.
+     */
+    private fun JsonObject.subtitleRuns(): List<SubtitleRun> =
+        (this["runs"] as? JsonArray).orEmpty()
+            .mapNotNull { element ->
+                val run = element as? JsonObject ?: return@mapNotNull null
+                val text = run["text"]?.asString()?.trim() ?: return@mapNotNull null
+                SubtitleRun(text = text, browseId = run.stringAt("navigationEndpoint", "browseEndpoint", "browseId"))
+            }
+
+    /**
+     * True for a YouTube Music album browse id.
+     *
+     * "MPRE" is the album entity prefix; "release_detail" appears in the release pages an
+     * album row links to. Both come from ytmusicapi, which has run these against the real
+     * service for years, and both are checked because the shapes differ by surface.
+     */
+    private fun isAlbumBrowseId(browseId: String?): Boolean =
+        browseId != null && (browseId.startsWith("MPRE") || browseId.contains("release_detail"))
 
     private companion object {
         val SEPARATORS = setOf("•", "·", "&", ",", "-")

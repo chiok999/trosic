@@ -27,10 +27,22 @@ class YtResponseParserTest {
      * concatenating string fragments with their own leading commas - the first version of
      * this helper did the latter and produced `{,"flexColumns":...`, which every test then
      * failed on for a reason that had nothing to do with the parser.
+     *
+     * A subtitle run, as the web client emits it: text plus where it links.
+     *
+     * The link is not decoration. It is the only thing that distinguishes an artist from an
+     * album in a subtitle, so a fixture without one cannot express the difference - and the
+     * version of this helper that had no link is exactly why the album-as-artist bug shipped
+     * with a passing test asserting the wrong answer.
      */
+    private data class Run(val text: String, val browseId: String? = null)
+
+    /** Shorthand for the separator runs that sit between the real segments. */
+    private val dot = Run("•")
+
     private fun row(
         title: String,
-        subtitle: String?,
+        subtitle: List<Run>?,
         videoId: String? = null,
         browseId: String? = null,
         thumbnail: String? = null,
@@ -41,8 +53,13 @@ class YtResponseParserTest {
             """{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$title"}]}}}"""
         val columns = mutableListOf(titleColumn)
         if (subtitle != null) {
-            val runs = subtitle.split("|")
-                .joinToString(",") { """{"text":"${it.trim()}"}""" }
+            val runs = subtitle.joinToString(",") { run ->
+                val link =
+                    run.browseId?.let { id ->
+                        ""","navigationEndpoint":{"browseEndpoint":{"browseId":"$id"}}"""
+                    }.orEmpty()
+                """{"text":"${run.text}"$link}"""
+            }
             columns += """{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[$runs]}}}"""
         }
         members += """"flexColumns":[${columns.joinToString(",")}]"""
@@ -68,7 +85,17 @@ class YtResponseParserTest {
     @Test
     fun `reads title, artists and duration from the web client's subtitle line`() {
         val root = envelope(
-            """"shelf":${shelf(row("Bohemian Rhapsody", "Queen|•|A Night at the Opera|•|5:55", videoId = "fJ9rUzIMcZQ"))}""",
+            """"shelf":${shelf(row(
+                "Bohemian Rhapsody",
+                listOf(
+                    Run("Queen", "UCiMhD4jzUqG-IgPzUmmytRQ"),
+                    dot,
+                    Run("A Night at the Opera", "MPREb_4pL8gzRtw1p"),
+                    dot,
+                    Run("5:55"),
+                ),
+                videoId = "fJ9rUzIMcZQ",
+            ))}""",
         )
 
         val tracks = parser.parse(root, 10)
@@ -77,16 +104,91 @@ class YtResponseParserTest {
         val track = tracks.single()
         assertEquals("fJ9rUzIMcZQ", track.videoId)
         assertEquals("Bohemian Rhapsody", track.title)
-        assertEquals(listOf("Queen", "A Night at the Opera"), track.artists)
+        // The album is part of the subtitle and not part of the credit. The previous
+        // version of this test asserted the opposite - "Queen, A Night at the Opera" - and
+        // so locked the bug in: the fixture carried no browse ids, the parser had nothing to
+        // discriminate on, and a two-artist credit looked correct.
+        assertEquals(listOf("Queen"), track.artists)
         assertEquals(355, track.durationSeconds)
-        assertEquals("Queen, A Night at the Opera", track.artistLine)
+        assertEquals("Queen", track.artistLine)
+    }
+
+    @Test
+    fun `an album in the subtitle is not credited as a second artist`() {
+        // The live probe's output: "artists=[Queen, A Night At The Opera]" for Bohemian
+        // Rhapsody. An album browse id is what distinguishes the two; without it the parser
+        // had no choice but to credit every non-separator segment as an artist.
+        val root = envelope(
+            """"shelf":${shelf(
+                row(
+                    "Bohemian Rhapsody",
+                    listOf(
+                        Run("Queen", "UCiMhD4jzUqG-IgPzUmmytRQ"),
+                        dot,
+                        Run("A Night At The Opera", "MPREb_4pL8gzRtw1p"),
+                        dot,
+                        Run("5:55"),
+                    ),
+                    videoId = "fJ9rUzIMcZQ",
+                ),
+            )}"""",
+        )
+
+        assertEquals(listOf("Queen"), parser.parse(root, 10).single().artists)
+    }
+
+    @Test
+    fun `a genuine collaboration still yields both artists`() {
+        // The rule must not be "only the first segment counts" - that would fix the album and
+        // break every duet. Two linked artists, both kept.
+        val root = envelope(
+            """"shelf":${shelf(
+                row(
+                    "Under Pressure",
+                    listOf(
+                        Run("Queen", "UCiMhD4jzUqG-IgPzUmmytRQ"),
+                        dot,
+                        Run("David Bowie", "UC8YgWcDKi1rLbQ1OopFSEqV"),
+                        dot,
+                        Run("4:04"),
+                    ),
+                    videoId = "a01QQZyl-_I",
+                ),
+            )}"""",
+        )
+
+        assertEquals(listOf("Queen", "David Bowie"), parser.parse(root, 10).single().artists)
+    }
+
+    @Test
+    fun `a release_detail browse id also marks an album`() {
+        // The second half of the discriminator. Some surfaces link an album through a
+        // release page instead of an MPRE entity, and the rule covers both because the two
+        // shapes have both been observed by ytmusicapi against the live service.
+        val root = envelope(
+            """"shelf":${shelf(
+                row(
+                    "Some Song",
+                    listOf(
+                        Run("The Artist", "UCartist"),
+                        dot,
+                        Run("Some Album", "MPTRrelease_detail_123"),
+                        dot,
+                        Run("3:00"),
+                    ),
+                    videoId = "v-reldetail",
+                ),
+            )}"""",
+        )
+
+        assertEquals(listOf("The Artist"), parser.parse(root, 10).single().artists)
     }
 
     @Test
     fun `artist rows are not tracks, because they carry a browse endpoint`() {
         // Same renderer, same shape, no video id - the only reliable discriminator.
         val root = envelope(
-            """"shelf":${shelf(row("Queen", "Artist", browseId = "UCiMhD4jzUqG-IgPzUmmytRQ"))}""",
+            """"shelf":${shelf(row("Queen", listOf(Run("Artist")), browseId = "UCiMhD4jzUqG-IgPzUmmytRQ"))}""",
         )
 
         assertTrue("artist row must not become a track", parser.parse(root, 10).isEmpty())
@@ -96,7 +198,7 @@ class YtResponseParserTest {
     fun `a live stream keeps an unknown duration rather than claiming zero`() {
         // "LIVE" is not a clock. Showing 0:00 would be a lie the UI cannot detect.
         val root = envelope(
-            """"shelf":${shelf(row("Some Radio", "Various|•|LIVE", videoId = "live123"))}""",
+            """"shelf":${shelf(row("Some Radio", listOf(Run("Various", "UCartist"), dot, Run("LIVE")), videoId = "live123"))}""",
         )
 
         val track = parser.parse(root, 10).single()
@@ -111,7 +213,7 @@ class YtResponseParserTest {
         // on a live stream it is the word LIVE rather than a clock. Filtering it only when
         // it parsed as a time left live tracks credited to an artist called "LIVE".
         val root = envelope(
-            """"shelf":${shelf(row("Some Radio", "Various|•|LIVE", videoId = "live123"))}""",
+            """"shelf":${shelf(row("Some Radio", listOf(Run("Various", "UCartist"), dot, Run("LIVE")), videoId = "live123"))}""",
         )
 
         assertEquals(listOf("Various"), parser.parse(root, 10).single().artists)
@@ -121,7 +223,7 @@ class YtResponseParserTest {
     fun `a subtitle that is only a duration yields no artists`() {
         // Happens on compilation rows: "5:55" and nothing else.
         val root = envelope(
-            """"shelf":${shelf(row("Untitled Mix", "5:55", videoId = "mix"))}""",
+            """"shelf":${shelf(row("Untitled Mix", listOf(Run("5:55")), videoId = "mix"))}""",
         )
 
         val track = parser.parse(root, 10).single()
@@ -133,7 +235,7 @@ class YtResponseParserTest {
     @Test
     fun `an explicit marker is a flag, not part of the artist name`() {
         val root = envelope(
-            """"shelf":${shelf(row("Explicit Song", "Artist Name|•|Explicit|•|3:00", videoId = "exp1"))}""",
+            """"shelf":${shelf(row("Explicit Song", listOf(Run("Artist Name", "UCartist"), dot, Run("Explicit"), dot, Run("3:00")), videoId = "exp1"))}""",
         )
 
         val track = parser.parse(root, 10).single()
@@ -145,8 +247,8 @@ class YtResponseParserTest {
     @Test
     fun `the same track listed twice is returned once`() {
         val root = envelope(
-            """"shelfA":${shelf(row("One", "A|•|2:00", videoId = "same"))}""",
-            """"shelfB":${shelf(row("One", "A|•|2:00", videoId = "same"))}""",
+            """"shelfA":${shelf(row("One", listOf(Run("A", "UCa"), dot, Run("2:00")), videoId = "same"))}""",
+            """"shelfB":${shelf(row("One", listOf(Run("A", "UCa"), dot, Run("2:00")), videoId = "same"))}""",
         )
 
         assertEquals(1, parser.parse(root, 10).size)
@@ -156,9 +258,9 @@ class YtResponseParserTest {
     fun `document order is preserved, because it is YouTube's ranking`() {
         val root = envelope(
             """"shelf":${shelf(
-                row("First", "A|•|1:00", videoId = "a"),
-                row("Second", "B|•|2:00", videoId = "b"),
-                row("Third", "C|•|3:00", videoId = "c"),
+                row("First", listOf(Run("A", "UCa"), dot, Run("1:00")), videoId = "a"),
+                row("Second", listOf(Run("B", "UCb"), dot, Run("2:00")), videoId = "b"),
+                row("Third", listOf(Run("C", "UCc"), dot, Run("3:00")), videoId = "c"),
             )}""",
         )
 
@@ -169,9 +271,9 @@ class YtResponseParserTest {
     fun `limit is honoured`() {
         val root = envelope(
             """"shelf":${shelf(
-                row("a", "A|•|1:00", videoId = "1"),
-                row("b", "B|•|2:00", videoId = "2"),
-                row("c", "C|•|3:00", videoId = "3"),
+                row("a", listOf(Run("A", "UCa"), dot, Run("1:00")), videoId = "1"),
+                row("b", listOf(Run("B", "UCb"), dot, Run("2:00")), videoId = "2"),
+                row("c", listOf(Run("C", "UCc"), dot, Run("3:00")), videoId = "3"),
             )}""",
         )
 
@@ -180,7 +282,7 @@ class YtResponseParserTest {
 
     @Test
     fun `a row with no title is skipped rather than rendered blank`() {
-        val root = envelope(""""shelf":${shelf(row("   ", "A|•|1:00", videoId = "blank"))}""")
+        val root = envelope(""""shelf":${shelf(row("   ", listOf(Run("A", "UCa"), dot, Run("1:00")), videoId = "blank"))}""")
 
         assertTrue(parser.parse(root, 10).isEmpty())
     }
@@ -188,7 +290,7 @@ class YtResponseParserTest {
     @Test
     fun `hours-long durations parse correctly`() {
         val root = envelope(
-            """"shelf":${shelf(row("Long Mix", "DJ|•|1:02:03", videoId = "long"))}""",
+            """"shelf":${shelf(row("Long Mix", listOf(Run("DJ", "UCdj"), dot, Run("1:02:03")), videoId = "long"))}""",
         )
 
         assertEquals(3723, parser.parse(root, 10).single().durationSeconds)
@@ -204,7 +306,7 @@ class YtResponseParserTest {
     @Test
     fun `thumbnail picks the largest listed`() {
         val root = envelope(
-            """"shelf":${shelf(row("T", "A|•|1:00", videoId = "v", thumbnail = "https://img/large.jpg"))}""",
+            """"shelf":${shelf(row("T", listOf(Run("A", "UCa"), dot, Run("1:00")), videoId = "v", thumbnail = "https://img/large.jpg"))}""",
         )
 
         assertEquals("https://img/large.jpg", parser.parse(root, 10).single().thumbnailUrl)

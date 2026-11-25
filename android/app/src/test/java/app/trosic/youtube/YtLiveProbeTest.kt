@@ -169,6 +169,9 @@ class YtLiveProbeTest {
         say("  host=${runCatching { URL(spec.url).host }.getOrDefault("?")}")
         say("  mime=${spec.mimeType} expires=${spec.expiresAt}")
         say("  headers=${spec.headers.keys.sorted()}")
+        // These two decide how the player is wired, not whether it works. A bounded range
+        // that the player does not respect reads as a stall part-way through a track.
+        say("  url=${spec.url.take(120)}")
         return spec
     }
 
