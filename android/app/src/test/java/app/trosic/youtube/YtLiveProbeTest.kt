@@ -68,7 +68,7 @@ class YtLiveProbeTest {
                 // Report and return: without a video id there is nothing to resolve.
                 say("=== conclusion: catalogue unavailable; latency/parsing needs investigation ===")
                 assertTrue("could not reach YouTube at all", false)
-                return
+                return@runBlocking
             }
             val found = tracks.getOrThrow()
             say("search: ${found.size} result(s)")
@@ -77,7 +77,7 @@ class YtLiveProbeTest {
             }
             if (found.isEmpty()) {
                 say("=== conclusion: search parsed to zero rows - either an empty result or a shape change ===")
-                return
+                return@runBlocking
             }
 
             // 3. Stream resolution. This is the fork: plain URL, ciphered, or SABR.
@@ -94,7 +94,7 @@ class YtLiveProbeTest {
                     else ->
                         say("=== conclusion: availability or network problem, not necessarily structural ===")
                 }
-                return
+                return@runBlocking
             }
 
             val stream = spec.getOrThrow()
