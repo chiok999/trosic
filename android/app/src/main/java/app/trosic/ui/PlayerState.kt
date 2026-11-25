@@ -14,6 +14,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import app.trosic.TrosicStreamServer
 import app.trosic.core.deezer.AutoLibrary
 import app.trosic.core.deezer.Track
 import app.trosic.core.deezer.deezerStreamUri
@@ -91,7 +92,7 @@ fun mediaItemFor(track: Track, quality: Int = StreamQuality.value): MediaItem? {
     // the whole process down when a CDN request failed; an ordinary HTTP range cannot.
     return MediaItem.Builder()
         .setMediaId(id)
-        .setUri(uri.toProxyUrl())
+        .setUri(uri.toProxyUrl(TrosicStreamServer.port()))
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(track.title)

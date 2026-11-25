@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Deezer is reached over HTTPS. The only cleartext this app needs is the loopback stream
+     server, so permit it for 127.0.0.1 alone instead of opening cleartext for every host. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>
