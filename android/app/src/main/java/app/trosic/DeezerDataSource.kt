@@ -19,6 +19,8 @@ import app.trosic.core.stream.ByteSource
 import app.trosic.core.stream.ChunkAlignment
 import app.trosic.core.stream.ChunkedDecryptingStream
 import app.trosic.core.stream.DeezerStreamUri
+import app.trosic.core.stream.SonoraStream
+import app.trosic.core.stream.StreamFailure
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -30,7 +32,13 @@ import java.io.InputStream
  * resolver walks the ladder, so a FLAC request on a non-premium account comes back as MP3 128.
  * The quality chip on the player screen has to show the truth, not the setting.
  */
-data class ResolvedStream(val url: String, val encrypted: Boolean, val quality: Int = 0)
+data class ResolvedStream(
+    val url: String,
+    val encrypted: Boolean,
+    val quality: Int = 0,
+    /** The id the CDN actually serves. Deezer's FALLBACK can differ from the requested id. */
+    val effectiveTrackId: String,
+)
 
 /** Turns a `trosic-stream://` URI into a CDN URL. Exists so tests and P4 can replace [Deezer]. */
 interface StreamUrlResolver {
@@ -47,7 +55,7 @@ interface StreamUrlResolver {
 /**
  * The [StreamUrlResolver] backed by the existing Java [Deezer] client.
  *
- * This is the same call `StreamServer` made per request: `QualityInfo` walks the quality ladder
+ * `QualityInfo` walks the quality ladder
  * (9 -> 3 -> 1), then falls back to Deezer's own suggested track id, and records whether the
  * answer is encrypted. Keeping it here means the fallback logic is not duplicated while the
  * API client is still Java; P4 moves it to `:core:api` with the rest of the network layer.
@@ -105,7 +113,7 @@ class DeezerUrlResolver(private val api: DeezerApi) : StreamUrlResolver {
         )
         val url = info.fallback(deezer)
             ?: throw IOException("no playable quality for track ${uri.trackId}")
-        return ResolvedStream(url, info.encrypted, info.quality)
+        return ResolvedStream(url, info.encrypted, info.quality, info.trackId)
     }
 }
 
@@ -150,15 +158,13 @@ object DeezerStreaming {
 /**
  * Plays a Deezer track straight from the CDN, decrypting as Media3 reads.
  *
- * It replaces the 2048-byte HTTP proxy (`StreamServer` + nanohttpd): instead of an ExoPlayer
- * that fetches `http://localhost:36958/…` from a socket served by us, the player opens
- * `trosic-stream://track?…` and this source resolves the signed URL, asks the CDN for a
- * chunk-aligned range, and hands out plaintext. Seeking is the delicate part and it is not
- * implemented here: [ChunkAlignment] and [ChunkedDecryptingStream] own the arithmetic so it can
- * be unit tested, which is the only way this project verifies anything before a device test.
+ * Sonora's Option A: the player opens `trosic-stream://track?…`, this source resolves the
+ * signed URL, asks the CDN for a chunk-aligned range, decrypts each stripe inline and retries
+ * a dropped range from the first missing byte. [ChunkAlignment] and [ChunkedDecryptingStream]
+ * own the byte arithmetic so it is covered by JVM tests.
  *
  * Everything that is not ours - `file://` for downloaded tracks, `https://` for podcast and
- * show URLs - is handled by the [DefaultDataSource] in front of this one.
+ * show URLs - is routed to media3's stock data source by [SchemeDispatchDataSource].
  */
 private data class OpenedSource(
     val source: HttpDataSource,
@@ -194,98 +200,74 @@ class DeezerDataSource(
 
         listeners.forEach { it.onTransferInitializing(this, dataSpec, /* isNetwork = */ true) }
 
-        // A signed URL can expire between a seek and the next range request. Renewing is bounded:
-        // 403/410 asks the resolver for a fresh URL at most three times, other failures go
-        // straight to media3 so its own backoff policy can own them.
-        var openedSource: OpenedSource? = null
-        var cacheEntry: File? = null
-        var resolved: ResolvedStream? = null
-        var cached: ByteArray? = null
-        var renewals = 0
-        while (openedSource == null && cached == null) {
-            if (resolved == null) {
-                resolved = try {
-                    if (renewals == 0) resolver.resolve(parsed) else resolver.renew(parsed)
-                } catch (e: IOException) {
-                    throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
-                }
-            }
-            val current = resolved!!
-            // Check the sealed cache before opening the CDN connection. Resolving the signed
-            // URL still costs one get_url call, but a replay never downloads the same bytes.
-            if (renewals == 0 && current.encrypted && vault != null) {
-                val entry = vault.fileFor(parsed.trackId, StreamInfoLog.formatFor(current.quality))
-                cached = vault.read(entry)
-                cacheEntry = entry
-                if (cached != null) break
-            }
-            openedSource = try {
-                openSource(dataSpec, parsed, current)
-            } catch (e: HttpDataSource.InvalidResponseCodeException) {
-                if ((e.responseCode == 403 || e.responseCode == 410) && renewals < MAX_URL_RENEWALS) {
-                    renewals++
-                    resolved = null
-                    null
-                } else {
-                    throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
-                }
-            } catch (e: HttpDataSource.HttpDataSourceException) {
-                throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
-            }
+        val served = try {
+            resolver.resolve(parsed)
+        } catch (e: IOException) {
+            throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
         }
-        val result = openedSource
-        val served = resolved!!
-        val source = result?.source
         val alignment = ChunkAlignment.of(dataSpec.position)
         val skip = if (served.encrypted) alignment.skipBytes else 0
         val upstreamPosition = if (served.encrypted) alignment.alignedPosition else dataSpec.position
+        val upstreamLength = when {
+            !served.encrypted -> dataSpec.length
+            dataSpec.length == C.LENGTH_UNSET.toLong() -> C.LENGTH_UNSET.toLong()
+            else -> dataSpec.length + skip
+        }
 
-        // A sealed hit is already the bytes the CDN sent, so it is served from memory and
-        // decrypted exactly as if it had just come off the network. Nothing plaintext is stored.
+        // A vault hit is already the bytes the CDN sent; it needs no socket at all.
+        val cached = if (served.encrypted && vault != null) {
+            vault.read(vault.fileFor(parsed.trackId, StreamInfoLog.formatFor(served.quality)))
+        } else null
+
+        // This is Sonora's ranged reader: one signed URL until the CDN refuses it, then a
+        // bounded renewal, and every dropped read resumes at the first missing byte. It lives
+        // below the player, so a hiccup never becomes a track change.
+        val network = if (cached == null) {
+            ResumingByteSource(parsed, served, upstreamPosition, upstreamLength)
+        } else null
         val sourceLength = when {
             cached != null -> (cached.size - upstreamPosition).coerceAtLeast(0L)
-            else -> result?.length ?: C.LENGTH_UNSET.toLong()
+            else -> network?.open() ?: C.LENGTH_UNSET.toLong()
         }
-        // Only a whole-file, from-the-start request can populate the cache. A range is a
-        // fragment and must never become a "complete" entry that later plays short.
+
+        // Only a whole-file, from-the-start request may populate the cache. A seek is a fragment
+        // and must never become a "complete" entry that later plays short.
+        val cacheEntry = if (cached == null && vault != null && served.encrypted) {
+            vault.fileFor(parsed.trackId, StreamInfoLog.formatFor(served.quality))
+        } else null
         val partial = cacheEntry?.let { File(it.parentFile, "${it.name}.${System.nanoTime()}.part") }
         val cacheWriter = if (cached == null && vault != null && cacheEntry != null &&
             upstreamPosition == 0L && dataSpec.length == C.LENGTH_UNSET.toLong()
-        ) {
-            partial
-        } else null
+        ) partial else null
 
-        // What the caller may read: the extent it asked for, else whatever the CDN says is
-        // left from the aligned position, minus the bytes that belonged to before it.
         val available = when {
             dataSpec.length != C.LENGTH_UNSET.toLong() -> dataSpec.length
             sourceLength == C.LENGTH_UNSET.toLong() -> ChunkedDecryptingStream.UNKNOWN_LENGTH
             else -> (sourceLength - skip).coerceAtLeast(0L)
         }
 
-        // The quality chip on the player screen. `sourceLength` is what is left from the
-        // position we asked for, so adding that position back gives the whole file - the same
-        // arithmetic the localhost proxy did, and true for a seek as well as for track start.
         if (sourceLength != C.LENGTH_UNSET.toLong()) {
             StreamInfoLog.recordStream(parsed.trackId, served.quality, upstreamPosition + sourceLength)
         }
 
         stream = if (served.encrypted) {
-            val bytes = if (cached != null) {
-                ByteArrayByteSource(cached, upstreamPosition)
-            } else {
-                val upstream = ByteSourceAdapter(source!!)
-                if (cacheWriter != null) TeeByteSource(upstream, cacheWriter, vault!!, cacheEntry!!, parsed.trackId) else upstream
+            val bytes: ByteSource = when {
+                cached != null -> ByteArrayByteSource(cached, upstreamPosition)
+                network != null && cacheWriter != null -> TeeByteSource(
+                    network, cacheWriter, vault!!, cacheEntry!!, served.effectiveTrackId,
+                )
+                else -> network!!
             }
+            // The key belongs to the id Deezer actually served, not the one the UI asked for.
             ChunkedDecryptingStream(
                 bytes,
-                DeezerCrypto.trackKey(parsed.streamTrackId),
+                DeezerCrypto.trackKey(served.effectiveTrackId),
                 alignment,
                 available,
             )
         } else {
             cacheWriter?.delete()
-            InputStreamPassthrough(source!!)
+            ByteSourceInputStream(network!!)
         }
 
         uri = dataSpec.uri
@@ -295,36 +277,174 @@ class DeezerDataSource(
         return available
     }
 
-    private fun openSource(
-        dataSpec: DataSpec,
-        parsed: DeezerStreamUri,
-        resolved: ResolvedStream,
-    ): OpenedSource {
-        val alignment = ChunkAlignment.of(dataSpec.position)
-        val skip = if (resolved.encrypted) alignment.skipBytes else 0
-        val upstreamPosition = if (resolved.encrypted) alignment.alignedPosition else dataSpec.position
-        val upstreamLength = when {
-            !resolved.encrypted -> dataSpec.length
-            dataSpec.length == C.LENGTH_UNSET.toLong() -> C.LENGTH_UNSET.toLong()
-            else -> dataSpec.length + skip
+    /**
+     * Sonora's `ranged.rs`, as a media3 [ByteSource].
+     *
+     * The CDN is asked for one range at a time. A dropped read reopens at `position + delivered`
+     * with 500 ms → 8 s doubling inside a 45 s window; a 403/410 renews the signed URL at most
+     * three times. A renewal that changes the effective id is refused rather than spliced -
+     * the decryption key would belong to a different recording.
+     */
+    private inner class ResumingByteSource(
+        private val parsed: DeezerStreamUri,
+        initial: ResolvedStream,
+        private val position: Long,
+        private val wantedLength: Long,
+    ) : ByteSource {
+        private var current = initial
+        private val initialEffectiveId = initial.effectiveTrackId
+        private var source: HttpDataSource? = null
+        private var delivered = 0L
+        private var expected = wantedLength
+        private var responseRemaining = C.LENGTH_UNSET.toLong()
+        private var firstFailureNanos = Long.MIN_VALUE
+        private var failureIndex = 0
+        private var renewals = 0
+
+        /** Opens the first range and returns how many cipher bytes this download will deliver. */
+        fun open(): Long {
+            connect()
+            return expected
         }
-        val source = httpFactory.createDataSource()
-        listeners.forEach(source::addTransferListener)
-        http = source
-        val length = try {
-            source.open(
-                DataSpec.Builder()
-                    .setUri(Uri.parse(resolved.url))
-                    .setPosition(upstreamPosition)
-                    .setLength(upstreamLength)
-                    .build(),
-            )
-        } catch (e: HttpDataSource.HttpDataSourceException) {
-            source.close()
-            http = null
-            throw e
+
+        private fun connect() {
+            while (true) {
+                closeSource()
+                val next = httpFactory.createDataSource()
+                listeners.forEach(next::addTransferListener)
+                try {
+                    val at = position + delivered
+                    val ask = if (expected == C.LENGTH_UNSET.toLong()) {
+                        C.LENGTH_UNSET.toLong()
+                    } else {
+                        expected - delivered
+                    }
+                    responseRemaining = next.open(
+                        DataSpec.Builder()
+                            .setUri(Uri.parse(current.url))
+                            .setPosition(at)
+                            .setLength(ask)
+                            .build(),
+                    )
+                    if (expected == C.LENGTH_UNSET.toLong() && responseRemaining >= 0) {
+                        expected = responseRemaining
+                    }
+                    source = next
+                    http = next
+                    return
+                } catch (e: HttpDataSource.InvalidResponseCodeException) {
+                    next.close()
+                    when (SonoraStream.classifyStatus(e.responseCode)) {
+                        StreamFailure.EXPIRED -> {
+                            renewOrThrow()
+                            continue
+                        }
+                        StreamFailure.PASSING -> {
+                            retryOrThrow(e)
+                            continue
+                        }
+                        StreamFailure.FINAL -> throw IOException(
+                            "cdn refused the stream with ${e.responseCode}",
+                            e,
+                        )
+                    }
+                } catch (e: IOException) {
+                    next.close()
+                    retryOrThrow(e)
+                }
+            }
         }
-        return OpenedSource(source, length, resolved)
+
+        private fun renewOrThrow() {
+            if (renewals >= SonoraStream.RENEWALS) {
+                throw IOException("cdn keeps refusing the signed url")
+            }
+            val fresh = resolver.renew(parsed)
+            if (fresh.effectiveTrackId != initialEffectiveId) {
+                throw IOException("stream source changed during renewal; refusing to splice")
+            }
+            current = fresh
+            renewals++
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (length == 0) return 0
+            while (true) {
+                val left = if (expected == C.LENGTH_UNSET.toLong()) {
+                    Long.MAX_VALUE
+                } else {
+                    expected - delivered
+                }
+                if (left <= 0) return -1
+                if (source == null) connect()
+                val active = source ?: return -1
+                val inResponse = if (responseRemaining >= 0) responseRemaining else Long.MAX_VALUE
+                val want = minOf(length.toLong(), left, inResponse)
+                if (want <= 0) {
+                    closeSource()
+                    firstFailureNanos = Long.MIN_VALUE
+                    failureIndex = 0
+                    continue
+                }
+
+                var idle = 0
+                while (true) {
+                    var failure: IOException? = null
+                    var read = 0
+                    try {
+                        read = active.read(buffer, offset, want.toInt())
+                    } catch (e: HttpDataSource.InvalidResponseCodeException) {
+                        if (SonoraStream.classifyStatus(e.responseCode) == StreamFailure.EXPIRED) {
+                            renewOrThrow()
+                            failure = e
+                        } else {
+                            failure = IOException("cdn answered ${e.responseCode}", e)
+                        }
+                    } catch (e: IOException) {
+                        failure = e
+                    }
+                    if (read > 0) {
+                        delivered += read
+                        if (responseRemaining >= 0) responseRemaining -= read
+                        if (responseRemaining == 0L) closeSource()
+                        return read
+                    }
+                    if (read == 0) {
+                        if (++idle > 1000) failure = IOException("cdn stream stalled")
+                        else {
+                            Thread.sleep(1)
+                            continue
+                        }
+                    }
+                    closeSource()
+                    if (read == C.RESULT_END_OF_INPUT && expected != C.LENGTH_UNSET.toLong() &&
+                        delivered >= expected
+                    ) return -1
+                    if (failure == null && read == C.RESULT_END_OF_INPUT) {
+                        failure = IOException(
+                            "cdn stream ended ${left} bytes early",
+                        )
+                    }
+                    retryOrThrow(failure ?: IOException("cdn stream stalled"))
+                    break
+                }
+            }
+        }
+
+        private fun retryOrThrow(error: IOException) {
+            if (firstFailureNanos == Long.MIN_VALUE) firstFailureNanos = System.nanoTime()
+            if (SonoraStream.windowExpired(firstFailureNanos, System.nanoTime())) throw error
+            Thread.sleep(SonoraStream.retryDelayMs(failureIndex++))
+        }
+
+        private fun closeSource() {
+            source?.close()
+            source = null
+        }
+
+        override fun close() {
+            closeSource()
+        }
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
@@ -393,20 +513,65 @@ class DeezerDataSource(
                 ),
             )
 
-        private val delegate = DefaultDataSource.Factory(context, StreamingFactory())
+        private val ordinary = DefaultDataSource.Factory(context)
 
-        override fun createDataSource(): DataSource = delegate.createDataSource()
+        private val deezer = DataSource.Factory {
+            resolverProvider()?.let { DeezerDataSource(httpFactory, it, streamVault) }
+                ?: UnresolvedDataSource()
+        }
+
+        /**
+         * Scheme dispatch, not a catch-all base: `trosic-stream://` goes to the decrypting
+         * source and every other URI goes to media3's stock source. Installing the Deezer
+         * source as the *base* of DefaultDataSource.Factory routed http URLs into it and
+         * caused `IllegalArgumentException: http://… is not a trosic-stream:// URI`.
+         */
+        override fun createDataSource(): DataSource = SchemeDispatchDataSource(ordinary, deezer)
 
         /** The one place a decoder is installed into a player. */
-        fun mediaSourceFactory(): DefaultMediaSourceFactory = DefaultMediaSourceFactory(delegate)
-
-        private inner class StreamingFactory : DataSource.Factory {
-            override fun createDataSource(): DataSource =
-                resolverProvider()?.let { DeezerDataSource(httpFactory, it, streamVault) } ?: UnresolvedDataSource()
-        }
+        fun mediaSourceFactory(): DefaultMediaSourceFactory = DefaultMediaSourceFactory(this)
     }
 
-    /** Only reachable if a `trosic-stream://` URI appears before P3 wires the resolver. */
+    /**
+ * Routes by URI scheme. The Deezer source understands exactly one scheme and must never be
+ * installed as the base of media3's DefaultDataSource, because that base sees every unknown URI -
+ * including ordinary http URLs - and used to reject them with "is not a trosic-stream:// URI".
+ */
+private class SchemeDispatchDataSource(
+    ordinaryFactory: DataSource.Factory,
+    deezerFactory: DataSource.Factory,
+) : DataSource {
+    private val ordinary = ordinaryFactory.createDataSource()
+    private val deezer = deezerFactory.createDataSource()
+    private var active: DataSource = ordinary
+
+    override fun addTransferListener(transferListener: TransferListener) {
+        ordinary.addTransferListener(transferListener)
+        deezer.addTransferListener(transferListener)
+    }
+
+    override fun open(dataSpec: DataSpec): Long {
+        active = if (DeezerStreamUri.isDeezerStream(dataSpec.uri.toString())) deezer else ordinary
+        return active.open(dataSpec)
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+        active.read(buffer, offset, length)
+
+    override fun getUri(): Uri? = active.uri
+
+    override fun getResponseHeaders(): Map<String, List<String>> = active.responseHeaders
+
+    override fun close() {
+        try {
+            ordinary.close()
+        } finally {
+            deezer.close()
+        }
+    }
+}
+
+/** Only reachable if a `trosic-stream://` URI appears before P3 wires the resolver. */
     private class UnresolvedDataSource : DataSource {
         override fun addTransferListener(transferListener: TransferListener) = Unit
         override fun open(dataSpec: DataSpec): Long = throw DataSourceException(
@@ -471,24 +636,8 @@ class DeezerDataSource(
         }
     }
 
-    private class ByteSourceAdapter(private val source: HttpDataSource) : ByteSource {
-        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-            var idle = 0
-            while (true) {
-                val read = source.read(buffer, offset, length)
-                // 0 means "nothing yet" in the media3 contract. A chunk must never be cut short
-                // because of it: a short chunk is indistinguishable from the end of the file,
-                // and passing ciphertext through as plaintext is an audible glitch.
-                if (read != 0) return read
-                if (++idle > 1000) throw IOException("upstream stalled for >1s")
-                Thread.sleep(1)
-            }
-        }
-
-        override fun close() = source.close()
-    }
-
-    private class InputStreamPassthrough(private val source: HttpDataSource) : InputStream() {
+    /** Turns the retrying byte source into an InputStream for tracks that are not encrypted. */
+    private class ByteSourceInputStream(private val source: ByteSource) : InputStream() {
         private val one = ByteArray(1)
 
         override fun read(): Int = read(one, 0, 1).let { if (it == -1) -1 else one[0].toInt() and 0xFF }
@@ -498,7 +647,7 @@ class DeezerDataSource(
     }
 
     companion object {
-        /** Same UA `StreamServer` sent; the CDN is happier with a browser string. */
+        /** One browser identity for every Deezer host. */
         private const val USER_AGENT =
             app.trosic.core.deezer.DeezerUserAgent.VALUE
         private const val MAX_URL_RENEWALS = 3

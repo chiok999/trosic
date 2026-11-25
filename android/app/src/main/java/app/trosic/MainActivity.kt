@@ -196,11 +196,6 @@ class MainActivity : ComponentActivity() {
         // the player just spun forever with no error on screen. No network here: the shared
         // client authorizes when the browse tree first needs it.
         DeezerStreaming.attach(api)
-        // The proxy is the playback path that worked in ReFreezer. Bring it up before a tap can
-        // produce the first HTTP range request; the service also starts it on a cold media-button
-        // launch, and both calls land on the same instance.
-        TrosicStreamServer.ensureStarted()
-
         connectController()
 
         // API 33 is where POST_NOTIFICATIONS became runtime; below that it is granted by the
