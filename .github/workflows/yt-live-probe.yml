@@ -92,12 +92,19 @@ jobs:
           # log and the artifact both redirect to a blob host that this repo's agent cannot
           # reach, so annotations are the only readable channel - and a successful probe's
           # findings are exactly what we came for.
-          grep -F "[YtProbe]" /tmp/probe.log \
+          #
+          # One annotation, not one per line. GitHub drops annotations past the tenth in a
+          # step, silently - the first version emitted a line each and lost the client trail,
+          # which is the part that says WHY resolution failed. So the report is folded into a
+          # single notice with newlines replaced by " | ", which survives the cap intact.
+          FINDINGS=$(grep -F "[YtProbe]" /tmp/probe.log \
             | sed 's/^.*\[YtProbe\] //; s/%/%25/g; s/\r//g' \
             | tail -n 60 \
-            | while IFS= read -r line; do
-                [ -n "$line" ] && echo "::notice title=probe::$line"
-              done
+            | paste -sd '|' - \
+            | sed 's/|/ | /g')
+          if [ -n "$FINDINGS" ]; then
+            echo "::notice title=probe findings::$FINDINGS"
+          fi
           exit $rc
 
       - name: Upload probe log
