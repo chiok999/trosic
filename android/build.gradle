@@ -43,14 +43,13 @@ subprojects {
                         targetSdk androidTargetApiVersion
                     }
                 }
+                // jvmTarget is set per module in each build.gradle via
+                //   kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
+                // Kotlin 2.4 rejects the old `kotlinOptions { jvmTarget = "17" }` form as a hard
+                // error, and configuring it a second time here would only risk the two disagreeing.
                 compileOptions {
                     sourceCompatibility javaVersion
                     targetCompatibility javaVersion
-                }
-                tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
-                    kotlinOptions {
-                        jvmTarget = javaVersion.toString()
-                    }
                 }
                 println("Setting java version to ${javaVersion.toString()} which is $javaVersion")
                 println("Setting compileSdk to $androidCompileApiVersion and targetSdk to $androidTargetApiVersion")

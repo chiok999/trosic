@@ -14,12 +14,18 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = '17'
-    }
 }
 
 dependencies {
     // Test-only: 0 bytes in the APK.
     testImplementation 'junit:junit:4.13.2'
+}
+
+// Kotlin 2.4 rejects `kotlinOptions { jvmTarget = ... }` as a hard error; this is the
+// compilerOptions form. Top-level (not inside `android {}`) - the Kotlin DSL extension
+// is not a member of the android block.
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }

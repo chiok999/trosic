@@ -25,9 +25,6 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 
     defaultConfig {
         applicationId "app.trosic"
@@ -145,4 +142,13 @@ dependencies {
     // resolver that was never installed, and a stream-quality read placed after an early return,
     // both reached a phone before anyone noticed.
     testImplementation 'junit:junit:4.13.2'
+}
+
+// Kotlin 2.4 rejects `kotlinOptions { jvmTarget = ... }` as a hard error; this is the
+// compilerOptions form. Top-level (not inside `android {}`) - the Kotlin DSL extension
+// is not a member of the android block.
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
