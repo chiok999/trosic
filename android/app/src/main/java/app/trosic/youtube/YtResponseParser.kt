@@ -75,11 +75,15 @@ internal class YtResponseParser(
         val parts = columns.getOrNull(1)?.runs.orEmpty()
             .mapNotNull { it.text.trim().takeIf(String::isNotEmpty) }
 
+        // The last segment is a clock when the row has a length, and "LIVE" or similar when
+        // it does not. Either way it is a property of the row, not an artist, so the trailing
+        // segment is dropped whenever there is more than one - otherwise a live stream ends
+        // up credited to an artist called "LIVE".
         val durationSeconds = parts.lastOrNull()?.let(::parseClock)
+        val subtitle = if (parts.size > 1) parts.dropLast(1) else emptyList()
         val artists =
-            parts
+            subtitle
                 .filterNot { it in SEPARATORS }
-                .filterNot { durationSeconds != null && it == parts.lastOrNull() }
                 .filterNot { it.equals("Song", true) || it.equals("Video", true) }
                 .filterNot { it.equals("Explicit", true) }
                 .distinct()

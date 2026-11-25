@@ -20,7 +20,14 @@ class YtResponseParserTest {
     private val json = Json { ignoreUnknownKeys = true }
     private val parser = YtResponseParser(json)
 
-    /** One `musicResponsiveListItemRenderer` with the web client's two-column layout. */
+    /**
+     * One `musicResponsiveListItemRenderer` in the web client's two-column layout.
+     *
+     * Built by assembling a list of JSON members and joining them, rather than by
+     * concatenating string fragments with their own leading commas - the first version of
+     * this helper did the latter and produced `{,"flexColumns":...`, which every test then
+     * failed on for a reason that had nothing to do with the parser.
+     */
     private fun row(
         title: String,
         subtitle: String?,
@@ -28,39 +35,28 @@ class YtResponseParserTest {
         browseId: String? = null,
         thumbnail: String? = null,
     ): String {
-        val subtitleJson =
-            if (subtitle == null) {
-                ""
-            } else {
-                val runs = subtitle.split("|").joinToString(",") {
-                    """{"text":"${it.trim()}"}"""
-                }
-                ""","flexColumns":[
-                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$title"}]}}},
-                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[$runs]}}}
-                ]"""
-            }
-        val firstColumn =
-            if (subtitle == null) {
-                ""","flexColumns":[
-                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$title"}]}}}
-                ]"""
-            } else {
-                subtitleJson
-            }
-        val endpoint =
-            when {
-                videoId != null -> ""","navigationEndpoint":{"watchEndpoint":{"videoId":"$videoId"}}"""
-                browseId != null -> ""","navigationEndpoint":{"browseEndpoint":{"browseId":"$browseId"}}"""
-                else -> ""
-            }
-        val thumb =
-            if (thumbnail == null) {
-                ""
-            } else {
-                ""","thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"$thumbnail"}]}}}"""
-            }
-        return """{"musicResponsiveListItemRenderer":{$firstColumn$endpoint$thumb}}"""
+        val members = mutableListOf<String>()
+
+        val titleColumn =
+            """{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$title"}]}}}"""
+        val columns = mutableListOf(titleColumn)
+        if (subtitle != null) {
+            val runs = subtitle.split("|")
+                .joinToString(",") { """{"text":"${it.trim()}"}""" }
+            columns += """{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[$runs]}}}"""
+        }
+        members += """"flexColumns":[${columns.joinToString(",")}]"""
+
+        when {
+            videoId != null -> members += """"navigationEndpoint":{"watchEndpoint":{"videoId":"$videoId"}}"""
+            browseId != null -> members += """"navigationEndpoint":{"browseEndpoint":{"browseId":"$browseId"}}"""
+        }
+        if (thumbnail != null) {
+            members +=
+                """"thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"$thumbnail"}]}}}"""
+        }
+
+        return """{"musicResponsiveListItemRenderer":{${members.joinToString(",")}}}"""
     }
 
     private fun shelf(vararg rows: String) =
@@ -107,6 +103,31 @@ class YtResponseParserTest {
 
         assertNull(track.durationSeconds)
         assertEquals(listOf("Various"), track.artists)
+    }
+
+    @Test
+    fun `LIVE is not credited as an artist`() {
+        // The bug this pins: the trailing subtitle segment is a *property* of the row, and
+        // on a live stream it is the word LIVE rather than a clock. Filtering it only when
+        // it parsed as a time left live tracks credited to an artist called "LIVE".
+        val roots = envelope(
+            """"shelf":${shelf(row("Some Radio", "Various|•|LIVE", videoId = "live123"))}""",
+        )
+
+        assertEquals(listOf("Various"), parser.parse(roots, 10).single().artists)
+    }
+
+    @Test
+    fun `a subtitle that is only a duration yields no artists`() {
+        // Happens on compilation rows: "5:55" and nothing else.
+        val roots = envelope(
+            """"shelf":${shelf(row("Untitled Mix", "5:55", videoId = "mix"))}""",
+        )
+
+        val track = parser.parse(roots, 10).single()
+
+        assertTrue(track.artists.isEmpty())
+        assertEquals(355, track.durationSeconds)
     }
 
     @Test
