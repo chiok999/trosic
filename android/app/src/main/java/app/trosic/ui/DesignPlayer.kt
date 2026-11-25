@@ -399,8 +399,13 @@ private fun PlayerLyricsFace(
 private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) -> Unit) {
     val active = hit.activeLineAt(positionMs)
     val listState = rememberLazyListState()
-    LaunchedEffect(active, hit) {
-        if (active >= 0) listState.animateScrollToItem(active)
+    // Reduced motion means no animation anywhere, lyrics included. This was the one animation in
+    // the app that ignored the preference: every other one goes through designMotionDuration,
+    // which returns 0 when reduced, while this scrolled fully animated regardless.
+    val reduceMotion = LocalReduceMotion.current
+    LaunchedEffect(active, hit, reduceMotion) {
+        if (active < 0) return@LaunchedEffect
+        if (reduceMotion) listState.scrollToItem(active) else listState.animateScrollToItem(active)
     }
     LazyColumn(
         state = listState,

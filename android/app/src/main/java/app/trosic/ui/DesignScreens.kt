@@ -207,7 +207,8 @@ internal fun TrosicDesignApp(
     var homeMode by remember { mutableStateOf("") }
     var libraryFilter by remember { mutableStateOf("All") }
     var libraryQuery by remember { mutableStateOf("") }
-    var librarySort by remember { mutableStateOf("Recently played") }
+    // "A–Z" is the one order this grid can actually produce; see LibraryDesignScreen.
+    var librarySort by remember { mutableStateOf("A–Z") }
     var queueOpen by remember { mutableStateOf(false) }
     var playerOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(false) }
@@ -231,7 +232,15 @@ internal fun TrosicDesignApp(
     fun savePreview(next: PreviewSettings) {
         // Autoplay is the one preference in this group with a direct player equivalent, so it is
         // applied on the shared MediaController rather than stored and forgotten.
-        if (next.autoplay != previewSettings.autoplay) actions?.setAutoplay(next.autoplay)
+        //
+        // The comparison is against the *player's* current mode, never the stored preference.
+        // The switch displays the controller's live repeat mode, so the player's own Repeat button
+        // moves what the user sees without touching storage. Comparing against storage made the
+        // control dead in a reachable case: stored true -> press Repeat (ALL to OFF, switch now
+        // reads off) -> tap the switch on; the requested value equals the stored one, nothing
+        // reaches the player, and the switch could not be turned back on at all.
+        val playerAutoplay = if (actions != null) snapshot.repeatMode == Player.REPEAT_MODE_ALL else null
+        if (playerAutoplay != next.autoplay) actions?.setAutoplay(next.autoplay)
         previewSettings = next
         store.writeSettings(next)
     }
@@ -658,6 +667,11 @@ internal fun TrosicDesignApp(
                                     onExplore = { presenter.showExplore() },
                                 )
                                 is BrowseState.Library -> LibraryDesignScreen(
+                                    // Every other screen renders `state.error`; this one used to
+                                    // receive nothing, so a failed library load showed a single
+                                    // "Favourite tracks - 0 tracks" card and no explanation.
+                                    busy = current.busy,
+                                    error = current.error,
                                     items = libraryItems(current),
                                     filter = libraryFilter,
                                     query = libraryQuery,
@@ -666,9 +680,8 @@ internal fun TrosicDesignApp(
                                     onQuery = { libraryQuery = it },
                                     onSort = {
                                         librarySort = when (librarySort) {
-                                            "Recently played" -> "A–Z"
-                                            "A–Z" -> "Recently added"
-                                            else -> "Recently played"
+                                            "A–Z" -> "Z–A"
+                                            else -> "A–Z"
                                         }
                                     },
                                     onCreate = null,
@@ -1436,6 +1449,8 @@ private fun formatFans(fans: Int): String = java.text.NumberFormat.getIntegerIns
 
 @Composable
 private fun LibraryDesignScreen(
+    busy: Boolean,
+    error: String?,
     items: List<DesignLibraryItem>,
     filter: String,
     query: String,
@@ -1452,17 +1467,27 @@ private fun LibraryDesignScreen(
         (filter == "All" || item.category == filter) &&
             (query.isBlank() || "${item.title} ${item.creator} ${item.note}".contains(query.trim(), ignoreCase = true))
     }.let { list ->
+        // Only orderings the data can actually back. "Recently played" was a passthrough (it
+        // returned the list unchanged) and "Recently added" was literally `reversed()`, so both
+        // promised a chronology nothing supplies: DesignLibraryItem carries no timestamp, and only
+        // the favourites list is ever loaded. A sort the app cannot compute is not offered.
         when (sort) {
             "A–Z" -> list.sortedBy { it.title.lowercase() }
-            "Recently added" -> list.reversed()
+            "Z–A" -> list.sortedByDescending { it.title.lowercase() }
             else -> list
         }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+        // An error and a genuinely empty library look identical in the card list, so say which
+        // one this is. Loading gets the same treatment as every other screen.
+        error?.let { message -> item { DesignErrorBanner(message) } }
+        if (busy && items.isEmpty()) item { LoadingInline() }
         item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Playlists", style = TrosicType.pageTitle, color = T.c.t1)
+                    // The tab loads LibrarySection.TRACKS; its content is the favourites list, so
+                    // calling the page "Playlists" described something it has never shown.
+                    Text("Library", style = TrosicType.pageTitle, color = T.c.t1)
                     Text(visible.size.toString(), style = TrosicType.libraryCount, color = T.c.t3, modifier = Modifier.padding(start = 8.dp))
                 }
                 if (onCreate != null) {
@@ -1487,7 +1512,14 @@ private fun LibraryDesignScreen(
         }
         item {
             LazyRow(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 0.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("All", "Personal", "Added", "Other")) { label -> TrosicChip(label, selected = label == filter) { onFilter(label) } }
+                // Only chips that can match something. The Library tab calls showLibrary(TRACKS),
+                // and the presenter loads one section per call, so albums/artists/playlists are
+                // always empty here and "Added"/"Other" could only ever show an empty grid. They
+                // return with the loading fix, not before. Derived rather than hardcoded so the
+                // two cannot drift again.
+                items(items.map { it.category }.distinct().let { listOf("All") + it }) { label ->
+                    TrosicChip(label, selected = label == filter) { onFilter(label) }
+                }
             }
         }
         if (visible.isEmpty()) {
