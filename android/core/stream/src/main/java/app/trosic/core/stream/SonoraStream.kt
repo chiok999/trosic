@@ -64,7 +64,8 @@ object SonoraStream {
     @JvmStatic
     fun classifyMessage(message: String?): StreamFailure {
         val text = message.orEmpty().lowercase()
-        if (LOST.any(text::contains) || SLOW.any(text::contains) || BUSY.any(text::contains)) {
+        if (LOST.any { text.contains(it) } ||
+            SLOW.any { text.contains(it) } || BUSY.any { text.contains(it) }) {
             return StreamFailure.PASSING
         }
         return StreamFailure.FINAL
@@ -110,7 +111,7 @@ object SonoraStream {
         "too many requests", "rate limit", "rate-limit", "ratelimit",
         "service unavailable", "gateway is busy",
     )
-    private val URL_PATTERN = Regex("https?://[^\\s,;)\"']+")
+    private val URL_PATTERN = Regex("""https?://[^\s,;)"']+""")
 }
 
 enum class StreamFailure { EXPIRED, PASSING, FINAL }
