@@ -192,6 +192,8 @@ internal fun TrosicDesignApp(
 ) {
     val state by presenter.state.collectAsStateWithLifecycle()
     val clearCacheScope = rememberCoroutineScope()
+    // Mode playback fetches its own Flow config, so it needs a scope that outlives a tap.
+    val modeScope = rememberCoroutineScope()
     val context = LocalContext.current
     val store = remember(context) { TrosicPreviewStore(context) }
     var previewSettings by remember(store) { mutableStateOf(store.readSettings()) }
@@ -199,7 +201,10 @@ internal fun TrosicDesignApp(
     var recentHistory by remember(store) { mutableStateOf(store.readHistory()) }
     val knownTracks = remember { mutableStateMapOf<String, Track>() }
     var loadedLikedIds by remember { mutableStateOf(false) }
-    var homeMode by remember { mutableStateOf("Flow") }
+    // Empty until the feed names a real mode. The old default was the literal "Flow", so an
+    // account whose Flow card is titled otherwise opened on a chip that did not exist in its own
+    // row, above a hero describing a mix that was never offered.
+    var homeMode by remember { mutableStateOf("") }
     var libraryFilter by remember { mutableStateOf("All") }
     var libraryQuery by remember { mutableStateOf("") }
     var librarySort by remember { mutableStateOf("Recently played") }
@@ -224,6 +229,9 @@ internal fun TrosicDesignApp(
     }
 
     fun savePreview(next: PreviewSettings) {
+        // Autoplay is the one preference in this group with a direct player equivalent, so it is
+        // applied on the shared MediaController rather than stored and forgotten.
+        if (next.autoplay != previewSettings.autoplay) actions?.setAutoplay(next.autoplay)
         previewSettings = next
         store.writeSettings(next)
     }
@@ -260,12 +268,25 @@ internal fun TrosicDesignApp(
         }
     }
 
-    LaunchedEffect(snapshot.nowPlaying.trackId) {
+    LaunchedEffect(actions, previewSettings.autoplay) {
+        // Re-apply the stored choice on connect, so the switch reflects the player's real state.
+        actions?.setAutoplay(previewSettings.autoplay)
+    }
+
+    LaunchedEffect(snapshot.nowPlaying.trackId, previewSettings.normalize) {
         // Deezer's GAIN is LUFS. Applying it here keeps the per-track correction reversible and
         // stops a quiet master from being followed by a blast on the next track.
+        //
+        // The switch now chooses between normalised and unity gain. Before, the correction ran
+        // unconditionally while the Settings switch that claimed to control it was read by
+        // nothing - so turning it off changed no sound, and turning it on changed no sound either.
         val id = snapshot.nowPlaying.trackId
         val track = knownTracks[id] ?: knownTracks.values.firstOrNull { it.id == id }
-        actions?.controller?.volume = normalizationGain(track?.let { it.fallback ?: it }?.gainLufs)
+        actions?.controller?.volume = if (previewSettings.normalize) {
+            normalizationGain(track?.let { it.fallback ?: it }?.gainLufs)
+        } else {
+            1f
+        }
     }
 
     LaunchedEffect(
@@ -372,21 +393,46 @@ internal fun TrosicDesignApp(
         setFavourite(id, id !in likedIds)
     }
 
+    /**
+     * Plays the mode that is selected, from that mode's own source.
+     *
+     * The prototype mapped "Workout", "Chill" and "Flow" to the *same* home-feed tracks while the
+     * hero promised three different mixes - so a mode label was a lie about what was playing.
+     * There are only three honest kinds of mode: a Flow config the server offered (fetch that
+     * config from `radio.getUserRadio`), the likes list, and the recorded listens.
+     */
     fun playHomeMode() {
-        val tracks = when (homeMode) {
-            "Favourites" -> likedIds.mapNotNull(knownTracks::get)
-            "Recently played" -> recentHistory.mapNotNull { knownTracks[it.id] }
-            "Workout" -> (state as? BrowseState.Home)?.sections.orEmpty().flatMap { s -> s.items.flatMap(::itemTracks) }
-            "Chill" -> (state as? BrowseState.Home)?.sections.orEmpty().flatMap { s -> s.items.flatMap(::itemTracks) }
-            else -> (state as? BrowseState.Home)?.sections.orEmpty().flatMap { s -> s.items.flatMap(::itemTracks) }
-        }
-        if (tracks.isNotEmpty()) playTrackList(tracks)
-        else {
-            val home = state as? BrowseState.Home
-            val item = home?.sections?.flatMap { it.items }?.firstOrNull {
-                it.type == HomePageItemType.FLOW || it.type == HomePageItemType.SMARTTRACKLIST
+        val home = state as? BrowseState.Home
+        // Same fallback the hero uses, so the button always plays what the title describes.
+        val mode = homeMode.takeIf { it.isNotBlank() }
+            ?: homeModeLabels(home?.sections.orEmpty()).firstOrNull().orEmpty()
+        when (mode) {
+            FAVOURITES_MODE -> {
+                val tracks = likedIds.mapNotNull(knownTracks::get)
+                if (tracks.isNotEmpty()) playTrackList(tracks) else toast("You have not liked anything yet")
             }
-            if (item != null) presenter.open(item) else toast("Your ${homeMode.lowercase()} mix is not ready yet")
+            RECENT_MODE -> {
+                val tracks = recentHistory.mapNotNull { knownTracks[it.id] }
+                if (tracks.isNotEmpty()) playTrackList(tracks) else toast("Nothing listened to yet")
+            }
+            else -> {
+                // A chip carries the config id of the Flow card it came from. Ask Deezer for that
+                // config instead of replaying whatever the home screen happens to hold. No match
+                // means no config: the chip never falls back to a different mix.
+                val config = flowItemFor(home?.sections.orEmpty(), mode)?.let(::flowConfigId)
+                if (config != null) {
+                    modeScope.launch {
+                        val loaded = runCatching { TrosicSession.api.flow(config) }.getOrNull().orEmpty()
+                        if (loaded.isNotEmpty()) playTrackList(loaded) else toast("That mix is not ready yet")
+                    }
+                } else {
+                    // The chip names a Flow card that is no longer in the feed (it refreshed under
+                    // the row). Playing *some other* Flow card here is the original bug: a button
+                    // labelled "Chill" starting a different mix. Say so and let the user pick
+                    // again, once the row has caught up with the feed.
+                    toast("That mix has changed - pick a mode again")
+                }
+            }
         }
     }
 
@@ -458,6 +504,13 @@ internal fun TrosicDesignApp(
     }
 
     fun onSectionSeeAll(key: String) {
+        // A real category channel tile: open that channel page, which is a `page.get` on its own
+        // target. The prototype had no such route at all - a category tap ran a text search.
+        if (key.startsWith("explore:")) {
+            val target = key.removePrefix("explore:")
+            if (target.isNotBlank()) presenter.openChannel(target, target.substringAfterLast('/'))
+            return
+        }
         if (key == "explore" || key == "charts") {
             // Explore already renders the live chart list. A fixed country label was a lie,
             // and the old sheet behind this key held a hardcoded mock chart.
@@ -471,7 +524,7 @@ internal fun TrosicDesignApp(
             "fresh" -> "Fresh picks of the week"
             "releases" -> "New releases"
             "popular-genres" -> "Popular genres"
-            "all-categories" -> "Explore all categories"
+            "all-categories" -> "Categories"
             "podcasts" -> "Podcasts"
             "history" -> "Listening history"
             else -> "Explore"
@@ -566,6 +619,15 @@ internal fun TrosicDesignApp(
                                     onSeeAll = ::onSectionSeeAll,
                                     onSearch = ::searchFor,
                                     onOpenItem = ::openHomeItem,
+                                    // Both figures come from the *same* set. The old pair counted every
+                                    // saved id but timed only the ones whose Track object happened to be
+                                    // known, and `knownTracks` fills in only when a screen carrying
+                                    // tracks has loaded - so a fresh session read "120 tracks · 0m",
+                                    // then rewrote itself after visiting Favourites. Rather than print
+                                    // a figure the app cannot vouch for, it prints neither until the
+                                    // durations are actually in hand.
+                                    likedTracks = likedIds.mapNotNull(knownTracks::get),
+                                    recentHistory = recentHistory,
                                 )
                                 is BrowseState.Explore -> ExploreDesignScreen(
                                     state = current,
@@ -585,8 +647,6 @@ internal fun TrosicDesignApp(
                                     },
                                     onSearch = { presenter.showSearch() },
                                     onSeeAll = ::onSectionSeeAll,
-                                    onSearchText = ::searchFor,
-                                    onOpenTrack = { track -> searchFor(track.title) },
                                 )
                                 is BrowseState.Favourites -> FavouritesDesignScreen(
                                     state = current,
@@ -649,6 +709,7 @@ internal fun TrosicDesignApp(
                                     onOpen = ::openHomeItem,
                                     onOpenChannel = presenter::openChannel,
                                     onSearch = ::searchFor,
+                                    onOpenArtist = presenter::openArtist,
                                 )
                                 is BrowseState.ShowPage -> ShowDesignScreen(
                                     state = current,
@@ -707,6 +768,7 @@ internal fun TrosicDesignApp(
                         onShow = presenter::openShow,
                         onEpisode = { episode -> playEpisode(episode, searchState.results.episodes, snapshot, actions, ::toast) },
                         onCategory = ::searchFor,
+                        genres = (state as? BrowseState.Explore)?.publicBrowse?.genres.orEmpty(),
                     )
                 }
 
@@ -729,6 +791,7 @@ internal fun TrosicDesignApp(
                             wifiQuality = settings.wifiQuality,
                             mobileQuality = settings.mobileQuality,
                             signedIn = signedIn,
+                            repeatMode = if (actions != null) snapshot.repeatMode else null,
                             familyProfiles = familyProfiles,
                             activeProfileId = activeProfileId,
                             onSelectProfile = { id ->
@@ -778,10 +841,37 @@ internal fun TrosicDesignApp(
                             )
                         } else TrosicSectionSheetContent(
                             key = sheet.key,
-                            allowExplicit = previewSettings.explicit,
-                            onOpenArtist = ::searchFor,
+                            // Everything a sheet can draw comes from state the screens already
+                            // hold. There is no catalogue to fall back to any more.
+                            genres = (state as? BrowseState.Explore)?.publicBrowse?.genres.orEmpty(),
+                            // Resolved explicitly rather than with `?.let`, so the value is a plain
+                            // non-null list at the call site.
+                            categories = (state as? BrowseState.Explore)
+                                ?.let { liveCategories(it.sections) }
+                                .orEmpty(),
+                            releases = (state as? BrowseState.Explore)?.publicBrowse?.albums.orEmpty().mapIndexed { index, album ->
+                                DesignCard(
+                                    title = album.title.orEmpty(),
+                                    subtitle = album.artist?.name.orEmpty(),
+                                    seed = seedFor(album.title.orEmpty(), index),
+                                )
+                            }.filter { it.title.isNotBlank() },
+                            podcasts = (state as? BrowseState.Explore)?.publicBrowse?.podcasts.orEmpty().mapIndexed { index, podcast ->
+                                DesignCard(
+                                    title = podcast.title.orEmpty(),
+                                    subtitle = podcast.fans?.let(::formatFans).orEmpty(),
+                                    seed = seedFor(podcast.title.orEmpty(), index),
+                                )
+                            }.filter { it.title.isNotBlank() },
                             onSearch = ::searchFor,
-                            onOpenTrack = { track -> searchFor(track.title) },
+                            // Reuses the same route the home category grid uses, so a channel is
+                            // always opened by its real page target.
+                            onOpenCategory = { target -> onSectionSeeAll("explore:$target") },
+                            onOpenGenre = { name ->
+                                val actual = (state as? BrowseState.Explore)?.publicBrowse?.genres
+                                    ?.firstOrNull { it.name.equals(name, true) }
+                                if (actual != null) presenter.openPublicGenre(actual) else searchFor(name)
+                            },
                         )
                         is DesignSheet.TrackActions -> TrosicTrackActionsContent(
                             track = sheet.track,
@@ -977,20 +1067,47 @@ private fun HomeDesignScreen(
     onSeeAll: (String) -> Unit,
     onSearch: (String) -> Unit,
     onOpenItem: (HomePageItem) -> Unit,
+    /**
+     * The two account lists, as the objects the hero's figure is computed from.
+     *
+     * Count and duration are both derived from these in one place, so a figure can never pair a
+     * count from one source with a duration from another.
+     */
+    likedTracks: List<Track> = emptyList(),
+    recentHistory: List<RecentListen> = emptyList(),
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // The chip row is the Flow configs Deezer actually offered, plus the two account lists that
+    // really exist. "Workout" and "Chill" used to be invented labels on this row and played the
+    // ordinary home feed; a chip now exists only if there is a config or a list behind it.
+    val modes = homeModeLabels(sections)
+    // One derived mode drives the chip highlight, the title, the stats line and the play button.
+    // Resolving the fallback in four separate places is how the hero came to describe a different
+    // mix than the one the Play button started.
+    val activeMode = mode.takeIf { it.isNotBlank() } ?: modes.firstOrNull().orEmpty()
+    // Counted from the lists themselves. A Flow batch is not loaded on this screen, so a Flow chip
+    // shows no figure at all rather than the prototype's invented "60 tracks · 3h 12m".
+    // Count and duration therefore always describe the same set - one object, one figure.
+    val heroStats = when (activeMode) {
+        FAVOURITES_MODE -> trackStats(likedTracks.size, likedTracks.sumOf { it.durationSeconds ?: 0 })
+        RECENT_MODE -> trackStats(recentHistory.size, recentHistory.sumOf { it.durationSeconds })
+        else -> null
+    }
+    // The same lookup the play button uses, so the title above the button and the audio under it
+    // always describe the same Flow card.
+    val heroFlowTitle = flowItemFor(sections, activeMode)?.let(::flowTitleOf)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
     ) {
-        item { HomeHero(mode, onPlay) }
+        item { HomeHero(activeMode, onPlay, stats = heroStats, flowTitle = heroFlowTitle) }
         item {
             LazyRow(
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(DESIGN_HOME_MODES.keys.toList()) { label ->
-                    TrosicChip(label, selected = label == mode) { onMode(label) }
+                items(modes) { label ->
+                    TrosicChip(label, selected = label == activeMode) { onMode(label) }
                 }
             }
         }
@@ -1031,15 +1148,29 @@ private fun HomeDesignScreen(
         item {
             Column(Modifier.padding(top = 30.dp, bottom = 8.dp)) {
                 RailHeader("Explore by category", "Browse the full collection in Explore", seeAll = "All categories", onSeeAll = { onSeeAll("explore") })
-                HomeCategoryGrid(onSeeAll)
+                // The prototype's four static tiles ("Charts", "New releases", "Genres", "All
+                // categories") are navigation, not content - but they were hardcoded, so the
+                // fourth always landed on the same sheet. Here the first four real category
+                // channels from the home feed's own channel cards are used instead.
+                HomeCategoryGrid(
+                    tiles = liveCategories(sections).take(4),
+                    onOpenChannel = { target -> onSeeAll("explore:" + target) },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun HomeHero(mode: String, onPlay: () -> Unit) {
-    val copy = DESIGN_HOME_MODES[mode] ?: DESIGN_HOME_MODES.getValue("Flow")
+private fun HomeHero(
+    mode: String,
+    onPlay: () -> Unit,
+    stats: String? = null,
+    flowTitle: String? = null,
+) {
+    // [mode] is already resolved to a real chip by the caller (including the "nothing chosen yet"
+    // fallback), so the hero never describes a mode that is not in the row above it.
+    val copy = homeModeCopy(mode = mode, stats = stats, flowTitle = flowTitle)
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 16.dp)
             .heightIn(min = 196.dp).clip(RoundedCornerShape(20.dp)).background(T.c.brand),
@@ -1056,7 +1187,14 @@ private fun HomeHero(mode: String, onPlay: () -> Unit) {
                 Text(copy.description, style = TrosicType.heroDescription, color = Color.White.copy(alpha = .86f), modifier = Modifier.padding(top = 6.dp).widthIn(max = 230.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                Text(copy.stats, style = TrosicType.heroStats, color = Color.White.copy(alpha = .80f), modifier = Modifier.weight(1f).padding(end = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // No figure at all until one is real: no invented "60 tracks · 3h 12m", and no
+                // empty Text reserving the width either, which would push Play off-centre.
+                val heroStats = copy.stats
+                if (heroStats != null) {
+                    Text(heroStats, style = TrosicType.heroStats, color = Color.White.copy(alpha = .80f), modifier = Modifier.weight(1f).padding(end = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
                 Box(Modifier.size(56.dp).clip(CircleShape).background(Color.White).pressScale(.93f, onPlay), contentAlignment = Alignment.Center) {
                     TrosicIcon("play", size = 24.dp, tint = T.c.artInk, filled = true, modifier = Modifier.offset(x = 3.dp), contentDescription = "Play ${copy.title}")
                 }
@@ -1066,34 +1204,36 @@ private fun HomeHero(mode: String, onPlay: () -> Unit) {
 }
 
 @Composable
-private fun HomeCategoryGrid(onSeeAll: (String) -> Unit) {
+private fun HomeCategoryGrid(
+    tiles: List<DesignCategoryTile>,
+    onOpenChannel: (String) -> Unit,
+) {
+    if (tiles.isEmpty()) {
+        EmptyRail("No categories came back.")
+        return
+    }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        DESIGN_EXPLORE_TILES.chunked(2).forEach { row ->
+        tiles.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { (title, icon) ->
-                    HomeCategoryTile(title, icon, Modifier.weight(1f)) {
-                        when (title) {
-                            "Charts" -> onSeeAll("charts")
-                            "New releases" -> onSeeAll("releases")
-                            "Genres" -> onSeeAll("popular-genres")
-                            else -> onSeeAll("explore")
-                        }
+                row.forEach { tile ->
+                    HomeCategoryTile(tile.title, Modifier.weight(1f)) {
+                        onOpenChannel(tile.target)
                     }
                 }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
 }
 
 @Composable
-private fun HomeCategoryTile(title: String, icon: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun HomeCategoryTile(title: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
         modifier.heightIn(min = 72.dp).clip(RoundedCornerShape(14.dp)).background(T.c.s1)
             .border(1.dp, T.c.line, RoundedCornerShape(14.dp)).pressScale(.97f, onClick).padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(11.dp),
     ) {
-        TrosicIcon(icon, size = 19.dp, tint = T.c.brand)
         Text(title, style = TrosicType.tileTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -1112,8 +1252,6 @@ private fun ExploreDesignScreen(
     onOpenPodcast: (DeezerPublicPodcast) -> Unit,
     onSearch: () -> Unit,
     onSeeAll: (String) -> Unit,
-    onSearchText: (String) -> Unit,
-    onOpenTrack: (DesignTrack) -> Unit,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val public = state.publicBrowse
@@ -1134,10 +1272,13 @@ private fun ExploreDesignScreen(
                     tracks.forEachIndexed { index, track ->
                         PublicChartRow(track, track.position ?: index + 1, loading = track.id == resolvingId) { onPlayPublic(track) }
                     }
+                } else if (state.busy && public == null) {
+                    // Nothing to show yet, and a fetch is in flight.
                 } else {
-                    DESIGN_TRACKS.filter { explicitAllowed || !it.explicit }.take(6).forEachIndexed { index, track ->
-                        TrosicTrackRow(track.title, track.artist, track.durationSeconds.asClock(), track.explicit, numbered = index + 1, onClick = { onOpenTrack(track) })
-                    }
+                    // The prototype filled these six chart positions with invented Afrobeats rows,
+                    // numbered as though they were the chart. A chart entry the account did not
+                    // actually receive is the single most misleading thing this screen could draw.
+                    EmptyRail("The charts didn't load.")
                 }
                 if (state.busy && public == null) LoadingInline()
             }
@@ -1154,19 +1295,25 @@ private fun ExploreDesignScreen(
                             }
                         }
                     }
+                } else if (state.busy && public == null) {
+                    // Still fetching; the loading row below is the honest answer.
                 } else {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(DESIGN_NEW_RELEASES) { album ->
-                            TrosicCard(album.title, album.subtitle, album.seed, 146.dp, explicit = album.explicit) { onSearchText(album.title) }
-                        }
-                    }
+                    EmptyRail("No new releases came back.")
                 }
             }
         }
         item {
             Column(Modifier.padding(top = 30.dp)) {
                 RailHeader("Genres", onSeeAll = { onSeeAll("popular-genres") })
-                GenreGridRows(DESIGN_GENRES, small = false, onClick = onOpenGenre)
+                // The real Deezer genre list, already fetched by publicExplore(). The prototype's
+                // ten hardcoded tiles ignored it, so "Genres" was the same static grid for every
+                // account and none of those tiles carried a Deezer id.
+                val genres = liveGenres(public?.genres.orEmpty())
+                if (genres.isNotEmpty()) {
+                    GenreGridRows(genres.map { it.first }, small = false, onClick = onOpenGenre)
+                } else if (!state.busy) {
+                    EmptyRail("No genres came back.")
+                }
             }
         }
         item {
@@ -1179,17 +1326,32 @@ private fun ExploreDesignScreen(
                             TrosicCard(podcast.title.orEmpty(), "${podcast.fans?.let(::formatFans) ?: ""}", 2 + live.indexOf(podcast), 132.dp) { onOpenPodcast(podcast) }
                         }
                     }
+                } else if (state.busy && public == null) {
+                    // Still fetching; see the loading row.
                 } else {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(DESIGN_PODCASTS) { podcast -> TrosicCard(podcast.title, podcast.subtitle, podcast.seed, 132.dp) { onSearchText(podcast.title) } }
-                    }
+                    EmptyRail("No podcasts came back.")
                 }
             }
         }
         item {
             Column(Modifier.padding(top = 30.dp, bottom = 8.dp)) {
-                RailHeader("Explore all", onSeeAll = { onSeeAll("all-categories") })
-                GenreGridRows(DESIGN_CATEGORIES.mapIndexed { index, name -> val art = designArt(name, index); DesignGenre(name, art.color, art.light) }, small = true, onClick = onSearchText)
+                // This control opens a sheet of the category tiles, so it now says that. It used
+                // to read "Explore all" while showing a sheet; the Explore tab's own entry point
+                // is the "Explore by category" rail on Home, which really does switch tab.
+                RailHeader("Categories", onSeeAll = { onSeeAll("all-categories") })
+                // Categories are the channel cards of the `channels/explore` page the presenter
+                // already loads. The prototype's 36 fixed labels are gone: several named artists
+                // that are not promoted in every region, and a tap on one only ran a search.
+                val categories = liveCategories(state.sections)
+                if (categories.isNotEmpty()) {
+                    // Each tile opens the channel page its own target names - not a text search.
+                    val targetByLabel = categories.associate { it.title to "explore:${it.target}" }
+                    GenreGridRows(categories.map { it.genre }, small = true, onClick = { label ->
+                        targetByLabel[label]?.let(onSeeAll)
+                    })
+                } else if (!state.busy) {
+                    EmptyRail("No categories came back.")
+                }
             }
         }
     }
@@ -1243,6 +1405,21 @@ private fun PublicChartRow(track: DeezerPublicTrack, rank: Int, loading: Boolean
 private fun LoadingInline() {
     Box(Modifier.fillMaxWidth().padding(18.dp), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(Modifier.size(20.dp), color = T.c.brand, strokeWidth = 2.dp)
+    }
+}
+
+/**
+ * An honest gap where a rail had nothing to show.
+ *
+ * This replaces the prototype's habit of substituting invented content when a fetch came back
+ * empty: six fake chart rows, five fake albums, four fake podcasts. A short line that says so is
+ * less pretty and considerably more truthful - the user can tell the difference between "Deezer
+ * sent nothing" and "here is music", and the old fallback destroyed that distinction.
+ */
+@Composable
+private fun EmptyRail(message: String) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+        Text(message, style = TrosicType.settingSub, color = T.c.t3)
     }
 }
 
@@ -1694,6 +1871,8 @@ private fun SearchDesignOverlay(
     onShow: (Show) -> Unit,
     onEpisode: (ShowEpisode) -> Unit,
     onCategory: (String) -> Unit,
+    /** The live genre list, so "Browse all" is real. */
+    genres: List<DeezerPublicGenre> = emptyList(),
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
@@ -1755,7 +1934,12 @@ private fun SearchDesignOverlay(
                 item {
                     Column(Modifier.padding(top = 22.dp)) {
                         Text("Browse all", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.padding(bottom = 8.dp))
-                        GenreGridRows(DESIGN_CATEGORIES.mapIndexed { index, name -> val art = designArt(name, index); DesignGenre(name, art.color, art.light) }, small = true, onClick = onCategory)
+                        val tiles = liveGenres(genres)
+                        if (tiles.isEmpty()) {
+                            Text("No genres came back.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(vertical = 8.dp))
+                        } else {
+                            GenreGridRows(tiles.map { it.first }, small = true, onClick = onCategory)
+                        }
                     }
                 }
             }
@@ -1883,7 +2067,13 @@ private fun PublicGenreDesignScreen(state: BrowseState.PublicGenrePage, onBack: 
 }
 
 @Composable
-private fun ChannelDesignScreen(state: BrowseState.Channel, onOpen: (HomePageItem) -> Unit, onOpenChannel: (String, String) -> Unit, onSearch: (String) -> Unit) {
+private fun ChannelDesignScreen(
+    state: BrowseState.Channel,
+    onOpen: (HomePageItem) -> Unit,
+    onOpenChannel: (String, String) -> Unit,
+    onSearch: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
         item { Text(state.title, style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) }
@@ -1895,7 +2085,19 @@ private fun ChannelDesignScreen(state: BrowseState.Channel, onOpen: (HomePageIte
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(section.items) { item ->
                         when (item.type) {
-                            HomePageItemType.ARTIST -> ArtistItem(DesignArtist(item.title.orEmpty(), item.subtitle.orEmpty())) { onSearch(it) }
+                            HomePageItemType.ARTIST -> ArtistItem(
+                                // The real portrait, fan count and id from the item itself, so the
+                                // tile is the artist rather than a coloured guess at their name.
+                                DesignArtist(
+                                    name = item.title.orEmpty(),
+                                    fans = item.subtitle.orEmpty(),
+                                    photoUrl = item.artist?.picture?.full ?: item.imageUrl,
+                                    id = item.artist?.id,
+                                ),
+                                index = section.items.indexOf(item),
+                                onOpenArtist = onOpenArtist,
+                                onSearch = onSearch,
+                            )
                             else -> TrosicCard(item.title.orEmpty(), item.subtitle.orEmpty(), 0, 146.dp) { onOpen(item) }
                         }
                     }

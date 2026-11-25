@@ -17,6 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history and tags: the version gate below compares this build's versionCode to the
+          # versionCode of every shipped v* tag, so a shallow default clone would make it vacuous.
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
@@ -24,6 +28,22 @@ jobs:
           java-version: '17'
 
       - uses: gradle/actions/setup-gradle@v4
+
+      # The design preview used to ship a static catalogue of invented shelves: fake charts, fake
+      # new releases, ten "favourite" artists and "60 tracks - 3h 12m" on every account. It is
+      # deleted, and every surface now reads live Deezer data or shows an honest empty state.
+      # That is a property no compiler checks - a reintroduced DESIGN_TRACKS list compiles and
+      # renders perfectly - so it gets a gate of its own. Runs before Gradle: it costs a second.
+      - name: No fabricated catalogue
+        run: python3 tools/check_fake_catalogue.py android/app/src/main/java
+
+      # A re-used version number fails three ways at once, and none of them in the compiler: the
+      # release job refuses the tag, the tag cannot be taken twice, and AppUpdateNotifier compares
+      # BuildConfig.VERSION_NAME so a build numbered as an old release never offers itself. This
+      # checkout has full history, so the tags are the record of what shipped.
+      # Needs fetch-depth 0 to see tags - see the checkout step above.
+      - name: Version postdates every shipped tag
+        run: python3 tools/check_release_version.py android/app/build.gradle .
 
       # The Kotlin core modules hold the parts of this app that are pure logic - the Blowfish
       # key derivation, the chunking arithmetic, the gateway signing, the lyrics ranking - so
@@ -55,7 +75,7 @@ jobs:
           count_deezer=$(cat $(find build -name 'TEST-*.xml' -path '*/deezer/*') 2>/dev/null | grep -c '<testcase')
           count_lyrics=$(cat $(find build -name 'TEST-*.xml' -path '*/lyrics/*') 2>/dev/null | grep -c '<testcase')
           count_app=$(cat $(find build -name 'TEST-*.xml' -path '*/app/*') 2>/dev/null | grep -c '<testcase')
-          for pair in "core:crypto:${count_crypto:-0}:17" "core:stream:${count_stream:-0}:36" "core:deezer:${count_deezer:-0}:171" "core:lyrics:${count_lyrics:-0}:104" "app:${count_app:-0}:41"; do
+          for pair in "core:crypto:${count_crypto:-0}:17" "core:stream:${count_stream:-0}:36" "core:deezer:${count_deezer:-0}:171" "core:lyrics:${count_lyrics:-0}:104" "app:${count_app:-0}:64"; do
             module=$(echo "$pair" | cut -d: -f1-2)
             found=$(echo "$pair" | cut -d: -f3)
             least=$(echo "$pair" | cut -d: -f4)
