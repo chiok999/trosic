@@ -168,7 +168,11 @@ private fun libraryItems(state: BrowseState.Library): List<DesignLibraryItem> = 
             DesignLibraryItem(
                 "playlist:${playlist.id}", playlist.title.orEmpty(), playlist.user?.name.orEmpty(),
                 playlist.trackCount?.let { "$it tracks" }.orEmpty(),
-                "Added", DesignLibraryItem.Kind.EDITORIAL,
+                // A playlist in *this* account's library is the user's own, not something the
+                // editorial surface suggested. Filing it under "Added" showed the same chip for
+                // a saved album and a playlist the user built, so the filter split the account's
+                // own content across two categories that mean the same thing to the user.
+                "Personal", DesignLibraryItem.Kind.EDITORIAL,
             ),
         )
     }
@@ -601,8 +605,21 @@ internal fun TrosicDesignApp(
                                 themeIsDark = actualDark,
                                 onSearch = { presenter.showSearch() },
                                 onToggleTheme = {
+                                    // This button is a light/dark convenience, but the setting
+                                    // behind it has three values and pressing it silently
+                                    // replaces "follow the system" with a fixed choice - after
+                                    // which the app stops following the phone and the user never
+                                    // asked for that. Say so, and say where the third option
+                                    // lives, instead of reporting only the half that happened.
+                                    val wasSystem = settings.theme == SettingsTheme.SYSTEM
                                     onTheme(if (actualDark) SettingsTheme.LIGHT else SettingsTheme.DARK)
-                                    toast(if (actualDark) "Light mode" else "Dark mode")
+                                    toast(
+                                        when {
+                                            wasSystem -> "Fixed theme set - System is in Settings"
+                                            actualDark -> "Light mode"
+                                            else -> "Dark mode"
+                                        },
+                                    )
                                 },
                                 onSettings = { activeSheet = DesignSheet.Settings },
                             )
