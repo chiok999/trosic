@@ -125,7 +125,7 @@ class YtResponseParserTest {
             dot,
             Run("5:55"),
         )
-        val root = envelope(""""shelf":${shelf(row("Bohemian Rhapsody", subtitle, videoId = "fJ9rUzIMcZQ"))}"""")
+        val root = envelope(""""shelf":${shelf(row("Bohemian Rhapsody", subtitle, videoId = "fJ9rUzIMcZQ"))}""")
 
         assertEquals(listOf("Queen"), parser.parse(root, 10).single().artists)
     }
@@ -141,7 +141,7 @@ class YtResponseParserTest {
             dot,
             Run("4:04"),
         )
-        val root = envelope(""""shelf":${shelf(row("Under Pressure", subtitle, videoId = "a01QQZyl-_I"))}"""")
+        val root = envelope(""""shelf":${shelf(row("Under Pressure", subtitle, videoId = "a01QQZyl-_I"))}""")
 
         assertEquals(listOf("Queen", "David Bowie"), parser.parse(root, 10).single().artists)
     }
@@ -158,7 +158,7 @@ class YtResponseParserTest {
             dot,
             Run("3:00"),
         )
-        val root = envelope(""""shelf":${shelf(row("Some Song", subtitle, videoId = "v-reldetail"))}"""")
+        val root = envelope(""""shelf":${shelf(row("Some Song", subtitle, videoId = "v-reldetail"))}""")
 
         assertEquals(listOf("The Artist"), parser.parse(root, 10).single().artists)
     }
