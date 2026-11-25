@@ -1,51 +1,54 @@
 package app.trosic.youtube
 
-import com.metrolist.innertubex.models.MusicResponsiveListItemRenderer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Turns YouTube Music response JSON into [YtTrack]s.
  *
- * Split out from [InnertubexCatalog] so it can be tested against captured payloads with no
- * network and no ktor. That matters more than usual here: the shapes this reads are
- * Google's, they change without notice, and a parser bug is indistinguishable from "that
- * song is not available" on a phone. A test over real JSON is the only cheap way to tell
- * the two apart.
+ * Split out from the adapter so it runs on the JVM against captured payloads with no
+ * network and no ktor. That matters more than usual here: a parser bug is invisible in
+ * production - it reads as "that song is not available", which is plausible and
+ * unreportable - so the cases that actually bite get pinned by tests instead.
  *
- * The one rule the walker enforces: a row is a track only if it carries a video id. Artist
- * and playlist rows use the identical renderer and differ only by having a browse endpoint
- * where a track has a watch endpoint.
+ * ## Why this reads JSON by hand instead of decoding the library's models
+ *
+ * The library ships `@Serializable` models for these responses, and the first version of
+ * this class used them. It failed: `MusicResponsiveListItemRenderer.flexColumns` is a
+ * required `List` with a required inner renderer, so any row whose shape differs by a
+ * field - which YouTube changes without notice - fails the *whole* decode and takes every
+ * row with it. A `runCatching` turned that into "no results", which is indistinguishable
+ * from an empty search.
+ *
+ * Reading the few fields needed directly is more code and strictly more robust: a missing
+ * key costs one row, never the page. It also means the seam does not inherit a model that
+ * this repo cannot exercise locally.
  */
 internal class YtResponseParser(
-    private val json: Json = Json { ignoreUnknownKeys = true },
+    @Suppress("unused") private val json: Json = Json { ignoreUnknownKeys = true },
 ) {
 
     /**
-     * Collects every playable row under [roots], in document order, de-duplicated by video
+     * Collects every playable row under [root], in document order, de-duplicated by video
      * id and truncated to [limit].
      *
      * A recursive walk rather than path-specific extraction: search, `next` and `browse`
-     * each nest the same leaf renderer differently, and one walker is less code and fewer
-     * places to disagree than three parsers.
+     * each nest the same leaf differently, and one walker is less code and fewer places to
+     * disagree than three parsers.
      */
-    fun parse(roots: List<JsonElement>, limit: Int): List<YtTrack> {
+    fun parse(root: JsonElement, limit: Int): List<YtTrack> {
         val found = LinkedHashMap<String, YtTrack>()
 
         fun visit(element: JsonElement) {
             if (found.size >= limit) return
             when (element) {
                 is JsonObject -> {
-                    element["musicResponsiveListItemRenderer"]?.let { row ->
-                        runCatching {
-                            json.decodeFromJsonElement(
-                                MusicResponsiveListItemRenderer.serializer(),
-                                row,
-                            )
-                        }.getOrNull()?.let(::toTrack)?.let { found.putIfAbsent(it.videoId, it) }
-                    }
+                    (element["musicResponsiveListItemRenderer"] as? JsonObject)
+                        ?.let(::toTrack)
+                        ?.let { found.putIfAbsent(it.videoId, it) }
                     if (found.size < limit) element.values.forEach(::visit)
                 }
                 is JsonArray -> element.forEach(::visit)
@@ -53,32 +56,44 @@ internal class YtResponseParser(
             }
         }
 
-        roots.forEach(::visit)
+        visit(root)
         return found.values.take(limit)
     }
 
-    private fun toTrack(renderer: MusicResponsiveListItemRenderer): YtTrack? {
+    /**
+     * A row is a track only when it carries a video id.
+     *
+     * Artist and playlist rows reuse this exact renderer and are distinguishable only by
+     * having a browse endpoint where a track has a watch endpoint - not by row position and
+     * not by the label, both of which change between surfaces.
+     */
+    private fun toTrack(row: JsonObject): YtTrack? {
         val videoId =
-            renderer.playlistItemData?.videoId
-                ?: renderer.navigationEndpoint?.watchEndpoint?.videoId
+            row.stringAt("playlistItemData", "videoId")
+                ?: row.stringAt("navigationEndpoint", "watchEndpoint", "videoId")
                 ?: return null
 
-        val columns = renderer.flexColumns
-            .mapNotNull { it.musicResponsiveListItemFlexColumnRenderer.text }
+        val columns = (row["flexColumns"] as? JsonArray)
+            .orEmpty()
+            .mapNotNull { column ->
+                ((column as? JsonObject)
+                    ?.get("musicResponsiveListItemFlexColumnRenderer") as? JsonObject)
+                    ?.get("text")
+                        as? JsonObject
+            }
 
-        val title = columns.firstOrNull()?.runs?.firstOrNull()?.text?.trim()
+        val title = columns.firstOrNull()?.runTexts().firstOrNull()?.trim()
         if (title.isNullOrBlank()) return null
 
         // Web-client subtitle: "Artist • Album • 3:42", separators arriving as their own
-        // runs. Take the trailing clock if present; what remains minus separators and the
-        // "Song"/"Video" label is the artist line.
-        val parts = columns.getOrNull(1)?.runs.orEmpty()
-            .mapNotNull { it.text.trim().takeIf(String::isNotEmpty) }
+        // runs. The trailing segment is a property of the row - a duration when there is
+        // one, "LIVE" when there is not - so it is dropped whenever there is more than one
+        // segment. Filtering it only when it parsed as a clock left live tracks credited to
+        // an artist called "LIVE".
+        val parts = columns.getOrNull(1)?.runTexts().orEmpty()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
 
-        // The last segment is a clock when the row has a length, and "LIVE" or similar when
-        // it does not. Either way it is a property of the row, not an artist, so the trailing
-        // segment is dropped whenever there is more than one - otherwise a live stream ends
-        // up credited to an artist called "LIVE".
         val durationSeconds = parts.lastOrNull()?.let(::parseClock)
         val subtitle = if (parts.size > 1) parts.dropLast(1) else emptyList()
         val artists =
@@ -88,18 +103,51 @@ internal class YtResponseParser(
                 .filterNot { it.equals("Explicit", true) }
                 .distinct()
 
+        val thumbnail =
+            row.stringAt("thumbnail", "musicThumbnailRenderer", "thumbnail", "thumbnails")
+
         return YtTrack(
             videoId = videoId,
             title = title,
             artists = artists,
             durationSeconds = durationSeconds,
-            thumbnailUrl = renderer.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails
-                ?.lastOrNull()?.url,
+            thumbnailUrl = thumbnail,
             isExplicit = columns.any { column ->
-                column.runs.orEmpty().any { it.text.equals("Explicit", true) }
+                column.runTexts().any { it.equals("Explicit", true) }
             },
         )
     }
+
+    /** The plain text of each run in a `Runs` object, in order. */
+    private fun JsonObject.runTexts(): List<String> =
+        (this["runs"] as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonObject)?.get("text")?.asString() }
+
+    /**
+     * Walks a chain of keys and returns the string at the end, tolerating any level missing.
+     *
+     * The last step accepts an array and takes its largest entry by `width`, which is how
+     * thumbnails arrive - they are listed smallest first.
+     */
+    private fun JsonObject.stringAt(vararg path: String): String? {
+        var current: JsonElement = this
+        for ((index, key) in path.withIndex()) {
+            val obj = current as? JsonObject ?: return null
+            val next = obj[key] ?: return null
+            if (index == path.lastIndex) {
+                (next as? JsonArray)?.let { thumbs ->
+                    return thumbs.asReversed()
+                        .firstNotNullOfOrNull { (it as? JsonObject)?.get("url")?.asString() }
+                }
+                return next.asString()
+            }
+            current = next
+        }
+        return null
+    }
+
+    private fun JsonElement.asString(): String? =
+        (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 
     /**
      * "3:42" or "1:02:03" to seconds; null for "LIVE" and anything else that is not a clock,
