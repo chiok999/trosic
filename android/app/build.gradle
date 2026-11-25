@@ -50,8 +50,12 @@ android {
         //                 and no longer skips the song, and an expired signature can no longer
         //                 retry for ever. Patch, because skipping a song the connection could
         //                 have recovered is a defect in shipped behaviour, not a new feature.
-        versionCode 37
-        versionName "1.8.2"
+        //   38 -> next    documentation pass after 1.8.2. Bumped rather than left at 37 because
+        //                 the release gate refuses to build a pull request whose version has
+        //                 already shipped - which is the gate working, not an obstacle to route
+        //                 around.
+        versionCode 38
+        versionName "1.8.3"
     }
 
     signingConfigs {

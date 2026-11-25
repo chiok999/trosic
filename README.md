@@ -21,9 +21,15 @@ verbatim at [`docs/upstream-README.md`](./docs/upstream-README.md).
 | | |
 |---|---|
 | **App name** | Trosic (`music, unfrozen`) |
+| **Latest release** | **v1.8.2** — [APK](https://github.com/chiok999/trosic/releases/latest) |
 | **Package** | `app.trosic` (debug: `app.trosic.debug`) |
 | **Platform** | Android — Kotlin 2.1.20, AGP 8.10, min SDK 26, target SDK 35 |
 | **License** | GPL-3.0 ([`LICENSE`](./LICENSE)) — derivative of ReFreezer, © the ReFreezer & Freezer contributors |
+
+It browses, searches, plays, keeps a queue across a restart, shows lyrics, switches family
+profiles and updates itself. It has now been installed and used on a real phone, which is where
+the defects in [Releases and what was broken](#releases-and-what-was-broken) were found — and CI
+was green for every one of them.
 
 ## What's ours
 
@@ -67,8 +73,18 @@ docs/                    Migration record, playback surface, upstream README
 ```
 
 The four `core/*` modules are plain Kotlin with no Android imports where it can be avoided, which is
-why they can be unit-tested on a JVM with no emulator and no network — 340 tests, run in CI on
+why they can be unit-tested on a JVM with no emulator and no network — **415 tests**, run in CI on
 every pull request.
+
+CI runs three checks before Gradle, each guarding something a compiler cannot see:
+
+| Gate | Fails when |
+|---|---|
+| [`check_fake_catalogue.py`](./tools/check_fake_catalogue.py) | a hand-written list of invented tracks/playlists reappears in the UI |
+| [`check_release_version.py`](./tools/check_release_version.py) | a pull request would merge a `versionCode` that has already shipped |
+| [`check_vector_arcs.py`](./tools/check_vector_arcs.py) | an icon uses arc flags Android's path parser mis-reads |
+
+The third one exists because of a real release: see the arc-flag entry below.
 
 ## Signing in
 
@@ -102,7 +118,7 @@ ARLs expire — when one does, sign in again the same way.
 cd android
 ./gradlew :app:assembleDebug      # debug APK, no keystore needed
 ./gradlew :app:assembleRelease    # release APK, R8 on; debug-signed without key.properties
-./gradlew test                    # the 340 core unit tests
+./gradlew test                    # the 415 unit tests
 ```
 
 APKs land in `build/app/outputs/apk/{debug,release}/` at the repository root — `android/build.gradle`
@@ -115,7 +131,8 @@ tree (`core/deezer/Json.kt`) and has no generated sources at all.
 
 ## What the native build does not do yet
 
-Stated plainly, because "it builds and CI is green" is not the same as "it works":
+Stated plainly, because the parts that have been checked on a phone should not imply the parts
+that have not:
 
 - **No icon picker, download folder or language UI.** The settings sheet does expose theme,
   separate Wi-Fi/mobile stream quality and family-profile switching, all persisted to
@@ -126,37 +143,88 @@ Stated plainly, because "it builds and CI is green" is not the same as "it works
 - **No scrobbling and no share card.** The in-app updater *does* exist and checks GitHub releases.
 - **Compose typography uses bundled Manrope/Outfit fonts.** The `MabryPro*.otf` files in
   `assets/fonts/` are upstream leftovers and are not used.
-- **Nothing has run on a device.** CI proves the Kotlin compiles, links, shrinks under R8 and passes
-  its tests. Launch, the deep links, the notification, gaplessness and the queue restore have all
-  never been observed working on a phone.
+- **Some paths are still unexercised.** Deep links, Android Auto, gaplessness and the sleep timer
+  have not been observed working on a phone. The core loop has: sign-in, browse, search, play,
+  queue restore and the updater.
 
-  This is not a hypothetical risk. **v1.7.0 could not play a single track**, and CI was green.
-  `DeezerDataSource` tees each stream into the sealed replay cache, opening its temp file in a
-  field initialiser; the cache only created `filesDir/stream-vault` when it *finished* a
-  download, so on a fresh install the very first `open()` threw `FileNotFoundException` and
-  every song failed with "Track unavailable". Fixed in v1.7.1 by creating the directory in the
-  cache's constructor and by making the tee fail open — the cache is an accelerator and may
-  never be able to fail a stream. `TeeByteSourceTest` now covers the un-cacheable track.
+## Releases and what was broken
 
-  **v1.7.2** fixes the follow-on report: songs skipping by themselves.
+CI proves the Kotlin compiles, links, shrinks under R8 and passes its tests. It cannot prove the
+app *works* — every entry below was shipped green and found by using it on a phone. They are kept
+here because each one names a class of bug that "the build passed" did not catch.
 
-  1. *Every* failure was treated as the track's fault. A phone in a tunnel, a dropped socket or a
-     busy CDN spent the track's 45 s budget and then skipped — and repeated that for every song.
-     `FailureArbiter` now ports Sonora's split: `offline`/`slow`/`busy`/`blocked`/`expired` are the
-     connection and are re-attempted on a 2 s → 30 s throttle ladder, held paused past six
-     refusals; only a track's own failure earns one skip; and three dead tracks in a row stop the
-     queue instead of emptying it. Covered by `PlaybackPolicyTest` and `SonoraStreamTest`.
-  2. The classifier had no Android vocabulary. A dropped mobile connection arrives as
-     "Software caused connection abort" / "broken pipe" / "No address associated with hostname",
-     none of which were in the offline list, so a dead network read as a dead track. Added.
-  3. Defence in depth, *not* the cause: `SonoraLoadPolicy.getFallbackSelectionFor` now always
-     returns `null`. media3's default blacklists a URI and substitutes another source on
-     403/404/410/500/503, which advances the queue without any error reaching the app. For a
-     single progressive track media3 does not consult that hook (`ProgressiveMediaPeriod` only
-     asks for the retry delay), so this closes the hole if a multi-track source is ever added.
+**v1.7.0 could not play a single track.** `DeezerDataSource` tees each stream into the sealed
+replay cache, opening its temp file in a field initialiser; the cache only created
+`filesDir/stream-vault` when it *finished* a download, so on a fresh install the very first
+`open()` threw `FileNotFoundException` and every song failed with "Track unavailable". Fixed in
+v1.7.1 by creating the directory in the cache's constructor and by making the tee fail open — the
+cache is an accelerator and may never be able to fail a stream. `TeeByteSourceTest` covers the
+un-cacheable track.
 
-  Every failure verdict is also appended to `filesDir/playback-errors.log` (last 40 lines), so a
-  user report can name the cause without a logcat session.
+**v1.7.2 — songs skipped by themselves.** *Every* failure was treated as the track's fault, so a
+tunnel, a dropped socket or a busy CDN spent the track's 45 s budget and skipped, for every song.
+`FailureArbiter` ports Sonora's split: `offline`/`slow`/`busy`/`blocked`/`expired` are the
+connection and are re-attempted on a 2 s → 30 s throttle ladder, held paused past six refusals;
+only a track's own failure earns one skip; three dead tracks in a row stop the queue instead of
+emptying it. The classifier also gained Android's vocabulary — "Software caused connection abort",
+"broken pipe", "No address associated with hostname" — none of which had been in the offline list.
+
+**v1.8.0 — the design preview stopped lying.** It shipped a static catalogue of invented data: fake
+charts, fake new releases, ten "favourite" artists, and a hero claiming "60 tracks · 3h 12m" for
+every account. Every surface now reads live Deezer data or shows an honest empty state, and
+`check_fake_catalogue.py` fails the build if a hand-written list returns.
+
+**v1.8.1 — three controls that did not control anything.** Autoplay could become untogglable (it
+compared against storage instead of the player, so a user could reach a state where tapping it did
+nothing); the Library tab failed silently and offered sort/filter options for data the app never
+loads; and the lyrics animation ignored the reduce-motion setting.
+
+**v1.8.2 — the release that made the phone stop lying.** Six separate defects, all reported from
+use:
+
+1. **A stalled CDN stream was classified as a dead track.** `"cdn stream stalled"` and
+   `"cdn refused the stream with 403"` are thrown by `DeezerDataSource` and matched no keyword
+   list, so they fell through to the `TRACK` default — the verdict that skips. A wifi/data
+   handover therefore skipped the current song while the recording was fine. A stall is now
+   `SLOW` (never a skip, never `OFFLINE`: nothing says the network died, only that this transfer
+   stopped) and a refusal is `EXPIRED` (renewable, never the track's fault).
+2. **An expired signature retried for ever.** The `EXPIRED` branch returned
+   `RetrySameTrack(250 ms)` before consulting any counter, so a CDN answering 403 to every
+   renewal looped silently: no skip, no hold, no message. Renewals now share the same refusal
+   budget as every other connection failure.
+3. **The notification promised a resume that nothing implemented.** "Will resume with the same
+   track when the network is back" was posted and no code ever checked. A
+   `ConnectivityManager` callback now resumes the held track when a network appears — at most
+   twice per outage, because "a network exists" is not "the internet works", and only while the
+   user has not paused.
+4. **A reconnect spent the track's budget even when it worked**, and the reconnect job bypassed
+   the one-failure-at-a-time guard, so one failure could be decided twice. The verdict is now
+   taken only when a reconnect fails, and the job is tracked like every other retry.
+5. **Repeat One never survived a reconnect.** Autoplay was re-applied on every controller
+   connection and *writes* the player's repeat mode, so a track left on repeat-one resumed on
+   repeat-all or off. The screen now reads the mode and only the switch writes it. The repeat
+   button also shows which mode it is in — it previously drew the same glyph for all three.
+6. **Swiping the app away killed playback mid-recovery.** `onTaskRemoved` asked "is something
+   playing right now", which is false for a held queue, a retry counting down or a re-authorisation
+   in flight, so it stopped the service and destroyed the recovery.
+
+Two more, both reported as "the icon looks wrong":
+
+- **The heart drew as a kite or a spade.** The vector used packed arc flags
+  (`a5.5 5.5 0 00-7.8 0`), which is valid SVG — a flag is one character and needs no separator.
+  Android's path parser reads `00` as a *single number*, so the arc came up an argument short,
+  the parser ran into the next command letter and every following coordinate shifted. The XML was
+  valid, the resource loaded, and every browser drew it correctly. **27 of 51 icons were wrong the
+  same way.** All were normalised by separating the flags, which changes no geometry, and
+  `check_vector_arcs.py` now fails the build on any arc Android cannot parse.
+- **Two accounts shared one queue.** Signing out of account A with a track playing and into
+  account B left A's track selected and still playing. The saved queue had no owner recorded, the
+  restore never asked, and signing out never stopped the player. The queue now records its owner
+  *when it is written* (not at sign-in — that would launder a stale queue into the next account's
+  ownership), restore refuses a mismatch, and signing out empties the player.
+
+Every failure verdict is also appended to `filesDir/playback-errors.log` (last 40 lines), so a
+user report can name the cause without a logcat session.
 
 ## Release signing
 
