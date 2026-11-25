@@ -81,7 +81,7 @@ object SonoraStream {
         return URL_PATTERN.replace(message, "<url>")
     }
 
-    /** Parses `bytes 123-456/789` and `bytes 123-456/*`. */
+    /** Parses a byte range with either a known total or an unknown one. */
     @JvmStatic
     fun contentRange(header: String?): ContentRange? {
         val value = header?.trim()?.takeIf { it.startsWith("bytes ", ignoreCase = true) }
