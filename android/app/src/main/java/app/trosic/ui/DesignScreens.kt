@@ -1640,7 +1640,10 @@ private fun FavouritesDesignScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(66.dp).clip(RoundedCornerShape(20.dp)).background(lerp(T.c.brand, T.c.s2, .86f)), contentAlignment = Alignment.Center) {
-                    TrosicIcon("heart", size = 26.dp, tint = T.c.brand)
+                    // A saved-collection badge is a filled heart. An outline in the brand colour
+                    // reads as a half-selected control - the state a heart uses to mean "not
+                    // saved yet" - so the badge contradicted the thing it was labelling.
+                    TrosicIcon("heart", size = 26.dp, tint = T.c.brand, filled = true)
                 }
                 Column(Modifier.weight(1f)) {
                     Text("YOUR COLLECTION", style = TrosicType.detailKicker, color = T.c.t3, maxLines = 1)
@@ -1660,7 +1663,9 @@ private fun FavouritesDesignScreen(
         if (tracks.isEmpty() && !state.busy) {
             item {
                 Column(Modifier.fillMaxWidth().padding(top = 52.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TrosicIcon("heart", size = 38.dp, tint = T.c.brand)
+                    // The empty state for "no favourites" must not draw a saved-looking
+                    // heart: brand-tinted and filled are the two things that mean "saved".
+                    TrosicIcon("heart", size = 38.dp, tint = T.c.t3)
                     Text("No favourite tracks yet", style = TrosicType.emptyTitle, color = T.c.t1)
                     Text("Tap the heart on a song to save it here.", style = TrosicType.emptyText, color = T.c.t3, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 230.dp))
                     TrosicButton("Explore music", solid = false, modifier = Modifier.padding(top = 8.dp), onClick = onExplore)

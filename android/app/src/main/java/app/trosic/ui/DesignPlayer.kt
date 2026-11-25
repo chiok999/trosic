@@ -304,7 +304,16 @@ internal fun BoxScope.TrosicFullPlayer(
                     )
                 }
                 PlayerTransportButton("next", 56.dp, enabled = active, filled = true, iconSize = 26.dp, onClick = { actions?.next() })
-                PlayerTransportButton("repeat", 46.dp, active = snapshot.repeatMode != Player.REPEAT_MODE_OFF, enabled = active, onClick = { actions?.cycleRepeat() })
+                // The glyph has to follow the mode. cycleRepeat() walks OFF -> ALL -> ONE, and
+                // this button drew the plain "repeat" glyph in all three, so "repeat all" and
+                // "repeat one" looked identical and the mode could not be read off the control.
+                PlayerTransportButton(
+                    if (snapshot.repeatMode == Player.REPEAT_MODE_ONE) "repeat_one" else "repeat",
+                    46.dp,
+                    active = snapshot.repeatMode != Player.REPEAT_MODE_OFF,
+                    enabled = active,
+                    onClick = { actions?.cycleRepeat() },
+                )
             }
 
             Row(
@@ -354,9 +363,13 @@ private fun PlayerTransportButton(
     ) {
         TrosicIcon(icon, size = iconSize, tint = when {
             active -> T.c.brand
-            !enabled || icon in setOf("shuffle", "repeat") -> T.c.t3
+            // "Disabled" is the third-grey tint and means "you cannot use this". Shuffle and
+            // repeat are always usable; when they are simply switched off they belong in the
+            // normal secondary tone. Listing "repeat" alone here also missed "repeat_one", so
+            // repeat-one in its off state would have been tinted as if it were inert.
+            !enabled -> T.c.t3
             else -> T.c.t1
-        }, filled = filled, contentDescription = icon)
+        }, filled = filled, contentDescription = icon.replace('_', ' '))
     }
 }
 
