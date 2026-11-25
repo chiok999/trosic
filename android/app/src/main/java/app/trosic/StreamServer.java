@@ -232,7 +232,7 @@ public class StreamServer {
                 return newFixedLengthResponse(Status.NOT_FOUND, MIME_PLAINTEXT, "Track unavailable");
             }
 
-            long plainLength = body.available() - drop;
+            long plainLength = body.cipherLength() - drop;
             if (plainLength <= 0) {
                 return newFixedLengthResponse(Status.NOT_FOUND, MIME_PLAINTEXT, "Track unavailable");
             }
@@ -243,13 +243,13 @@ public class StreamServer {
             Response response = newFixedLengthResponse(ranged ? Status.PARTIAL_CONTENT : Status.OK,
                     mime, plaintext, plainLength);
             if (ranged) {
-                long whole = body.total() > 0 ? body.total() : body.available() + cipherStart;
+                long whole = body.total() > 0 ? body.total() : body.cipherLength() + cipherStart;
                 response.addHeader("Content-Range", "bytes " + startBytes + "-"
                         + (startBytes + plainLength - 1) + "/" + whole);
             }
             response.addHeader("Accept-Ranges", "bytes");
             StreamInfoLog.INSTANCE.recordStream(parameter(session, "id"), state.quality(),
-                    body.available());
+                    body.cipherLength());
             return response;
         }
 
@@ -463,7 +463,7 @@ public class StreamServer {
             connection = null;
         }
 
-        long available() {
+        long cipherLength() {
             return available;
         }
 
