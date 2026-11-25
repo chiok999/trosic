@@ -94,4 +94,28 @@ class SealedStreamCacheTest {
         val (_, vault) = cache()
         assertNotEquals(vault.fileFor("3135556", "FLAC").name, vault.fileFor("3135556", "MP3 320 kbps").name)
     }
+
+    /**
+     * The regression that muted the whole app on a fresh install.
+     *
+     * The vault directory is created by the cache itself, not by whoever constructs it, because
+     * the first thing that touches it is a *partial* download opened by `DeezerDataSource`
+     * before any `write()` has ever run. When this was only done inside `write()`, opening the
+     * partial threw `FileNotFoundException` out of `DataSource.open()` and every track failed.
+     */
+    @Test
+    fun `a vault whose directory does not exist yet creates it instead of throwing`() {
+        val dir = File.createTempFile("trosic-vault-absent", "").also { it.delete() }
+        assertFalse("precondition: the directory must not exist", dir.exists())
+
+        val vault = SealedStreamCache(dir, key)
+
+        assertTrue("constructing the cache must create its directory", dir.isDirectory)
+        // And a write into it still works, so the directory is the usable one.
+        val source = File.createTempFile("trosic-incoming", "").apply { writeBytes(ByteArray(3000)) }
+        val entry = vault.fileFor("7", "MP3 128 kbps")
+        vault.write(entry, source)
+        assertEquals(source.readBytes().toList(), vault.read(entry)!!.toList())
+        source.delete()
+    }
 }

@@ -40,6 +40,15 @@ class SealedStreamCache(
     private val maxBytes: Long = DEFAULT_MAX_BYTES,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+
+    init {
+        // The vault directory is also where a *partial* download is written before it is sealed,
+        // and that file is opened by DeezerDataSource before any write() runs. Creating it only
+        // in write() meant a fresh install had no directory, so the very first open() threw
+        // FileNotFoundException and not one track could play. mkdirs() is idempotent.
+        runCatching { directory.mkdirs() }
+    }
+
     data class Facts(
         val effectiveId: String = "",
         val durationMs: Long? = null,
