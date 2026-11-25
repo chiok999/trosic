@@ -27,7 +27,7 @@ corrections are more useful than the plan was.
 |---|---|---|
 | #100 | P4 live probe, plus the two product bugs it found | 432 tests green; 92 in `:app`; probe runs live |
 
-**The wall is down and proven, not assumed.** The build reaches AAR metadata validation and
+**The dependency wall is down, proven, not assumed.** The build reaches AAR metadata validation and
 R8 minification, both of which only run after dependency resolution and Kotlin compilation
 succeed. `com.github.MetrolistGroup.innertubex:v0.13.1` and its transitive `quackjs:0.1.4`
 are in the APK.
@@ -55,8 +55,10 @@ android/app/src/main/java/app/trosic/youtube/
   YouTube on every push to the branch, and the first live run changed two things that no
   amount of captured-shape testing could have: the client was chosen by hand and the album
   was parsed as an artist.
-- Playback still does not complete: `resolve` ends at `UNAVAILABLE` after the client sweep.
-  That is the first thing P5 has to explain.
+- **Playback does not work, and the reason is now known.** `resolve` sweeps every client
+  profile and is refused: eight profiles by the PO-token gate, five that got through by
+  `LOGIN_REQUIRED`. Catalogue reads work; streams do not. See §8 — this needs an
+  attestation minter, and it is P5.
 
 ---
 
@@ -372,7 +374,7 @@ plus `search()` / `next()` / `getQueue()` from `InnerTube.kt`.
 | **P2** — catalogue seam | ✅ shipped (#98) | `YtCatalog` + parser, 13 tests |
 | **P3** — stream resolver | ✅ shipped (#98) | `YtStreamResolver`; TVHTML5, which P4 then disproved |
 | **P4** — first real request | ✅ **shipped (#100)** | Probe runs live; found three bugs, two in product code |
-| **P5** — playback wiring | ⬜ | `ytmusic://` scheme beside `trosic-stream://` |
+| **P5** — PO token provider | ⬜ **next** | BotGuard minter in a WebView; without it resolve is refused (see below) |
 | **P6** — browse/search UI | ⬜ | Adapter into `HomePageItem`'s `raw*` fields |
 | **P7** — source switch + settings | ⬜ | The two-routes requirement made visible |
 
@@ -382,8 +384,10 @@ plus `search()` / `next()` / `getQueue()` from `InnerTube.kt`.
   reports `bootstrap: ok`, and search returns live rows.
 - **Does WEB_REMIX return catalogue data anonymously?** Yes — five results for a search, with
   correct titles, durations and thumbnails.
-- **Does the player hand back un-ciphered audio?** Not from TV HTML5, which refuses outright.
-  The resolution is in §3: not a different profile, but the library's client director.
+- **Does the player hand back un-ciphered audio?** Not from TV HTML5, which refuses outright —
+  and not from any other profile either, once the library's director tried all of them. The
+  answer to the question P4 was built to ask is **neither plain nor ciphered: refused, at the
+  token gate**. That is a third outcome the plan did not list, and it is the one that happened.
 
 P4 also found the two bugs that mattered, neither of which any local test could have:
 
@@ -396,11 +400,45 @@ The first had a test **asserting the bug**, because the fixture carried no brows
 could not express the difference between an artist and an album. That is the most useful thing
 this phase produced: a green test is only evidence about what it can actually distinguish.
 
-**Still open going into P5:** `resolve` currently ends at `UNAVAILABLE` after the fallback
-sweep. The token gate did not fire and the bot check is gone, so this is a different, later
-failure than before — the client chain ran and was exhausted. The probe now prints the
-per-client trail, which is what distinguishes a sweep of refusals from a sweep of expired
-player configs. Those need different work.
+### The P4 result, in full
+
+The probe's client trail is the whole answer, so it is worth reading rather than summarising.
+Across 37 attempts:
+
+| Outcome | Count | Meaning |
+|---|---|---|
+| `playability:LOGIN_REQUIRED` | 5 | YouTube answered, and asked for an account |
+| `selection:GVS PO-token provider unavailable` | 8 | Refused **before** a request: needs an attestation token this app cannot mint |
+| `selection:content type unsupported` | 5 | Kids / VR profile, cannot serve ordinary music |
+| `playability:UNPLAYABLE` | 2 | VisionOS profile, content refused |
+| `response_shape:` all-absent | 1 | A client was let through and returned no media at all |
+
+The two dominant categories are not "network" and not "availability". They are **the token
+gate**, hit by eight profiles before they ever sent a request, and **login required**, hit by
+five that did.
+
+**This inverts the premise of this document.** §2 says, correctly, that Google blocks
+third-party *sign-in* and not playback. §3 then reasoned from a capability table that a
+token-free route must therefore exist. The first is still true — nobody has to sign in to
+Trosic — but the second does not follow, and P4 measured the gap: anonymous YouTube Music
+playback in late 2026 wants **a PO token, which is not a login**. It is an attestation the
+client mints for itself.
+
+So the "no account" promise holds. What does not hold is "no attestation".
+
+**What this means for P5.** The route does not need a different profile — every ordinary one
+needs the token. It needs a **token provider**: a WebView that runs BotGuard and returns the
+token to the extractor. Metrolist ships one, 819 lines across three files, living in its app
+module rather than in `innertubex` — so it is copyable-under-GPL but not obtainable from the
+dependency. `innertubex` does ship the JavaScript side (`potoken/PoTokenJavaScript.kt`), which
+is what makes a thin port tractable.
+
+Until that exists, the honest state of the YouTube route is: **catalogue works, playback does
+not.** Search and browse return live data; resolve sweeps the catalogue and is refused.
+
+**What P5 must not do** is add profiles or retries hoping one slips through. The trail shows
+they do not, and a speculative change that appears to work on one track would hide a gate that
+refuses most.
 
 ### Deliberate non-goals, still
 

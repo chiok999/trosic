@@ -189,12 +189,26 @@ class YtLiveProbeTest {
             say("  clients tried, in order:")
             trail.forEach { line -> say("    $line") }
         }
-        if (message.contains("SABR", ignoreCase = true)) {
-            say("=== conclusion: SABR only - needs the SABR protocol, not a token ===")
-        } else if (message.contains("ciphered", ignoreCase = true)) {
-            say("=== conclusion: CIPHERED - next work is ExtractionCipherService, not player wiring ===")
-        } else {
-            say("=== conclusion: availability or network, not necessarily structural ===")
+        // Classified from the client trail, not from the message. The message is a
+        // human-readable summary chosen by the resolver; the trail is what actually happened,
+        // and it is the only thing that can tell a token gap from a content gap.
+        val tokenGated = trail.count { line -> line.contains("PO-token provider unavailable") }
+        val loginRequired = trail.count { line -> line.contains("LOGIN_REQUIRED") }
+        val shapeEmpty = trail.count { line -> line.contains("response_shape:") && line.contains("sabr=absent") }
+        when {
+            // A profile was selected and answered, but the response carried no media at all.
+            // That is not a token problem - the gate let it through.
+            shapeEmpty > 0 ->
+                say("=== conclusion: CONTENT/REGION - a client was let through and YouTube returned no media ===")
+            // Every profile that could have served this needs a token this app cannot mint.
+            tokenGated > 0 && tokenGated >= trail.size / 2 ->
+                say("=== conclusion: TOKEN GATE - $tokenGated profiles refused for a missing PO token; needs a minter, not a different profile ===")
+            loginRequired > 0 && loginRequired >= trail.size / 2 ->
+                say("=== conclusion: LOGIN REQUIRED - YouTube now wants an account for this content ===")
+            message.contains("SABR", ignoreCase = true) ->
+                say("=== conclusion: SABR only - needs the SABR protocol, not a token ===")
+            else ->
+                say("=== conclusion: see the trail above; no single cause dominates ===")
         }
     }
 
