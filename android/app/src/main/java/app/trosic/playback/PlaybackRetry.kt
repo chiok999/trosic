@@ -38,6 +38,15 @@ internal const val THROTTLE_WAIT_MS: Long = 2_000L
 internal const val THROTTLE_CAP_MS: Long = 30_000L
 
 /**
+ * Refusals in a row before the track is *held paused* instead of re-attempted.
+ *
+ * Six attempts on a 2 s → 30 s ladder is about a minute of trying. Past that the app knows
+ * nothing it can do will help, so it stops asking and waits for the user - which is what makes
+ * "no connection" a message rather than an infinite quiet retry loop.
+ */
+internal const val THROTTLE_LIMIT: Int = 6
+
+/**
  * How long to wait before re-attempting a track whose failure was the network or the provider
  * being busy, rather than the track being unplayable.
  *
