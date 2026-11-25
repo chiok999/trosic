@@ -82,7 +82,7 @@ internal class YtResponseParser(
                         as? JsonObject
             }
 
-        val title = columns.firstOrNull()?.runTexts().firstOrNull()?.trim()
+        val title = columns.firstOrNull()?.runTexts()?.firstOrNull()?.trim()
         if (title.isNullOrBlank()) return null
 
         // Web-client subtitle: "Artist • Album • 3:42", separators arriving as their own
