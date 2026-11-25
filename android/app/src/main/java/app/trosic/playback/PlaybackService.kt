@@ -25,6 +25,7 @@ import app.trosic.ui.mediaItemFor
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import app.trosic.R
+import app.trosic.DeezerDataSource
 import app.trosic.DeezerStreaming
 import app.trosic.QueueStore
 import app.trosic.SettingsStore

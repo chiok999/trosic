@@ -533,7 +533,7 @@ class DeezerDataSource(
 
     /**
  * Routes by URI scheme. The Deezer source understands exactly one scheme and must never be
- * installed as the base of [DefaultDataSource], because that base sees every unknown URI -
+ * installed as the base of media3's DefaultDataSource, because that base sees every unknown URI -
  * including ordinary http URLs - and used to reject them with "is not a trosic-stream:// URI".
  */
 private class SchemeDispatchDataSource(
