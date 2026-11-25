@@ -1,0 +1,294 @@
+package app.trosic.youtube
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * The live probe. **Skipped unless `TROSIC_YT_LIVE=1`.**
+ *
+ * Everything shipped so far is verified only against captured response shapes. This is the
+ * first code that talks to YouTube, and it exists to answer three questions that no amount of
+ * reading settled:
+ *
+ *  1. Does the anonymous `visitorData` bootstrap work from this app's ktor/OkHttp stack?
+ *  2. Does WEB_REMIX return catalogue data anonymously, or does search want a token too?
+ *  3. Does TVHTML5 hand back a plain audio URL, a ciphered one, or SABR? This decides
+ *     whether the next piece of work is player wiring or the cipher service.
+ *
+ * It also measures throughput on a range request. That is not decoration: an untransformed
+ * `n` parameter is the difference between a normal stream and a 50 KB/s trickle, and it is
+ * only observable as a rate, never as a flag in the response.
+ *
+ * ## Why it is opt-in
+ *
+ * A test that needs the public internet has no business in a suite that must be
+ * deterministic. Left in the normal run it would fail on a runner with no egress, or on the
+ * morning Google changes a shape, and either would look like a regression in Trosic. So it
+ * is gated: absent the environment variable it reports as skipped and asserts nothing.
+ *
+ * It deliberately does **not** assert on what YouTube returned. The point is to report, and
+ * a probe that fails when it finds something interesting is a probe that hides its findings
+ * in a stack trace. It fails only when it cannot reach YouTube at all, which is a real
+ * configuration problem worth going red for.
+ *
+ * ## Why the stages are separate functions
+ *
+ * The first draft was one long `runBlocking` body with early `return`s and a lambda passed
+ * as an argument. That produced three compile errors in three CI round trips - a plain
+ * `return` inside a lambda, a `say(...)` invocation where a function reference was meant -
+ * none of which a compiler here could catch, because this sandbox has no JDK.
+ *
+ * So the structure is deliberately boring: small functions that return a value, no early
+ * exits, no lambdas crossing a boundary. When the compiler cannot run locally, the cheapest
+ * thing is code with nothing in it to be wrong about.
+ */
+class YtLiveProbeTest {
+
+    private val enabled: Boolean = System.getenv("TROSIC_YT_LIVE") == "1"
+
+    private val report = StringBuilder()
+
+    private fun say(line: String) {
+        report.append(line).append('\n')
+        println("[YtProbe] $line")
+    }
+
+    @Test
+    fun `live probe`() {
+        assumeTrue("set TROSIC_YT_LIVE=1 to run the live probe", enabled)
+        say("=== Trosic YouTube live probe ===")
+        val attempt = runCatching { runBlocking { probeCatalogueAndResolve() } }
+        val error = attempt.exceptionOrNull()
+        if (error != null) {
+            reportThrowable(error)
+            throw error
+        }
+    }
+
+    /**
+     * Prints a throwable and its causes line by line.
+     *
+     * This exists because the runner's stack trace is not readable from here - the job log
+     * redirects to a blob host this agent cannot reach, so the only text that survives is
+     * what the probe prints itself. An exception thrown out of the test body would be
+     * captured by Gradle and lost; an exception described in `[YtProbe]` lines reaches the
+     * annotations.
+     */
+    private fun reportThrowable(error: Throwable) {
+        say("=== probe aborted ===")
+        say("${describe(error)}")
+        error.stackTrace.take(15).forEach { frame -> say("  at $frame") }
+        var cause = error.cause
+        var depth = 0
+        while (cause != null && depth < 4) {
+            say("caused by ${describe(cause)}")
+            cause.stackTrace.take(10).forEach { frame -> say("    at $frame") }
+            cause = cause.cause
+            depth++
+        }
+    }
+
+    /**
+     * Runs the four stages, each of which reports and returns a value rather than exiting.
+     *
+     * `resolved` is the state machine: a failure at any stage stops the later ones by being
+     * null, which is what an early `return` was doing before - only without the lambda rules.
+     */
+    private suspend fun probeCatalogueAndResolve() {
+        say("stage: create client")
+        val built = runCatching { YouTubeMusic.create() }
+        val music = built.getOrNull()
+        if (music == null) {
+            say("create: FAILED ${describe(built.exceptionOrNull())}")
+            say("=== conclusion: the innertubex client could not even be constructed ===")
+            reportThrowable(built.exceptionOrNull() ?: IllegalStateException("create returned null"))
+            throw built.exceptionOrNull() ?: IllegalStateException("create returned null")
+        }
+        say("create: ok")
+        try {
+            reportBootstrap(music)
+
+            val tracks = reportSearch(music)
+            if (tracks.isEmpty()) {
+                say("=== stop: no tracks to resolve ===")
+            } else {
+                val spec = reportResolve(music, tracks.first().videoId)
+                if (spec != null) {
+                    reportFetch(spec)
+                } else {
+                    say("=== stop: nothing to fetch ===")
+                }
+            }
+        } finally {
+            music.close()
+        }
+    }
+
+    private suspend fun reportBootstrap(music: YouTubeMusic) {
+        val outcome = runCatching { music.ensureSession() }
+        if (outcome.isSuccess) {
+            say("bootstrap: ok")
+        } else {
+            // Not fatal: a request without a visitor id can still succeed, and that
+            // distinction is worth reporting rather than failing on.
+            say("bootstrap: failed (${describe(outcome.exceptionOrNull())})")
+        }
+    }
+
+    private suspend fun reportSearch(music: YouTubeMusic): List<YtTrack> {
+        val outcome = runCatching { music.catalog.searchSongs("bohemian rhapsody", 5) }
+        val tracks = outcome.getOrNull()
+        if (tracks == null) {
+            say("search: FAILED ${describe(outcome.exceptionOrNull())}")
+            say("=== conclusion: catalogue unreachable; network or wiring, not parsing ===")
+            assertTrue("could not reach YouTube at all", false)
+            return emptyList()
+        }
+        say("search: ${tracks.size} result(s)")
+        tracks.take(3).forEach { track ->
+            say("  - ${track.videoId} | ${track.title} | artists=${track.artists} | ${track.durationSeconds}s")
+        }
+        if (tracks.isEmpty()) {
+            say("=== conclusion: zero rows - empty result or a shape change ===")
+        }
+        return tracks
+    }
+
+    private suspend fun reportResolve(music: YouTubeMusic, videoId: String): YtStreamSpec? {
+        val outcome = runCatching { music.streamResolver.resolve(videoId) }
+        val spec = outcome.getOrNull()
+        if (spec == null) {
+            classifyResolveFailure(outcome.exceptionOrNull())
+            return null
+        }
+        say("resolve: ok via ${spec.clientProfile}")
+        say("  host=${runCatching { URL(spec.url).host }.getOrDefault("?")}")
+        say("  mime=${spec.mimeType} expires=${spec.expiresAt}")
+        say("  headers=${spec.headers.keys.sorted()}")
+        // These two decide how the player is wired, not whether it works. A bounded range
+        // that the player does not respect reads as a stall part-way through a track.
+        say("  url=${spec.url.take(120)}")
+        return spec
+    }
+
+    /** The three outcomes that mean different next steps, told apart by message. */
+    private fun classifyResolveFailure(error: Throwable?) {
+        val message = error?.message.orEmpty()
+        say("resolve: FAILED ${describe(error)}")
+        // The per-client trail. Without this every failure is the same sentence; with it a
+        // sweep of token-gate refusals and a sweep of expired configs are told apart in one
+        // line each, and they call for completely different work.
+        val trail = (error as? YtPlaybackException)?.attempts.orEmpty()
+        if (trail.isEmpty()) {
+            say("  (no client attempts recorded)")
+        } else {
+            say("  clients tried, in order:")
+            trail.forEach { line -> say("    $line") }
+        }
+        // Classified from the client trail, not from the message. The message is a
+        // human-readable summary chosen by the resolver; the trail is what actually happened,
+        // and it is the only thing that can tell a token gap from a content gap.
+        val tokenGated = trail.count { line -> line.contains("PO-token provider unavailable") }
+        val loginRequired = trail.count { line -> line.contains("LOGIN_REQUIRED") }
+        val shapeEmpty = trail.count { line -> line.contains("response_shape:") && line.contains("sabr=absent") }
+        when {
+            // A profile was selected and answered, but the response carried no media at all.
+            // That is not a token problem - the gate let it through.
+            shapeEmpty > 0 ->
+                say("=== conclusion: CONTENT/REGION - a client was let through and YouTube returned no media ===")
+            // Every profile that could have served this needs a token this app cannot mint.
+            tokenGated > 0 && tokenGated >= trail.size / 2 ->
+                say("=== conclusion: TOKEN GATE - $tokenGated profiles refused for a missing PO token; needs a minter, not a different profile ===")
+            loginRequired > 0 && loginRequired >= trail.size / 2 ->
+                say("=== conclusion: LOGIN REQUIRED - YouTube now wants an account for this content ===")
+            message.contains("SABR", ignoreCase = true) ->
+                say("=== conclusion: SABR only - needs the SABR protocol, not a token ===")
+            else ->
+                say("=== conclusion: see the trail above; no single cause dominates ===")
+        }
+    }
+
+    private fun reportFetch(spec: YtStreamSpec) {
+        val bytes = measureRangeFetch(spec)
+        if (bytes == null) {
+            say("fetch: FAILED (status above)")
+        } else if (bytes < MIN_PLAUSIBLE_BYTES) {
+            say("fetch: SHORT READ - likely rejected or throttled")
+        } else {
+            say("=== conclusion: PLAYABLE - plain URL, and it served bytes ===")
+        }
+    }
+
+    /**
+     * Reads at most [MAX_PROBE_BYTES] with exactly the headers the player will send.
+     *
+     * A range request, because adaptive formats are range-gated and a whole-file GET can be
+     * refused outright. The rate is the interesting number: roughly 50 KB/s means the `n`
+     * parameter was not transformed.
+     */
+    private fun measureRangeFetch(spec: YtStreamSpec): Int? {
+        val attempt = runCatching {
+            val connection = URL(spec.url).openConnection() as HttpURLConnection
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 30_000
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("Range", "bytes=0-${MAX_PROBE_BYTES - 1}")
+            spec.headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
+
+            var total = 0
+            try {
+                val status = connection.responseCode
+                say("fetch: HTTP $status (content-length=${connection.getHeaderField("Content-Length")})")
+                if (status < 200 || status > 299) {
+                    say("  body: ${connection.errorStream?.readBytes()?.decodeToString()?.take(200)}")
+                } else {
+                    total = readUpTo(connection)
+                }
+            } finally {
+                connection.disconnect()
+            }
+            total
+        }
+        val bytes = attempt.getOrNull()
+        if (bytes == null) {
+            say("fetch: exception ${describe(attempt.exceptionOrNull())}")
+        }
+        return bytes
+    }
+
+    /** Streams up to the cap and reports the observed rate. */
+    private fun readUpTo(connection: HttpURLConnection): Int {
+        val buffer = ByteArray(64 * 1024)
+        var total = 0
+        val started = System.nanoTime()
+        connection.inputStream.use { input ->
+            while (total < MAX_PROBE_BYTES) {
+                val wanted = minOf(buffer.size, MAX_PROBE_BYTES - total)
+                val read = input.read(buffer, 0, wanted)
+                if (read <= 0) {
+                    break
+                }
+                total += read
+            }
+        }
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000
+        val rate = if (elapsedMs > 0) total.toLong() * 1000 / elapsedMs / 1024 else -1
+        say("  read=$total bytes in ${elapsedMs}ms (~$rate KB/s)")
+        return total
+    }
+
+    private fun describe(error: Throwable?): String =
+        if (error == null) "unknown" else "${error::class.simpleName}: ${error.message}"
+
+    private companion object {
+        /** Small enough to be quick, large enough for a rate to mean something. */
+        const val MAX_PROBE_BYTES = 256 * 1024
+
+        /** Below this the request did not really stream - a rejected or near-empty body. */
+        const val MIN_PLAUSIBLE_BYTES = 64 * 1024
+    }
+}

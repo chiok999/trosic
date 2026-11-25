@@ -1,115 +1,132 @@
 package app.trosic.youtube
 
-import com.metrolist.innertubex.InnerTube
-import com.metrolist.innertubex.bodyAsTextLimited
-import com.metrolist.innertubex.models.YouTubeClient
-import com.metrolist.innertubex.models.response.PlayerResponse
-import kotlinx.serialization.json.Json
+import com.metrolist.innertubex.extraction.AudioQuality
+import com.metrolist.innertubex.extraction.ContentHints
+import com.metrolist.innertubex.extraction.InnerTubeExtractor
+import com.metrolist.innertubex.extraction.StreamResolveException
 import java.time.Instant
 
 /**
- * Resolves a video id to a playable audio URL.
+ * Resolves a video id to a playable audio URL, using Metrolist's own extraction pipeline.
  *
- * ## The client choice, stated once
+ * ## What changed here, and why it is the important change in this phase
  *
- * This asks **TV HTML5** for a stream, and that is the whole strategy. Of the 31 profiles in
- * the library's catalogue, TV HTML5 is the only one that is both `player not required` and
- * `gvs optional` - the only combination that works with no BotGuard WebView and no
- * attestation token of any kind. Every other profile, including the WEB_REMIX this app uses
- * for catalogue reads, is `gvsRequired` and will be rejected by the token gate without a
- * minting strategy. Confusing the two is the trap in the supplied rescue kit, which puts
- * WEB_REMIX first in a lineup it calls tokenless.
+ * The first version of this class made one `player` call with a hardcoded `TVHTML5` client
+ * and read `url` out of the response. That was wrong in a way no amount of local testing
+ * would have caught, and the live probe is what caught it: TV HTML5 answers
+ * *"Sign in to confirm you're not a bot"* - a playability refusal, not a missing stream.
  *
- * The cost of this choice is honest and stated: if Google closes the plain TV HTML5 path,
- * there is no token-free profile left, and the answer is to add a minter - not to try
- * another profile and hope.
+ * The library ships an `InnerTubeExtractor` that exists precisely for this. It holds a
+ * ordered catalogue of client profiles with recorded benchmark evidence, scores them with a
+ * health monitor, retries across clients, applies the signature and `n` transforms through
+ * the cipher service, and understands SABR. Its own `TVHTML5` manifest is *commented out* -
+ * annotated "passed 0/3 cases; player responses contained no direct or HLS audio usable by
+ * this profile" - which is the same conclusion the probe reached, arrived at independently.
  *
- * ## What is deliberately not handled
+ * So the resolution of this phase's central question is not "which client should Trosic
+ * pick". It is that picking a client by hand was the mistake. The library already encodes
+ * five months of client benchmarks; a hardcoded profile is a guess that ages into a bug.
  *
- * `serverAbrStreamingUrl` (SABR) is treated as a failure. Speaking SABR is a protocol, not a
- * flag, and half-implementing it would fail in a harder-to-diagnose way than declining.
- * When YouTube answers only with SABR, this reports a playback error the UI can show, which
- * is a better outcome than silence.
+ * ## Why this is still a thin seam
+ *
+ * [YtStreamResolver] stays the app's interface and [YtStreamSpec] stays the app's type. The
+ * extractor is consulted inside this class and its `ExtractedStream` is mapped onto the seam
+ * types. Nothing above this line imports anything from `com.metrolist`.
+ *
+ * ## What the extractor costs
+ *
+ * It is slower than one request on a cold call, because it may try several clients and may
+ * fetch a player script to satisfy a cipher. That is the correct trade: a fast wrong answer
+ * is a track that will not play. `prewarm()` exists for the app to call once at startup so
+ * the first play does not pay for discovery.
  */
 internal class InnertubexStreamResolver(
-    private val innerTube: InnerTube,
-    private val json: Json = Json { ignoreUnknownKeys = true },
+    private val extractor: InnerTubeExtractor,
     private val now: () -> Instant = Instant::now,
 ) : YtStreamResolver {
 
     override suspend fun resolve(videoId: String): YtStreamSpec {
-        val body = innerTube.player(client = TV_HTML5, videoId = videoId)
-            .bodyAsTextLimited(MAX_RESPONSE_BYTES)
+        // AUTO lets the extractor pick the quality the client actually offers; asking for a
+        // specific tier by hand is the same class of mistake as picking the client by hand.
+        val stream =
+            try {
+                extractor.extract(videoId = videoId, hints = HINTS, audioQuality = AudioQuality.AUTO)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: StreamResolveException) {
+                throw YtPlaybackException(
+                    message = describeFailure(failure),
+                    cause = failure,
+                    // One line per profile: its id, its outcome, and the failure kind the
+                    // strategy recorded. This is what turns "it did not work" into a next
+                    // step - a sweep of token-gate refusals and a sweep of expired configs
+                    // call for completely different work.
+                    attempts =
+                        failure.diagnostics?.attempts.orEmpty().map { attempt ->
+                            val profile = attempt.profileId ?: attempt.clientName
+                            "$profile -> ${attempt.outcome}"
+                        },
+                )
+            }
 
-        val response = runCatching { json.decodeFromString(PlayerResponse.serializer(), body) }
-            .getOrElse { throw YtPlaybackException("Could not read the player response early", it) }
-
-        val streaming = response.streamingData
-            ?: throw YtPlaybackException(
-                // This is the "video is not available" family: removed, private, or
-                // region-blocked. Worth surfacing verbatim rather than as a generic failure.
-                response.playabilityReason() ?: "No stream was offered for this track.",
-            )
-
-        // Prefer an audio-only adaptive format. A progressive `formats` entry would carry
-        // video too, which wastes bandwidth on a music player and drags in codecs the
-        // device may not have.
-        val audioFormats = streaming.adaptiveFormats.filter { it.isAudio }
-        val audio = audioFormats.filter { it.url != null }.maxByOrNull { it.bitrate }
-            // Naming SABR specifically: if the response offers only serverAbrStreamingUrl,
-            // "no audio format" would misattribute a protocol gap as a content gap.
-            ?: throw YtPlaybackException(
-                when {
-                    streaming.serverAbrStreamingUrl != null ->
-                        "YouTube now requires the SABR protocol for this track, which this version cannot play yet."
-                    audioFormats.isNotEmpty() ->
-                        "This track's stream is ciphered and cannot be resolved without the signature transform."
-                    else -> "No audio format was offered for this track."
-                },
-            )
-
-        // Guaranteed non-null by the filter above. A ciphered format would have had no
-        // `url` and been rejected above rather than handed to the player as a URL that
-        // 403s or trickles at 50 KB/s.
-        val url = requireNotNull(audio.url)
+        if (stream == null) {
+            throw YtPlaybackException("No playable audio was offered for this track.")
+        }
 
         return YtStreamSpec(
-            url = url,
-            headers = MEDIA_HEADERS,
-            expiresAt = streaming.expiresInSeconds?.let { now().plusSeconds(it.toLong()) },
-            mimeType = audio.mimeType.takeIf { it.isNotBlank() },
-            clientProfile = TV_HTML5.clientName,
+            url = stream.audioUrl,
+            // The extractor's headers are the ones that match the client that succeeded.
+            // Substituting our own fixed list here would be the same mistake in miniature:
+            // a WEB_REMIX URL does not accept TV HTML5's user agent.
+            headers = stream.headers,
+            // `expiresAt` is a kotlin.time.Instant (experimental); the seam speaks
+            // java.time.Instant, so convert at the boundary rather than leaking either.
+            expiresAt = stream.expiresAt?.let { Instant.ofEpochMilli(it.toEpochMilliseconds()) },
+            mimeType = stream.mimeType,
+            clientProfile = stream.clientName,
         )
     }
 
     /**
-     * The human-readable reason, when the reason is more specific than "not playable".
-     *
-     * `playabilityStatus` is non-nullable in the model, but `reason` is not, and YouTube sets
-     * it only for the failures it wants to explain - region blocks and age gates mostly.
+     * Warms the extractor's caches, so the first playback does not pay for client discovery
+     * or a player-script download. Failure is not fatal: a cold first play still works, it
+     * is merely slower.
      */
-    private fun PlayerResponse.playabilityReason(): String? =
-        playabilityStatus.reason?.takeIf { it.isNotBlank() }
+    suspend fun prewarm() {
+        runCatching { extractor.prewarm() }
+    }
+
+    /**
+     * Turns the extractor's reason into something a person can act on.
+     *
+     * The distinction that matters to the user is age-restricted or removed (nothing to be
+     * done) versus a network problem (try again). Both are otherwise "it did not work".
+     */
+    private fun describeFailure(failure: StreamResolveException): String =
+        when (failure.reason) {
+            StreamResolveException.Reason.AGE_RESTRICTED ->
+                "This track needs an age check that the no-login route cannot satisfy."
+            StreamResolveException.Reason.UNAVAILABLE ->
+                "This track is not available on YouTube Music any more."
+            StreamResolveException.Reason.NO_MUSIC_VIDEO ->
+                "This track has no YouTube Music video to play."
+            StreamResolveException.Reason.EXPLICIT_UNSUPPORTED ->
+                "This track is explicit and the no-login route cannot play it."
+            StreamResolveException.Reason.NETWORK ->
+                "Could not reach YouTube. Check the connection and try again."
+            StreamResolveException.Reason.NO_PLAYABLE_STREAM ->
+                "YouTube offered no playable audio for this track."
+            StreamResolveException.Reason.UNKNOWN ->
+                failure.message ?: "YouTube did not return a playable stream."
+        }
 
     private companion object {
         /**
-         * TV HTML5: the one profile in the catalogue that needs neither a player token nor a
-         * GVS token. Slower than the web clients, and worth it for needing no attestation.
+         * The default hint set: ask for the best audio, no video, no SABR preference, no
+         * client override. `wantVideo = false` is what makes this an audio extraction rather
+         * than a video one; the rest are the extractor's own defaults, stated explicitly so a
+         * future default change in the library cannot change Trosic's behaviour silently.
          */
-        val TV_HTML5: YouTubeClient = YouTubeClient.TVHTML5
-
-        /**
-         * The complete set of headers the media CDN accepts. The deep-dive is explicit that
-         * anything beyond these - cookies, visitor ids, extraction headers - gets the request
-         * rejected, so this is an allowlist rather than a starting point.
-         */
-        val MEDIA_HEADERS: Map<String, String> = mapOf(
-            "Accept" to "*/*",
-            "Accept-Language" to "en-US,en;q=0.9",
-            "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            "Range" to "bytes=0-",
-        )
-
-        const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+        val HINTS: ContentHints = ContentHints(wantVideo = false)
     }
 }

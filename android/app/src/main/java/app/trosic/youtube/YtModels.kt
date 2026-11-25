@@ -61,8 +61,21 @@ data class YtStreamSpec(
     val clientProfile: String,
 )
 
-/** Thrown when YouTube has no playable stream for a track, for a reason worth telling the user. */
-class YtPlaybackException(message: String, cause: Throwable? = null) : Exception(message, cause)
+/**
+ * Thrown when YouTube has no playable stream for a track, for a reason worth telling the user.
+ *
+ * [attempts] is the per-client trail from the extractor: one line per profile it tried and
+ * what came back. It is empty when the failure happened before any client was consulted.
+ *
+ * This is diagnostic, not model data, and it is kept on the exception because a resolution
+ * failure is the one place where "which clients were refused, and how" is the entire answer.
+ * Without it, every failure reads as the same sentence.
+ */
+class YtPlaybackException(
+    message: String,
+    cause: Throwable? = null,
+    val attempts: List<String> = emptyList(),
+) : Exception(message, cause)
 
 /**
  * Search and browse.

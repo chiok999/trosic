@@ -22,7 +22,12 @@ corrections are more useful than the plan was.
 | #97 | Kotlin 2.4.21, AGP 9.1.1, Gradle 9.3.1, compileSdk 37 | `innertubex` resolves, compiles, links into a release APK |
 | #98 | The YouTube seam: catalogue, stream resolver, parser | 428 tests green; 88 in `:app` |
 
-**The wall is down and proven, not assumed.** The build reaches AAR metadata validation and
+**In review:**
+| PR | What | Result |
+|---|---|---|
+| #100 | P4 live probe, plus the two product bugs it found | 432 tests green; 92 in `:app`; probe runs live |
+
+**The dependency wall is down, proven, not assumed.** The build reaches AAR metadata validation and
 R8 minification, both of which only run after dependency resolution and Kotlin compilation
 succeed. `com.github.MetrolistGroup.innertubex:v0.13.1` and its transitive `quackjs:0.1.4`
 are in the APK.
@@ -35,8 +40,10 @@ android/app/src/main/java/app/trosic/youtube/
                            — no library type appears in this file
   YtResponseParser.kt      response JSON -> YtTrack, JVM-testable, no network
   InnertubexCatalog.kt     search / related / home, via WEB_REMIX
-  InnertubexStreamResolver.kt   videoId -> playable URL, via TVHTML5
-  YouTubeMusic.kt          one per process; ktor client + anonymous visitor bootstrap
+  InnertubexStreamResolver.kt   videoId -> playable URL, via the library's client
+                           director (not a hardcoded profile - see §3)
+  YouTubeMusic.kt          one per process; ktor client, visitor bootstrap, the
+                           extraction chain (cipher service + config parser + extractor)
 ```
 
 **What is NOT built yet — the honest list:**
@@ -44,9 +51,14 @@ android/app/src/main/java/app/trosic/youtube/
 - No UI. Nothing on a screen calls any of this.
 - No playback wiring. `YtStreamSpec` is produced but never handed to ExoPlayer.
 - No queue integration, no settings toggle, no source switch between Deezer and YouTube.
-- **Nothing has run against the live service.** Every test is over captured shapes. The
-  first real request happens on a device or in an instrumented test, and that is the next
-  thing worth doing — not more code.
+- ~~Nothing has run against the live service.~~ **Superseded by P4.** The probe now talks to
+  YouTube on every push to the branch, and the first live run changed two things that no
+  amount of captured-shape testing could have: the client was chosen by hand and the album
+  was parsed as an artist.
+- **Playback does not work, and the reason is now known.** `resolve` sweeps every client
+  profile and is refused: eight profiles by the PO-token gate, five that got through by
+  `LOGIN_REQUIRED`. Catalogue reads work; streams do not. See §8 — this needs an
+  attestation minter, and it is P5.
 
 ---
 
@@ -136,14 +148,39 @@ The kit's own playbook contradicts its blueprint here: playbook §7.2 says WEB_R
 is the tokenless first choice. Trusting either without reading the catalog is how a "working"
 integration ends up mysteriously slow.
 
-**Therefore:** the P1 default lineup is **TV HTML5 only**, with tokens unavailable. That is the
-single configuration the source guarantees needs neither BotGuard nor attestation. Add profiles
-behind the token provider later, when there is a minter to satisfy them.
+**Therefore (as written before P4):** the P1 default lineup is **TV HTML5 only**, with tokens
+unavailable. That is the single configuration the source guarantees needs neither BotGuard nor
+attestation.
 
-The honest risk this creates: TV HTML5 is the profile whose closure would hurt most, and it is
-upstream's `TV HTML5` *simply* and `TV HTML5 (SABR)` variants that carry the token
-requirements — the plain one is the gap we slip through. If Google closes it, the token-free path
-narrows to nothing and P2 (BotGuard minter) becomes mandatory rather than optional.
+### P4 correction — the reasoning above was wrong, and the live probe proved it
+
+The table is accurate. The conclusion drawn from it was not.
+
+The probe asked TV HTML5 for a stream and got **"Sign in to confirm you're not a bot"** — a
+playability refusal. Reading the token-requirement table could never have predicted that,
+because the table describes *whether a profile needs a token*, not *whether that profile is
+still served*. Those are different questions, and only the second one decides whether a track
+plays.
+
+The library answers the second question too, and this is the part that was missed:
+`PlaybackClientCatalog` contains a **commented-out** `TVHTML5` manifest, annotated
+
+> "passed 0/3 cases. Player responses contained no direct or HLS audio usable by this profile."
+
+TV HTML5 was measured by upstream against the live service and retired, and the manifest is
+kept in the file as a tombstone. The probe reached the same conclusion independently, months
+later, from a different codebase.
+
+**So the real error was never which profile to pick. It was picking one.** `innertubex` ships
+`InnerTubeExtractor`, which owns exactly that decision: an ordered catalogue, per-client
+benchmark evidence, a health-scored fallback strategy, cipher and `n`-transform handling, SABR
+support, and a retry sweep. Trosic's resolver now delegates to it and maps its result onto the
+`YtStreamSpec` seam. The seam types did not change; the seam's *implementation* stopped
+guessing.
+
+The general lesson, worth stating because it cost a phase: **a static capability table is not
+evidence of liveness.** Benchmark data that upstream measured beats a deduction from
+requirements, and both beat a choice made by hand.
 
 ## 4. What we would depend on
 
@@ -335,31 +372,83 @@ plus `search()` / `next()` / `getQueue()` from `InnerTube.kt`.
 | **P1 probe** — prove the wall is down | ✅ shipped (#97) | The probe did its job by failing informatively |
 | **P0.5** — AGP 9.1.1 / Gradle 9.3.1 / compileSdk 37 | ✅ shipped (#97) | Forced by `minCompileSdk`; three CI rounds |
 | **P2** — catalogue seam | ✅ shipped (#98) | `YtCatalog` + parser, 13 tests |
-| **P3** — stream resolver | ✅ shipped (#98) | `YtStreamResolver`, TVHTML5, **untested against the network** |
-| **P4** — first real request | ⬜ **next** | One instrumented call: search, then resolve, on a device |
-| **P5** — playback wiring | ⬜ | `ytmusic://` scheme beside `trosic-stream://` |
+| **P3** — stream resolver | ✅ shipped (#98) | `YtStreamResolver`; TVHTML5, which P4 then disproved |
+| **P4** — first real request | ✅ **shipped (#100)** | Probe runs live; found three bugs, two in product code |
+| **P5** — PO token provider | ⬜ **next** | BotGuard minter in a WebView; without it resolve is refused (see below) |
 | **P6** — browse/search UI | ⬜ | Adapter into `HomePageItem`'s `raw*` fields |
 | **P7** — source switch + settings | ⬜ | The two-routes requirement made visible |
 
-**P4 is the important one, and it is not more code.** Everything shipped so far is verified
-only against captured shapes. The first live request will answer questions no test can:
+**P4 asked three questions and got three answers.**
 
-- Does the anonymous `visitorData` bootstrap actually succeed from this app's ktor/OkHttp
-  stack on a real network?
-- Does WEB_REMIX return catalogue data anonymously, as the source suggests, or does it want
-  a token even for search?
-- Does TVHTML5 hand back un-ciphered audio URLs, or are they behind `signatureCipher` - which
-  this resolver currently refuses rather than plays?
+- **Does the anonymous `visitorData` bootstrap work from this app's stack?** Yes. The probe
+  reports `bootstrap: ok`, and search returns live rows.
+- **Does WEB_REMIX return catalogue data anonymously?** Yes — five results for a search, with
+  correct titles, durations and thumbnails.
+- **Does the player hand back un-ciphered audio?** Not from TV HTML5, which refuses outright —
+  and not from any other profile either, once the library's director tried all of them. The
+  answer to the question P4 was built to ask is **neither plain nor ciphered: refused, at the
+  token gate**. That is a third outcome the plan did not list, and it is the one that happened.
 
-That third question decides the shape of P5. If the URLs are ciphered, the next piece is the
-`ExtractionCipherService` that `innertubex` expects (`YouTubeCipherService` + QuackJS), not
-player wiring. If they are not, P5 is small.
+P4 also found the two bugs that mattered, neither of which any local test could have:
+
+| Found | Symptom | Cause |
+|---|---|---|
+| Album credited as an artist | `artists=[Queen, A Night At The Opera]` | Every non-separator subtitle run became an artist; album is one of them |
+| Toolchain two JVMs behind | `UnsupportedClassVersionError`, 65.0 vs 61.0 | `innertubex` is Java 21 bytecode; CI ran Gradle on 17 |
+
+The first had a test **asserting the bug**, because the fixture carried no browse ids and so
+could not express the difference between an artist and an album. That is the most useful thing
+this phase produced: a green test is only evidence about what it can actually distinguish.
+
+### The P4 result, in full
+
+The probe's client trail is the whole answer, so it is worth reading rather than summarising.
+Across 37 attempts:
+
+| Outcome | Count | Meaning |
+|---|---|---|
+| `playability:LOGIN_REQUIRED` | 5 | YouTube answered, and asked for an account |
+| `selection:GVS PO-token provider unavailable` | 8 | Refused **before** a request: needs an attestation token this app cannot mint |
+| `selection:content type unsupported` | 5 | Kids / VR profile, cannot serve ordinary music |
+| `playability:UNPLAYABLE` | 2 | VisionOS profile, content refused |
+| `response_shape:` all-absent | 1 | A client was let through and returned no media at all |
+
+The two dominant categories are not "network" and not "availability". They are **the token
+gate**, hit by eight profiles before they ever sent a request, and **login required**, hit by
+five that did.
+
+**This inverts the premise of this document.** §2 says, correctly, that Google blocks
+third-party *sign-in* and not playback. §3 then reasoned from a capability table that a
+token-free route must therefore exist. The first is still true — nobody has to sign in to
+Trosic — but the second does not follow, and P4 measured the gap: anonymous YouTube Music
+playback in late 2026 wants **a PO token, which is not a login**. It is an attestation the
+client mints for itself.
+
+So the "no account" promise holds. What does not hold is "no attestation".
+
+**What this means for P5.** The route does not need a different profile — every ordinary one
+needs the token. It needs a **token provider**: a WebView that runs BotGuard and returns the
+token to the extractor. Metrolist ships one, 819 lines across three files, living in its app
+module rather than in `innertubex` — so it is copyable-under-GPL but not obtainable from the
+dependency. `innertubex` does ship the JavaScript side (`potoken/PoTokenJavaScript.kt`), which
+is what makes a thin port tractable.
+
+Until that exists, the honest state of the YouTube route is: **catalogue works, playback does
+not.** Search and browse return live data; resolve sweeps the catalogue and is refused.
+
+**What P5 must not do** is add profiles or retries hoping one slips through. The trail shows
+they do not, and a speculative change that appears to work on one track would hide a gate that
+refuses most.
 
 ### Deliberate non-goals, still
 
 - No Google account login, ever. Google blocks third-party sign-in and it is not needed.
 - No `faraday` registry. It has no licence, and the cipher service works without it.
-- No SABR. Declining it is readable; half-implementing it is not.
+- ~~No SABR.~~ **Superseded by P4.** That was the right call for a hand-written resolver:
+  declining SABR is readable, half-implementing it is not. But the extractor implement SABR
+  properly - bootstrap, remuxing, the lot - so declining it would now mean declining working
+  code that already ships. Trosic does not speak SABR itself; it delegates to something that
+  does, and the "don't half-implement a protocol" principle is honoured rather than dropped.
 
 ## 9. Risks — revisited after the build
 

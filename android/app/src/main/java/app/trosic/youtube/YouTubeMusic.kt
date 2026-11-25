@@ -2,11 +2,19 @@ package app.trosic.youtube
 
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.InnerTubeLogger
+import com.metrolist.innertubex.cipher.YouTubeCipherService
+import com.metrolist.innertubex.extraction.InnerTubeExtractor
+import com.metrolist.innertubex.extraction.YtConfigParserImpl
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -38,15 +46,34 @@ import kotlinx.serialization.json.Json
 class YouTubeMusic private constructor(
     private val innerTube: InnerTube,
     private val httpClient: HttpClient,
+    private val extractor: InnerTubeExtractor,
 ) : AutoCloseable {
 
     private val bootstrapMutex = Mutex()
+
+    /** For optional background work that must not outlive the client. */
+    private val bootstrapScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     @Volatile
     private var bootstrapped = false
 
     val catalog: YtCatalog = InnertubexCatalog(innerTube)
-    val streamResolver: YtStreamResolver = InnertubexStreamResolver(innerTube)
+
+    private val resolver: InnertubexStreamResolver = InnertubexStreamResolver(extractor)
+
+    val streamResolver: YtStreamResolver = resolver
+
+    /**
+     * Warms client discovery and the player-script cache in the background.
+     *
+     * Optional by design - a cold first play still works, merely slower - so this returns
+     * without waiting and swallows its own failure. Called once, when the YouTube route is
+     * first opened, not at app start: a user who never touches this route should not pay for
+     * a request to YouTube.
+     */
+    fun prewarm() {
+        bootstrapScope.launch { runCatching { resolver.prewarm() } }
+    }
 
     /**
      * Ensures an anonymous visitor identity exists.
@@ -65,6 +92,7 @@ class YouTubeMusic private constructor(
     }
 
     override fun close() {
+        bootstrapScope.cancel()
         httpClient.close()
     }
 
@@ -92,9 +120,35 @@ class YouTubeMusic private constructor(
                     socketTimeoutMillis = 60_000
                 }
             }
+            val innerTube = InnerTube(httpClient, logger = InnerTubeLogger.NONE)
+
+            // The extraction chain, wired the way Metrolist itself wires it: a cipher
+            // service for signature and `n` transforms, a config parser that can reuse that
+            // cipher service's player download, and an extractor that owns client choice.
+            //
+            // Everything the constructor can default, it defaults. Notably `tokenProvider`:
+            // the no-login route has no attestation minter, and the extractor treats a
+            // provider that returns nothing as "no token available" rather than as an error,
+            // then routes to whichever client profile does not require one.
+            val cipherService = YouTubeCipherService(httpClient, logger = InnerTubeLogger.NONE)
+            val extractor =
+                InnerTubeExtractor(
+                    configParser =
+                        YtConfigParserImpl(
+                            httpClient,
+                            innerTube,
+                            logger = InnerTubeLogger.NONE,
+                            cipherService = cipherService,
+                        ),
+                    cipherService = cipherService,
+                    innerTube = innerTube,
+                    logger = InnerTubeLogger.NONE,
+                )
+
             return YouTubeMusic(
-                innerTube = InnerTube(httpClient, logger = InnerTubeLogger.NONE),
+                innerTube = innerTube,
                 httpClient = httpClient,
+                extractor = extractor,
             )
         }
     }
