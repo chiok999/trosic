@@ -620,7 +620,9 @@ internal fun TrosicDesignApp(
                                     onSearch = ::searchFor,
                                     onOpenItem = ::openHomeItem,
                                     likedCount = likedIds.size,
-                                    likedSeconds = likedIds.mapNotNull(knownTracks::get).sumOf { it.durationSeconds },
+                                    // A track with no DURATION contributes 0 rather than making the whole
+                                    // sum ambiguous: `sumOf` on `Int?` has no single overload.
+                                    likedSeconds = likedIds.mapNotNull(knownTracks::get).sumOf { it.durationSeconds ?: 0 },
                                     recentCount = recentHistory.size,
                                     recentSeconds = recentHistory.sumOf { it.durationSeconds },
                                 )

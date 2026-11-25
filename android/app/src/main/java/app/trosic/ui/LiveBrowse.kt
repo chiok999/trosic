@@ -82,7 +82,10 @@ internal fun liveCategories(sections: List<HomePageSection>): List<CategoryTile>
             if (target == "channels/podcasts") continue
             val title = item.title?.takeIf { it.isNotBlank() } ?: continue
             if (!seen.add(target)) continue
-            out += CategoryTile(title = title, target = target, genre = designGenreFor(channel))
+            // designGenreFor is nullable because a channel with no title has no tile; the title is
+            // already known here, so the result cannot be null, but it still must be handled.
+            val genre = designGenreFor(channel) ?: continue
+            out += CategoryTile(title = title, target = target, genre = genre)
         }
     }
     return out
