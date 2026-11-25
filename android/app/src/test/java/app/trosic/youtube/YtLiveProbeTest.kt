@@ -1,5 +1,6 @@
 package app.trosic.youtube
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -39,7 +40,7 @@ class YtLiveProbeTest {
     private val enabled: Boolean = System.getenv("TROSIC_YT_LIVE") == "1"
 
     @Test
-    fun `live probe - bootstrap, search, resolve, and measure throughput`() {
+    fun `live probe - bootstrap, search, resolve, and measure throughput`() = runBlocking {
         assumeTrue("set TROSIC_YT_LIVE=1 to run the live probe", enabled)
 
         val report = StringBuilder()
