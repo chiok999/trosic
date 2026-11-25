@@ -3,9 +3,8 @@ package app.trosic.core.stream
 /**
  * The URI a queue entry uses when the audio has to be fetched and decrypted by us.
  *
- * It replaces the `http://localhost:36958/?q=…&id=…` URL that `StreamServer` understands
- * today: same six values, no localhost socket in between, so there is no port to collide with,
- * no server lifecycle, and no 2048-byte HTTP proxy in the playback path.
+ * Sonora-style playback: the URI carries the six values the decrypting data source needs, with
+ * no localhost socket, no port to collide with and no proxy lifecycle.
  *
  * ```
  * trosic-stream://track?q=3&id=3135556&streamTrackId=3135556
@@ -30,16 +29,6 @@ data class DeezerStreamUri(
 
     fun toUriString(): String = "$SCHEME://track?${queryString()}"
 
-    /**
-     * The same stream, as the localhost URL ReFreezer's player used.
-     *
-     * The native rewrite's custom DataSource moved decryption onto a media3 thread and killed
-     * the process when it failed. Going through the proxy keeps ExoPlayer on an ordinary HTTP
-     * range request; the same tokens and fallback id travel in the query.
-     */
-    fun toProxyUrl(port: Int = PROXY_PORT): String =
-        "http://127.0.0.1:$port/?${queryString()}"
-
     private fun queryString(): String = buildString {
         append("q=").append(quality)
         append("&id=").append(encode(trackId))
@@ -53,9 +42,6 @@ data class DeezerStreamUri(
 
     companion object {
         const val SCHEME = "trosic-stream"
-
-        /** Port the ReFreezer stream proxy binds on 127.0.0.1. */
-        const val PROXY_PORT = 36958
 
         private val KEYS = listOf(
             "q", "id", "streamTrackId", "trackToken", "mv", "md5origin",

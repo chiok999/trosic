@@ -14,7 +14,6 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.LibraryResult
@@ -30,7 +29,6 @@ import app.trosic.DeezerStreaming
 import app.trosic.QueueStore
 import app.trosic.SettingsStore
 import app.trosic.TrosicSession
-import app.trosic.TrosicStreamServer
 import app.trosic.core.deezer.AutoLibrary
 import app.trosic.core.deezer.AutoTarget
 import app.trosic.core.deezer.BrowseRow
@@ -300,19 +298,14 @@ class PlaybackService : MediaLibraryService() {
         // normal playback now goes through the localhost proxy. attach is idempotent and uses the
         // same TrosicSession.api from both entry points.
         DeezerStreaming.attach(api)
-        // The stream proxy has to be up before ExoPlayer opens its first HTTP range. Starting it
-        // here as well as in the activity covers a cold start from a media button or the car.
-        TrosicStreamServer.ensureStarted()
-
         // handleAudioFocus: media3 pauses and ducks for calls and other apps, which is what
         // audio_service was doing for us until now.
-        // Every queue item is an ordinary http:// URL to the localhost stream server, so the
-        // player must use media3's normal HTTP data source. The old DeezerDataSource was still
-        // installed as DefaultDataSource's base: it rejected those URLs with
-        // IllegalArgumentException "is not a trosic-stream:// URI" and playback never started.
-        val mediaSourceFactory = DefaultMediaSourceFactory(DefaultDataSource.Factory(this))
-            // Sonora's ladder lives in the proxy, with this as media3's inner net. A dropped
-            // range is retried below the player instead of becoming a track change.
+        // Sonora's Option A: queue items carry their own trosic-stream:// URI and a scheme
+        // dispatcher routes only those into the decrypting source. There is no localhost proxy
+        // and no catch-all base factory, so http URLs can never reach the Deezer-only parser.
+        val mediaSourceFactory = DefaultMediaSourceFactory(
+            DeezerDataSource.Factory(this) { DeezerStreaming.resolver },
+        )
             .setLoadErrorHandlingPolicy(SonoraLoadPolicy())
 
         val player = ExoPlayer.Builder(this)
@@ -593,7 +586,7 @@ class PlaybackService : MediaLibraryService() {
                     trackToken = source.trackToken ?: "",
                     mediaVersion = source.mediaVersion ?: "",
                     md5Origin = source.md5Origin ?: "",
-                ).toProxyUrl(TrosicStreamServer.port()),
+                ).toUriString(),
             )
         }
         return builder.build()
@@ -644,7 +637,6 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         libraryScope.cancel()
-        TrosicStreamServer.stop()
         session?.run {
             player.release()
             release()

@@ -14,7 +14,6 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
-import app.trosic.TrosicStreamServer
 import app.trosic.core.deezer.AutoLibrary
 import app.trosic.core.deezer.Track
 import app.trosic.core.deezer.deezerStreamUri
@@ -87,12 +86,11 @@ fun mediaItemFor(track: Track, quality: Int = StreamQuality.value): MediaItem? {
     // the original id with the fallback's tokens, which decrypted every fallback track into
     // white noise. The helper in :core:deezer is tested - use it instead of a second copy.
     val uri = track.deezerStreamUri(quality) ?: return null
-    // Play through the localhost stream server, the path ReFreezer used in production. The
-    // custom trosic-stream:// DataSource moved decryption onto the player thread and could take
-    // the whole process down when a CDN request failed; an ordinary HTTP range cannot.
+    // Sonora's Option A: the URI keeps the tokens, and the scheme-dispatched DataSource
+    // resolves, decrypts and retries the bytes below the player. No localhost socket.
     return MediaItem.Builder()
         .setMediaId(id)
-        .setUri(uri.toProxyUrl(TrosicStreamServer.port()))
+        .setUri(uri.toUriString())
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(track.title)
