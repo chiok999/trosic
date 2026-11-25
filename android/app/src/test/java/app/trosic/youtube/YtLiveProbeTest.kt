@@ -34,143 +34,197 @@ import java.net.URL
  * a probe that fails when it finds something interesting is a probe that hides its findings
  * in a stack trace. It fails only when it cannot reach YouTube at all, which is a real
  * configuration problem worth going red for.
+ *
+ * ## Why the stages are separate functions
+ *
+ * The first draft was one long `runBlocking` body with early `return`s and a lambda passed
+ * as an argument. That produced three compile errors in three CI round trips - a plain
+ * `return` inside a lambda, a `say(...)` invocation where a function reference was meant -
+ * none of which a compiler here could catch, because this sandbox has no JDK.
+ *
+ * So the structure is deliberately boring: small functions that return a value, no early
+ * exits, no lambdas crossing a boundary. When the compiler cannot run locally, the cheapest
+ * thing is code with nothing in it to be wrong about.
  */
 class YtLiveProbeTest {
 
     private val enabled: Boolean = System.getenv("TROSIC_YT_LIVE") == "1"
 
+    private val report = StringBuilder()
+
+    private fun say(line: String) {
+        report.append(line).append('\n')
+        println("[YtProbe] $line")
+    }
+
     @Test
-    fun `live probe - bootstrap, search, resolve, and measure throughput`() = runBlocking {
+    fun `live probe`() {
         assumeTrue("set TROSIC_YT_LIVE=1 to run the live probe", enabled)
-
-        val report = StringBuilder()
-        fun say(line: String) {
-            report.appendLine(line)
-            println("[YtProbe] $line")
-        }
-
         say("=== Trosic YouTube live probe ===")
+        runBlocking { probeCatalogueAndResolve() }
+    }
 
+    /**
+     * Runs the four stages, each of which reports and returns a value rather than exiting.
+     *
+     * `resolved` is the state machine: a failure at any stage stops the later ones by being
+     * null, which is what an early `return` was doing before - only without the lambda rules.
+     */
+    private suspend fun probeCatalogueAndResolve() {
         val music = YouTubeMusic.create()
         try {
-            // 1. Anonymous bootstrap. A failure here is not fatal to the probe - a request
-            //    without a visitor id can still succeed - but it is worth knowing.
-            val bootstrapped = runCatching {
-                music.ensureSession()
-                true
-            }
-            say("bootstrap: ${if (bootstrapped.getOrElse { false }) "ok" else "FAILED (${bootstrapped.exceptionOrNull()?.javaClass?.simpleName})"}")
+            reportBootstrap(music)
 
-            // 2. Catalogue. WEB_REMIX is expected to need no token for browse/search.
-            val tracks = runCatching { music.catalog.searchSongs("bohemian rhapsody", 5) }
-            if (tracks.isFailure) {
-                say("search: FAILED ${tracks.exceptionOrNull()?.let { "${it::class.simpleName}: ${it.message}" }}")
-                // Report and return: without a video id there is nothing to resolve.
-                say("=== conclusion: catalogue unavailable; latency/parsing needs investigation ===")
-                assertTrue("could not reach YouTube at all", false)
-                return@runBlocking
-            }
-            val found = tracks.getOrThrow()
-            say("search: ${found.size} result(s)")
-            found.take(3).forEach {
-                say("  - ${it.videoId} | ${it.title} | artists=${it.artists} | ${it.durationSeconds}s")
-            }
-            if (found.isEmpty()) {
-                say("=== conclusion: search parsed to zero rows - either an empty result or a shape change ===")
-                return@runBlocking
-            }
-
-            // 3. Stream resolution. This is the fork: plain URL, ciphered, or SABR.
-            val videoId = found.first().videoId
-            val spec = runCatching { music.streamResolver.resolve(videoId) }
-            if (spec.isFailure) {
-                val e = spec.exceptionOrNull()
-                say("resolve: FAILED ${e?.let { "${it::class.simpleName}: ${it.message}" }}")
-                when {
-                    e?.message?.contains("SABR", ignoreCase = true) == true ->
-                        say("=== conclusion: SABR only - needs the SABR protocol, not a token ===")
-                    e?.message?.contains("ciphered", ignoreCase = true) == true ->
-                        say("=== conclusion: CIPHERED - next work is ExtractionCipherService, not player wiring ===")
-                    else ->
-                        say("=== conclusion: availability or network problem, not necessarily structural ===")
+            val tracks = reportSearch(music)
+            if (tracks.isEmpty()) {
+                say("=== stop: no tracks to resolve ===")
+            } else {
+                val spec = reportResolve(music, tracks.first().videoId)
+                if (spec != null) {
+                    reportFetch(spec)
+                } else {
+                    say("=== stop: nothing to fetch ===")
                 }
-                return@runBlocking
-            }
-
-            val stream = spec.getOrThrow()
-            say("resolve: ok via ${stream.clientProfile}")
-            say("  host=${runCatching { URL(stream.url).host }.getOrDefault("?")}")
-            say("  mime=${stream.mimeType} expires=${stream.expiresAt}")
-            say("  headers=${stream.headers.keys.sorted()}")
-
-            // 4. Throughput. Range-gated on purpose: adaptive formats reject whole-file GETs,
-            //    and an untransformed n parameter shows up here as a trickle rather than a flag.
-            val probeBytes = measureRangeFetch(stream, MAX_PROBE_BYTES, say)
-            when {
-                probeBytes == null -> say("fetch: FAILED (see status above)")
-                probeBytes < MIN_PLAUSIBLE_BYTES -> say("fetch: SHORT READ - likely a rejected or throttled request")
-                else -> say("=== conclusion: PLAYABLE - resolve returned a plain URL and it served bytes ===")
             }
         } finally {
             music.close()
         }
     }
 
+    private suspend fun reportBootstrap(music: YouTubeMusic) {
+        val outcome = runCatching { music.ensureSession() }
+        if (outcome.isSuccess) {
+            say("bootstrap: ok")
+        } else {
+            // Not fatal: a request without a visitor id can still succeed, and that
+            // distinction is worth reporting rather than failing on.
+            say("bootstrap: failed (${describe(outcome.exceptionOrNull())})")
+        }
+    }
+
+    private suspend fun reportSearch(music: YouTubeMusic): List<YtTrack> {
+        val outcome = runCatching { music.catalog.searchSongs("bohemian rhapsody", 5) }
+        val tracks = outcome.getOrNull()
+        if (tracks == null) {
+            say("search: FAILED ${describe(outcome.exceptionOrNull())}")
+            say("=== conclusion: catalogue unreachable; network or wiring, not parsing ===")
+            assertTrue("could not reach YouTube at all", false)
+            return emptyList()
+        }
+        say("search: ${tracks.size} result(s)")
+        tracks.take(3).forEach { track ->
+            say("  - ${track.videoId} | ${track.title} | artists=${track.artists} | ${track.durationSeconds}s")
+        }
+        if (tracks.isEmpty()) {
+            say("=== conclusion: zero rows - empty result or a shape change ===")
+        }
+        return tracks
+    }
+
+    private suspend fun reportResolve(music: YouTubeMusic, videoId: String): YtStreamSpec? {
+        val outcome = runCatching { music.streamResolver.resolve(videoId) }
+        val spec = outcome.getOrNull()
+        if (spec == null) {
+            classifyResolveFailure(outcome.exceptionOrNull())
+            return null
+        }
+        say("resolve: ok via ${spec.clientProfile}")
+        say("  host=${runCatching { URL(spec.url).host }.getOrDefault("?")}")
+        say("  mime=${spec.mimeType} expires=${spec.expiresAt}")
+        say("  headers=${spec.headers.keys.sorted()}")
+        return spec
+    }
+
+    /** The three outcomes that mean different next steps, told apart by message. */
+    private fun classifyResolveFailure(error: Throwable?) {
+        val message = error?.message.orEmpty()
+        say("resolve: FAILED ${describe(error)}")
+        if (message.contains("SABR", ignoreCase = true)) {
+            say("=== conclusion: SABR only - needs the SABR protocol, not a token ===")
+        } else if (message.contains("ciphered", ignoreCase = true)) {
+            say("=== conclusion: CIPHERED - next work is ExtractionCipherService, not player wiring ===")
+        } else {
+            say("=== conclusion: availability or network, not necessarily structural ===")
+        }
+    }
+
+    private fun reportFetch(spec: YtStreamSpec) {
+        val bytes = measureRangeFetch(spec)
+        if (bytes == null) {
+            say("fetch: FAILED (status above)")
+        } else if (bytes < MIN_PLAUSIBLE_BYTES) {
+            say("fetch: SHORT READ - likely rejected or throttled")
+        } else {
+            say("=== conclusion: PLAYABLE - plain URL, and it served bytes ===")
+        }
+    }
+
     /**
-     * Reads at most [maxBytes] from the stream with exactly the headers the player will send,
-     * and reports the rate.
+     * Reads at most [MAX_PROBE_BYTES] with exactly the headers the player will send.
      *
      * A range request, because adaptive formats are range-gated and a whole-file GET can be
      * refused outright. The rate is the interesting number: roughly 50 KB/s means the `n`
      * parameter was not transformed.
      */
-    private fun measureRangeFetch(
-        spec: YtStreamSpec,
-        maxBytes: Int,
-        say: (String) -> Unit,
-    ): Int? = runCatching {
-        val connection = (URL(spec.url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            setRequestProperty("Range", "bytes=0-${maxBytes - 1}")
-            spec.headers.forEach { (k, v) -> setRequestProperty(k, v) }
-            instanceFollowRedirects = true
-        }
-        try {
-            val status = connection.responseCode
-            say("fetch: HTTP $status (content-length=${connection.getHeaderField("Content-Length")})")
-            if (status !in 200..299) {
-                say("  body: ${connection.errorStream?.readBytes()?.decodeToString()?.take(200)}")
-                return@runCatching null
-            }
+    private fun measureRangeFetch(spec: YtStreamSpec): Int? {
+        val attempt = runCatching {
+            val connection = URL(spec.url).openConnection() as HttpURLConnection
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 30_000
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("Range", "bytes=0-${MAX_PROBE_BYTES - 1}")
+            spec.headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
 
-            val started = System.nanoTime()
-            val buffer = ByteArray(64 * 1024)
             var total = 0
-            connection.inputStream.use { input ->
-                while (total < maxBytes) {
-                    val read = input.read(buffer, 0, minOf(buffer.size, maxBytes - total))
-                    if (read <= 0) break
-                    total += read
+            try {
+                val status = connection.responseCode
+                say("fetch: HTTP $status (content-length=${connection.getHeaderField("Content-Length")})")
+                if (status < 200 || status > 299) {
+                    say("  body: ${connection.errorStream?.readBytes()?.decodeToString()?.take(200)}")
+                } else {
+                    total = readUpTo(connection)
                 }
+            } finally {
+                connection.disconnect()
             }
-            val elapsedMs = (System.nanoTime() - started) / 1_000_000
-            val kbPerSecond = if (elapsedMs > 0) total.toLong() * 1000 / elapsedMs / 1024 else -1
-            say("  read=$total bytes in ${elapsedMs}ms (~${kbPerSecond} KB/s)")
             total
-        } finally {
-            connection.disconnect()
         }
-    }.getOrElse {
-        say("fetch: exception ${it::class.simpleName}: ${it.message}")
-        null
+        val bytes = attempt.getOrNull()
+        if (bytes == null) {
+            say("fetch: exception ${describe(attempt.exceptionOrNull())}")
+        }
+        return bytes
     }
+
+    /** Streams up to the cap and reports the observed rate. */
+    private fun readUpTo(connection: HttpURLConnection): Int {
+        val buffer = ByteArray(64 * 1024)
+        var total = 0
+        val started = System.nanoTime()
+        connection.inputStream.use { input ->
+            while (total < MAX_PROBE_BYTES) {
+                val wanted = minOf(buffer.size, MAX_PROBE_BYTES - total)
+                val read = input.read(buffer, 0, wanted)
+                if (read <= 0) {
+                    break
+                }
+                total += read
+            }
+        }
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000
+        val rate = if (elapsedMs > 0) total.toLong() * 1000 / elapsedMs / 1024 else -1
+        say("  read=$total bytes in ${elapsedMs}ms (~$rate KB/s)")
+        return total
+    }
+
+    private fun describe(error: Throwable?): String =
+        if (error == null) "unknown" else "${error::class.simpleName}: ${error.message}"
 
     private companion object {
         /** Small enough to be quick, large enough for a rate to mean something. */
         const val MAX_PROBE_BYTES = 256 * 1024
 
-        /** Below this, the request did not really stream - a rejected or near-empty body. */
+        /** Below this the request did not really stream - a rejected or near-empty body. */
         const val MIN_PLAUSIBLE_BYTES = 64 * 1024
     }
 }

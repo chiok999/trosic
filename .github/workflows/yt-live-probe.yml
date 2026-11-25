@@ -80,6 +80,15 @@ jobs:
             grep -E "\[YtProbe\]" /tmp/probe.log | sed 's/^.*\[YtProbe\] //' || echo "(no probe output - did the test run?)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          # Also emit the findings as annotations, on success as well as failure. The job
+          # log and the artifact both redirect to a blob host that this repo's agent cannot
+          # reach, so annotations are the only readable channel - and a successful probe's
+          # findings are exactly what we came for.
+          grep -E "\[YtProbe\]" /tmp/probe.log \
+            | sed 's/^.*\[YtProbe\] //; s/%/%25/g; s/\r//g' \
+            | while IFS= read -r line; do
+                [ -n "$line" ] && echo "::notice title=probe::$line"
+              done
           exit $rc
 
       - name: Upload probe log
