@@ -46,8 +46,12 @@ android {
         //                 tab failed silently, and its sort and filter options promised data the
         //                 app does not load. Patch, because the behaviour they restore was the
         //                 documented intent of 1.8.0 rather than new behaviour.
-        versionCode 36
-        versionName "1.8.1"
+        //   37 -> v1.8.2  playback stability: a stalled or refused CDN stream is the connection
+        //                 and no longer skips the song, and an expired signature can no longer
+        //                 retry for ever. Patch, because skipping a song the connection could
+        //                 have recovered is a defect in shipped behaviour, not a new feature.
+        versionCode 37
+        versionName "1.8.2"
     }
 
     signingConfigs {

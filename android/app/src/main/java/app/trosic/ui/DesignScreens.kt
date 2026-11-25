@@ -168,7 +168,11 @@ private fun libraryItems(state: BrowseState.Library): List<DesignLibraryItem> = 
             DesignLibraryItem(
                 "playlist:${playlist.id}", playlist.title.orEmpty(), playlist.user?.name.orEmpty(),
                 playlist.trackCount?.let { "$it tracks" }.orEmpty(),
-                "Added", DesignLibraryItem.Kind.EDITORIAL,
+                // A playlist in *this* account's library is the user's own, not something the
+                // editorial surface suggested. Filing it under "Added" showed the same chip for
+                // a saved album and a playlist the user built, so the filter split the account's
+                // own content across two categories that mean the same thing to the user.
+                "Personal", DesignLibraryItem.Kind.EDITORIAL,
             ),
         )
     }
@@ -277,10 +281,13 @@ internal fun TrosicDesignApp(
         }
     }
 
-    LaunchedEffect(actions, previewSettings.autoplay) {
-        // Re-apply the stored choice on connect, so the switch reflects the player's real state.
-        actions?.setAutoplay(previewSettings.autoplay)
-    }
+    // Autoplay is deliberately NOT re-applied when the controller arrives. `actions` is
+    // `remember(connected)`, so this effect re-runs on every reconnect and every app resume, and
+    // setAutoplay *writes* the player's repeat mode: a user who had pressed Repeat to "repeat
+    // one" came back from a phone call on Repeat All, or off. The player already holds the
+    // repeat mode - the service persists it with the queue and restoreQueue puts it back - so
+    // the switch reads the player and only the switch writes it. One owner for one piece of
+    // state.
 
     LaunchedEffect(snapshot.nowPlaying.trackId, previewSettings.normalize) {
         // Deezer's GAIN is LUFS. Applying it here keeps the per-track correction reversible and
@@ -598,8 +605,21 @@ internal fun TrosicDesignApp(
                                 themeIsDark = actualDark,
                                 onSearch = { presenter.showSearch() },
                                 onToggleTheme = {
+                                    // This button is a light/dark convenience, but the setting
+                                    // behind it has three values and pressing it silently
+                                    // replaces "follow the system" with a fixed choice - after
+                                    // which the app stops following the phone and the user never
+                                    // asked for that. Say so, and say where the third option
+                                    // lives, instead of reporting only the half that happened.
+                                    val wasSystem = settings.theme == SettingsTheme.SYSTEM
                                     onTheme(if (actualDark) SettingsTheme.LIGHT else SettingsTheme.DARK)
-                                    toast(if (actualDark) "Light mode" else "Dark mode")
+                                    toast(
+                                        when {
+                                            wasSystem -> "Fixed theme set - System is in Settings"
+                                            actualDark -> "Light mode"
+                                            else -> "Dark mode"
+                                        },
+                                    )
                                 },
                                 onSettings = { activeSheet = DesignSheet.Settings },
                             )
@@ -835,6 +855,10 @@ internal fun TrosicDesignApp(
                                 loadedLikedIds = false
                                 likedIds = emptySet()
                                 store.writeFavourites(emptySet())
+                                // The queue belongs to the account that built it. Leaving it in
+                                // the player meant the previous account's track kept playing,
+                                // and was still selected after signing in as someone else.
+                                actions?.clearQueue()
                                 presenter.signOut()
                             },
                             onOpenUpdates = {
@@ -1620,7 +1644,10 @@ private fun FavouritesDesignScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(66.dp).clip(RoundedCornerShape(20.dp)).background(lerp(T.c.brand, T.c.s2, .86f)), contentAlignment = Alignment.Center) {
-                    TrosicIcon("heart", size = 26.dp, tint = T.c.brand)
+                    // A saved-collection badge is a filled heart. An outline in the brand colour
+                    // reads as a half-selected control - the state a heart uses to mean "not
+                    // saved yet" - so the badge contradicted the thing it was labelling.
+                    TrosicIcon("heart", size = 26.dp, tint = T.c.brand, filled = true)
                 }
                 Column(Modifier.weight(1f)) {
                     Text("YOUR COLLECTION", style = TrosicType.detailKicker, color = T.c.t3, maxLines = 1)
@@ -1640,7 +1667,9 @@ private fun FavouritesDesignScreen(
         if (tracks.isEmpty() && !state.busy) {
             item {
                 Column(Modifier.fillMaxWidth().padding(top = 52.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TrosicIcon("heart", size = 38.dp, tint = T.c.brand)
+                    // The empty state for "no favourites" must not draw a saved-looking
+                    // heart: brand-tinted and filled are the two things that mean "saved".
+                    TrosicIcon("heart", size = 38.dp, tint = T.c.t3)
                     Text("No favourite tracks yet", style = TrosicType.emptyTitle, color = T.c.t1)
                     Text("Tap the heart on a song to save it here.", style = TrosicType.emptyText, color = T.c.t3, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 230.dp))
                     TrosicButton("Explore music", solid = false, modifier = Modifier.padding(top = 8.dp), onClick = onExplore)

@@ -325,6 +325,18 @@ class MainActivity : ComponentActivity() {
      */
     private suspend fun restoreQueue(connected: MediaController) {
         if (connected.mediaItemCount > 0) return
+        // Whose queue is it? Until now nobody asked, and the answer on a phone with two accounts
+        // was "whoever was signed in last" - so signing out of A with a track playing and into B
+        // left A's track selected. `mayRestoreQueue` compares the account recorded beside the
+        // queue with the one signed in now; a different account, or none recorded while an
+        // account is known, means this queue is not ours to open.
+        if (!presenter.mayRestoreQueue()) {
+            android.util.Log.i(
+                "TrosicRestore",
+                "not restoring the saved queue: it belongs to a different account",
+            )
+            return
+        }
         val saved = withContext(Dispatchers.IO) { queueStore.read() } ?: return
 
         val (resolved, index) = withContext(Dispatchers.IO) {

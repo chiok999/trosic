@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Repeat-one: the same Feather arrows as ic_trosic_repeat, plus a filled numeral in the gap.
+
+  The player cycles OFF -> ALL -> ONE, and until now every state drew the plain "repeat" glyph,
+  so "repeat all" and "repeat one" were indistinguishable on the button - the listener could not
+  see which mode they were in, and the third value of repeatMode had no visual at all.
+
+  The numeral is filled rather than stroked on purpose: at the 23dp the transport draws it, a
+  2-unit stroke collapses into the arrows, while a filled form still reads. Geometry of the
+  arrows is unchanged from ic_trosic_repeat so the three states line up exactly.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4 -4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1 -4 4H3" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M10.3 10.6 L11.3 9.6 L12.9 9.6 L12.9 15.6 L11.3 15.6 L11.3 11.7 L10.3 12.6 Z" />
+</vector>

@@ -142,6 +142,47 @@ class PlaybackPolicyTest {
     }
 
     @Test
+    fun `a cdn that refuses every renewal is held instead of retried for ever`() {
+        val q = arbiter()
+        // A CDN answering 403 no matter how fresh the URL: every renewal comes back EXPIRED.
+        val actions = (0 until THROTTLE_LIMIT + 3).map { q.onFailure("t", StreamTrouble.EXPIRED) }
+        // The renewal itself stays instant while it still has allowance - no skip, no wait.
+        actions.take(THROTTLE_LIMIT).forEach { action ->
+            assertEquals(FailureAction.RetrySameTrack(EXPIRED_RETRY_DELAY_MS), action)
+        }
+        // ...and then it stops asking, rather than looping at 250 ms until the app is killed.
+        actions.drop(THROTTLE_LIMIT).forEach { action ->
+            assertEquals(FailureAction.HoldPaused, action)
+        }
+        // Holding is the connection's verdict, so no track was ever blamed.
+        assertEquals(0, q.deadStreakForTest)
+    }
+
+    @Test
+    fun `pressing play gives a held expiry its renewals back`() {
+        val q = arbiter()
+        repeat(THROTTLE_LIMIT + 2) { q.onFailure("t", StreamTrouble.EXPIRED) }
+        assertEquals(FailureAction.HoldPaused, q.onFailure("t", StreamTrouble.EXPIRED))
+        // "Try again" means try again: one instant renewal, then the cap applies again.
+        q.retryAfterHold("t")
+        assertEquals(
+            FailureAction.RetrySameTrack(EXPIRED_RETRY_DELAY_MS),
+            q.onFailure("t", StreamTrouble.EXPIRED),
+        )
+    }
+
+    @Test
+    fun `a track that plays clears the expiry counter so the next expiry is instant`() {
+        val q = arbiter()
+        repeat(THROTTLE_LIMIT - 1) { q.onFailure("t", StreamTrouble.EXPIRED) }
+        q.onPlaying("t")
+        assertEquals(
+            FailureAction.RetrySameTrack(EXPIRED_RETRY_DELAY_MS),
+            q.onFailure("t", StreamTrouble.EXPIRED),
+        )
+    }
+
+    @Test
     fun `every connection verdict is treated as the connection and never the track`() {
         val connection = listOf(
             StreamTrouble.OFFLINE,

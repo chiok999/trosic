@@ -45,6 +45,13 @@ jobs:
       - name: Version postdates every shipped tag
         run: python3 tools/check_release_version.py android/app/build.gradle .
 
+      # A vector path the compiler accepts and every browser renders correctly can still be
+      # drawn wrong on the phone: Android reads packed arc flags ('0 00-7.8') as one number and
+      # shifts the whole shape. v1.8.1 shipped a heart that drew as a kite because of it. The
+      # XML was valid and the resource loaded, so nothing else can catch this one.
+      - name: Vector arcs Android can parse
+        run: python3 tools/check_vector_arcs.py android/app/src/main/res
+
       # The Kotlin core modules hold the parts of this app that are pure logic - the Blowfish
       # key derivation, the chunking arithmetic, the gateway signing, the lyrics ranking - so
       # they are proven here rather than on a device. Plain JVM tests: no emulator, no network,

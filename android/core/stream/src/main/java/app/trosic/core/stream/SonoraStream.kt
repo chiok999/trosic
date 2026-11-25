@@ -105,6 +105,14 @@ object SonoraStream {
         if (SLOW.any { text.contains(it) }) return StreamTrouble.SLOW
         if (BUSY.any { text.contains(it) }) return StreamTrouble.BUSY
         if (BLOCKED.any { text.contains(it) }) return StreamTrouble.BLOCKED
+        // The provider is refusing this URL, not failing to serve a file: "cdn refused the stream
+        // with 403" arrives here *without* a response code whenever the exception chain loses it,
+        // and without this line that read as a dead track and skipped the song.
+        if (REFUSED.any { text.contains(it) }) return StreamTrouble.EXPIRED
+        // A stalled fetch has no timeout text at all - the bytes simply stop arriving - because
+        // the data source aborts on its own idle counter. Reading that as a track fault is what
+        // made a wifi/data handover skip the current song while the recording was perfectly fine.
+        if (STALLED.any { text.contains(it) }) return StreamTrouble.SLOW
         return StreamTrouble.TRACK
     }
 
@@ -155,6 +163,22 @@ object SonoraStream {
         "temporarily unavailable", "internal server error",
     )
     private val BLOCKED = listOf("refuses requests from this network")
+
+    /**
+     * The provider declining to honour a signed URL. [EXPIRED] is the right verdict even when the
+     * refusal is a 403 the exception chain forgot: the URL is renewable, the recording is not
+     * broken, and only the queue policy decides how often to renew.
+     */
+    private val REFUSED = listOf(
+        "cdn refused the stream", "keeps refusing the signed url", "refusing the signed url",
+    )
+
+    /**
+     * No bytes arriving and no OS timeout to name it. Deliberately *not* in [LOST]: there is no
+     * evidence the connection died, only that this transfer stopped, so the track is re-opened
+     * rather than the queue held - and either way it is never a skip.
+     */
+    private val STALLED = listOf("stream stalled", "stalled")
     private val URL_PATTERN = Regex("""https?://[^\s,;)"']+""")
 }
 

@@ -88,6 +88,51 @@ class SonoraStreamTest {
     }
 
     @Test
+    fun `a stalled cdn fetch is the connection, not the recording`() {
+        // Both strings are thrown by DeezerDataSource's open() when the signed URL stops
+        // delivering bytes. Neither contains a timeout word, so before this they matched no list
+        // and fell through to TRACK - the song was skipped on a wifi/data handover.
+        assertEquals(StreamTrouble.SLOW, SonoraStream.trouble("cdn stream stalled"))
+        assertEquals(
+            StreamTrouble.SLOW,
+            SonoraStream.trouble("java.io.IOException: cdn stream stalled"),
+        )
+        // A stall is not evidence the network died, so it must not be read as OFFLINE.
+        assertTrue(SonoraStream.trouble("cdn stream stalled") != StreamTrouble.OFFLINE)
+    }
+
+    @Test
+    fun `a refused signed url is an expiry even with no status code`() {
+        // DeezerDataSource throws this when every renewal was refused; the 403 is often lost
+        // inside the exception chain, so the text is the only evidence left.
+        assertEquals(
+            StreamTrouble.EXPIRED,
+            SonoraStream.trouble("cdn refused the stream with 403"),
+        )
+        assertEquals(
+            StreamTrouble.EXPIRED,
+            SonoraStream.trouble("java.io.IOException: cdn keeps refusing the signed url"),
+        )
+        // EXPIRED is connection trouble in the queue policy: it must never be the verdict that
+        // skips. The classifier only has to promise it is not TRACK.
+        assertTrue(
+            "a refused URL must never be classified as a dead track",
+            SonoraStream.trouble("cdn keeps refusing the signed url") != StreamTrouble.TRACK,
+        )
+    }
+
+    @Test
+    fun `genuinely dead recordings still read as the track`() {
+        // The guard that keeps the classifier from becoming "everything is the network": these
+        // must stay skippable, or a broken file would hold the queue for ever.
+        assertEquals(StreamTrouble.TRACK, SonoraStream.trouble("Unable to parse the file"))
+        assertEquals(StreamTrouble.TRACK, SonoraStream.trouble("Unsupported sample rate"))
+        assertEquals(StreamTrouble.TRACK, SonoraStream.trouble("The file is corrupt"))
+        assertEquals(StreamTrouble.TRACK, SonoraStream.trouble(null))
+        assertEquals(StreamTrouble.TRACK, SonoraStream.trouble(""))
+    }
+
+    @Test
     fun `an offline message beats a timeout message in the same string`() {
         // Real socket errors say both; the more specific reading must win, because it is the one
         // that means "do not skip, the connection is gone".

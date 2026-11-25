@@ -4,6 +4,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -118,7 +120,15 @@ class PlaybackService : MediaLibraryService() {
             shuffleModeEnabled = player.shuffleModeEnabled,
         ) ?: return
         saveJob?.cancel()
-        saveJob = libraryScope.launch { queueStore.write(snapshot) }
+        // The owner is recorded on the same snapshot as the queue, never at sign-in. A login says
+        // who is signed in; only a write says whose music this is. Recording it here means a
+        // stale queue keeps its original account across a sign-in or a failed sign-out, so the
+        // restore can still tell that it is not ours.
+        val owner = api.userId?.takeIf { it.isNotBlank() && it != "0" } ?: api.userName
+        saveJob = libraryScope.launch {
+            queueStore.write(snapshot)
+            if (!owner.isNullOrBlank()) settings.saveQueueAccount(owner)
+        }
     }
 
     /**
@@ -161,14 +171,93 @@ class PlaybackService : MediaLibraryService() {
      */
     private val arbiter = FailureArbiter(clock = { SystemClock.elapsedRealtime() })
     private var retryJob: Job? = null
+
+    /**
+     * The re-authorisation attempt in flight.
+     *
+     * It needs its own field because [retryJob] is the one-failure-at-a-time guard, and a
+     * reconnect is not a scheduled retry: sharing the field would make each one cancel the
+     * other. It is cancelled wherever [retryJob] is, so a reconnect cannot outlive a track
+     * change or a service teardown and restart the track the listener just skipped.
+     */
+    private var reconnectJob: Job? = null
     private var lastActivityMs = SystemClock.elapsedRealtime()
 
     /** Set when the queue was held because the connection is the problem. */
     private var held = false
 
+    /** True while [networkWatcher] is registered, so it is registered at most once. */
+    private var watchRegistered = false
+
+    /** How many times this hold has resumed itself without a successful play in between. */
+    private var resumeAttempts = 0
+
+    /**
+     * Watches for the network coming back while a queue is held paused.
+     *
+     * `held` used to be a dead end: [perform] paused on "No connection" and told the listener
+     * "Will resume with the same track when the network is back", and nothing in the process ever
+     * came back to check. The music stayed silent until something unrelated re-opened playback.
+     * Registered only while a hold is in force - a permanent callback would wake the service for
+     * every wifi blip for the whole session - and it never overrules the user: a listener who
+     * paused on purpose sets `playWhenReady` false, and [resumeIfHeld] reads exactly that.
+     */
+    private val networkWatcher = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            libraryScope.launch(Dispatchers.Main) { resumeIfHeld() }
+        }
+    }
+
+    private fun watchNetwork() {
+        if (watchRegistered) return
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        watchRegistered = runCatching {
+            manager.registerDefaultNetworkCallback(networkWatcher)
+        }.isSuccess
+    }
+
+    private fun stopWatchingNetwork() {
+        if (!watchRegistered) return
+        watchRegistered = false
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        runCatching { manager.unregisterNetworkCallback(networkWatcher) }
+    }
+
+    /**
+     * The network came back while the queue was held: reopen the track that was held.
+     *
+     * Deliberately narrow. It only acts when [held] is still set, the same player is still
+     * attached, and the user has not left the queue paused - and it goes through
+     * [arbiter.retryAfterHold], so the track gets the connection allowance back rather than a
+     * free pass into the queue's dead-track budget.
+     */
+    private fun resumeIfHeld() {
+        if (!held) return
+        stopWatchingNetwork()
+        val player = session?.player ?: return
+        // A user pause is not a hold to clear: they asked for silence, the network asking again
+        // does not overrule them.
+        if (!player.playWhenReady || player.mediaItemCount == 0) return
+        // "A network exists" is not "the internet works": a wifi portal or a dead uplink reports
+        // available and then fails the stream again. Resuming on that would loop pause -> resume
+        // -> fail for ever, which is the same class of bug as the retry loop this work exists to
+        // remove. Two automatic tries, then the listener decides - pressing play always works.
+        if (resumeAttempts >= RESUME_ATTEMPTS) return
+        resumeAttempts++
+        held = false
+        player.currentMediaItem?.mediaId?.let(arbiter::retryAfterHold)
+        val position = player.currentPosition.coerceAtLeast(0)
+        runCatching {
+            player.seekTo(position)
+            player.prepare()
+        }
+    }
+
     private fun clearRetries() {
         retryJob?.cancel()
         retryJob = null
+        reconnectJob?.cancel()
+        reconnectJob = null
         arbiter.reset()
     }
 
@@ -177,6 +266,9 @@ class PlaybackService : MediaLibraryService() {
             if (isPlaying) {
                 lastActivityMs = SystemClock.elapsedRealtime()
                 held = false
+                // Sound is coming out, so any earlier hold is finished: the next one starts
+                // with its full allowance of automatic resumes.
+                resumeAttempts = 0
                 // Only the *playing* track's budget is spent on success. Clearing everything
                 // here would hand a fresh 45 s window to a track that failed, was skipped, and
                 // is now queued again behind this one.
@@ -188,6 +280,10 @@ class PlaybackService : MediaLibraryService() {
             lastActivityMs = SystemClock.elapsedRealtime()
             retryJob?.cancel()
             retryJob = null
+            // The listener moved on; a reconnect still in flight would reopen the track
+            // they just left.
+            reconnectJob?.cancel()
+            reconnectJob = null
         }
 
         override fun onPlayerError(error: PlaybackException) = handlePlayerError(error)
@@ -197,6 +293,9 @@ class PlaybackService : MediaLibraryService() {
             // connection counters but not a dead track's budget.
             if (playWhenReady && held) {
                 held = false
+                // An explicit press is a fresh instruction and outranks the automatic cap.
+                resumeAttempts = 0
+                stopWatchingNetwork()
                 session?.player?.currentMediaItem?.mediaId?.let(arbiter::retryAfterHold)
             }
         }
@@ -228,16 +327,16 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /** Rewind a track in place after a transient error, if the user has not changed tracks. */
-    private fun restartTrack(player: Player, index: Int, position: Long, trackId: String) {
-        if (session?.player !== player) return
-        if (player.currentMediaItemIndex != index || player.currentMediaItem?.mediaId != trackId) return
-        runCatching {
+    private fun restartTrack(player: Player, index: Int, position: Long, trackId: String): Boolean {
+        if (session?.player !== player) return false
+        if (player.currentMediaItemIndex != index || player.currentMediaItem?.mediaId != trackId) return false
+        return runCatching {
             player.seekTo(position.coerceAtLeast(0))
             player.prepare()
             player.play()
         }.onFailure { error ->
             android.util.Log.e("TrosicPlayback", "could not retry $trackId", error)
-        }
+        }.isSuccess
     }
 
     private fun scheduleRetry(player: Player, index: Int, position: Long, trackId: String, delayMs: Long) {
@@ -252,39 +351,65 @@ class PlaybackService : MediaLibraryService() {
         val player = session?.player ?: return
         // Several listeners can report the same player error. One decision per failure is enough.
         if (retryJob?.isActive == true) return
+        // Same guard for the other kind of work in flight: a second error arriving while the
+        // re-authorisation is still running is the same failure being reported twice, not a
+        // second failure, and it must not spend the track's budget again.
+        if (reconnectJob?.isActive == true) return
 
         val index = player.currentMediaItemIndex
         val position = player.currentPosition.coerceAtLeast(0)
         val trackId = player.currentMediaItem?.mediaId.orEmpty()
         val reason = SonoraStream.withoutUrl(failureText(error))
         val trouble = SonoraStream.trouble(chainText(error), statusOf(error))
-        val action = arbiter.onFailure(trackId, trouble)
 
         // An idle session (car launch after a long pause) is where the ARL/CSRF pair can have
         // expired. One reconnect is worth trying, but a failure here still follows the verdict
         // rather than stopping playback.
         if (SystemClock.elapsedRealtime() - lastActivityMs > 30_000L && looksStale(error)) {
-            libraryScope.launch {
-                val arl = settings.arl
-                val reconnected = if (arl.isNullOrBlank()) {
-                    false
-                } else {
-                    api.arl = arl
-                    api.locale = settings.locale
-                    runCatching { api.authorize() }.getOrDefault(false)
-                }
-                withContext(Dispatchers.Main) {
-                    if (reconnected) {
-                        restartTrack(player, index, position, trackId)
-                    } else {
-                        perform(action, player, index, position, trackId, trouble, reason)
-                    }
-                }
-            }
+            reconnectAndRetry(player, index, position, trackId, trouble, reason)
             return
         }
 
-        perform(action, player, index, position, trackId, trouble, reason)
+        // The decision is only taken once it is known to be needed. Asking the arbiter above
+        // this branch spent the track's budget on failures that a reconnect then fixed, so three
+        // recoverable re-authorisations could still push the queue towards StopQueue.
+        perform(arbiter.onFailure(trackId, trouble), player, index, position, trackId, trouble, reason)
+    }
+
+    /**
+     * Re-authorise, then reopen the same track - and if that is not enough, fall back to the
+     * verdict this failure would have got anyway.
+     *
+     * The fallback runs when the authorisation fails, and also when it succeeds but the restart
+     * does nothing because the listener has moved to another track. The old code returned
+     * silently in that second case: one failure, no retry, no message, no skip, nothing.
+     */
+    private fun reconnectAndRetry(
+        player: Player,
+        index: Int,
+        position: Long,
+        trackId: String,
+        trouble: StreamTrouble,
+        reason: String,
+    ) {
+        reconnectJob?.cancel()
+        reconnectJob = libraryScope.launch {
+            val arl = settings.arl
+            val reconnected = if (arl.isNullOrBlank()) {
+                false
+            } else {
+                api.arl = arl
+                api.locale = settings.locale
+                runCatching { api.authorize() }.getOrDefault(false)
+            }
+            withContext(Dispatchers.Main) {
+                val restarted = reconnected && restartTrack(player, index, position, trackId)
+                if (!restarted) {
+                    val action = arbiter.onFailure(trackId, trouble)
+                    perform(action, player, index, position, trackId, trouble, reason)
+                }
+            }
+        }
     }
 
     /**
@@ -337,9 +462,18 @@ class PlaybackService : MediaLibraryService() {
             }
 
             FailureAction.HoldPaused -> {
+                // Deliberately does *not* reset [resumeAttempts]: a resume that fails comes back
+                // here, and starting the count over each time is exactly the endless
+                // pause -> resume -> fail loop this cap exists to stop. Only sound coming out,
+                // or the listener pressing play, clears it.
                 held = true
                 player.pause()
-                postFailure("No connection", "Will resume with the same track when the network is back.")
+                // The promise below is only worth making because the watcher keeps it.
+                watchNetwork()
+                postFailure(
+                    "No connection",
+                    "Paused here. Playback resumes on this track when the network returns.",
+                )
             }
 
             FailureAction.SkipTrack -> {
@@ -703,6 +837,8 @@ class PlaybackService : MediaLibraryService() {
         private const val ERROR_NOTIFICATION_ID = 4_307
         private const val ERROR_LOG_FILE = "playback-errors.log"
         private const val ERROR_LOG_LINES = 40
+        /** Automatic resumes per hold. Past this the listener has to press play. */
+        private const val RESUME_ATTEMPTS = 2
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
@@ -712,8 +848,20 @@ class PlaybackService : MediaLibraryService() {
         // Keep playing when the user swipes the app away only if something is actually
         // playing; otherwise drop the service so it does not linger in the notification shade.
         val player = session?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+        // "Actually playing" includes a queue that is recovering rather than sounding: a held
+        // queue waiting for the network, a retry counting down, or a re-authorisation in flight.
+        // All three are playWhenReady but silent, so the old test killed the service mid-recovery
+        // - and with it the retry, the hold and the network watcher that was about to resume.
+        // Swiping the app away is not a request to cancel playback that is still being attempted.
+        val recovering = held ||
+            retryJob?.isActive == true ||
+            reconnectJob?.isActive == true
+        if (player == null) {
             stopSelf()
+            return
+        }
+        if (!player.playWhenReady || player.mediaItemCount == 0) {
+            if (!recovering) stopSelf()
         }
     }
 
@@ -721,6 +869,7 @@ class PlaybackService : MediaLibraryService() {
         // Written here rather than left to the debounce: this is the last moment the queue
         // exists, and the file is the only copy of it that outlives the process.
         saveJob?.cancel()
+        stopWatchingNetwork()
         clearRetries()
         runCatching {
             session?.player?.let { player ->
@@ -730,7 +879,13 @@ class PlaybackService : MediaLibraryService() {
                     positionMs = player.currentPosition,
                     repeatMode = player.repeatMode,
                     shuffleModeEnabled = player.shuffleModeEnabled,
-                )?.let { queueStore.write(it) }
+                )?.let { snapshot ->
+                    queueStore.write(snapshot)
+                    // Same owner-on-write rule as saveQueue: this is the last write this account
+                    // gets, so it must claim the file it leaves behind.
+                    val owner = api.userId?.takeIf { it.isNotBlank() && it != "0" } ?: api.userName
+                    if (!owner.isNullOrBlank()) settings.saveQueueAccount(owner)
+                }
             }
         }
         libraryScope.cancel()

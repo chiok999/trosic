@@ -53,6 +53,11 @@ private fun trosicIconResource(name: String, filled: Boolean): Int {
         "next" -> R.drawable.ic_trosic_next
         "shuffle" -> R.drawable.ic_trosic_shuffle
         "repeat" -> R.drawable.ic_trosic_repeat
+        "repeat_one" -> R.drawable.ic_trosic_repeat_one
+        // The lyrics toggle draws a microphone. The old glyph was three bare lines, which is
+        // nearly the queue glyph next to it (three lines with bullets); at 20dp on the player
+        // row the two were hard to tell apart, and nothing about it said "lyrics". Mapped here
+        // rather than repointing the name so the caller keeps asking for what it means.
         "heart" -> R.drawable.ic_trosic_heart
         "search" -> R.drawable.ic_trosic_search
         "home" -> R.drawable.ic_trosic_home
@@ -72,7 +77,7 @@ private fun trosicIconResource(name: String, filled: Boolean): Int {
         "dl", "download" -> R.drawable.ic_trosic_dl
         "back" -> R.drawable.ic_trosic_back
         "cast" -> R.drawable.ic_trosic_cast
-        "lyrics" -> R.drawable.ic_trosic_lyrics
+        "lyrics" -> R.drawable.ic_trosic_mic
         "clock" -> R.drawable.ic_trosic_clock
         "check" -> R.drawable.ic_trosic_check
         "queue" -> R.drawable.ic_trosic_queue
