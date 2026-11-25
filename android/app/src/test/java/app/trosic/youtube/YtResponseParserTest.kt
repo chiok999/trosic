@@ -118,21 +118,14 @@ class YtResponseParserTest {
         // The live probe's output: "artists=[Queen, A Night At The Opera]" for Bohemian
         // Rhapsody. An album browse id is what distinguishes the two; without it the parser
         // had no choice but to credit every non-separator segment as an artist.
-        val root = envelope(
-            """"shelf":${shelf(
-                row(
-                    "Bohemian Rhapsody",
-                    listOf(
-                        Run("Queen", "UCiMhD4jzUqG-IgPzUmmytRQ"),
-                        dot,
-                        Run("A Night At The Opera", "MPREb_4pL8gzRtw1p"),
-                        dot,
-                        Run("5:55"),
-                    ),
-                    videoId = "fJ9rUzIMcZQ",
-                ),
-            )}"""",
+        val subtitle = listOf(
+            Run("Queen", "UCiMhD4jzUqG-IgPzUmmytRQ"),
+            dot,
+            Run("A Night At The Opera", "MPREb_4pL8gzRtw1p"),
+            dot,
+            Run("5:55"),
         )
+        val root = envelope(""""shelf":${shelf(row("Bohemian Rhapsody", subtitle, videoId = "fJ9rUzIMcZQ"))}"""")
 
         assertEquals(listOf("Queen"), parser.parse(root, 10).single().artists)
     }
@@ -141,21 +134,14 @@ class YtResponseParserTest {
     fun `a genuine collaboration still yields both artists`() {
         // The rule must not be "only the first segment counts" - that would fix the album and
         // break every duet. Two linked artists, both kept.
-        val root = envelope(
-            """"shelf":${shelf(
-                row(
-                    "Under Pressure",
-                    listOf(
-                        Run("Queen", "UCiMhD4jzUqG-IgPzUmmytRQ"),
-                        dot,
-                        Run("David Bowie", "UC8YgWcDKi1rLbQ1OopFSEqV"),
-                        dot,
-                        Run("4:04"),
-                    ),
-                    videoId = "a01QQZyl-_I",
-                ),
-            )}"""",
+        val subtitle = listOf(
+            Run("Queen", "UCiMhD4jzUqG-IgPzUmmytRQ"),
+            dot,
+            Run("David Bowie", "UC8YgWcDKi1rLbQ1OopFSEqV"),
+            dot,
+            Run("4:04"),
         )
+        val root = envelope(""""shelf":${shelf(row("Under Pressure", subtitle, videoId = "a01QQZyl-_I"))}"""")
 
         assertEquals(listOf("Queen", "David Bowie"), parser.parse(root, 10).single().artists)
     }
@@ -165,21 +151,14 @@ class YtResponseParserTest {
         // The second half of the discriminator. Some surfaces link an album through a
         // release page instead of an MPRE entity, and the rule covers both because the two
         // shapes have both been observed by ytmusicapi against the live service.
-        val root = envelope(
-            """"shelf":${shelf(
-                row(
-                    "Some Song",
-                    listOf(
-                        Run("The Artist", "UCartist"),
-                        dot,
-                        Run("Some Album", "MPTRrelease_detail_123"),
-                        dot,
-                        Run("3:00"),
-                    ),
-                    videoId = "v-reldetail",
-                ),
-            )}"""",
+        val subtitle = listOf(
+            Run("The Artist", "UCartist"),
+            dot,
+            Run("Some Album", "MPTRrelease_detail_123"),
+            dot,
+            Run("3:00"),
         )
+        val root = envelope(""""shelf":${shelf(row("Some Song", subtitle, videoId = "v-reldetail"))}"""")
 
         assertEquals(listOf("The Artist"), parser.parse(root, 10).single().artists)
     }

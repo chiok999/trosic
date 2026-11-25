@@ -54,7 +54,19 @@ internal class InnertubexStreamResolver(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: StreamResolveException) {
-                throw YtPlaybackException(describeFailure(failure), failure)
+                throw YtPlaybackException(
+                    message = describeFailure(failure),
+                    cause = failure,
+                    // One line per profile: its id, its outcome, and the failure kind the
+                    // strategy recorded. This is what turns "it did not work" into a next
+                    // step - a sweep of token-gate refusals and a sweep of expired configs
+                    // call for completely different work.
+                    attempts =
+                        failure.diagnostics?.attempts.orEmpty().map { attempt ->
+                            val profile = attempt.profileId ?: attempt.clientName
+                            "$profile -> ${attempt.outcome}"
+                        },
+                )
             }
 
         if (stream == null) {

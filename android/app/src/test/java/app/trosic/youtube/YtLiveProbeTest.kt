@@ -179,6 +179,16 @@ class YtLiveProbeTest {
     private fun classifyResolveFailure(error: Throwable?) {
         val message = error?.message.orEmpty()
         say("resolve: FAILED ${describe(error)}")
+        // The per-client trail. Without this every failure is the same sentence; with it a
+        // sweep of token-gate refusals and a sweep of expired configs are told apart in one
+        // line each, and they call for completely different work.
+        val trail = (error as? YtPlaybackException)?.attempts.orEmpty()
+        if (trail.isEmpty()) {
+            say("  (no client attempts recorded)")
+        } else {
+            say("  clients tried, in order:")
+            trail.forEach { line -> say("    $line") }
+        }
         if (message.contains("SABR", ignoreCase = true)) {
             say("=== conclusion: SABR only - needs the SABR protocol, not a token ===")
         } else if (message.contains("ciphered", ignoreCase = true)) {
