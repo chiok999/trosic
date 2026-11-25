@@ -188,6 +188,23 @@ class PlayerActions(val controller: MediaController) {
         for (index in current - 1 downTo 0) controller.removeMediaItem(index)
     }
 
+    /**
+     * Stop the sound and empty the queue, because it was somebody else's.
+     *
+     * Signing out left the player untouched: the previous account's track stayed selected,
+     * audible and resumable, and the service then resolved it against the new account's
+     * credential. There is no partial version of this - a queue belongs to the account that
+     * built it, so it goes when that account does.
+     *
+     * Paused first, then cleared: clearing a playing queue lets media3 prepare the *next* item
+     * for a moment, which is the one way a stream survives this.
+     */
+    fun clearQueue() {
+        controller.pause()
+        controller.clearMediaItems()
+        controller.stop()
+    }
+
     fun previous() = controller.seekToPrevious()
 
     fun seekTo(positionMs: Long) = controller.seekTo(positionMs)

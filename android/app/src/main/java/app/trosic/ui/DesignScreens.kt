@@ -855,6 +855,10 @@ internal fun TrosicDesignApp(
                                 loadedLikedIds = false
                                 likedIds = emptySet()
                                 store.writeFavourites(emptySet())
+                                // The queue belongs to the account that built it. Leaving it in
+                                // the player meant the previous account's track kept playing,
+                                // and was still selected after signing in as someone else.
+                                actions?.clearQueue()
                                 presenter.signOut()
                             },
                             onOpenUpdates = {

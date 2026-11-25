@@ -120,7 +120,15 @@ class PlaybackService : MediaLibraryService() {
             shuffleModeEnabled = player.shuffleModeEnabled,
         ) ?: return
         saveJob?.cancel()
-        saveJob = libraryScope.launch { queueStore.write(snapshot) }
+        // The owner is recorded on the same snapshot as the queue, never at sign-in. A login says
+        // who is signed in; only a write says whose music this is. Recording it here means a
+        // stale queue keeps its original account across a sign-in or a failed sign-out, so the
+        // restore can still tell that it is not ours.
+        val owner = api.userId?.takeIf { it.isNotBlank() && it != "0" } ?: api.userName
+        saveJob = libraryScope.launch {
+            queueStore.write(snapshot)
+            if (!owner.isNullOrBlank()) settings.saveQueueAccount(owner)
+        }
     }
 
     /**
@@ -871,7 +879,13 @@ class PlaybackService : MediaLibraryService() {
                     positionMs = player.currentPosition,
                     repeatMode = player.repeatMode,
                     shuffleModeEnabled = player.shuffleModeEnabled,
-                )?.let { queueStore.write(it) }
+                )?.let { snapshot ->
+                    queueStore.write(snapshot)
+                    // Same owner-on-write rule as saveQueue: this is the last write this account
+                    // gets, so it must claim the file it leaves behind.
+                    val owner = api.userId?.takeIf { it.isNotBlank() && it != "0" } ?: api.userName
+                    if (!owner.isNullOrBlank()) settings.saveQueueAccount(owner)
+                }
             }
         }
         libraryScope.cancel()

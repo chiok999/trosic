@@ -3,6 +3,7 @@ package app.trosic
 import app.trosic.core.deezer.AppSettings
 import app.trosic.core.deezer.AtomicFile
 import app.trosic.core.deezer.DeezerLocale
+import app.trosic.core.deezer.QueueOwnership
 import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import android.content.Context
@@ -114,6 +115,16 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
 
     override fun saveFamilyProfile(id: String?) {
         runCatching { updateDocument { SettingsFile.withFamilyProfile(it, id) } }
+    }
+
+    override val queueAccount: String?
+        get() = runCatching {
+            val current = if (file.exists()) file.readText() else null
+            QueueOwnership.read(current)
+        }.getOrNull()
+
+    override fun saveQueueAccount(account: String?) {
+        runCatching { updateDocument { QueueOwnership.with(it, account) } }
     }
 
     override fun saveArl(arl: String?) {

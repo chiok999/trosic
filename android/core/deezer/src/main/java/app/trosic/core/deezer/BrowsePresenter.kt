@@ -42,6 +42,16 @@ interface AppSettings {
     val familyProfile: String? get() = null
     fun saveArl(arl: String?)
     fun saveFamilyProfile(id: String?) {}
+
+    /**
+     * The account the saved queue belongs to, or null when nothing was recorded.
+     *
+     * Default-null so a settings implementation that predates this check keeps compiling; the
+     * consequence of not implementing it is that its queue never restores, which is the safe
+     * direction to fail in.
+     */
+    val queueAccount: String? get() = null
+    fun saveQueueAccount(account: String?) {}
 }
 
 /** Everything a screen of the native app can be showing. */
@@ -361,6 +371,32 @@ class BrowsePresenter(
         }
     }
 
+    /**
+     * Records the signed-in account beside the saved queue, when it is known.
+     *
+     * Never overwrites a known account with nothing: `userId` is null until `authorize()` has
+     * completed, and writing null over a real id would make that account's own queue
+     * un-restorable on the next launch.
+     */
+    private fun rememberQueueAccount() {
+        val id = api.userId?.takeIf { it.isNotBlank() && it != "0" }
+            ?: api.userName?.takeIf { it.isNotBlank() }
+            ?: return
+        settings.saveQueueAccount(id)
+    }
+
+    /**
+     * True when the saved queue may be restored for the account that is signed in now.
+     *
+     * Called by the UI before restoring. A queue recorded for a different account - or with no
+     * record at all, when an account is known to be signed in - is somebody else's, and
+     * restoring it is the cross-account leak this exists to stop.
+     */
+    fun mayRestoreQueue(): Boolean {
+        val current = api.userId?.takeIf { it.isNotBlank() && it != "0" } ?: api.userName
+        return QueueOwnership.sameAccount(settings.queueAccount, current)
+    }
+
     fun signOut() {
         cancelPublicBrowseRequests()
         cancelSearchRequest()
@@ -370,6 +406,12 @@ class BrowsePresenter(
         settings.saveArl(null)
         api.arl = null
         api.clearSession()
+        // The recorded queue owner is deliberately NOT cleared here. It describes the queue
+        // sitting on disk, not the session: clearing it would make the same person's queue
+        // un-restorable when they sign back in, which is a real regression (people sign out to
+        // fix a stuck session and expect their queue back). Leaving it is safe even if this
+        // call is interrupted - a stale queue that is still A's is refused for B by the
+        // comparison, which is the direction that matters.
         home = null
         explore = null
         favourites = null
@@ -1001,6 +1043,11 @@ class BrowsePresenter(
             return
         }
         settings.saveArl(arl)
+        // Deliberately does NOT touch the recorded queue owner. Writing "this account owns the
+        // queue" at sign-in is what would launder a previous account's queue into the new one:
+        // if sign-out never completed, the old queue is still on disk, and claiming it here
+        // would make the restore below accept it. Ownership is recorded where the queue is
+        // written, by whoever was playing at the time.
         val profileError = restoreFamilyProfile()
         if (profileError != null) {
             _state.value = BrowseState.SignedOut(profileError)
