@@ -667,6 +667,11 @@ internal fun TrosicDesignApp(
                                     onExplore = { presenter.showExplore() },
                                 )
                                 is BrowseState.Library -> LibraryDesignScreen(
+                                    // Every other screen renders `state.error`; this one used to
+                                    // receive nothing, so a failed library load showed a single
+                                    // "Favourite tracks - 0 tracks" card and no explanation.
+                                    busy = current.busy,
+                                    error = current.error,
                                     items = libraryItems(current),
                                     filter = libraryFilter,
                                     query = libraryQuery,
@@ -1444,6 +1449,8 @@ private fun formatFans(fans: Int): String = java.text.NumberFormat.getIntegerIns
 
 @Composable
 private fun LibraryDesignScreen(
+    busy: Boolean,
+    error: String?,
     items: List<DesignLibraryItem>,
     filter: String,
     query: String,
