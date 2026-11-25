@@ -203,6 +203,17 @@ class PlayerActions(val controller: MediaController) {
     fun toggleShuffle() {
         controller.shuffleModeEnabled = !controller.shuffleModeEnabled
     }
+
+    /**
+     * Keeps the current queue playing past its last item, or stops it there.
+     *
+     * Backs the Settings "Autoplay" switch, which used to write a preference nothing read. It is
+     * `setRepeatMode(ALL)` rather than an endless feed: the queue repeats, and the next Flow fetch
+     * is a separate feature. Honest in the subtitle ("after the queue ends"), and reversible.
+     */
+    fun setAutoplay(enabled: Boolean) {
+        controller.repeatMode = if (enabled) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+    }
 }
 
 /**

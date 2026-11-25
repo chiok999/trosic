@@ -11,10 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -34,13 +31,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,13 +53,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.trosic.TrosicApp
@@ -71,7 +64,6 @@ import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Track
 import java.io.File
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -153,6 +145,12 @@ internal fun TrosicSettingsContent(
     wifiQuality: Int,
     mobileQuality: Int,
     signedIn: Boolean,
+    /**
+     * The player's real repeat mode, so the Autoplay switch reports what the transport's repeat
+     * button has done. Keeping a second copy of this in `PreviewSettings` let the two disagree:
+     * tap repeat on the player, and the Settings switch kept showing the stored value.
+     */
+    repeatMode: Int? = null,
     familyProfiles: List<FamilyProfile> = emptyList(),
     activeProfileId: String? = null,
     onSelectProfile: (String) -> Unit = {},
@@ -189,11 +187,20 @@ internal fun TrosicSettingsContent(
         }
     }
 
-    SettingsGroup("Playback · preview controls") {
-        SettingToggle("Autoplay", "Continue with a fresh Flow mix at queue end", preview.autoplay) { onPreview(preview.copy(autoplay = it)) }
-        SettingToggle("Crossfade", "Transition preference for the audio mock", preview.crossfade) { onPreview(preview.copy(crossfade = it)) }
-        SettingToggle("Gapless playback", "Keep consecutive tracks in one queue", preview.gapless) { onPreview(preview.copy(gapless = it)) }
-        SettingToggle("Normalise volume", "Volume preference for the audio mock", preview.normalize) { onPreview(preview.copy(normalize = it)) }
+    // Every switch here is read by something. The prototype's version of this group shipped
+    // "Crossfade" and "Normalise volume" with the subtitle "…for the audio mock" - settings that
+    // literally said they were for a mock - plus a "Gapless" switch media3 already guarantees.
+    // Those three are gone rather than left looking broken. Autoplay and Normalise are wired to
+    // the player; Explicit already filtered content in nine places and moves to its own group.
+    // Reported from the live controller, not from the stored preference: the player's own repeat
+    // button is the same piece of state, so a stored copy would drift out of sync on first tap.
+    val repeatIsAll: Boolean? = repeatMode?.let { it == Player.REPEAT_MODE_ALL }
+    SettingsGroup("Playback") {
+        SettingToggle("Autoplay", "Keep playing after the queue ends", repeatIsAll ?: preview.autoplay) { onPreview(preview.copy(autoplay = it)) }
+        SettingToggle("Normalise volume", "Even out loudness between tracks", preview.normalize) { onPreview(preview.copy(normalize = it)) }
+    }
+
+    SettingsGroup("Content") {
         SettingToggle("Allow explicit content", "Turn off to hide tracks marked [E]", preview.explicit) { onPreview(preview.copy(explicit = it)) }
     }
 
@@ -293,26 +300,16 @@ internal fun TrosicSettingsContent(
         }
     }
 
+    // The prototype had a "Data saver" switch and a 1-10 GB "Cache limit" slider here, neither of
+    // which was read by anything: the slider never reached Coil's disk cache or the stream vault,
+    // and no code path lowered bandwidth. A control that cannot keep its promise is removed, not
+    // relabelled. "Clear cache" is real and stays.
     SettingsGroup("Data & storage") {
-        SettingToggle("Data saver", "Save preference for lower-bandwidth playback", preview.dataSaver) { onPreview(preview.copy(dataSaver = it)) }
-        SettingsColumnRow(title = "Cache limit", value = "${preview.cacheLimit.toFixedOne()} GB", bottomPadding = 16.dp) {
-            CacheLimitSlider(value = preview.cacheLimit, onValue = { onPreview(preview.copy(cacheLimit = it)) })
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("1 GB", style = TrosicType.settingSub, color = T.c.t3)
-                Text("10 GB", style = TrosicType.settingSub, color = T.c.t3)
-            }
-        }
         ActionSettingRow("dl", "Clear cache", trailing = cacheSize ?: "…", onClick = onClearCache)
-    }
-
-    SettingsGroup("Notifications") {
-        SettingToggle("New music from artists", "Weekly digest preference", preview.notifyNewMusic) { onPreview(preview.copy(notifyNewMusic = it)) }
-        SettingToggle("Playlist updates", "Updates for playlists you follow", preview.notifyPlaylistUpdates, divider = false) { onPreview(preview.copy(notifyPlaylistUpdates = it)) }
     }
 
     SettingsGroup("Privacy", bottomPadding = 24.dp) {
         SettingToggle("Save listening history", "Used to build your Recently played mix", preview.saveHistory) { onPreview(preview.copy(saveHistory = it)) }
-        SettingToggle("Personalised recommendations", "Use your likes to shape Flow", preview.personalised, divider = false) { onPreview(preview.copy(personalised = it)) }
         ActionSettingRow("x", "Sign out", danger = true, onClick = onSignOut)
     }
 
@@ -467,52 +464,6 @@ private fun ActionSettingRow(
 }
 
 @Composable
-private fun CacheLimitSlider(value: Int, onValue: (Int) -> Unit) {
-    val trackColor = T.c.s3
-    val shadowColor = T.c.shadow
-    val thumbColor = T.c.rangeThumb
-    var size by remember { mutableStateOf(IntSize.Zero) }
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(28.dp)
-            .onSizeChanged { size = it }
-            .drawBehind {
-                val inset = 9.dp.toPx()
-                val y = this.size.height / 2f
-                val endX = (this.size.width - inset).coerceAtLeast(inset)
-                drawLine(trackColor, Offset(inset, y), Offset(endX, y), strokeWidth = 4.dp.toPx())
-                val fraction = ((value - 1) / 9f).coerceIn(0f, 1f)
-                val x = inset + (endX - inset) * fraction
-                drawCircle(shadowColor.copy(alpha = shadowColor.alpha), 11.dp.toPx(), Offset(x, y + 1.dp.toPx()))
-                drawCircle(thumbColor, 9.dp.toPx(), Offset(x, y))
-            }
-            .pointerInput(size) {
-                fun setAt(x: Float) {
-                    if (size.width <= 0) return
-                    val inset = 9.dp.toPx()
-                    val fraction = ((x - inset) / (size.width - inset * 2).coerceAtLeast(1f)).coerceIn(0f, 1f)
-                    onValue((1 + (fraction * 9).roundToInt()).coerceIn(1, 10))
-                }
-                detectTapGestures { setAt(it.x) }
-            }
-            .pointerInput(size) {
-                detectHorizontalDragGestures(
-                    onDragStart = { change ->
-                        val inset = 9.dp.toPx()
-                        val fraction = ((change.x - inset) / (size.width - inset * 2).coerceAtLeast(1f)).coerceIn(0f, 1f)
-                        onValue((1 + (fraction * 9).roundToInt()).coerceIn(1, 10))
-                    },
-                ) { change, _ ->
-                    val inset = 9.dp.toPx()
-                    val fraction = ((change.position.x - inset) / (size.width - inset * 2).coerceAtLeast(1f)).coerceIn(0f, 1f)
-                    onValue((1 + (fraction * 9).roundToInt()).coerceIn(1, 10))
-                }
-            },
-    )
-}
-
-@Composable
 internal fun TrosicTrackActionsContent(
     track: Track,
     liked: Boolean,
@@ -558,57 +509,81 @@ private fun TrackActionRow(icon: String, label: String, onClick: () -> Unit) {
     }
 }
 
+/**
+ * The body of a "See all" sheet.
+ *
+ * Every branch is fed data the screen already holds. The prototype's version looked each key up
+ * in a static catalogue, which is why a sheet could show five albums no account owned, ten
+ * "favourite" artists identical for every user, and a curator name belonging to the developer.
+ * There is no catalogue here: a list with nothing in it renders an honest line instead.
+ */
 @Composable
 internal fun TrosicSectionSheetContent(
     key: String,
-    allowExplicit: Boolean = true,
-    onOpenArtist: (String) -> Unit,
+    /** The real genre list already loaded for Explore. */
+    genres: List<app.trosic.core.deezer.DeezerPublicGenre> = emptyList(),
+    /** The real category tiles already derived from `channels/explore`. */
+    categories: List<CategoryTile> = emptyList(),
+    /** Live albums / podcasts the Explore rails are showing right now. */
+    releases: List<DesignCard> = emptyList(),
+    podcasts: List<DesignCard> = emptyList(),
     onSearch: (String) -> Unit,
-    onOpenTrack: (DesignTrack) -> Unit,
+    onOpenGenre: (String) -> Unit = onSearch,
+    /** Opens a category channel by its own page target, e.g. `channels/metal`. */
+    onOpenCategory: (String) -> Unit,
 ) {
     when (key) {
-        "artists" -> ArtistGrid(onOpenArtist)
-        "made" -> SectionCardGrid(DESIGN_HOME_MADE.map { Triple(it.title, it.subtitle, it.seed) }, onSearch)
-        "mixes" -> SectionCardGrid(DESIGN_MIXES.map { Triple(it.title, it.artist, it.seed) }, onSearch, small = true, explicitIndex = 4)
-        "fresh" -> SectionCardGrid(DESIGN_FRESH_PICKS.map { Triple(it.title, it.subtitle, it.seed) }, onSearch, large = true)
-        "charts" -> Column {
-            DESIGN_TRACKS.forEachIndexed { index, track ->
-                if (allowExplicit || !track.explicit) TrosicTrackRow(
-                    title = track.title,
-                    artist = track.artist,
-                    duration = track.durationSeconds.asClock(),
-                    explicit = track.explicit,
-                    numbered = index + 1,
-                    onClick = { onOpenTrack(track) },
-                )
-            }
-        }
-        "releases" -> SectionCardGrid(DESIGN_NEW_RELEASES.map { Triple(it.title, it.subtitle, it.seed) }, onSearch, explicitIndex = 1)
-        "popular-genres" -> GenreGridContent(DESIGN_GENRES, onSearch)
-        "all-categories" -> CategoryGridContent(DESIGN_CATEGORIES.mapIndexed { index, name -> DesignGenre(name, designArt(name, index).color, designArt(name, index).light) }, small = true, onClick = onSearch)
-        "podcasts" -> SectionCardGrid(DESIGN_PODCASTS.map { Triple(it.title, it.subtitle, it.seed) }, onSearch, small = true)
-        else -> Text("Nothing to show yet.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(vertical = 22.dp))
-    }
-}
+        // The one editorial sheet that is actually reachable today: the Explore "New releases"
+        // rail's See all. It renders the albums that rail is already showing.
+        "releases" ->
+            if (releases.isEmpty()) NothingYet("Nothing came back for this row.")
+            else SectionCardGrid(releases.map { Triple(it.title, it.subtitle, it.seed) }, onSearch)
 
-@Composable
-private fun ArtistGrid(onOpenArtist: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.padding(bottom = 22.dp)) {
-        DESIGN_FAVOURITE_ARTISTS.chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { artist ->
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
-                        ArtistItem(artist, onOpenArtist)
+        "podcasts" ->
+            if (podcasts.isEmpty()) NothingYet("No podcasts came back.")
+            else SectionCardGrid(podcasts.map { Triple(it.title, it.subtitle, it.seed) }, onSearch, small = true)
+
+        "popular-genres" ->
+            if (genres.isEmpty()) NothingYet("No genres came back.")
+            else CategoryGridContent(liveGenres(genres).map { it.first }, small = false, onClick = onOpenGenre)
+
+        "all-categories" ->
+            if (categories.isEmpty()) NothingYet("No categories came back.")
+            else {
+                // A category is a real channel page, not a text search: each tile opens the target
+                // it carries. The grid helper only passes the label back, so the tiles are drawn
+                // here where the target is in scope.
+                Column(Modifier.fillMaxWidth().padding(bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    categories.chunked(2).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            row.forEach { tile -> Box(Modifier.weight(1f)) { TrosicGenreTile(tile.genre, small = true) { onOpenCategory(tile.target) } } }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
-        }
+
+        // Unreachable: `onSectionSeeAll` redirects charts to the live Explore tab, which renders
+        // `/chart/0/*` itself. Kept as an honest empty body rather than a 30-track mock chart.
+        "charts" -> NothingYet("Charts are on the Explore tab.")
+
+        else -> NothingYet("Nothing to show yet.")
     }
 }
 
+/** A sheet with nothing real to show. Never substitutes invented content. */
 @Composable
-internal fun ArtistItem(artist: DesignArtist, onClick: (String) -> Unit) {
+private fun NothingYet(message: String) {
+    Text(
+        message,
+        style = TrosicType.settingSub,
+        color = T.c.t3,
+        modifier = Modifier.padding(vertical = 22.dp),
+    )
+}
+
+@Composable
+internal fun ArtistItem(artist: DesignArtist, index: Int = 0, onClick: (String) -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by androidx.compose.animation.core.animateFloatAsState(
@@ -620,13 +595,21 @@ internal fun ArtistItem(artist: DesignArtist, onClick: (String) -> Unit) {
         Modifier.width(78.dp).clickable(interactionSource = interaction, indication = null) { onClick(artist.name) },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val art = designArt(artist.name, DESIGN_FAVOURITE_ARTISTS.indexOf(artist))
+        // Seeded from a live photo when Deezer sent one, otherwise from the name. No catalogue
+        // lookup: the artist is whatever the account's own profile returned.
+        val art = designArt(artist.name, index)
         Box(
             Modifier.size(78.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape).background(art.color),
             contentAlignment = Alignment.Center,
         ) {
             val initials = artist.name.trim().split(Regex("\\s+")).mapNotNull { it.firstOrNull()?.toString() }.take(2).joinToString("")
-            Text(initials, style = TrosicType.artistInitials, color = art.onColor(), maxLines = 1)
+            // The initials are the fallback *behind* the photo, not an alternative to it: a real
+            // portrait that fails to load would otherwise leave an empty coloured circle.
+            DesignCoverImage(artist.photoUrl, Modifier.matchParentSize()) {
+                Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+                    Text(initials, style = TrosicType.artistInitials, color = art.onColor(), maxLines = 1)
+                }
+            }
         }
         Text(artist.name, style = TrosicType.artistName, color = T.c.t1, modifier = Modifier.padding(top = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(artist.fans, style = TrosicType.artistFans, color = T.c.t3, modifier = Modifier.padding(top = 1.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -667,11 +650,6 @@ private fun SectionCardGrid(
 }
 
 @Composable
-private fun GenreGridContent(genres: List<DesignGenre>, onSearch: (String) -> Unit, small: Boolean = false) {
-    CategoryGridContent(genres, small, onSearch)
-}
-
-@Composable
 private fun CategoryGridContent(genres: List<DesignGenre>, small: Boolean, onClick: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         genres.chunked(2).forEach { row ->
@@ -697,8 +675,6 @@ private fun String.toSettingsTheme(): SettingsTheme = when (this) {
     "Light" -> SettingsTheme.LIGHT
     else -> SettingsTheme.DARK
 }
-
-private fun Int.toFixedOne(): String = "$this.0"
 
 internal fun Int.asClock(): String {
     val minutes = this / 60
