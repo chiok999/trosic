@@ -143,14 +143,26 @@ dependencies {
     // both reached a phone before anyone noticed.
     testImplementation 'junit:junit:4.13.2'
 
-    // ── P1 PROBE (temporary; remove once the wall is confirmed down) ──────────────
-    // Metrolist's InnerTube client. GPL-3.0, and Trosic is GPL-3.0, so linking is
-    // licence-compatible; attribution lands with the real integration, not with a probe.
+    // ── YouTube Music (no login) ────────────────────────────────────────────────
+    // Metrolist's InnerTube client, the thing that makes anonymous playback possible.
+    // GPL-3.0 like Trosic, so linking is licence-compatible; the attribution obligations
+    // this creates are recorded in docs/youtube-music-integration-plan.md.
     //
-    // The point of this line is narrower than it looks: it proves on a runner that
-    // JitPack resolves the artifact and that a Kotlin 2.4.21 compiler can read its
-    // metadata. Nothing imports it from production code yet.
+    // Version is pinned to an exact tag on purpose. This ecosystem moves weekly because it
+    // is in an arms race with Google, and a floating version would mean a build that
+    // silently changes behaviour between runs.
     implementation 'com.github.MetrolistGroup.innertubex:innertubex:v0.13.1'
+    // innertubex declares only ktor-client-core - the engine is the host's job. OkHttp is
+    // the usual Android choice and is already the HTTP stack behind most of what media3
+    // pulls in, so this is the least surprising engine to add. Version must track the ktor
+    // that innertubex was built against (3.6.0), or the client refuses to construct.
+    implementation 'io.ktor:ktor-client-okhttp:3.6.0'
+    // innertubex keeps these as `implementation`, so they are not on our classpath
+    // transitively even though its own code uses them. The JSON plugin is needed because
+    // YouTubeMusic.create() configures ContentNegotiation, and the client will not construct
+    // without a serializer registered for the JSON it is about to receive.
+    implementation 'io.ktor:ktor-client-content-negotiation:3.6.0'
+    implementation 'io.ktor:ktor-serialization-kotlinx-json:3.6.0'
 }
 
 // Kotlin 2.4 rejects `kotlinOptions { jvmTarget = ... }` as a hard error; this is the
