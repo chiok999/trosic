@@ -305,7 +305,7 @@ class PlaybackService : MediaLibraryService() {
         // dispatcher routes only those into the decrypting source. There is no localhost proxy
         // and no catch-all base factory, so http URLs can never reach the Deezer-only parser.
         val mediaSourceFactory = DefaultMediaSourceFactory(
-            DeezerDataSource.Factory(this) { DeezerStreaming.resolver },
+            DeezerDataSource.Factory(this, resolverProvider = { DeezerStreaming.resolver }),
         )
             .setLoadErrorHandlingPolicy(SonoraLoadPolicy())
 
