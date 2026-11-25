@@ -1,0 +1,42 @@
+# Trosic — P1 probe: prove the Kotlin metadata wall is actually down.
+# Path: .github/workflows/innertubex-probe.yml
+#
+# Optional but cheap insurance: runs manually or on P1 branches. Compiles a tiny
+# file that imports innertubex. If Kotlin 2.4.21 + the JitPack artifact disagree,
+# this fails in 3 minutes instead of after you wrote 2,000 lines of integration.
+
+name: p1-innertubex-probe
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [ p1/youtube-mvp ]
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/wrapper-validation@v4
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The probe file lives at app/src/debug/kotlin/trosic/probe/InnertubexProbe.kt
+      # (see p1-youtube-mvp/src-examples/). compileDebugKotlin forces full K2
+      # resolution against the JitPack artifact.
+      - name: Compile probe against innertubex v0.13.1
+        run: ./gradlew --no-daemon --stacktrace :app:compileDebugKotlin
+
+      - name: Report
+        if: always()
+        run: |
+          echo "If this job failed with:"
+          echo "  'Module was compiled with an incompatible version of Kotlin'"
+          echo "  'binary version of its metadata is 2.4.0'"
+          echo "then the toolchain bump did NOT land — check libs.versions.toml on this branch."

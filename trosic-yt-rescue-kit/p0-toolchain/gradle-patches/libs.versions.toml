@@ -1,0 +1,64 @@
+# Trosic — version catalog TARGET STATE after P0 (toolchain bump)
+#
+# Apply with judgement: keep every entry Trosic already has that is not listed here.
+# Entries marked "was" document the migration delta; entries marked ⚠ VERIFY depend
+# on upstream release pages — resolve them before the first build (see RUNBOOK §3).
+#
+# This file intentionally contains NO innertubex/quackjs entries: that wiring is P1
+# (see p1-youtube-mvp/gradle-patches/). P0 stays pure toolchain.
+
+[versions]
+# ── Toolchain (P0) ────────────────────────────────────────────────────────────
+kotlin = "2.4.21"          # was 2.1.20 — reads 2.4 metadata; unlocks innertubex v0.13.x
+agp = "9.3.1"              # was 8.x line — compileSdk 37 support; inside Kotlin 2.4.21's
+                           #   documented AGP range 8.5.2–9.3.1. Fallback: newest AGP 8.x
+                           #   accepting compileSdk 37 (RUNBOOK §4)
+jdk = "21"                 # was 17 — Temurin 21 locally and in CI
+compileSdk = "37"          # was 36 — Android 17 (API 37); required by innertubex build
+targetSdk = "36"           # UNCHANGED — behavioral bumps are banned in P0
+# minSdk: unchanged — not managed here
+
+# ── Gradle wrapper (reference only — lives in gradle/wrapper/gradle-wrapper.properties)
+# distributionUrl=...gradle-9.5.0-bin.zip   # was 8.x — Kotlin 2.4.0 supports 7.6.3–9.5.0;
+#                                           #   2.4.20–2.4.21 table extends to 9.7.0
+
+# ── Annotation-processor riders (Room/Hilt confirmed in Trosic) ──────────────
+ksp = "2.4.21-2.0.3"       # ⚠ VERIFY — must be the newest 2.4.21-* tag from
+                           #   github.com/google/ksp/releases (KSP tracks Kotlin exactly)
+hilt = "2.56.2"            # ⚠ VERIFY latest at github.com/google/dagger/releases (KSP-capable)
+room = "2.7.1"             # ⚠ VERIFY latest 2.7+/2.8.x — developer.android.com/jetpack/androidx/releases/room
+
+# ── Compose (P0 strategy: KEEP, fallback bump only on CI breakage) ───────────
+composeBom = "2024.09.03"  # KEEP — runtime 1.7.x; with the Kotlin 2.x Compose Compiler
+                           #   Gradle plugin the old compatibility matrix no longer applies.
+                           #   Fallback trigger + procedure: RUNBOOK §7
+# activityCompose / lifecycle / material3 — keep Trosic's existing values
+
+# ── Everything else: ride along only where the compiler forces it ────────────
+coroutines = "1.10.2"      # known-good with Kotlin 2.x; bump only if warnings appear
+serialization = "1.9.0"    # ⚠ VERIFY against the Kotlin 2.4.21 train if Trosic uses kotlinx.serialization
+
+[libraries]
+androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
+androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
+androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
+hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }
+hilt-compiler = { group = "com.google.dagger", name = "hilt-compiler", version.ref = "hilt" }
+kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+kotlin-parcelize = { id = "org.jetbrains.kotlin.plugin.parcelize", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
+
+# ── Migration diff cheat-sheet ────────────────────────────────────────────────
+# 1. kotlin 2.1.20 → 2.4.21 (and EVERY org.jetbrains.kotlin.* plugin to the same 2.4.21)
+# 2. DELETE all composeOptions { kotlinCompilerExtensionVersion } blocks — the
+#    kotlin-compose plugin above replaces that mechanism entirely
+# 3. ksp MUST switch to the 2.4.21-* train in the same commit — a 2.1.x KSP against
+#    Kotlin 2.4.21 is the classic "plugin compiled with later Kotlin" metadata error
+# 4. hilt + room bump together with KSP; kapt anywhere → migrate to ksp now
