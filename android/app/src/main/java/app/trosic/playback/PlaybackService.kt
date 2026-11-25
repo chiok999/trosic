@@ -145,25 +145,34 @@ class PlaybackService : MediaLibraryService() {
     /**
      * The playback failure ladder (Sonora's policy, adapted to media3).
      *
-     * A session that has gone stale is worth one reconnect at the same position; an ordinary
-     * bad track gets a one-second cooldown so a broken entry cannot spin through the whole
-     * queue, and three in a row stop playback with a lasting notification naming the cause.
-     * Media3 deliberately does not auto-skip: the app has to own this decision.
+     * A stale session gets one reconnect. Every other failure retries the *same* track at the
+     * same position with a short doubling delay, for up to [RETRY_WINDOW_MS] or
+     * [MAX_PLAYBACK_RETRIES] attempts. Only then does the app move on, with a notification naming
+     * the cause. Skipping on the first error made healthy songs jump to a neighbour at random.
      */
-    private val errorCooldown = mutableMapOf<String, Long>()
-    private var consecutiveFailures = 0
+    private val retryStart = mutableMapOf<String, Long>()
+    private val retryCount = mutableMapOf<String, Int>()
+    private var retryJob: Job? = null
     private var lastActivityMs = SystemClock.elapsedRealtime()
+
+    private fun clearRetries() {
+        retryJob?.cancel()
+        retryJob = null
+        retryStart.clear()
+        retryCount.clear()
+    }
 
     private val errorListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) {
                 lastActivityMs = SystemClock.elapsedRealtime()
-                consecutiveFailures = 0
+                clearRetries()
             }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             lastActivityMs = SystemClock.elapsedRealtime()
+            clearRetries()
         }
 
         override fun onPlayerError(error: PlaybackException) = handlePlayerError(error)
@@ -185,60 +194,75 @@ class PlaybackService : MediaLibraryService() {
                 .any { text.contains(it) }
     }
 
+    /** Rewind a track in place after a transient error, if the user has not changed tracks. */
+    private fun restartTrack(player: Player, index: Int, position: Long, trackId: String) {
+        if (session?.player !== player) return
+        if (player.currentMediaItemIndex != index || player.currentMediaItem?.mediaId != trackId) return
+        runCatching {
+            player.seekTo(position.coerceAtLeast(0))
+            player.prepare()
+            player.play()
+        }.onFailure { error ->
+            android.util.Log.e("TrosicPlayback", "could not retry $trackId", error)
+        }
+    }
+
+    private fun scheduleRetry(player: Player, index: Int, position: Long, trackId: String, delayMs: Long) {
+        retryJob?.cancel()
+        retryJob = libraryScope.launch {
+            delay(delayMs)
+            withContext(Dispatchers.Main) { restartTrack(player, index, position, trackId) }
+        }
+    }
+
     private fun handlePlayerError(error: PlaybackException) {
         val player = session?.player ?: return
+        // Several listeners can report the same player error. One retry ladder is enough.
+        if (retryJob?.isActive == true) return
+
         val index = player.currentMediaItemIndex
         val position = player.currentPosition.coerceAtLeast(0)
         val trackId = player.currentMediaItem?.mediaId.orEmpty()
         val now = SystemClock.elapsedRealtime()
         val reason = failureText(error)
-        consecutiveFailures++
+        val started = retryStart.getOrPut(trackId) { now }
+        val attempt = retryCount[trackId] ?: 0
 
-        // An idle session (car launch after a long pause, a phone left on a notification) is
-        // the case where the ARL/CSRF pair can have expired while nobody was watching.
+        if (now - started > RETRY_WINDOW_MS || attempt >= MAX_PLAYBACK_RETRIES) {
+            retryStart.remove(trackId)
+            retryCount.remove(trackId)
+            if (player.mediaItemCount > 1) player.seekToNext() else player.stop()
+            postFailure("Track unavailable", "$reason — moving on after $attempt retries")
+            return
+        }
+        retryCount[trackId] = attempt + 1
+        android.util.Log.w("TrosicPlayback", "retry $trackId at $position (attempt ${attempt + 1}): $reason")
+
+        // An idle session (car launch after a long pause) is where the ARL/CSRF pair can have
+        // expired. One reconnect is worth trying, but a failure here still retries the track
+        // rather than stopping playback.
         if (now - lastActivityMs > 30_000L && looksStale(error)) {
             libraryScope.launch {
                 val arl = settings.arl
-                if (arl.isNullOrBlank()) {
-                    withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        player.stop()
-                        postFailure("Deezer sign-in expired", "Sign in again to keep listening.")
-                    }
-                    return@launch
+                val reconnected = if (arl.isNullOrBlank()) {
+                    false
+                } else {
+                    api.arl = arl
+                    api.locale = settings.locale
+                    runCatching { api.authorize() }.getOrDefault(false)
                 }
-                api.arl = arl
-                api.locale = settings.locale
-                val reconnected = api.authorize()
-                withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    if (!reconnected) {
-                        player.stop()
-                        postFailure("Deezer sign-in expired", reason)
-                    } else if (index in 0 until player.mediaItemCount && index == player.currentMediaItemIndex) {
-                        // The resolver reads the shared session fresh on every open, so a
-                        // successful handshake is all the rebinding it needs.
-                        player.seekTo(index, position)
-                        player.prepare()
-                        player.play()
-                        consecutiveFailures = 0
+                withContext(Dispatchers.Main) {
+                    if (reconnected) {
+                        restartTrack(player, index, position, trackId)
+                    } else {
+                        scheduleRetry(player, index, position, trackId, playbackRetryDelayMs(attempt))
                     }
                 }
             }
             return
         }
 
-        if (trackId.isNotEmpty() && now - (errorCooldown[trackId] ?: 0L) < 1_000L) {
-            // Same track failed again within a second: do not spin through the queue.
-            return
-        }
-        if (trackId.isNotEmpty()) errorCooldown[trackId] = now
-
-        if (consecutiveFailures >= 3) {
-            player.stop()
-            postFailure("Playback stopped after 3 failures", reason)
-        } else {
-            if (player.mediaItemCount > 1) player.seekToNext()
-            postFailure("Track unavailable", "$reason — moving on")
-        }
+        scheduleRetry(player, index, position, trackId, playbackRetryDelayMs(attempt))
     }
 
     private fun postFailure(title: String, text: String) {
@@ -604,6 +628,7 @@ class PlaybackService : MediaLibraryService() {
         // Written here rather than left to the debounce: this is the last moment the queue
         // exists, and the file is the only copy of it that outlives the process.
         saveJob?.cancel()
+        clearRetries()
         runCatching {
             session?.player?.let { player ->
                 QueueStore.snapshotOf(
