@@ -314,6 +314,9 @@ class PlaybackService : MediaLibraryService() {
 
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
+            // Sonora's ladder lives in the proxy, with this as media3's inner net. A dropped
+            // range is retried below the player instead of becoming a track change.
+            .setLoadErrorHandlingPolicy(SonoraLoadPolicy())
             // Without a network wake lock the CPU and Wi-Fi can sleep mid-stream in Doze and
             // the music stops. WAKE_LOCK is already declared in the manifest; media3 only takes
             // it when asked. This is the difference between "paused by the system" and "the app
