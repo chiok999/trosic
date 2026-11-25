@@ -26,7 +26,7 @@ class SonoraStreamTest {
     }
 
     @Test
-    fun `status classification follows ranged.rs`() {
+    fun `status classification follows the ranged ladder`() {
         assertEquals(StreamFailure.EXPIRED, SonoraStream.classifyStatus(403))
         assertEquals(StreamFailure.EXPIRED, SonoraStream.classifyStatus(410))
         assertEquals(StreamFailure.PASSING, SonoraStream.classifyStatus(408))
