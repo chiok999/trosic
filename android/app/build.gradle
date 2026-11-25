@@ -38,8 +38,8 @@ android {
         // These used to be injected into local.properties by `flutter build`; pubspec is gone,
         // so the Android app version lives here now.
         // Bump versionCode for every release; it has to be strictly increasing.
-        versionCode 26
-        versionName "1.6.4"
+        versionCode 27
+        versionName "1.6.5"
     }
 
     signingConfigs {
