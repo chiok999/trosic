@@ -216,6 +216,11 @@ class DeezerDataSource(
 
         // A vault hit is already the bytes the CDN sent; it needs no socket at all. A damaged
         // or unreadable entry is a miss, never a failed stream.
+        //
+        // Bound to a local first. `vault` is a constructor property, which the compiler will
+        // not smart-cast inside a lambda - `runCatching { vault.read(...) }` is a hard compile
+        // error without this line. CI caught exactly that.
+        val vault = this.vault
         val cached = if (served.encrypted && vault != null) {
             runCatching {
                 vault.read(vault.fileFor(parsed.trackId, StreamInfoLog.formatFor(served.quality)))
