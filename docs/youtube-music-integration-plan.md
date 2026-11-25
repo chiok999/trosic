@@ -1,17 +1,52 @@
-# YouTube Music integration — plan
-
-Status: **proposal, awaiting approval.** No integration code has been written.
+# YouTube Music integration — plan and status
 
 Goal, in the requester's words: *"most of people in my country do not know about Deezer
 and do not have Deezer account, so I'd like to also integrate this into the app."*
-
-The requirement that follows from that sentence, and the decision taken on it:
 
 > **Two routes, both first-class.** A user who has a Deezer login uses it, exactly as today.
 > A user who does not gets a working music app with no account, no Deezer login, no sign-up.
 > Neither route is a degraded fallback for the other.
 
-Everything below was read out of the actual sources, not out of their READMEs.
+---
+
+## 0. Where this actually stands
+
+This document began as a proposal. It is now a record of what was built, what it cost, and
+what is left — because several of its own predictions turned out to be wrong, and the
+corrections are more useful than the plan was.
+
+**Landed on `main`:**
+
+| PR | What | Result |
+|---|---|---|
+| #97 | Kotlin 2.4.21, AGP 9.1.1, Gradle 9.3.1, compileSdk 37 | `innertubex` resolves, compiles, links into a release APK |
+| #98 | The YouTube seam: catalogue, stream resolver, parser | 428 tests green; 88 in `:app` |
+
+**The wall is down and proven, not assumed.** The build reaches AAR metadata validation and
+R8 minification, both of which only run after dependency resolution and Kotlin compilation
+succeed. `com.github.MetrolistGroup.innertubex:v0.13.1` and its transitive `quackjs:0.1.4`
+are in the APK.
+
+**What exists now, in code:**
+
+```
+android/app/src/main/java/app/trosic/youtube/
+  YtModels.kt              YtTrack, YtStreamSpec, YtCatalog, YtStreamResolver
+                           — no library type appears in this file
+  YtResponseParser.kt      response JSON -> YtTrack, JVM-testable, no network
+  InnertubexCatalog.kt     search / related / home, via WEB_REMIX
+  InnertubexStreamResolver.kt   videoId -> playable URL, via TVHTML5
+  YouTubeMusic.kt          one per process; ktor client + anonymous visitor bootstrap
+```
+
+**What is NOT built yet — the honest list:**
+
+- No UI. Nothing on a screen calls any of this.
+- No playback wiring. `YtStreamSpec` is produced but never handed to ExoPlayer.
+- No queue integration, no settings toggle, no source switch between Deezer and YouTube.
+- **Nothing has run against the live service.** Every test is over captured shapes. The
+  first real request happens on a device or in an instrumented test, and that is the next
+  thing worth doing — not more code.
 
 ---
 
@@ -166,61 +201,59 @@ dependency on a third-party repo with **no licence**, it makes an unlicensed art
 the app's operating path, and it adds a remote-config failure mode. Skip it in P1. Pre-built
 hints are a speed optimisation, and `PlayerProgram` discovery works without them.
 
-## 5. The blocking cost: a toolchain upgrade — **smaller than it first looked**
+## 5. The blocking cost — what it actually was
 
-This section was rewritten after reading the rescue kit and the playbook. The original
-draft assumed a full AGP 9 / Gradle 9 migration. **That is not required.**
+**This section was wrong, and the correction is the most useful thing in this document.**
 
-What is actually required, per JetBrains' own compatibility table:
+The original argument was that a Kotlin-only bump would suffice, because KGP 2.4.21 supports
+AGP 8.5.2–9.3.1 and Trosic's AGP 8.10 / Gradle 8.12 sit inside that range. That reasoning is
+sound about *Kotlin*, and it is what CI proved first: with Kotlin 2.4.21 alone, the build was
+green and all 415 tests passed.
 
-> KGP **2.4.20–2.4.21** is tested with Gradle **7.6.3–9.7.0** and AGP **8.5.2–9.3.1**.
+It was wrong about the *artifact*. Adding the dependency then failed at `checkDebugAarMetadata`:
 
-Trosic runs AGP **8.10.0** and Gradle **8.12** — both **inside** that range. So the minimum
-viable bump is a *Kotlin-only* bump:
+```
+Dependency 'com.github.MetrolistGroup.innertubex:innertubex-android:v0.13.1' requires
+  libraries and applications that depend on it to compile against version 37 or later
+  of the Android APIs. :app is currently compiled against android-36.
+Dependency 'com.github.MetrolistGroup.quackjs:quackjs-android:0.1.4' requires [the same]
+```
 
-| | Trosic today | Minimum required | Notes |
+A consumed AAR does not inherit its producer's `compileSdk` — unless it declares a
+`minCompileSdk`, and these declare 37. My prediction that "36 is probably fine" was the one
+claim I explicitly flagged as unsettleable without the artifact, and it was the claim that
+broke.
+
+There is no AGP 8.x escape. Google's API-level table puts **AGP 9.1.1** as the floor for API 37
+(8.13.0 covers 36.1), and AGP 8.10 says so itself: *"the maximum recommended compile SDK
+version for AGP 8.10.0 is 36."*
+
+**The final, shipped cost:**
+
+| | Before | After | Forced by |
 |---|---|---|---|
-| **Kotlin / KGP** | 2.1.20 | **2.4.21** | **the actual blocker**; `kotlin-android` plugin only |
-| Compose compiler plugin | 2.1.20 | 2.4.21 | rides the Kotlin train, same version |
-| AGP | 8.10.0 | **8.10.0 — unchanged** | inside KGP's 8.5.2–9.3.1 range |
-| Gradle | 8.12 | **8.12 — unchanged** | inside KGP's 7.6.3–9.7.0 range |
-| compileSdk | 36 | **36 is probably fine** | see below |
-| JDK / CI | 17 | **17 works** | AGP 9.5's own docs list minimum JDK **17**, not 21 |
-| Compose BOM | 2024.09.03 | unchanged initially | runtime 1.7.x; see the one real risk |
+| Kotlin / KGP | 2.1.20 | **2.4.21** | 2.4 metadata; no release readable by 2.1 |
+| `kotlinOptions` | 6 files | **`compilerOptions`** | Kotlin 2.4 makes `jvmTarget: String` a hard error |
+| AGP | 8.10.0 | **9.1.1** | compileSdk 37 |
+| Gradle | 8.12 | **9.3.1** | AGP 9.1.1's own runtime check; *not* inferable from its version number |
+| compileSdk | 36 | **37** | `minCompileSdk` in the AARs |
+| `android.newDsl` | default | **false** | this build drives the old DSL in its root script |
+| `android.builtInKotlin` | default | **false** | every module applies the `kotlin-android` plugin |
+| `r8.optimizedResourceShrinking` | default | **false** | requires non-final resource IDs; this project pins them final |
 
-**Why compileSdk 37 is not obviously needed.** `innertubex`'s `compileSdk = 37` is *its own
-build setting* — it compiles itself against API 37 and publishes an `.aar` via
-`KotlinMultiplatform(...)`. Consuming an AAR does not impose the producer's compileSdk; what
-would impose it is an `aarMetadata` `minCompileSdk` constraint in the artifact. **The
-published AAR is not readable from this sandbox** (JitPack is unreachable), so this is the one
-claim that must be settled empirically: if the P1 probe fails with
-`checkDebugAarMetadata → requires compileSdk >= 37`, bump to 37 — a one-line change. If it
-does not, P0 never touches compileSdk or AGP at all.
+The two AGP-9 opt-outs are deliberate. They keep that change to one variable — the AGP version
+— and leave the built-in-Kotlin migration as its own reviewable step, since both flags are
+scheduled for removal in AGP 10.
 
-**This matters because of what the kit's target state would have cost you.** The kit prescribes
-AGP **9.3.1** + Gradle **9.5.0** + JDK 21. But AGP 9.0 turns on two defaults that directly
-collide with Trosic's build:
+**Lessons worth carrying:**
 
-- **Built-in Kotlin** (`android.builtInKotlin`, on by default in AGP 9) — Android's own docs and
-  multiple migration reports state the `org.jetbrains.kotlin.android` plugin is **not compatible**
-  with the new DSL. Trosic applies exactly that plugin, in every module.
-- **New DSL** (`android.newDsl`, on by default) — removes `applicationVariants` /
-  `libraryVariants` and the old `BaseExtension` types. Trosic's root `build.gradle` leans on the
-  old DSL heavily (`it.hasProperty('android')`, `it.android.namespace`, `subproject.plugins`,
-  `android { ... }` inside `afterEvaluate`).
-
-Both can be disabled with `android.builtInKotlin=false` / `android.newDsl=false`, but those
-opt-outs are announced for removal in AGP 10. So AGP 9 is a *separate, larger* migration with a
-shelf life — and it is **not on the critical path**. AGP 8 → 9 can be its own future project.
-Keeping AGP 8.10 also keeps Groovy build scripts, `subprojects {}`, and the existing root
-`afterEvaluate` wiring untouched — which is exactly the "do not ruin things" constraint.
-
-**The one real remaining risk: Compose.** Kotlin 2.4's Compose *compiler* against Compose
-*runtime* 1.7.x (BOM 2024.09.03) is the combination to watch. The compiler emits calls into the
-runtime; if it emits a call the 1.7.x runtime does not have, it fails at **runtime**, not compile
-time, which a build gate will not catch. Mitigation: bump the BOM in the same PR (a known-good
-2025-era stable), and smoke-test one screen on a device. This is cheap insurance worth taking
-*without* waiting for a failure, unlike the rest of the toolchain.
+1. A compatibility *matrix* answers a different question than an artifact's *metadata*. The
+   matrix said "supported"; the AAR said "compile against 37". Only CI could tell the two apart.
+2. AGP's own error message was the best documentation available. Both `android.r8.optimizedResourceShrinking`
+   and the Gradle 9.3.1 floor came from reading what the plugin printed, not from release notes.
+3. Three CI round trips were spent on the *dependency wiring*, and zero on the feature code.
+   That ordering — prove the wall is down before writing anything behind it — is why the
+   parser was the only thing that needed debugging.
 
 ## 6. Module shape
 
@@ -294,54 +327,70 @@ YouTube Music browse uses the same InnerTube endpoint with music browse ids:
 `browseId = "FEmusic_home"` for the home feed (confirmed in `YouTubeBrowseOperations.kt:51`),
 plus `search()` / `next()` / `getQueue()` from `InnerTube.kt`.
 
-## 8. Phases
+## 8. Phases — actual state
 
-Revised after the kit. The ordering principle the kit gets right, and which I am adopting:
-**the toolchain bump is a separate, revertable unit with zero YouTube code in it.**
+| Phase | Status | Notes |
+|---|---|---|
+| **P0** — Kotlin 2.4.21 | ✅ shipped (#97) | Green on its own; the bump that was always required |
+| **P1 probe** — prove the wall is down | ✅ shipped (#97) | The probe did its job by failing informatively |
+| **P0.5** — AGP 9.1.1 / Gradle 9.3.1 / compileSdk 37 | ✅ shipped (#97) | Forced by `minCompileSdk`; three CI rounds |
+| **P2** — catalogue seam | ✅ shipped (#98) | `YtCatalog` + parser, 13 tests |
+| **P3** — stream resolver | ✅ shipped (#98) | `YtStreamResolver`, TVHTML5, **untested against the network** |
+| **P4** — first real request | ⬜ **next** | One instrumented call: search, then resolve, on a device |
+| **P5** — playback wiring | ⬜ | `ytmusic://` scheme beside `trosic-stream://` |
+| **P6** — browse/search UI | ⬜ | Adapter into `HomePageItem`'s `raw*` fields |
+| **P7** — source switch + settings | ⬜ | The two-routes requirement made visible |
 
-**P0 — Kotlin-only bump.** 2.1.20 → 2.4.21 for `kotlin-android` + the Compose compiler plugin.
-AGP and Gradle **unchanged** (both inside KGP 2.4.21's supported range). The one judgement call
-here: also bump the Compose BOM, because a compiler/runtime mismatch fails at runtime and a
-green build gate would not catch it.
-*Gate: all 415 tests green, `assembleDebug` + `assembleRelease`, one screen smoke-tested.*
+**P4 is the important one, and it is not more code.** Everything shipped so far is verified
+only against captured shapes. The first live request will answer questions no test can:
 
-**P0.5 — compileSdk, only if forced.** The P1 probe decides. If `checkDebugAarMetadata` demands
-37, bump compileSdk to 37 in this separate commit; otherwise this phase does not exist.
+- Does the anonymous `visitorData` bootstrap actually succeed from this app's ktor/OkHttp
+  stack on a real network?
+- Does WEB_REMIX return catalogue data anonymously, as the source suggests, or does it want
+  a token even for search?
+- Does TVHTML5 hand back un-ciphered audio URLs, or are they behind `signatureCipher` - which
+  this resolver currently refuses rather than plays?
 
-**P1 — probe the metadata wall (cheap, go/no-go).** Add the dependency to `:app`, add the kit's
-`InnertubexProbe.kt` (I verified it compiles: `YouTubeClient` is a `data class` in
-`models/YouTubeClient.kt`), run `:app:compileDebugKotlin` in CI. This proves JitPack resolves
-and 2.4 metadata is readable **before** any integration code exists. Hours, not days.
-*This is also the gate for "JitPack vs vendor".*
+That third question decides the shape of P5. If the URLs are ciphered, the next piece is the
+`ExtractionCipherService` that `innertubex` expects (`YouTubeCipherService` + QuackJS), not
+player wiring. If they are not, P5 is small.
 
-**P2 — `:core:youtube` read-only.** `YtCatalog` behind the seam; real `search()` returning
-videoIds in a JVM test. No UI, no playback. Proves the network path and cipher service.
+### Deliberate non-goals, still
 
-**P3 — stream resolution.** `YtStreamResolver.resolve(videoId) -> YtStreamSpec` using the TV HTML5
-profile only. Verified by range-fetching the first ~1 MB at acceptable throughput (the `n`
-parameter working is observable as throughput, not as a flag).
+- No Google account login, ever. Google blocks third-party sign-in and it is not needed.
+- No `faraday` registry. It has no licence, and the cipher service works without it.
+- No SABR. Declining it is readable; half-implementing it is not.
 
-**P4 — playback wiring.** `ytmusic://` scheme beside `trosic-stream://` in
-`SchemeDispatchDataSource`; play a hard-coded videoId on a device. **This is the moment it works.**
+## 9. Risks — revisited after the build
 
-**P5 — browse + search UI.** Adapter mapping into `HomePageItem`'s `raw*` fields; source switch;
-the no-account route visible by default.
+The original table had eight rows. Four of them are now settled, one was wrong, and three are
+live. Rewriting it rather than leaving stale predictions in place:
 
-**P6 — hardening.** Health telemetry, expiry renewal aligned with `PlaybackPolicy.kt`, the
-"YouTube changed something" runbook, README.
+**Settled by doing it:**
 
-## 9. Risks, stated plainly
+| Risk | Outcome |
+|---|---|
+| "P0 toolchain bump cascades into Compose/AGP breakage" | **Did not happen.** Kotlin 2.4.21 on AGP 8.10 / BOM 2024.09.03 built green first try, all 415 tests. |
+| "JitPack artifact fails to resolve" | **Did not happen.** Resolved on the first CI run. |
+| "JitPack build breaks" | Not hit; `v0.13.1` is immutable, so this is about future versions. |
+| "AAR demands compileSdk 37" | **Happened** — see §5. Predictable, and predicted. |
+
+**Wrong, and worth naming:** I called the Compose runtime mismatch "the one real risk" and
+planned a BOM bump for it. It never appeared. The build compiled and the 428 tests passed on
+the existing BOM. That was caution about a failure mode that did not materialise, and it cost
+nothing to leave alone — but it is worth recording that the risk I rated highest was the one
+that did not bite, while the one I rated "probably fine" is the one that did.
+
+**Live:**
 
 | Risk | Likelihood | Mitigation |
 |---|---|---|
-| Compose compiler 2.4 vs runtime 1.7.x mismatch | Medium | Bump BOM in P0; smoke-test a real screen (build gate cannot catch this) |
-| AAR demands compileSdk 37 | Medium | P0.5, one line, decided by the P1 probe |
-| JitPack artifact fails to resolve | Medium | P1 is the gate; fall back to vendored source |
-| Coroutines 1.9 → 1.11 resolution bump disturbs existing code | Low-Med | Read the P1 dependency report; `api`/`implementation` boundaries are already clean |
-| TV HTML5 profile closed | Medium | `tokenProvider` injectable; BotGuard minter is the documented P2 step |
-| Blaming "YouTube is broken" on our own bad client lineup | **High if §3 is ignored** | Adopt TV HTML5-only; do not ship the kit's WEB_REMIX-first lineup |
-| 6-hour URL expiry mid-track | Certain | Map to `EXPIRED_RETRY_DELAY_MS` (250 ms) + `renew()` |
-| Someone "helpfully" jumps AGP to 9 mid-project | Medium | Documented in §5 as a separate future project with its own scope |
+| First live request behaves differently from captured shapes | **High — untested** | That is exactly what P4 is for |
+| TV HTML5 starts returning ciphered URLs only | Medium | Resolver refuses rather than plays a broken URL; adding `ExtractionCipherService` is the next step and is already parameterised |
+| TV HTML5 profile closed entirely | Medium | Then no token-free profile remains; P2 becomes BotGuard, not optional |
+| A future `innertubex` tag needs newer AGP again | Medium | Versions are pinned exactly; upstream moves on its own schedule |
+| Someone "helpfully" migrates AGP built-in Kotlin mid-project | Medium | The two opt-out flags are documented in `gradle.properties` with the reason |
+| `android.newDsl` / `builtInKotlin` removed in AGP 10 | Certain, eventually | Scheduled work, not forgotten — recorded in the properties file |
 
 ## 10. Legal position, honestly
 
@@ -356,19 +405,18 @@ the no-account route visible by default.
   It matters for any Play Store ambition; it does not change the code's GPL status.
 - **No third-party server in the path.** `visitorData` goes to Google; nothing goes to Metrolist.
 
-## 11. What I need from you before P0
+## 11. Open questions — for the next step, not this one
 
-1. **Approve the narrow P0** — Kotlin 2.4.21 + Compose compiler only, AGP/Gradle untouched.
-   *(This is smaller than the kit prescribes. If you would rather follow the kit exactly — AGP 9.3.1
-   / Gradle 9.5.0 / JDK 21 / compileSdk 37 — say so, and I will do that instead.*)
-2. **Approve bumping the Compose BOM in P0**, on the reasoning that a compiler/runtime mismatch is
-   invisible to CI.
-3. **Confirm "use theirs" = JitPack first, vendor only if P1 fails.**
-4. **Confirm the no-account route is visible by default**, not behind a setting.
+Nothing here blocks the work already merged. These are the decisions that shape P5/P6:
 
-Nothing gets built until you answer those. If you would rather I run **P1 alone as a throwaway
-spike** to prove the whole extraction path end to end before committing to even the small P0,
-that is a legitimate alternative — it fails cheaply.
+1. **Where does the YouTube route appear in the UI?** The brief says a user with no Deezer
+   account must get music without knowing what Deezer is. That argues for a first-run choice
+   ("sign in to Deezer" / "just listen"), not a toggle buried in settings.
+2. **How are favourites handled without an account?** There is no Google account to sync to,
+   so a favourite on this route is device-local or it is nowhere. That is a product decision,
+   not a technical one.
+3. **What happens when YouTube breaks?** It will. The honest options are a clear error, or a
+   silent fall back to "this route is unavailable" — and the first is better than the second.
 
 ## Appendix — reference map
 
@@ -386,3 +434,6 @@ that is a legitimate alternative — it fails cheaply.
 | Existing policy constants | `PlaybackPolicy.kt`, `PlaybackRetry.kt` |
 | KGP ↔ Gradle ↔ AGP ranges | kotlinlang.org *Configure a Gradle project* (2.4.20–2.4.21 → Gradle 7.6.3–9.7.0, AGP 8.5.2–9.3.1) |
 | AGP 9 built-in Kotlin / new DSL | AGP 9.x release notes + migration reports |
+| AGP minimum per API level | `developer.android.com/build/releases/about-agp` — API 37.0 → AGP 9.1.1; 36.1 → 8.13.0 |
+| The seam in code | `android/app/src/main/java/app/trosic/youtube/` (5 files) |
+| Parser tests | `android/app/src/test/java/app/trosic/youtube/YtResponseParserTest.kt` (13) |
