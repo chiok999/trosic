@@ -311,6 +311,9 @@ class PlaybackService : MediaLibraryService() {
         // installed as DefaultDataSource's base: it rejected those URLs with
         // IllegalArgumentException "is not a trosic-stream:// URI" and playback never started.
         val mediaSourceFactory = DefaultMediaSourceFactory(DefaultDataSource.Factory(this))
+            // Sonora's ladder lives in the proxy, with this as media3's inner net. A dropped
+            // range is retried below the player instead of becoming a track change.
+            .setLoadErrorHandlingPolicy(SonoraLoadPolicy())
 
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
