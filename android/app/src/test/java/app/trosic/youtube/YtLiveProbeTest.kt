@@ -61,7 +61,35 @@ class YtLiveProbeTest {
     fun `live probe`() {
         assumeTrue("set TROSIC_YT_LIVE=1 to run the live probe", enabled)
         say("=== Trosic YouTube live probe ===")
-        runBlocking { probeCatalogueAndResolve() }
+        val attempt = runCatching { runBlocking { probeCatalogueAndResolve() } }
+        val error = attempt.exceptionOrNull()
+        if (error != null) {
+            reportThrowable(error)
+            throw error
+        }
+    }
+
+    /**
+     * Prints a throwable and its causes line by line.
+     *
+     * This exists because the runner's stack trace is not readable from here - the job log
+     * redirects to a blob host this agent cannot reach, so the only text that survives is
+     * what the probe prints itself. An exception thrown out of the test body would be
+     * captured by Gradle and lost; an exception described in `[YtProbe]` lines reaches the
+     * annotations.
+     */
+    private fun reportThrowable(error: Throwable) {
+        say("=== probe aborted ===")
+        say("${describe(error)}")
+        error.stackTrace.take(15).forEach { frame -> say("  at $frame") }
+        var cause = error.cause
+        var depth = 0
+        while (cause != null && depth < 4) {
+            say("caused by ${describe(cause)}")
+            cause.stackTrace.take(10).forEach { frame -> say("    at $frame") }
+            cause = cause.cause
+            depth++
+        }
     }
 
     /**
@@ -71,7 +99,16 @@ class YtLiveProbeTest {
      * null, which is what an early `return` was doing before - only without the lambda rules.
      */
     private suspend fun probeCatalogueAndResolve() {
-        val music = YouTubeMusic.create()
+        say("stage: create client")
+        val built = runCatching { YouTubeMusic.create() }
+        val music = built.getOrNull()
+        if (music == null) {
+            say("create: FAILED ${describe(built.exceptionOrNull())}")
+            say("=== conclusion: the innertubex client could not even be constructed ===")
+            reportThrowable(built.exceptionOrNull() ?: IllegalStateException("create returned null"))
+            throw built.exceptionOrNull() ?: IllegalStateException("create returned null")
+        }
+        say("create: ok")
         try {
             reportBootstrap(music)
 

@@ -62,14 +62,14 @@ jobs:
           # The probe reports by printing, so when it goes red the interesting part is its
           # own last lines, not the Gradle noise around them.
           echo "--- probe tail ---"
-          grep -F "[YtProbe]" /tmp/probe.log | tail -n 12 || true
+          grep -F "[YtProbe]" /tmp/probe.log | tail -n 40 || true
           echo "--- end ---"
           if [ $rc -ne 0 ]; then
             # Annotations are the only channel that survives a runner this repo's agent
             # cannot reach: the job log and the uploaded artifact both live on a blob host
             # that is blocked here. So the diagnosis goes into the annotation itself.
             echo "::error::live probe failed (rc=$rc)"
-            DIAG=$(grep -F "[YtProbe]" /tmp/probe.log | sed 's/^.*\[YtProbe\] //' | tail -n 30)
+            DIAG=$(grep -F "[YtProbe]" /tmp/probe.log | sed 's/^.*\[YtProbe\] //' | tail -n 60)
             if [ -z "$DIAG" ]; then
               DIAG=$(grep -E "FAILED|e: |Exception|AssertionError|No tests found|Unresolved reference|error:" /tmp/probe.log | head -n 12)
             fi
@@ -94,6 +94,7 @@ jobs:
           # findings are exactly what we came for.
           grep -F "[YtProbe]" /tmp/probe.log \
             | sed 's/^.*\[YtProbe\] //; s/%/%25/g; s/\r//g' \
+            | tail -n 60 \
             | while IFS= read -r line; do
                 [ -n "$line" ] && echo "::notice title=probe::$line"
               done
