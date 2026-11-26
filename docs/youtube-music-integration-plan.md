@@ -381,9 +381,11 @@ plus `search()` / `next()` / `getQueue()` from `InnerTube.kt`.
 | **P5** — PO token provider | ✅ **shipped (#101)** | Minter runs on-device; both instrumented probes pass |
 | **P6a** — fetch instructions survive the seam | ✅ shipped | headers, identity encoding, range; 22 tests |
 | **P6b** — route, queue entry, source factory | ✅ shipped | `YouTubeMusicRoute` exists and is reachable; 124 app tests |
-| **P6c** — the player calls it | ⬜ **next** | `YtMediaSourceFactory.resolveFor` has no caller in the player yet |
-| **P7** — browse/search UI | ⬜ | Adapter into `HomePageItem`'s `raw*` fields |
-| **P8** — source switch + settings | ⬜ | The two-routes requirement made visible |
+| **P6c** — the player calls it | ✅ shipped | `YtMediaSourceFactory.resolveFor` wired into `PlaybackService` |
+| **P7** — browse/search UI | ✅ shipped | `YtBrowseScreen` + `YtBrowsePresenter`, 12 tests |
+| **P8** — source switch + settings | ✅ shipped | `MusicSource` enum, persisted by name, 11 tests |
+| **P6d** — 403 recovery | ✅ shipped | `YtRecovery`, 16 tests; the retry rewrites the URI |
+| **P9** — the device run | ⬜ **the only thing left** | `docs/device-verification.md` |
 
 **P4 asked three questions and got three answers.**
 
