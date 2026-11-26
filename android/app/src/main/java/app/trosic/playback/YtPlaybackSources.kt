@@ -2,8 +2,8 @@ package app.trosic.playback
 
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.source.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import app.trosic.youtube.YtMediaItem
 
 /**
