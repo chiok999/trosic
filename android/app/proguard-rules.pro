@@ -27,6 +27,25 @@
 # class has to survive with its name.
 -keep class app.trosic.DownloadService$*Handler { *; }
 
+# The PO token minter's JavaScript bridge. po_token.html calls these seven methods **by name**
+# (`PoTokenBridge.onTokenResult(...)` and friends, injected as string literals), and R8 cannot
+# follow a name out of a string. AGP's default rules do keep @JavascriptInterface members today -
+# but that is a default of the Android Gradle Plugin, not a guarantee of R8, and becoming
+# dependent on it silently is exactly how a release-only failure gets born.
+#
+# The failure would be invisible everywhere except a real phone running a *release* APK: the
+# minter would load its WebView, call into a bridge whose methods were renamed or removed, and
+# time out. Playback would fail with no error that points at shrinking, and the device test would
+# read "YouTube does not work on this phone" when the truth is "R8 removed our bridge". The moment
+# the PO token is required (which is the whole point of the minter) that is total failure of the
+# route, not degradation.
+#
+# Kept whole rather than member-by-member: the class is ~500 lines in one file, the whole route's
+# token path lives in it, and a keep rule whose scope does not match the code is how the next
+# @JavascriptInterface method gets forgotten. `tools/check_r8_bridge.py` then proves these names
+# exist in the shrunk release APK rather than trusting this comment.
+-keep class app.trosic.youtube.potoken.BotGuardPoTokenMinter { *; }
+
 # Kotlin metadata is only needed by tools that read it reflectively (Gson's Kotlin adapter,
 # kotlinx.serialization). Neither is used here, so dropping it is free space.
 -dontwarn kotlin.reflect.**

@@ -160,6 +160,13 @@ jobs:
       - name: Build release APK (R8)
         run: set -o pipefail; ( cd android && ./gradlew :app:assembleRelease --console=plain ) 2>&1 | tee /tmp/build-release.log
 
+      # R8 cannot see through a string, so the seven methods po_token.html calls by name can be
+      # renamed or stripped with no build error. The only place that failure would ever show up is
+      # a real phone running a release APK - where it would look like "YouTube does not work here"
+      # rather than like shrinking. Checked against the shrunk artifact, not the source.
+      - name: PO token bridge survives R8
+        run: python3 tools/check_r8_bridge.py build/app/outputs/apk/release/app-release.apk
+
       - name: Report APK sizes
         run: |
           cd build/app/outputs/apk
@@ -415,6 +422,13 @@ jobs:
           done
           exit $rc
 
+      # Same check as the PR job, but on the APK that is about to be attached to the release.
+      # A tag can be pushed from a commit whose PR build passed and whose release build did not,
+      # so the published artifact is verified rather than assumed.
+      - name: PO token bridge survives R8
+        if: success()
+        run: python3 tools/check_r8_bridge.py build/app/outputs/apk/release/app-release.apk
+
       - name: Report release APK size
         if: success()
         run: |
@@ -455,11 +469,28 @@ jobs:
             echo "::error title=kotlin/r8::$(echo "$kotlin" | cut -c1-20000)"
           fi
 
+      # Prerelease is opt-in per tag: a tag containing "-" is published as a prerelease.
+      #
+      # Why it matters here rather than being a nicety: AppUpdateNotifier reads
+      # api.github.com/repos/.../releases/latest, and GitHub excludes prereleases from that
+      # endpoint. So a test build tagged v1.9.0-test.1 is downloadable by anyone who wants it and
+      # invisible to every installed copy of the app - which is the difference between "a build to
+      # put on one phone" and "a release every existing user gets offered". A plain v1.9.0 still
+      # behaves exactly as before.
+      - name: Is this a prerelease?
+        id: channel
+        run: |
+          case "${GITHUB_REF_NAME}" in
+            *-*) echo "prerelease=true"  >> "$GITHUB_OUTPUT" ; echo "publishing as a prerelease" ;;
+            *)   echo "prerelease=false" >> "$GITHUB_OUTPUT" ; echo "publishing as a stable release" ;;
+          esac
+
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
           files: build/app/outputs/apk/release/*-release.apk
           generate_release_notes: true
+          prerelease: ${{ steps.channel.outputs.prerelease }}
           body: |
             Automated build of Trosic ${{ github.ref_name }}.
 
@@ -467,5 +498,15 @@ jobs:
             It is signed with the project key when the repository secrets are present, and
             with the CI debug key otherwise - check the `signed:` annotation above to see
             which.
+
+            **Installing:** download `app-release.apk` and open it on the phone. Android will ask
+            to allow installs from this source the first time; if a previous Trosic is installed
+            with a different signing key, uninstall it first - the version code is newer, so an
+            update over the old one is allowed, but a key change is not.
+
+            **What to test:** see `docs/device-verification.md` in the repository. The short
+            version is Settings -> Music source -> YouTube, search for a song, tap it, and report
+            what happened - including the failure text if it did not play. The first run of this
+            route on a phone is more informative than a hundred green CI runs.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
