@@ -115,7 +115,61 @@ object YtMediaItem {
             )
             .build()
 
-    /** Builds a queue from a list of tracks, and reports where [start] landed after filtering. */
+    /**
+     * Which tracks may be played, and where the requested one landed afterwards.
+     *
+     * Pure, so it carries the whole of the filtering decision and can be tested without a device.
+     *
+     * The index handling is the part worth reading. Filtering removes entries from the middle of
+     * a list, so the tapped track is no longer at the index the caller passed. Returning the
+     * original index would play a *different* track whenever an explicit song was filtered out
+     * above the one that was tapped - which is the worst possible version of this bug, because
+     * the app would play something and the user would have no way to tell it was the wrong
+     * something. So the function returns the position of the requested track after filtering, and
+     * falls back to the start when that track itself was filtered out.
+     */
+    fun playableOf(tracks: List<YtTrack>, startIndex: Int, allowExplicit: Boolean): PlayableQueue {
+        val wanted = tracks.getOrNull(startIndex)
+        val kept = tracks.filter { allowExplicit || !it.isExplicit }
+        val newIndex = kept.indexOfFirst { it.videoId == wanted?.videoId }
+        return PlayableQueue(tracks = kept, index = if (newIndex >= 0) newIndex else 0)
+    }
+
+    /**
+     * A filtered queue and the index to start it at.
+     *
+     * [index] is only meaningful when [tracks] is not empty; callers must check, because an
+     * empty queue has no position to start from and coercing to 0 would be a lie.
+     */
+    data class PlayableQueue(val tracks: List<YtTrack>, val index: Int)
+
+    /**
+     * The queue a browse screen should hand the player when a track is tapped.
+     *
+     * The single call a screen needs: filter, keep the tapped track, build items. It exists so
+     * that the filtering decision is made once, in a tested function, rather than in each screen -
+     * the Deezer screens each re-implement it, and the index-shift bug that [playableOf] guards
+     * against is one that a second copy would eventually reintroduce.
+     *
+     * Returns null when nothing is playable, so a screen cannot accidentally start an empty queue
+     * at position 0.
+     */
+    fun queueFor(
+        tracks: List<YtTrack>,
+        startIndex: Int,
+        allowExplicit: Boolean,
+    ): Pair<List<MediaItem>, Int>? {
+        val playable = playableOf(tracks, startIndex, allowExplicit)
+        if (playable.tracks.isEmpty()) return null
+        return playable.tracks.map(::forTrack) to playable.index
+    }
+
+    /**
+     * Builds a queue from a list of tracks, all of them.
+     *
+     * Kept for callers that have already filtered - the browse screens do their filtering through
+     * [playableOf] because they have an explicit-content switch and a tapped index to preserve.
+     */
     fun queue(tracks: List<YtTrack>, startIndex: Int): Pair<List<MediaItem>, Int> {
         val items = tracks.map(::forTrack)
         return items to startIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))

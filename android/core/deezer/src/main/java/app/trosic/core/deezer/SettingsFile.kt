@@ -110,6 +110,30 @@ object SettingsFile {
         }
     }
 
+    /**
+     * Which catalogue the app opens.
+     *
+     * ## Why a string, and why an unknown value means Deezer
+     *
+     * The Flutter build this app inherited had one source and no key for it, so every existing
+     * install has no value here. The default therefore has to be Deezer - the route that already
+     * works - rather than "whatever is first", and a value written by a future version this build
+     * does not understand must also fall back to Deezer rather than failing to parse. Losing the
+     * user's choice is recoverable; refusing to start is not.
+     *
+     * The values are the enum names of [MusicSource], one of which is also the natural word a
+     * person would write if they ever edited the file by hand.
+     */
+    fun musicSource(json: String?): String =
+        json.parseJson()?.optString("trosicMusicSource")?.takeIf { it.isNotEmpty() } ?: "DEEZER"
+
+    /** Writes [source] as its [MusicSource] enum name. */
+    fun withMusicSource(json: String?, source: String): String {
+        val root = json.parseJson() as? JsonObject ?: JsonObject()
+        root.addProperty("trosicMusicSource", source)
+        return root.toString()
+    }
+
     /** Write a quality using the enum names the Flutter app expects, not Deezer's integer IDs. */
     fun withWifiQuality(json: String?, quality: Int): String =
         withQuality(json, "wifiQuality", quality)

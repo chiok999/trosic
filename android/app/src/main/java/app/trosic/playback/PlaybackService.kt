@@ -573,7 +573,10 @@ class PlaybackService : MediaLibraryService() {
         // Optional: `create()` returns null when the InnerTube client cannot be built, and this
         // build then has one route instead of none. A phone that cannot host a WebView loses
         // YouTube and keeps its music.
-        youtubeRoute = YouTubeMusicRoute.create(this)
+        // From the process-wide holder, not constructed here. Building a second one would give
+        // the process two minters - two bound services, two WebView renderers - and the first
+        // release would unbind the service the other was still using.
+        youtubeRoute = TrosicSession.youTubeRoute(this)
         val youtubeSourceFactory =
             youtubeRoute?.let { route ->
                 YtMediaSourceFactory(this, route)
@@ -928,7 +931,10 @@ class PlaybackService : MediaLibraryService() {
         // The route owns a WebView renderer in another process, and it kills that process when
         // unbound. Releasing it here is what stops a music player carrying a browser between
         // songs - the reason the minter was put in its own service in the first place.
-        runCatching { youtubeRoute?.close() }
+        // Release through the holder, which also resets its creation state so a restarted
+        // service can build a fresh route. Closing the reference this class happens to hold
+        // would leave the holder believing a dead route was still live.
+        runCatching { TrosicSession.closeYouTube() }
         youtubeRoute = null
         // Written here rather than left to the debounce: this is the last moment the queue
         // exists, and the file is the only copy of it that outlives the process.

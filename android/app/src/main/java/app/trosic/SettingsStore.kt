@@ -16,6 +16,15 @@ data class SettingsPreferences(
     val wifiQuality: Int = SettingsFile.QUALITY_MP3_320,
     val mobileQuality: Int = SettingsFile.QUALITY_MP3_128,
     val theme: SettingsTheme = SettingsTheme.DARK,
+    /**
+     * Which catalogue the app opens on.
+     *
+     * Read together with the other preferences because it belongs to them: it is a persisted
+     * choice, made once and expected to survive a restart. It is *not* applied here - the screen
+     * asks whether that route exists in this build before honouring it, which is a decision this
+     * data class cannot make.
+     */
+    val musicSource: MusicSource = MusicSource.DEEZER,
 )
 
 /**
@@ -48,6 +57,7 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
             wifiQuality = SettingsFile.wifiQuality(json),
             mobileQuality = SettingsFile.mobileQuality(json),
             theme = SettingsFile.themeMode(json),
+            musicSource = MusicSource.from(json),
         )
     }.getOrDefault(SettingsPreferences())
 
@@ -60,6 +70,16 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
 
     fun saveTheme(theme: SettingsTheme): Boolean =
         updateDocument { SettingsFile.withThemeMode(it, theme) }
+
+    /**
+     * Persist the chosen catalogue.
+     *
+     * Stores the enum name rather than an ordinal: an ordinal silently means a different route
+     * the moment a value is inserted into [MusicSource], and this file outlives the build that
+     * wrote it.
+     */
+    fun saveMusicSource(source: MusicSource): Boolean =
+        updateDocument { SettingsFile.withMusicSource(it, source.name) }
 
     private fun updateDocument(update: (String?) -> String): Boolean = synchronized(writeLock) {
         try {
