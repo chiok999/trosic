@@ -211,6 +211,19 @@ jobs:
           adb logcat -d -v brief > /tmp/logcat.txt 2>/dev/null || true
           grep -F "[YtAttest]" /tmp/logcat.txt | sed 's/^.*\[YtAttest\]/[YtAttest]/' | head -20 || true
 
+          # The mint failed on the device; the reason is in the :potoken process's own logcat.
+          # That process is where the WebView, the BotGuard JS and the GenerateIT call run, so
+          # anything that went wrong there is reported there and nowhere else.
+          echo "--- logcat: our code and WebView errors ---"
+          grep -E "PoTokenService|TrosicTokenProvider|BotGuardPoTokenMinter|PoTokenClient|chromium|cr_|WebView|AndroidRuntime|app\.trosic|MintedPoToken|potoken" /tmp/logcat.txt \
+            | grep -vE "^\s*$" | head -60 || true
+          echo "--- end logcat ---"
+          POTOKEN=$(grep -iE "potoken|BotGuard|WebView|chromium|app\.trosic|AndroidRuntime" /tmp/logcat.txt \
+            | head -n 12 | tr '\n' ' ' | cut -c1-2000)
+          if [ -n "$POTOKEN" ]; then
+            echo "::error title=potoken logcat::$POTOKEN"
+          fi
+
           if grep -qF "[YtAttest]" /tmp/attest.log; then
             grep -F "[YtAttest]" /tmp/attest.log
           else
