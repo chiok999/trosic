@@ -100,7 +100,10 @@ class YtLiveProbeTest {
      */
     private suspend fun probeCatalogueAndResolve() {
         say("stage: create client")
-        val built = runCatching { YouTubeMusic.create() }
+        // The token-free path on purpose. A JVM unit test has no WebView and no Service, and
+        // more importantly this is the baseline P4 measured: if the probe only ever ran with
+        // an attestation minter, a regression in the minter would read as a content problem.
+        val built = runCatching { YouTubeMusic.createWithoutAttestation() }
         val music = built.getOrNull()
         if (music == null) {
             say("create: FAILED ${describe(built.exceptionOrNull())}")

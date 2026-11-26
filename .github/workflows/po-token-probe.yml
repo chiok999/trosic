@@ -1,0 +1,102 @@
+# Trosic - PO token (BotGuard attestation) probe.
+#
+# Separate from yt-live-probe on purpose. That one is a JVM test and costs about two minutes.
+# This one needs a real WebView, a real bound Service and a second process, so it needs an
+# emulator: ten to fifteen minutes for one assertion. Paying that on every push would be a bad
+# trade, so it runs on demand and when the token code itself changes.
+#
+# It was written because the minter is the only part of the YouTube route that cannot be proven
+# by a JVM test, and a minter nobody runs is a minter nobody knows works.
+
+name: po-token-probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ arena/f2069967-trosic ]
+    paths:
+      - 'android/app/src/main/java/app/trosic/youtube/potoken/**'
+      - 'android/app/src/main/assets/po_token.html'
+      - 'android/app/src/androidTest/java/app/trosic/youtube/potoken/**'
+      - '.github/workflows/po-token-probe.yml'
+
+concurrency:
+  group: po-token-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  attestation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # KVM is what makes an x86_64 emulator usable rather than a crawl. On hosted runners it
+      # is usually present; if it is not, the emulator still boots with software rendering and
+      # the job simply takes longer.
+      - name: Enable KVM
+        run: |
+          set +e
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm 2>/dev/null || echo "no /dev/kvm - emulator will be slow but may still run"
+
+      # Boots an emulator, waits for it, and runs the instrumented test. `api-level` tracks the
+      # app's targetSdk so the WebView under test is the one real users have.
+      - name: Run the attestation probe on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TROSIC_YT_LIVE: '1'
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            set +e
+            ( cd android && ./gradlew :app:connectedDebugAndroidTest \
+                -Pandroid.testInstrumentationRunnerArguments.class=app.trosic.youtube.potoken.PoTokenInstrumentedProbeTest \
+                --info --console=plain ) > /tmp/attest.log 2>&1
+            rc=$?
+            echo "--- [YtAttest] findings ---"
+            grep -F "[YtAttest]" /tmp/attest.log || echo "(no [YtAttest] output - did the test run?)"
+            echo "--- end ---"
+
+            # Annotations are the only channel that survives a runner this repo's agent cannot
+            # reach: the job log and the artifact both live on a blob host that is blocked here.
+            # One annotation, because GitHub silently drops everything past the tenth per step.
+            FINDINGS=$(grep -F "[YtAttest]" /tmp/attest.log \
+              | sed 's/^.*\[YtAttest\] //; s/%/%25/g; s/\r//g' \
+              | paste -sd '|' - | sed 's/|/ | /g')
+            if [ -n "$FINDINGS" ]; then
+              echo "::notice title=attestation::$FINDINGS"
+            fi
+
+            if [ $rc -ne 0 ]; then
+              echo "::error::attestation probe failed (rc=$rc)"
+              # Group the interesting lines into one annotated block rather than many, for the
+              # same ten-annotation reason.
+              DIAG=$(grep -E "FAILED|AssertionError|Exception|junit|allowed|Caused by" /tmp/attest.log | head -n 25 | paste -sd '|' - | sed 's/|/ | /g')
+              if [ -n "$DIAG" ]; then
+                echo "::error title=attestation failure::$DIAG"
+              fi
+            fi
+            exit $rc
+
+      - name: Upload probe log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: po-token-probe-log
+          path: /tmp/attest.log
+          if-no-files-found: warn

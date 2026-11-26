@@ -194,6 +194,18 @@
             </intent-filter>
         </service>
 
+        <!-- The PO token minter. It runs in its own process on purpose: Chromium cannot be
+             unloaded once initialised, so a destroyed WebView still leaves roughly 130 MB
+             resident. A bound-only :potoken process that kills itself when unbound is the
+             only reliable way to give that memory back between listening sessions.
+
+             Not exported, and no intent filter: it is reachable only by an explicit bind from
+             this app, which is the whole of its threat surface. -->
+        <service
+            android:name="app.trosic.youtube.potoken.PoTokenService"
+            android:exported="false"
+            android:process=":potoken" />
+
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />

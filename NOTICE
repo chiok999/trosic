@@ -70,5 +70,35 @@ Modifications made by this project
   - Removed upstream's Crowdin translation link and its two third-party launcher
     icons (cat, Deezer-blue).
 
+Ported third-party code (source, not a dependency)
+--------------------------------------------------
+
+`android/app/src/main/java/app/trosic/youtube/potoken/` and
+`android/app/src/main/assets/po_token.html` are derived from **Metrolist**
+(https://github.com/MetrolistGroup/Metrolist), licensed GPL-3.0, specifically:
+
+  shared/src/androidMain/kotlin/com/metrolist/shared/youtube/playback/
+    AndroidTokenProvider.kt, RemotePoTokenMinter.kt,
+    BotGuardPoTokenMinter.kt, PoTokenService.kt
+  androidApp/src/main/assets/po_token.html
+
+Why it is a port and not a dependency: the minter lives in Metrolist's *app*
+module and is not exported by the `innertubex` library. The library publishes
+only the JavaScript-side parsers (`com.metrolist.innertubex.extraction.potoken`),
+which this project imports as published API; the WebView orchestration, the
+BotGuard HTTP calls and the process IPC had to be copied.
+
+Changes made in the port: Trosic's own OkHttp client configuration, its own
+logging (the upstream logger is not present), Trosic package and class names,
+and a documented token-free construction path used by the JVM test suite. The
+BotGuard protocol itself - request bodies, header set, the JNN key, and the
+JavaScript call order - is unchanged, because it is the part that cannot be
+independently derived.
+
+The `innertubex` library itself (`com.github.MetrolistGroup.innertubex:v0.13.1`)
+is consumed as a normal Gradle dependency under its own GPL-3.0 licence, and is
+listed in `android/app/build.gradle`.
+
+
 Redistribution must preserve this NOTICE, the LICENSE file and the attribution
 shown in the app's About screen (Settings → About).

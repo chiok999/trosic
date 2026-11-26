@@ -59,3 +59,6 @@ app.*.map.json
 # Release signing material (keystores live in CI secrets, never in git)
 android/keystore/
 **/*.p12
+
+# Reference checkouts of upstream projects, used for reading only - never built or shipped.
+.reference/

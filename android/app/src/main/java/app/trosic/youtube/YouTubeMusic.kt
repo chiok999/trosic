@@ -1,5 +1,6 @@
 package app.trosic.youtube
 
+import app.trosic.youtube.potoken.TrosicTokenProvider
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.InnerTubeLogger
 import com.metrolist.innertubex.cipher.YouTubeCipherService
@@ -47,12 +48,22 @@ class YouTubeMusic private constructor(
     private val innerTube: InnerTube,
     private val httpClient: HttpClient,
     private val extractor: InnerTubeExtractor,
+    private val tokenProvider: TrosicTokenProvider?,
 ) : AutoCloseable {
 
     private val bootstrapMutex = Mutex()
 
     /** For optional background work that must not outlive the client. */
     private val bootstrapScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /**
+     * Outlives [bootstrapScope] by exactly as long as the token unbind takes.
+     *
+     * `close()` cancels [bootstrapScope] immediately, so teardown work cannot live there - it
+     * would be cancelled before it ran. This scope is not cancelled, which is safe because the
+     * only thing it ever does is the unbind and then it is done.
+     */
+    private val shutdownScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     @Volatile
     private var bootstrapped = false
@@ -72,7 +83,12 @@ class YouTubeMusic private constructor(
      * a request to YouTube.
      */
     fun prewarm() {
-        bootstrapScope.launch { runCatching { resolver.prewarm() } }
+        bootstrapScope.launch {
+            // The token process first: it holds the WebView, its startup dominates, and the
+            // extractor's own prewarm is useless until a token can be minted.
+            tokenProvider?.let { provider -> runCatching { provider.prewarm() } }
+            runCatching { resolver.prewarm() }
+        }
     }
 
     /**
@@ -92,20 +108,47 @@ class YouTubeMusic private constructor(
     }
 
     override fun close() {
+        // The token provider owns a bound service in another process; leaving it bound keeps a
+        // Chromium process alive after the music stops. Closing it is suspending, and close()
+        // is not - but blocking the caller on a cross-process unbind would be worse than the
+        // leak it prevents, so it runs on its own scope and the HTTP client is closed
+        // regardless. If the unbind does not land, the service's own idle timeout finishes the
+        // job: :potoken kills itself when nothing is bound to it.
+        tokenProvider?.let { provider -> shutdownScope.launch { runCatching { provider.close() } } }
         bootstrapScope.cancel()
         httpClient.close()
     }
 
     companion object {
         /**
-         * Builds an anonymous client.
+         * Builds an anonymous client with attestation. **This is the real path.**
          *
          * The timeouts are the ones playback actually needs: extraction makes several
          * sequential requests, so a 10 s read timeout would fire mid-extraction on a slow
-         * mobile connection. Connect stays short so an unreachable network fails fast rather
-         * than stalling the queue.
+         * mobile connection, and minting a token adds a watch page fetch and a WebView round
+         * trip on top. Connect stays short so an unreachable network fails fast.
+         *
+         * [context] must be application context - the token provider binds a service that can
+         * outlive any activity, so holding an activity here would leak it.
          */
-        fun create(): YouTubeMusic {
+        fun create(context: android.content.Context): YouTubeMusic = build(context)
+
+        /**
+         * Builds a client with **no token provider**, for environments that cannot host a
+         * WebView: JVM unit tests, and any future non-Android caller.
+         *
+         * This is not a fallback for production - it is the configuration P4 measured, and it
+         * is measured so that the probe keeps reporting the token-free baseline honestly
+         * rather than pretending the gate is not there. In this mode eight profiles are
+         * rejected with `PO-token provider unavailable` and the extractor falls through to
+         * whatever remains, which today is nothing that serves audio.
+         *
+         * Keeping it is deliberate: if the probe only ever ran with a minter, a regression in
+         * the minter would look like a content problem.
+         */
+        fun createWithoutAttestation(): YouTubeMusic = build(null)
+
+        private fun build(context: android.content.Context?): YouTubeMusic {
             val json = Json {
                 ignoreUnknownKeys = true
                 isLenient = true
@@ -126,11 +169,15 @@ class YouTubeMusic private constructor(
             // service for signature and `n` transforms, a config parser that can reuse that
             // cipher service's player download, and an extractor that owns client choice.
             //
-            // Everything the constructor can default, it defaults. Notably `tokenProvider`:
-            // the no-login route has no attestation minter, and the extractor treats a
-            // provider that returns nothing as "no token available" rather than as an error,
-            // then routes to whichever client profile does not require one.
             val cipherService = YouTubeCipherService(httpClient, logger = InnerTubeLogger.NONE)
+
+            // The token provider is what P4 proved was missing. Supplying it is not a hint
+            // that tokens are preferred - it is the eligibility condition: without a provider
+            // declaring WEB_BOTGUARD, every profile that requires one is rejected before it
+            // sends a request, which is exactly what the probe's trail showed happening to
+            // eight of them. Null here is the deliberately token-free baseline.
+            val tokenProvider = context?.let(::TrosicTokenProvider)
+
             val extractor =
                 InnerTubeExtractor(
                     configParser =
@@ -142,6 +189,9 @@ class YouTubeMusic private constructor(
                         ),
                     cipherService = cipherService,
                     innerTube = innerTube,
+                    // The library treats a null provider as "no token available" and routes
+                    // around it, which is exactly the createWithoutAttestation() contract.
+                    tokenProvider = tokenProvider,
                     logger = InnerTubeLogger.NONE,
                 )
 
@@ -149,6 +199,7 @@ class YouTubeMusic private constructor(
                 innerTube = innerTube,
                 httpClient = httpClient,
                 extractor = extractor,
+                tokenProvider = tokenProvider,
             )
         }
     }
