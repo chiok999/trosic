@@ -165,11 +165,32 @@ jobs:
         run: |
           set +e
           echo "script started: $(date -u)"
-          ( cd android && ./gradlew :app:connectedDebugAndroidTest \
-              -Pandroid.testInstrumentationRunnerArguments.class=app.trosic.youtube.potoken.PoTokenInstrumentedProbeTest \
-              -Pandroid.testInstrumentationRunnerArguments.trosicYtLive=1 \
-              --info --console=plain ) > /tmp/attest.log 2>&1
-          rc=$?
+          # Both probes, in sequence, each with its own log.
+          #
+          # The minter probe mints tokens and never fetches audio. The playback probe is the
+          # one that actually asks for bytes - and until now it has never run anywhere, on any
+          # machine, because the CI job only ran the minter and the P4 resolve probe was a JVM
+          # test with no attestation at all.
+          #
+          # This emulator is a datacenter IP, and the must-read kit shows playback refused from
+          # that kind of address. That does not make the run worthless: a resolve that reaches
+          # the CDN and is refused still proves the extractor consults our provider, which is
+          # unknown #1 and was previously unmeasured. A run that succeeds is a much bigger
+          # result and would mean the IP theory is wrong.
+          set +e
+          rc=0
+          for CLASS in app.trosic.youtube.potoken.PoTokenInstrumentedProbeTest app.trosic.youtube.YtPlaybackProbeTest; do
+            echo "===== $CLASS ====="
+            ( cd android && ./gradlew :app:connectedDebugAndroidTest \
+                -Pandroid.testInstrumentationRunnerArguments.class=$CLASS \
+                -Pandroid.testInstrumentationRunnerArguments.trosicYtLive=1 \
+                --info --console=plain ) >> /tmp/attest.log 2>&1
+            this_rc=$?
+            echo "===== $CLASS rc=$this_rc ====="
+            [ "$this_rc" -ne 0 ] && rc=$this_rc
+          done
+          # rc is the worst of the two runs; `rc=0` followed by `rc=$?` would always read 0 and
+          # is exactly the kind of always-green plumbing this job has produced before.
           echo "gradle rc=$rc"
 
           # An assumption skip exits 0 and looks exactly like a pass. The first green run of this
