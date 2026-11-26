@@ -401,6 +401,41 @@ The first had a test **asserting the bug**, because the fixture carried no brows
 could not express the difference between an artist and an album. That is the most useful thing
 this phase produced: a green test is only evidence about what it can actually distinguish.
 
+### The P5 result
+
+The minter runs on a device. Two instrumented tests, both asserting against live
+`youtube.com`, both passing:
+
+| Check | Result |
+|---|---|
+| `TrosicTokenProvider.getPoToken()` returns a pair | ✅ non-null on-device |
+| player token differs from streaming token | ✅ |
+| both tokens > 100 chars | ✅ |
+| a second mint neither throws nor hangs | ✅ |
+| different video ids → different streaming tokens | ✅ |
+
+Getting to that result took eleven CI runs, and only the last three tested anything.
+Recorded here because the sequence is the useful part:
+
+1. `reactivecircus/android-emulator-runner` failed three times inside its own startup,
+   before its `script` ran. No log, no output, one exit code.
+2. Driving the emulator directly fixed that, and revealed that the AVD was being created
+   in one step and looked for in another - `Unknown AVD name [test]`.
+3. The androidTest source set did not compile, for a reason unrelated to any of this:
+   **DEX below version 040 forbids spaces in a SimpleName**, and this repo names tests with
+   backticked sentences. Legal Kotlin, fine for JVM tests, fatal for an instrumented one.
+4. Then the job went green twice while testing nothing. The first time a boot loop never
+   asserted; the second time the gate read `System.getenv`, which on a device can never see
+   the CI runner's environment, so both tests silently skipped. An assumption skip exits 0.
+
+The workflow now parses the results XML and fails when anything was skipped, which is the
+check that would have caught three of those four.
+
+**The one real minter bug it found:** `mint()` gave connection and minting a single
+35-second budget. Starting the process, the WebView and the BotGuard script is most of that
+on an emulator, so the first mint timed out and the second passed - the same commit failing
+and passing on consecutive runs. Connection setup and the mint now have separate deadlines.
+
 ### The P4 result, in full
 
 The probe's client trail is the whole answer, so it is worth reading rather than summarising.
