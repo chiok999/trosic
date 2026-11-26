@@ -161,7 +161,7 @@ class LyricsCardTest {
         assertTrue(
             "the refinement must be skipped when the first scroll was already correct, or every " +
                 "line change animates twice",
-            fn.contains("if (settled == first) return"),
+            fn.contains("if (settled == offset) return"),
         )
     }
 

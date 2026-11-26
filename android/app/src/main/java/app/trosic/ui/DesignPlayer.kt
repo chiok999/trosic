@@ -629,10 +629,11 @@ private suspend fun centerActiveLine(
         .firstOrNull { it.index == index }
         ?.size
         ?: 0
+    val offset = (insetPx - (viewport - known) / 2f).roundToInt()
     if (animated) {
-        state.animateScrollToItem(index, (insetPx - (viewport - known) / 2f).roundToInt())
+        state.animateScrollToItem(index, offset)
     } else {
-        state.scrollToItem(index, (insetPx - (viewport - known) / 2f).roundToInt())
+        state.scrollToItem(index, offset)
     }
 
     // Now it is on screen and measured, so the offset can be computed exactly. Refine only when
@@ -649,7 +650,6 @@ private suspend fun centerActiveLine(
             ?.firstOrNull { it.index == index }
     } ?: return
     val settled = (insetPx - (viewport - measured.size) / 2f).roundToInt()
-    val first = (insetPx - (viewport - known) / 2f).roundToInt()
-    if (settled == first) return
+    if (settled == offset) return
     if (animated) state.animateScrollToItem(index, settled) else state.scrollToItem(index, settled)
 }
