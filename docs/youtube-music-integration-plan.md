@@ -476,6 +476,50 @@ not.** Search and browse return live data; resolve sweeps the catalogue and is r
 they do not, and a speculative change that appears to work on one track would hide a gate that
 refuses most.
 
+### What the Metrolist-on-device evidence settles, and what it moves
+
+A user running Metrolist anonymously for 24 hours with no failures is stronger evidence than
+anything in this document. It settles the questions this plan had been hedging:
+
+| Question | Answered |
+|---|---|
+| Can anonymous playback work at all, from an ordinary IP? | **Yes** — 24 hours, live |
+| Are the ported minter semantics sound? | **Yes** — this is their logic, unmodified, and it is in production |
+| Is the token gate really the only wall? | **Yes** — same extractor version, same client profiles |
+| Is SABR going to be forced? | **Not in a day of ordinary use**, though the path exists |
+
+It also moves the risk. With the algorithm proven, the remaining failure modes are all
+plumbing, and they all sit exactly where this port is thinnest:
+
+**The media request, not the token.** Metrolist's direct path builds its own request:
+
+```kotlin
+requestHeaders.forEach { (name, value) -> header(name, value) }   // the extractor's headers
+.header("Accept", "*/*")
+.header("Accept-Encoding", "identity")                            // gzip breaks seeking
+.header("Range", "bytes=$start-$end")                             // bounded, always
+```
+
+Trosic's `YtStreamSpec` carries only `url/headers/expiresAt/mimeType/clientProfile`. The
+extractor hands over five more fields that the port drops:
+
+| Field | Why dropping it is a risk |
+|---|---|
+| `contentLengthBytes` | Range needs a known total to bound a chunk |
+| `requireBoundedRange` | The extractor is saying *this stream demands bounded ranges* |
+| `rangeChunkSizeBytes` | Chunk sizing; YouTube throttles long reads |
+| `useRangeChunks` | Explicitly requests chunked ranged reads |
+
+And the header gap is worse than a missing field: `PlaybackService` installs a factory whose
+`DefaultHttpDataSource` sets **Deezer's** `User-Agent` globally. Left as-is, a YouTube media
+request would go to `googlevideo.com` carrying a Deezer UA — one of the four header classes
+the deep-dive says the CDN rejects.
+
+**This is the concrete P6 risk, and it is now the single most likely reason P6 fails while
+looking like a token problem.** Mitigation is small and belongs in the resolver: carry all
+five fields through `YtStreamSpec`, and give the YouTube path its own data source that sets
+the extractor's headers plus `Accept-Encoding: identity`, rather than reusing Deezer's.
+
 ### Deliberate non-goals, still
 
 - No Google account login, ever. Google blocks third-party sign-in and it is not needed.
