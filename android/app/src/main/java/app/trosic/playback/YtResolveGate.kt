@@ -2,6 +2,7 @@ package app.trosic.playback
 
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,8 +35,9 @@ import kotlinx.coroutines.async
  * `ConcurrentHashMap` gives one lock with a non-suspending API, so the same map is consistently
  * protected and completion can clean up from any thread.
  *
- * `computeIfAbsent` is the operation that matters: it makes lookup-and-create atomic, so "two
- * callers, one job" is a guarantee rather than a likely outcome.
+ * `putIfAbsent` is the operation that matters: it makes "install my job only if nobody else
+ * did" atomic, so "two callers, one job" is a guarantee rather than a likely outcome. It is
+ * used rather than `computeIfAbsent` for a specific reason - see the comment in [join].
  *
  * ## Why the entry is removed on completion
  *
@@ -59,27 +61,40 @@ internal class YtResolveGate {
      * Returns the in-flight job for [key], starting one if none exists.
      *
      * [start] is a suspend lambda, which is already lazy - the body only runs when a coroutine
-     * invokes it, so no work happens for a caller who finds an existing job. That laziness is
-     * why there is no extra `() ->` wrapper: an earlier version had one, and it made every call
-     * site read `join(key) { { work() } }` for no benefit.
-     *
-     * [start] is invoked inside `computeIfAbsent`, which holds the bin lock, so the launch must
-     * not block. `async` with the default start simply hands the coroutine to the dispatcher.
+     * invokes it, so nothing is computed for a caller who finds an existing job. That laziness
+     * is why there is no extra `() ->` wrapper: an earlier version had one, and every call site
+     * read `join(key) { { work() } }` for no benefit.
      */
     @Suppress("UNCHECKED_CAST")
     fun <T> join(key: String, start: suspend () -> T): Deferred<T> {
-        val created =
-            inFlight.computeIfAbsent(key) {
-                val job = scope.async { start() }
-                job.invokeOnCompletion {
-                    // Racy by design and correct: a later join may already have replaced this
-                    // entry, and removing a newer job because an older one finished would
-                    // reintroduce exactly the duplicate this class exists to prevent.
-                    inFlight.remove(key, job)
-                }
-                job as Deferred<Any?>
-            }
-        return created as Deferred<T>
+        (inFlight[key] as Deferred<T>?)?.let { return it }
+
+        // LAZY so that losing the race costs nothing: only the winner starts the work.
+        val job = scope.async(start = CoroutineStart.LAZY) { start() }
+
+        val prior = inFlight.putIfAbsent(key, job as Deferred<Any?>)
+        if (prior != null) {
+            // Cancelled while it never ran, so there is no half-finished work to unwind.
+            job.cancel()
+            return prior as Deferred<T>
+        }
+
+        // Never registered from inside a map operation. `computeIfAbsent` forbids modifying the
+        // map from its mapping function, and this handler *does* modify it - and it fires inline
+        // on the calling thread whenever the job is already complete. A resolve that fails fast
+        // (an unavailable video) completes before the handler is even registered, so the older
+        // `computeIfAbsent` form threw `IllegalStateException: Recursive update` and took the
+        // whole resolve down. Registering while the job is still LAZY and unstarted makes that
+        // impossible: an unstarted job cannot have completed.
+        job.invokeOnCompletion {
+            // Removes by value, not by key: a later join may already have installed a newer
+            // job, and evicting that because an older one finished would reintroduce exactly
+            // the duplicate this class exists to prevent.
+            inFlight.remove(key, job)
+        }
+
+        job.start()
+        return job
     }
 
     /** How many resolves are currently running. For tests, not for logic. */
