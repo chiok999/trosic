@@ -116,9 +116,13 @@ class YtPlaybackProbeTest {
                         val narrated = YtDiagnostics.snapshot()
                         println("[YtPlayback] library recorded ${narrated.size} events for this resolve")
                         narrated.takeLast(40).forEach { println("[YtPlayback][yt] $it") }
+                        // Order matters: GitHub caps an annotation at 2000 characters and the
+                        // per-client trail alone is longer than that. Putting the library's
+                        // own words first is the difference between reading a diagnosis and
+                        // reading a list of status codes with the cause cut off the end.
                         throw AssertionError(
-                            "resolve failed: ${failure.message} :: $trail :: " +
-                                "library said: ${YtDiagnostics.summary(limit = 8)}",
+                            "LIBRARY SAYS: ${YtDiagnostics.summary(limit = 8)} ||| " +
+                                "resolve failed: ${failure.message} ||| trail: $trail",
                             failure,
                         )
                     }
