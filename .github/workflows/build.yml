@@ -93,6 +93,14 @@ jobs:
           done
           echo "::notice title=kotlin tests::${count_crypto} :core:crypto, ${count_stream} :core:stream, ${count_deezer} :core:deezer, ${count_lyrics} :core:lyrics and ${count_app} :app tests passed"
 
+      # Catches a Kotlin block comment terminated early by its own content - a wildcard media
+      # type inside a KDoc is a `*/`. The compiler then reports a cascade of "Expecting a top
+      # level declaration" errors twenty lines from the cause, and brace counting cannot see it
+      # because the braces genuinely balance. Two CI rounds have gone to this; this runs in a
+      # second and says exactly which line.
+      - name: Kotlin comment sanity
+        run: python3 tools/check_kotlin_comments.py $(find android/app/src -name '*.kt')
+
       # Compiles the instrumented test source set. This is a *build* check, not a test run: it
       # needs no device and no emulator, takes under a minute, and is the only place a
       # breakage in androidTest is caught cheaply.

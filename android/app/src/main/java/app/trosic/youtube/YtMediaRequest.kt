@@ -11,10 +11,13 @@ package app.trosic.youtube
  *
  * ```kotlin
  * requestHeaders.forEach { (name, value) -> header(name, value) }  // the extractor's own
- * .header("Accept", "*/*")
  * .header("Accept-Encoding", "identity")
  * .header("Range", "bytes=$start-$end")
  * ```
+ *
+ * (plus a wildcard `Accept`, written here as prose because the literal would end this
+ * comment - the sequence that closes a block comment is the same sequence a wildcard media
+ * type contains. That has now bitten this project in generated docs twice.)
  *
  * Each of those three matters:
  *

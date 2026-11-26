@@ -84,9 +84,11 @@ class YtMediaDataSource(
      * next position, so playback is continuous.
      */
     private fun DataSpec.withRequestHeaders(media: YtMediaRequest): DataSpec {
-        var spec = withRequestHeaders(media.resolvedHeaders())
-        YtRange.wantedLength(media, position)?.let { spec = spec.withLength(it) }
-        return spec
+        val withHeaders = withRequestHeaders(media.resolvedHeaders())
+        // DataSpec has no withLength builder; `subrange` changes the position, so set the
+        // length on a copy and leave the position alone.
+        val length = YtRange.wantedLength(media, position) ?: return withHeaders
+        return withHeaders.buildUpon().setLength(length).build()
     }
 
     /** Builds the data source for one resolved stream. */
