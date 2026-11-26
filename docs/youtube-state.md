@@ -18,10 +18,18 @@ Last updated: 2026-11-26 · branch `arena/f2069967-trosic`
 | **Resolve → playable URL** | ❌ Still never produced one. Now for a *known* reason: the token is present, the request is sent, and YouTube answers `UNPLAYABLE` / `LOGIN_REQUIRED`. |
 | **Audio actually playing** | ❌ **Never happened. Not once, not on any machine, in any run.** |
 | **Player wiring** | ❌ `YtMediaSourceFactory.resolveFor` has no caller. No UI reaches the route. |
+| **Pre-flight validation** | ✅ Built and tested. `YtStreamValidator` asks the CDN for one byte before any player sees the URL, so a refused stream fails on the resolve path with a status code instead of mid-track as a silent skip. |
+| **Single-flight resolve** | ✅ Built and tested. `YtResolveGate`: one video resolves once, no matter how many callers arrive at the same time. |
 
 **The single most important sentence in this project:** everything is built, tested and green,
-and no audio has ever played. 124 app tests passing says the pieces compose in a test; it does
+and no audio has ever played. **145 app tests passing** says the pieces compose in a test; it does
 not say a song comes out of a speaker.
+
+**The second most important sentence:** on the CI runner the CDN is never even asked, because
+resolution is refused before a URL exists (see §9). The pre-flight validator and the resolve gate
+are therefore proven only against JVM tests and a model of their own behaviour — **neither has
+ever run against a real YouTube URL.** They are correct by construction and unexercised in
+practice, and that distinction is the whole reason this document exists.
 
 ---
 
@@ -70,6 +78,14 @@ would have presented as something else on a real device.
 | Gate read `System.getenv` | **A device process can never see the CI runner's env.** Both tests silently skipped, and an assumption skip exits 0. The job was "green" twice while testing nothing. | Instrumentation argument + the workflow **fails if any test was skipped** |
 | Test names with spaces | DEX below 040 rejects spaces in a SimpleName — a cascade of "Expecting a top level declaration" 20 lines from the cause | camelCase in `androidTest`, and the rule is written down |
 
+### In the resolve path (the pre-flight and single-flight layer)
+| Bug | Symptom | Fix |
+|---|---|---|
+| `computeIfAbsent` used to install a job whose completion handler **modifies the map** | `IllegalStateException: Recursive update`, thrown from inside the resolve for **every track that fails fast** — i.e. every unavailable video, which is the common case. Only the test that let a body throw immediately found it; every other test held the job open with a latch. | Both map operations now happen while the job is `CoroutineStart.LAZY` and has never started. An unstarted coroutine cannot already be complete, so the handler cannot fire inline inside `putIfAbsent`. |
+| `join(key, start: () -> suspend () -> T)` — one wrapper more than needed | Every call site read `join(key) { { work() } }`, and a bare `async { }` around it could not infer `T`. Eleven compile errors, none of them in code that was wrong. | `start: suspend () -> T`. A suspend lambda is already lazy; the extra wrapper bought nothing. |
+| Retry table duplicated in the validator and the exception | Two places to change, one of them certain to be forgotten | One table, on `YtResolveFailure.retryable(status)`; the validator only classifies |
+| `YtResolveFailure(what, retryElsewhere)` positionally | The Boolean landed in the `cause` slot. Failed to compile **only because the parameter order happened to put `cause` second** | Named arguments at every multi-argument call site |
+
 ### In the build
 | Bug | Symptom | Fix |
 |---|---|---|
@@ -78,6 +94,7 @@ would have presented as something else on a real device.
 | `com.sun.net.httpserver` imported in a unit test | `Unresolved reference 'sun'` — not on the Android test classpath | Plain `ServerSocket`, which is stricter: it sees bytes on the wire |
 | `kotlinx-coroutines-test:1.11.0` declared for androidTest | **Does not exist on Maven Central**, and nothing used it. Failed only once androidTest had to resolve. | Removed |
 | `junit` not declared for androidTest | `androidx.test.ext:junit` declares it `compileOnly`, so D8 dexed `AndroidJUnit4` without the JUnit types it extends | Explicit `androidTestImplementation 'junit:junit:4.13.2'` |
+| `tools/check_kotlin_comments.py` did not lex **backtick identifiers** | A test name containing an apostrophe (`` `the 429 is not the client's fault` ``) opened a phantom char literal and the scanner reported an *unterminated block comment* on a file with nothing wrong with it. | Backtick handling added, then the tool was checked **both ways**: a clean file with an apostrophe and a wildcard inside a string passes, a wildcard inside a KDoc is still caught. A checker that cries wolf gets ignored. |
 
 ---
 
@@ -125,6 +142,78 @@ Three items are **not** implemented, deliberately or not-yet:
 
 ---
 
+## 6. Client identity reference (verified current 2026-11-26)
+
+`metrolist-guide-comparison.md` compared the guide against the code at `fc27b78` / innertubex
+`0b8a0a3` and found **every key, user agent, client id and version identical**. So the table in
+`metrolist-no-login-playback.md` §4 is current and does not need re-deriving.
+
+Unchanged and load-bearing:
+
+| Value | Used for |
+|---|---|
+| `AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw` | BotGuard `GenerateIT` |
+| `O43z0dpjhgX20SCx4KAo` | BotGuard request key |
+| `SOCS=CAI` | consent cookie on watch pages |
+| `USER_AGENT_WEB` = Firefox 140 UA | all web-class clients |
+
+Signed-out priority order (from `PlaybackClientCatalog.kt`): **VISIONOS_0_1** (tried first, fastest
+for normal audio), then `TVHTML5` (75), `WEB_REMIX` (70), `ANDROID_KIDS` (60), `WEB_CREATOR`/`WEB_KIDS`
+(55), the SABR variants, `TVHTML5_SIMPLY` (42).
+
+**Do not reorder these or tune `excludedClients` by hand.** The director already implements the
+ordering and a health tracker; hand-tuning it is how a working route gets broken by a guess.
+
+---
+
+## 7. The next actions, in order
+
+1. **The device run — still the whole project.** `docs/device-verification.md`, five questions,
+   one command each. **Q1 is the question**: does `YtPlaybackProbeTest` report `206` with bytes
+   on a phone? Everything below is worth nothing if the answer is no, and nothing above proves
+   it is yes. CI cannot answer it: the runner's address is refused before a URL exists (§9).
+
+2. ~~Pre-flight URL validation~~ — **done**, `YtStreamValidator`, 11 tests.
+3. ~~Per-video single-flight~~ — **done**, `YtResolveGate`, 10 tests. (Implemented as a gate
+   rather than a mutex around the route; see §3 for why the two-lock version was replaced.)
+4. **403 recovery with re-resolve at the same position**, mirroring `SonoraLoadPolicy`'s shape.
+   The status code and the retryability decision are now carried on `YtResolveFailure`, so this
+   step has what it needs and nothing to re-derive.
+5. **Then player wiring** — `resolveFor` into `PlaybackService`, the queue, and the UI route
+   switch. This is P6's last piece, then P7 (browse/search UI) and P8 (source switch).
+
+Steps 2–4 convert a failure the user would experience mid-song into one that happens before
+playback starts. 2 and 3 are in; 4 is the remaining one of that group.
+
+**A caution about steps 2 and 3.** They are proven by JVM tests and by a model of their own
+algorithm — not by a single real request, because CI never gets a URL to probe. Treat them as
+unvalidated until the device run exercises them. That is the reason step 1 is above them and not
+merely first.
+
+---
+
+## 8. Standing rules for any agent touching this
+
+- **Never** add a dependency to make something compile. An unresolvable dependency is a finding.
+- **Never** switch client profiles or add retries to turn a red test green. The per-client trail
+  is more valuable than a lucky pass.
+- **Never** report a green build as a working feature. §1 is the format: say what was measured.
+- **Never** construct a media3 object in a unit test.
+- **Never** use a backticked test name in `androidTest`.
+- **Always** run `python3 tools/check_kotlin_comments.py $(find android/app/src -name '*.kt')`
+  before pushing, and **read its output** — piping it into a `&&` chain or a `;` will push a file
+  it just complained about. It happened in this session.
+- **Always** state an outcome as bytes or HTTP codes when the question is about playback.
+- **When a test fails on a concurrency bug, fix the algorithm and then model it.** A model is not
+  a compiler, but it catches invariant errors for free: the `computeIfAbsent` bug and the
+  `join` signature were both reproduced in a twenty-line model before another CI round was spent.
+  Model the dispatcher too — coroutine bodies do not run before the call returns, and a model
+  that runs them synchronously reports failures in code that is correct.
+- **A test suite built on latches will not find a bug that needs an instant failure.** Every gate
+  test held the work open; the one that let a body throw immediately found a bug that would fire
+  on every unavailable video in production. Keep at least one test per concurrent class where the
+  work finishes *before* anything can observe it.
+
 ## 9. The diagnostic that answered the first unknown
 
 For a long time a failed resolve produced only this, and nothing else:
@@ -171,55 +260,3 @@ It also rules out two things I was previously guessing at:
 own decisions is a diagnosis waiting to be read - silencing it is nearly always a mistake, and
 `InnerTubeLogger.NONE` was silencing four of them. And a GitHub annotation is capped at 2000
 characters, so appending the cause after a 2 kB status trail means nobody ever reads the cause.
-
-## 6. Client identity reference (verified current 2026-11-26)
-
-`metrolist-guide-comparison.md` compared the guide against the code at `fc27b78` / innertubex
-`0b8a0a3` and found **every key, user agent, client id and version identical**. So the table in
-`metrolist-no-login-playback.md` §4 is current and does not need re-deriving.
-
-Unchanged and load-bearing:
-
-| Value | Used for |
-|---|---|
-| `AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw` | BotGuard `GenerateIT` |
-| `O43z0dpjhgX20SCx4KAo` | BotGuard request key |
-| `SOCS=CAI` | consent cookie on watch pages |
-| `USER_AGENT_WEB` = Firefox 140 UA | all web-class clients |
-
-Signed-out priority order (from `PlaybackClientCatalog.kt`): **VISIONOS_0_1** (tried first, fastest
-for normal audio), then `TVHTML5` (75), `WEB_REMIX` (70), `ANDROID_KIDS` (60), `WEB_CREATOR`/`WEB_KIDS`
-(55), the SABR variants, `TVHTML5_SIMPLY` (42).
-
-**Do not reorder these or tune `excludedClients` by hand.** The director already implements the
-ordering and a health tracker; hand-tuning it is how a working route gets broken by a guess.
-
----
-
-## 7. The next actions, in order
-
-1. **The device run.** `docs/device-verification.md` — five questions, one command each. **Q1 is
-   the whole project**: does `YtPlaybackProbeTest` report `206` with bytes on a phone?
-2. **Pre-flight URL validation** (guide §6) — a `Range: bytes=0-1` probe inside `resolveFor`.
-3. **Per-video single-flight** — a `Mutex` keyed by videoId in `YouTubeMusicRoute`.
-4. **403 recovery with re-resolve at the same position**, mirroring `SonoraLoadPolicy`'s shape.
-5. **Then, and only then, player wiring** — `resolveFor` into `PlaybackService`, the queue, and
-   the UI route switch.
-
-Steps 2–4 are worth doing before step 5 because each one converts a failure the user would
-experience mid-song into one that happens before playback starts. None of them is worth doing
-before step 1, because if step 1 fails the cause may make all of them irrelevant.
-
----
-
-## 8. Standing rules for any agent touching this
-
-- **Never** add a dependency to make something compile. An unresolvable dependency is a finding.
-- **Never** switch client profiles or add retries to turn a red test green. The per-client trail
-  is more valuable than a lucky pass.
-- **Never** report a green build as a working feature. §1 is the format: say what was measured.
-- **Never** construct a media3 object in a unit test.
-- **Never** use a backticked test name in `androidTest`.
-- **Always** run `python3 tools/check_kotlin_comments.py $(find android/app/src -name '*.kt')`
-  before pushing.
-- **Always** state an outcome as bytes or HTTP codes when the question is about playback.
