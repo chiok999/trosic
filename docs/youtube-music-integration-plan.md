@@ -375,7 +375,9 @@ plus `search()` / `next()` / `getQueue()` from `InnerTube.kt`.
 | **P3** — stream resolver | ✅ shipped (#98) | `YtStreamResolver`; TVHTML5, which P4 then disproved |
 | **P4** — first real request | ✅ **shipped (#100)** | Probe runs live; found three bugs, two in product code |
 | **P5** — PO token provider | ✅ **shipped (#101)** | Minter runs on-device; both instrumented probes pass |
-| **P6** — playback wiring | ⬜ **next** | `YouTubeMusic.create()` has no production caller yet |
+| **P6a** — fetch instructions survive the seam | ✅ shipped | headers, identity encoding, range; 22 tests |
+| **P6b** — route, queue entry, source factory | ✅ shipped | `YouTubeMusicRoute` exists and is reachable; 124 app tests |
+| **P6c** — the player calls it | ⬜ **next** | `YtMediaSourceFactory.resolveFor` has no caller in the player yet |
 | **P7** — browse/search UI | ⬜ | Adapter into `HomePageItem`'s `raw*` fields |
 | **P8** — source switch + settings | ⬜ | The two-routes requirement made visible |
 
@@ -546,6 +548,28 @@ involved, which is the point of building this layer where it can be tested:
 And one that predates this work: `kotlinx-coroutines-test:1.11.0` was declared for androidTest,
 is not used by anything, and does not exist on Maven Central. It only failed once the
 androidTest classpath actually had to resolve.
+
+### P6b result — the route has a caller
+
+| Piece | What it does | Where it stops |
+|---|---|---|
+| `YouTubeMusicRoute` | `create` / `resolve` / `prewarm` / `close` | no player, no UI |
+| `YtMediaItem` | `YtTrack` → queue entry with metadata | decision is pure, construction needs a device |
+| `YtMediaSourceFactory` | resolves off the player thread, returns a `MediaSource` | nothing calls it yet |
+
+`create()` returns null rather than throwing when the client cannot be built. A phone that
+cannot host a WebView should lose the YouTube route and keep Deezer; the route that already
+works for existing users does not get to be broken by a new one failing at construction.
+
+Resolution is deliberately **not** in a `DataSource`, unlike Deezer's. A YouTube stream needs a
+mint, and a mint binds a service and runs JavaScript in a second process - tens of seconds
+cold. A media3 `DataSource.open` runs on a loading thread behind a read timeout, so blocking
+there surfaces as a generic source error instead of "the minter is starting".
+
+Ten more JVM tests, and one lesson worth recording: **a unit test on this project may not
+construct a media3 object.** `MediaItem.Builder.setUri` calls `android.net.Uri.parse`, which is
+an unimplemented stub on the JVM, so all ten failed with `Method parse in android.net.Uri not
+mocked`. The mapping is now a pure `YtQueueEntry` and only the builder call needs a device.
 
 ### What is still unproven
 
