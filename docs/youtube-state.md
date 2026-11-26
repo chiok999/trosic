@@ -14,7 +14,8 @@ Last updated: 2026-11-26 · branch `arena/f2069967-trosic`
 | **Search** | ✅ Works anonymously. Proven by P4's live probe *and* by the kit's `verified_search.json` (20 results from WEB_REMIX, `logged_in: 0`). Two independent confirmations. |
 | **Token minting** | ✅ Works. Three consecutive green instrumented runs on the emulator against live youtube.com. |
 | **Attestation HTTP chain** | ✅ Works. Watch page 200, challenge parsed, interpreter from a trusted host, 64,222 chars. |
-| **Resolve → playable URL** | ⚠️ Built, **never produced a URL on any machine**. P4 measured eight `GVS PO-token provider unavailable` refusals *before* the minter existed. |
+| **Provider is consulted** | ✅ **PROVEN.** The library logs `tokenized request selected { client=TVHTML5_SIMPLY }` then `token fetch completed { tokenPresent=true }`. The first unknown is closed. |
+| **Resolve → playable URL** | ❌ Still never produced one. Now for a *known* reason: the token is present, the request is sent, and YouTube answers `UNPLAYABLE` / `LOGIN_REQUIRED`. |
 | **Audio actually playing** | ❌ **Never happened. Not once, not on any machine, in any run.** |
 | **Player wiring** | ❌ `YtMediaSourceFactory.resolveFor` has no caller. No UI reaches the route. |
 
@@ -99,13 +100,13 @@ contract holds — it cannot prove audio plays.
 
 **What is still genuinely unknown**, and must not be papered over:
 
-1. Whether the extractor actually *consults* the Trosic provider when resolving. The provider is
-   declared; nothing has verified it is called. (`YtPlaybackProbeTest.theTokenProviderIsActuallyConsulted`
-   is a first attempt and is admittedly weak.)
+1. ~~Whether the extractor actually *consults* the Trosic provider.~~ **ANSWERED — it does.**
+   See §9. The token path runs, the token is present, the request goes out.
 2. Whether a resolved URL, fetched with the extractor's own headers, returns bytes on a
-   residential IP.
+   residential IP. **Still unmeasured**, because no URL has been resolved yet.
 3. Whether the WebView BotGuard challenge behaves the same on a real device's WebView build as on
-   the emulator's system image.
+   the emulator's system image. The mint *succeeds* on the emulator, so this is now a smaller
+   risk than it was, not a larger one.
 
 ---
 
@@ -123,6 +124,53 @@ Three items are **not** implemented, deliberately or not-yet:
 | §10 On `PlaybackException` 403: clear cache, re-resolve with the next client, `prepare()` at the same position, max 2 retries | Not built for this route | **Agreed — to build.** `SonoraLoadPolicy` already implements exactly this shape for Deezer; the YouTube route needs its own error path. |
 
 ---
+
+## 9. The diagnostic that answered the first unknown
+
+For a long time a failed resolve produced only this, and nothing else:
+
+```
+VISIONOS -> playability:UNPLAYABLE | WEB_REMIX -> playability:LOGIN_REQUIRED | ...
+```
+
+Eighteen status codes, no cause. Every logger in `YouTubeMusic.kt` was
+`InnerTubeLogger.NONE` - the library was narrating every decision it made and the app was
+throwing all of it away. `YtDiagnostics` now records it, and the difference is immediate:
+
+```
+DEBUG PlayerClientDirector: tokenized request selected   { client=TVHTML5_SIMPLY }
+DEBUG PlayerClientDirector: token fetch completed        { client=TVHTML5_SIMPLY tokenPresent=true elapsedMs=0 }
+DEBUG PlayerClientDirector: tokenized response unavailable { client=TVHTML5_SIMPLY }
+WARN  PlayerClientDirector: client response unavailable  { profilePresent=true tokenUnavailable=false
+                                                           requestFailure=false failurePresent=true }
+WARN  InnerTubeExtractor:  no playable clients
+```
+
+**What that settles**
+
+| Question | Answer |
+|---|---|
+| Is the Trosic provider actually called? | **Yes.** `tokenized request selected` is the director choosing the token path. |
+| Does a token get minted for that request? | **Yes.** `tokenPresent=true`. |
+| Is a request even sent? | **Yes.** `requestFailure=false` - the HTTP call succeeded. |
+| So why no audio? | `failurePresent=true` on a response the library then calls `tokenized response unavailable`. The token is supplied and the response is still a refusal. |
+
+**What it means.** The gate is no longer "we have no token". It is: *we send a valid token and
+YouTube still answers `UNPLAYABLE` / `LOGIN_REQUIRED`* - from this IP. That is precisely the
+pattern the `must read/` kit captured from a datacenter address, and precisely not what the user
+sees on a phone.
+
+It also rules out two things I was previously guessing at:
+
+- **Not the fast path.** `diagnostics.unavailable` only latches when *every* attempt returned
+  `status == "ERROR"`; the trail contains no `ERROR` at all, so the extractor continued past its
+  config-free shortcut into the full path and the full path failed too.
+- **Not a missing token.** That was the leading hypothesis for several rounds and it is now dead.
+
+**Two process lessons, both cheap and both costly to have missed.** A library that narrates its
+own decisions is a diagnosis waiting to be read - silencing it is nearly always a mistake, and
+`InnerTubeLogger.NONE` was silencing four of them. And a GitHub annotation is capped at 2000
+characters, so appending the cause after a 2 kB status trail means nobody ever reads the cause.
 
 ## 6. Client identity reference (verified current 2026-11-26)
 
