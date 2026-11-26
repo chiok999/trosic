@@ -75,6 +75,16 @@ class YouTubeMusic private constructor(
     val streamResolver: YtStreamResolver = resolver
 
     /**
+     * Whether a minter is wired in.
+     *
+     * Exposed so callers can tell the two configurations apart without reaching into the
+     * constructor. It answers a question that matters to a user: whether a resolve that fails
+     * failed because YouTube refused the content, or because this build has no way to ask.
+     */
+    val hasTokenProvider: Boolean
+        get() = tokenProvider != null
+
+    /**
      * Warms client discovery and the player-script cache in the background.
      *
      * Optional by design - a cold first play still works, merely slower - so this returns
