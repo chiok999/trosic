@@ -69,6 +69,7 @@ import androidx.media3.common.Player
 import app.trosic.core.lyrics.LyricsHit
 import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.core.lyrics.activeLineAt
+import kotlin.math.roundToInt
 
 /** Full-screen overlay matching the prototype's constrained, shrinking artwork player. */
 @Composable
