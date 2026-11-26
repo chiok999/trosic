@@ -76,6 +76,7 @@ import app.trosic.core.lyrics.LyricsLine
 import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.core.lyrics.activeLineAt
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /** Full-screen overlay matching the prototype's constrained, shrinking artwork player. */
@@ -434,6 +435,10 @@ private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) 
         // Half the card above and below, so the first and last lines can also reach the middle.
         // Without it the list stops at the last line and the last lines can never be centred.
         val inset = maxHeight / 2f
+        // The same padding in PIXELS. The scroll API speaks pixels: `viewportSize` and item sizes
+        // from `LazyListState.layoutInfo` are px, so the padding has to be px too before it enters
+        // the arithmetic. Converting here, once, is what stops the two units meeting again.
+        val insetPx = with(LocalDensity.current) { inset.toPx() }
         // Scroll when the active index changes, and when the sheet itself changes.
         //
         // Keyed on `identity` - a value that differs for every new sheet - rather than on `hit`.
@@ -446,15 +451,16 @@ private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) 
         // matches the previous track's, because `active` alone does not change - and the new
         // sheet is then rendered at the old sheet's offset, with the live line off-centre. That is
         // reachable by skipping tracks, which is exactly when nobody is looking for a layout bug.
-        // `inset` is part of the key as well: it is the content padding, and it changes when the
-        // card resizes - a rotation, or a font-scale change big enough to move the card's height.
-        // The offset that centres a line is computed from the padding, so without this a resize
-        // leaves the line off-centre by half the height delta until the active index happens to
-        // change.
+        // The padding is part of the key as well: it changes when the card resizes - a rotation,
+        // or a font-scale change big enough to move the card's height. The offset that centres a
+        // line is computed from the padding, so without this a resize leaves the line off-centre
+        // by half the height delta until the active index happens to change. The key is the pixel
+        // value, not the Dp: the padding can also move without its Dp changing, when the display
+        // density changes, and it is the pixel value the offset is actually built from.
         val identity = remember(hit) { nextLyricSheetIdentity() }
-        LaunchedEffect(identity, active, inset) {
+        LaunchedEffect(identity, active, insetPx) {
             if (active < 0) return@LaunchedEffect
-            centerActiveLine(listState, active, animated = !reduceMotion, inset = inset)
+            centerActiveLine(listState, active, animated = !reduceMotion, insetPx = insetPx)
         }
         // The card fades at its two edges, over the outer 12% at each end, leaving the middle 76%
         // untouched so the lines above and below the active one keep their full colour.
@@ -531,6 +537,13 @@ private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) 
  * hash can, and it does not depend on the clock, so two sheets created in the same millisecond are
  * still distinct.
  */
+/**
+ * How long the centring waits for the active line to be measured before scrolling with the height
+ * it has. Short on purpose: one or two frames is a layout pass, and anything longer would be a
+ * stall the user can feel. It exists so a line that is never measured cannot hang the card.
+ */
+private const val MEASURE_TIMEOUT_MS = 250L
+
 private val lyricSheetCounter = java.util.concurrent.atomic.AtomicInteger(0)
 
 private fun nextLyricSheetIdentity(): Int = lyricSheetCounter.incrementAndGet()
@@ -570,17 +583,20 @@ private fun LyricsLine.highlighted(positionMs: Long, sung: Color): AnnotatedStri
 /**
  * Bring [index] to the vertical middle of the lyrics list.
  *
- * `scrollToItem(i, offset)` puts item i's top at `-offset` in viewport coordinates - a POSITIVE
- * offset scrolls forward, which moves the item UP. The content padding is `inset`, so without an
- * offset the item would land at `inset` (the top edge) rather than the top of the list.
+ * Model: with content padding `top = insetPx`, an item's top in viewport coordinates is
+ * `insetPx - scrollOffset`, and a POSITIVE offset scrolls forward, which moves the item UP.
  *
  * To put the item's centre at the viewport centre its top must be at `(V - h) / 2`. That is
- * `(V - h) / 2 - inset` below where it would sit with no offset, so the offset needed is
- * `inset - (V - h) / 2`, which is negative for any line shorter than the padding.
+ * `(V - h) / 2 - insetPx` below where it would sit with no offset, so the offset needed is
+ * `insetPx - (V - h) / 2`. Because the padding is half the viewport, that reduces to `h / 2`:
+ * always positive, and proportional to the line's own height. A wrapped three-row line scrolls
+ * half again as far as a two-row one, which is exactly right.
  *
- * Getting this sign wrong twice is why this function has been rewritten twice. The version that
- * shipped in 1.8.4 passed a positive offset, which scrolled PAST the line and parked it low in the
- * card. Checked against the arithmetic for three card sizes and three line heights before shipping.
+ * EVERY quantity here is in PIXELS. `viewportSize` and item `size` are px, so the padding must be
+ * px too - passing it as a Dp and reading `.value` mixes the two and the offset comes up short by
+ * `insetPx - insetDp`, which at density 2 is half the padding. That was v1.8.6's shipped
+ * behaviour: the formula was right and the units were not, so the line sat most of the way low
+ * with the arithmetic looking correct on paper. The parameter is called `insetPx` for that reason.
  *
  * The height has to be the line's own measured height, not a fixed row height: a lyric that wraps
  * to three rows is three times as tall as its neighbour.
@@ -589,7 +605,7 @@ private suspend fun centerActiveLine(
     state: LazyListState,
     index: Int,
     animated: Boolean,
-    inset: androidx.compose.ui.unit.Dp,
+    insetPx: Float,
 ) {
     // Bounds first: a seek past either end of the sheet must land on the last or first line, not
     // on an index the list does not have.
@@ -602,27 +618,38 @@ private suspend fun centerActiveLine(
     val viewport = snapshotFlow { state.layoutInfo.viewportSize.height }
         .firstOrNull { it > 0 }
         ?: return
-    val itemHeight = state.layoutInfo.visibleItemsInfo
+
+    // The height is usually NOT known yet: the target of a seek is outside the laid-out window,
+    // and LazyColumn only measures what is on screen. So scroll once with the best height there
+    // is - 0 if unknown - and then refine. That order matters. Waiting for the height before the
+    // first scroll cannot work, because the scroll is what brings the line into view in the first
+    // place; it would time out on every seek across more than a screenful and land the line half
+    // its height low, which is the bug this release exists to fix.
+    val known = state.layoutInfo.visibleItemsInfo
         .firstOrNull { it.index == index }
         ?.size
         ?: 0
-    val offset = (inset.value - (viewport - itemHeight) / 2f).roundToInt()
+    val offset = (insetPx - (viewport - known) / 2f).roundToInt()
     if (animated) {
         state.animateScrollToItem(index, offset)
     } else {
         state.scrollToItem(index, offset)
     }
 
-    // The height above is only known if the line has already been laid out. After a seek across
-    // several lines it usually has not been, so itemHeight reads 0 and the line lands at the top of
-    // the card - which looks like the highlight being on the wrong line. Wait for the layout that
-    // includes this index, then centre again with the real height. Suspended, so it cannot spin:
-    // the snapshot fires once per frame and only while the index is missing.
-    if (itemHeight > 0) return
-    val measured = snapshotFlow { state.layoutInfo.visibleItemsInfo }
-        .firstOrNull { items -> items.any { it.index == index && it.size > 0 } }
-        ?.firstOrNull { it.index == index }
-        ?: return
-    val settled = (inset.value - (viewport - measured.size) / 2f).roundToInt()
+    // Now it is on screen and measured, so the offset can be computed exactly. Refine only when
+    // that changes the answer: the first scroll is already correct whenever the height was known
+    // (ordinary playback, where the active line has been visible for a while), and a second
+    // animation for an unchanged offset is a visible double motion for nothing.
+    //
+    // The timeout is the loop breaker, not the expected path. If the line genuinely never gets a
+    // size - a zero-height line, or a layout that settles without it - the first scroll stands
+    // rather than leaving the card unresponsive.
+    val measured = withTimeoutOrNull(MEASURE_TIMEOUT_MS) {
+        snapshotFlow { state.layoutInfo.visibleItemsInfo }
+            .firstOrNull { items -> items.any { it.index == index && it.size > 0 } }
+            ?.firstOrNull { it.index == index }
+    } ?: return
+    val settled = (insetPx - (viewport - measured.size) / 2f).roundToInt()
+    if (settled == offset) return
     if (animated) state.animateScrollToItem(index, settled) else state.scrollToItem(index, settled)
 }
