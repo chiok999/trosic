@@ -167,7 +167,12 @@ dependencies {
     androidTestImplementation 'junit:junit:4.13.2'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     androidTestImplementation 'androidx.test:runner:1.6.2'
-    androidTestImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0'
+    // No kotlinx-coroutines-test here. The instrumented probe uses runBlocking, so the
+    // artifact was never referenced - and `kotlinx-coroutines-test:1.11.0` does not exist on
+    // Maven Central, so declaring it turned an unused dependency into an unresolvable one:
+    // "Could not resolve org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0". If a future
+    // test needs TestDispatcher, add coroutines-test at the version that publishes, and check
+    // it resolves before relying on it.
 
     // ── YouTube Music (no login) ────────────────────────────────────────────────
     // Metrolist's InnerTube client, the thing that makes anonymous playback possible.
