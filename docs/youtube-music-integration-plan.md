@@ -1,5 +1,9 @@
 # YouTube Music integration — plan and status
 
+> **This document is the narrative record — how the reasoning got here, and why.**
+> **For current state, decisions and open items, read [`youtube-state.md`](youtube-state.md).**
+> If the two disagree, `youtube-state.md` is right and this file is stale.
+
 Goal, in the requester's words: *"most of people in my country do not know about Deezer
 and do not have Deezer account, so I'd like to also integrate this into the app."*
 
