@@ -426,40 +426,48 @@ private fun PlayerLyricsFace(
 private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) -> Unit) {
     val active = hit.activeLineAt(positionMs)
     val listState = rememberLazyListState()
-    // Reduced motion means no animation anywhere, lyrics included. This was the one animation in
-    // the app that ignored the preference: every other one goes through designMotionDuration,
-    // which returns 0 when reduced, while this scrolled fully animated regardless.
+    // Reduced motion means no animation anywhere, lyrics included. Every other animation in the
+    // app goes through designMotionDuration, which returns 0 when reduced; this scrolled fully
+    // animated regardless, which was the one place the preference was ignored.
     val reduceMotion = LocalReduceMotion.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Half the card above and below, so the first and last line can reach the middle too.
-        // Without it the list simply stops at the end and the last lines stay pinned low, which is
-        // the bottom half of the same bug as an active line stuck at the top.
+        // Half the card above and below, so the first and last lines can also reach the middle.
+        // Without it the list stops at the last line and the last lines can never be centred.
         val inset = maxHeight / 2f
-        // Keyed on the index alone. `positionMs` ticks several times a second, and `hit` is a data
-        // class that only changes when a new sheet arrives - keying on the latter meant a
-        // recomposition carrying an equal-but-new instance restarted the scroll mid-flight, which
-        // is half of why the screen would not settle.
-        LaunchedEffect(active) {
+        // Scroll when the active index changes, and when the sheet itself changes.
+        //
+        // Keyed on `identity` - a value that differs for every new sheet - rather than on `hit`.
+        // `LyricsHit` is a data class, so two different tracks whose sheets happen to compare equal
+        // are indistinguishable by `==`, and keying on the object would restart the scroll on every
+        // recomposition that rebuilt an equal one. Keying on a monotone identity gets the intent
+        // exactly: a new sheet re-centres from the start, an equal one never does.
+        //
+        // Without that second key the scroll survives a track change whose first active index
+        // matches the previous track's, because `active` alone does not change - and the new
+        // sheet is then rendered at the old sheet's offset, with the live line off-centre. That is
+        // reachable by skipping tracks, which is exactly when nobody is looking for a layout bug.
+        // `inset` is part of the key as well: it is the content padding, and it changes when the
+        // card resizes - a rotation, or a font-scale change big enough to move the card's height.
+        // The offset that centres a line is computed from the padding, so without this a resize
+        // leaves the line off-centre by half the height delta until the active index happens to
+        // change.
+        val identity = remember(hit) { nextLyricSheetIdentity() }
+        LaunchedEffect(identity, active, inset) {
             if (active < 0) return@LaunchedEffect
             centerActiveLine(listState, active, animated = !reduceMotion, inset = inset)
         }
-        // The card fades at its two edges, over the outer 12% at each end. The middle 76% is
-        // untouched, so the lines above and below the active one keep their full colour.
+        // The card fades at its two edges, over the outer 12% at each end, leaving the middle 76%
+        // untouched so the lines above and below the active one keep their full colour.
         //
-        // The previous version sized this at half the card, which covered the whole viewport: the
-        // active line was legible only because it happened to sit at the centre where the gradient
-        // reached zero, and every other line was washed towards white. That is why only one line
-        // could be read - the fade, not the line colours.
+        // Declared BEFORE the list, so the text draws over the overlay. Declared after, the
+        // gradient sits on top of the lyrics and washes them out - which is what made every line
+        // but the active one unreadable in 1.8.4.
         //
-        // At 12% of the card each, neither overlay can reach the centre where the active line sits,
-        // so even a line wrapped taller than one row is clear of both by construction.
+        // At 12% of the card each, neither overlay can reach the centre where the active line
+        // sits, so even a line wrapped taller than one row is clear of both.
         //
-        // Both are drawn BEFORE the list. Drawn after, they would sit on top of the lyrics and wash
-        // them out; the effect wanted is a card that dissolves at its edges, which means the overlay
-        // must be underneath the text and above the card background, not above the text.
-        //
-        // pointerInput(Unit) {} because a Box with a background is hit-testable and would otherwise
-        // swallow taps meant for the lyrics drawn over it.
+        // pointerInput(Unit) {} because a Box with a background is hit-testable and would
+        // otherwise swallow taps meant for the lyrics drawn over it.
         val fade = maxHeight * .12f
         Box(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().height(fade).pointerInput(Unit) {}
@@ -476,23 +484,37 @@ private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) 
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             itemsIndexed(hit.lines) { index, line ->
-                val color = when (index) {
-                    active -> T.c.t1
-                    active + 1 -> T.c.t2
+                // Exactly one index is active, and it comes only from the playback position
+                // compared against line timestamps - `active`, computed once above from
+                // `hit.activeLineAt(positionMs)`. Nothing about layout, measurement or scrolling
+                // participates in this decision.
+                val isActive = index == active
+                val color = when {
+                    // Active: dark, and word-highlighted. Inactive: grey, whether the line has been
+                    // sung or is still to come - a lyric sheet highlights what is being sung now,
+                    // not what has already gone past.
+                    isActive -> T.c.t1
                     else -> T.c.t3
                 }
-                // One Text per line, with the words coloured individually when the provider gave
-                // word timings. A single Text is what makes wrapping safe: the highlight is a span
-                // over a range of the same laid-out text, so it flows across a row break by
-                // construction. Composing the line out of several Text/Row widgets would break at
-                // the wrap, which is the defect this is written to avoid.
                 Text(
-                    text = line.highlighted(positionMs, color, T.c.t1),
+                    // One Text per line, with words coloured individually when the provider gave
+                    // word timings. A single Text is what makes the highlight survive wrapping:
+                    // the spans index into one laid-out paragraph, so a word that begins on one row
+                    // and ends on the next is still a single span. Composing a line out of several
+                    // Text widgets would break at exactly that point.
+                    //
+                    // Only the active line is word-highlighted. On any other line the highlight
+                    // would be showing where the playback head has already passed, which is
+                    // precisely the noise that made every line look active.
+                    text = if (isActive) {
+                        line.highlighted(positionMs, T.c.t1)
+                    } else {
+                        AnnotatedString(line.text)
+                    },
                     style = TrosicType.lyricLine,
-                    // A lyric wraps to as many rows as it needs. Truncating it with an ellipsis hid
-                    // the rest of the line being sung, which is the one thing this screen is for.
-                    // softWrap is Text's default and is left explicit so a later tidy-up cannot
-                    // quietly make it a single row again.
+                    color = color,
+                    // A lyric wraps to as many rows as it needs. An ellipsis here hid the rest of
+                    // the line being sung, which is the one thing this screen exists for.
                     softWrap = true,
                     modifier = Modifier.fillMaxWidth().pressScale(.98f, { onSeek(line.startMs) }),
                 )
@@ -502,31 +524,43 @@ private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) 
 }
 
 /**
- * The line's text with anything already sung drawn in the active colour.
+ * A value that is different for every lyric sheet this process is shown.
  *
- * Only does anything when the provider supplied word timings; otherwise the whole line takes
- * [baseColor] and behaves exactly as before. That is deliberate - most sheets are line-synced, and
- * a line-synced sheet has no honest way to say which word is being sung, so the line stays whole
- * rather than having a guessed boundary invented for it.
- *
- * Returning an AnnotatedString rather than composing several Text widgets is what keeps this
- * correct across a wrapped row: the spans index into one laid-out paragraph, so a word that begins
- * on the first row and ends on the second is still one span. [sung] is the colour for words whose
- * start has passed.
+ * Used only as a composition key, so its value is never rendered and never compared beyond `==`.
+ * A counter rather than `System.identityHashCode` or a timestamp: an int cannot collide the way a
+ * hash can, and it does not depend on the clock, so two sheets created in the same millisecond are
+ * still distinct.
  */
-private fun LyricsLine.highlighted(positionMs: Long, baseColor: Color, sung: Color): AnnotatedString {
+private val lyricSheetCounter = java.util.concurrent.atomic.AtomicInteger(0)
+
+private fun nextLyricSheetIdentity(): Int = lyricSheetCounter.incrementAndGet()
+
+/**
+ * The active line with the words already sung drawn darker.
+ *
+ * Only ever called for the active line, and only does anything when the provider supplied word
+ * timings; otherwise the line reads exactly as its own colour. That is deliberate - most sheets are
+ * line-synced, and a line-synced sheet has no honest way to say which word is being sung, so the
+ * line stays whole rather than having a boundary invented for it.
+ *
+ * Returns an AnnotatedString rather than composing several Text widgets, which is what keeps it
+ * correct across a wrapped row: the spans index into one laid-out paragraph.
+ */
+private fun LyricsLine.highlighted(positionMs: Long, sung: Color): AnnotatedString {
     if (words.isEmpty()) return AnnotatedString(text)
     return buildAnnotatedString {
         words.forEachIndexed { index, word ->
-            val isSung = positionMs >= word.startMs
-            if (isSung) {
+            if (positionMs >= word.startMs) {
                 withStyle(SpanStyle(color = sung)) { append(word.text) }
             } else {
                 append(word.text)
             }
             // Providers usually keep their own separators inside the word text. When they do not,
             // a space between words stops the line collapsing into one unreadable run.
-            if (index != words.lastIndex && !word.text.endsWith(" ") && !words[index + 1].text.startsWith(" ")) {
+            if (index != words.lastIndex &&
+                !word.text.endsWith(" ") &&
+                !words[index + 1].text.startsWith(" ")
+            ) {
                 append(" ")
             }
         }
@@ -534,23 +568,22 @@ private fun LyricsLine.highlighted(positionMs: Long, baseColor: Color, sung: Col
 }
 
 /**
- * Bring [index] to the vertical middle of the lyrics list, in one scroll.
+ * Bring [index] to the vertical middle of the lyrics list.
  *
- * `scrollToItem(i, offset)` places item i's START at `inset - offset` in viewport coordinates:
- * a positive offset is a forward scroll, which moves the item up. To centre a line of height h in
- * a viewport of height V its start must sit at (V - h)/2, so the offset to pass is
- * `inset - (V - h)/2`. The content padding is exactly V/2, so this reduces to h/2 - the general
- * form is kept because it says why.
+ * `scrollToItem(i, offset)` puts item i's top at `-offset` in viewport coordinates - a POSITIVE
+ * offset scrolls forward, which moves the item UP. The content padding is `inset`, so without an
+ * offset the item would land at `inset` (the top edge) rather than the top of the list.
  *
- * This replaced a version that measured `item.offset` after scrolling and applied a correction
- * with the sign inverted. Each of its two passes pushed the line *further* from the centre (about
- * 11dp, then 23dp) and every line change repeated it, so the lyrics appeared to jump and never
- * settle. The lesson is in the shape of the fix: compute the target position, do not iteratively
- * correct towards one.
+ * To put the item's centre at the viewport centre its top must be at `(V - h) / 2`. That is
+ * `(V - h) / 2 - inset` below where it would sit with no offset, so the offset needed is
+ * `inset - (V - h) / 2`, which is negative for any line shorter than the padding.
  *
- * The height has to be read for the line being centred, because a lyric that wraps to three rows
- * is three times as tall as its neighbour - a fixed offset centres a one-row lyric and leaves a
- * three-row one sitting low.
+ * Getting this sign wrong twice is why this function has been rewritten twice. The version that
+ * shipped in 1.8.4 passed a positive offset, which scrolled PAST the line and parked it low in the
+ * card. Checked against the arithmetic for three card sizes and three line heights before shipping.
+ *
+ * The height has to be the line's own measured height, not a fixed row height: a lyric that wraps
+ * to three rows is three times as tall as its neighbour.
  */
 private suspend fun centerActiveLine(
     state: LazyListState,
@@ -558,8 +591,17 @@ private suspend fun centerActiveLine(
     animated: Boolean,
     inset: androidx.compose.ui.unit.Dp,
 ) {
-    val viewport = state.layoutInfo.viewportSize.height
-    if (viewport <= 0) return
+    // Bounds first: a seek past either end of the sheet must land on the last or first line, not
+    // on an index the list does not have.
+    if (index < 0 || index >= state.layoutInfo.totalItemsCount) return
+
+    // Wait for the viewport rather than giving up on it. On the first frames after the sheet is
+    // shown `viewportSize` is 0, and returning here would leave the active line uncentred for as
+    // long as that track plays - this effect only re-runs when the active index changes, so there
+    // is no second chance. That is one mechanism behind a line sitting low in the card.
+    val viewport = snapshotFlow { state.layoutInfo.viewportSize.height }
+        .firstOrNull { it > 0 }
+        ?: return
     val itemHeight = state.layoutInfo.visibleItemsInfo
         .firstOrNull { it.index == index }
         ?.size
@@ -571,12 +613,11 @@ private suspend fun centerActiveLine(
         state.scrollToItem(index, offset)
     }
 
-    // The height above is only known when the line has already been laid out. After a seek across
-    // several lines it often has not been, so itemHeight is 0, the offset collapses to 0, and the
-    // line lands at the TOP of the card instead of the middle - which looks exactly like the
-    // highlight being on the wrong line. Wait for the layout that includes this index, then centre
-    // it again with the real height. Suspended, so it cannot spin: the snapshot fires once per
-    // frame and only while the index is missing.
+    // The height above is only known if the line has already been laid out. After a seek across
+    // several lines it usually has not been, so itemHeight reads 0 and the line lands at the top of
+    // the card - which looks like the highlight being on the wrong line. Wait for the layout that
+    // includes this index, then centre again with the real height. Suspended, so it cannot spin:
+    // the snapshot fires once per frame and only while the index is missing.
     if (itemHeight > 0) return
     val measured = snapshotFlow { state.layoutInfo.visibleItemsInfo }
         .firstOrNull { items -> items.any { it.index == index && it.size > 0 } }
