@@ -167,9 +167,28 @@ jobs:
           echo "script started: $(date -u)"
           ( cd android && ./gradlew :app:connectedDebugAndroidTest \
               -Pandroid.testInstrumentationRunnerArguments.class=app.trosic.youtube.potoken.PoTokenInstrumentedProbeTest \
+              -Pandroid.testInstrumentationRunnerArguments.trosicYtLive=1 \
               --info --console=plain ) > /tmp/attest.log 2>&1
           rc=$?
           echo "gradle rc=$rc"
+
+          # An assumption skip exits 0 and looks exactly like a pass. The first green run of this
+          # job proved nothing at all: it reported "Finished 4 tests" for two tests that had both
+          # been skipped. Count what actually executed and fail on zero.
+          RESULTS=$(find android/app/build/outputs/androidTest-results -name 'TEST-*.xml' 2>/dev/null | head -1)
+          if [ -n "$RESULTS" ]; then
+            total=$(grep -c '<testcase' "$RESULTS" || true)
+            skipped=$(grep -c '<skipped' "$RESULTS" || true)
+            failed=$(grep -c '<failure' "$RESULTS" || true)
+            echo "results: total=${total:-0} skipped=${skipped:-0} failed=${failed:-0}"
+            if [ "${skipped:-0}" -gt 0 ]; then
+              echo "::error title=attestation::${skipped} test(s) skipped - the probe did not run (check trosicYtLive=1 and TROSIC_YT_LIVE reach the device)"
+              rc=1
+            fi
+          else
+            echo "::error title=attestation::no androidTest-results XML found; results: ${RESULTS:-none}"
+            rc=1
+          fi
           echo "--- [YtAttest] findings ---"
           grep -F "[YtAttest]" /tmp/attest.log || echo "(no [YtAttest] output - did the test run?)"
           echo "--- end ---"

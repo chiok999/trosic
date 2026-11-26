@@ -57,10 +57,23 @@ class PoTokenInstrumentedProbeTest {
 
     private val catalog = Json { ignoreUnknownKeys = true }
 
+    private fun liveEnabled(): Boolean {
+        // Instrumentation arguments, not System.getenv.
+        //
+        // This test used to read TROSIC_YT_LIVE from the environment, which cannot work: the
+        // test runs in a fresh ART process on the emulator, and that process inherits the
+        // device's environment - never the CI runner's. The variable was set correctly in the
+        // workflow and never arrived, so the suite reported "Finished 4 tests" for 2 real tests
+        // and 2 assumption skips, and a green job proved nothing.
+        //
+        // Instrumentation arguments are passed through am and are readable here.
+        val args = InstrumentationRegistry.getArguments()
+        return args.getString("trosicYtLive") == "1" || System.getenv("TROSIC_YT_LIVE") == "1"
+    }
+
     @Test
     fun theMinterProducesTwoDistinctTokensAndCanDoItTwice() {
-        val live = System.getenv("TROSIC_YT_LIVE") == "1"
-        assumeTrue("set TROSIC_YT_LIVE=1 to run the attestation probe", live)
+        assumeTrue("run with -Pandroid.testInstrumentationRunnerArguments.trosicYtLive=1", liveEnabled())
 
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val provider = TrosicTokenProvider(context.applicationContext)
@@ -125,8 +138,7 @@ class PoTokenInstrumentedProbeTest {
      */
     @Test
     fun tokensForDifferentVideosAreNotIdentical() {
-        val live = System.getenv("TROSIC_YT_LIVE") == "1"
-        assumeTrue("set TROSIC_YT_LIVE=1 to run the attestation probe", live)
+        assumeTrue("run with -Pandroid.testInstrumentationRunnerArguments.trosicYtLive=1", liveEnabled())
 
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val provider = TrosicTokenProvider(context.applicationContext)
