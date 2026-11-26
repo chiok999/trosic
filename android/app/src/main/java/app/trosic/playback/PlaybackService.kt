@@ -40,6 +40,7 @@ import app.trosic.core.deezer.BrowseRowKind
 import app.trosic.core.deezer.DeezerApi
 import app.trosic.core.stream.DeezerStreamUri
 import app.trosic.core.stream.SonoraStream
+import app.trosic.youtube.YtMediaItem
 import app.trosic.youtube.YouTubeMusicRoute
 import app.trosic.core.stream.StreamTrouble
 import java.io.File
@@ -260,7 +261,13 @@ class PlaybackService : MediaLibraryService() {
         retryJob = null
         reconnectJob?.cancel()
         reconnectJob = null
+        reResolveJob?.cancel()
+        reResolveJob = null
         arbiter.reset()
+        // Same lifetime as the arbiter's: both count strikes against a track, and leaving one of
+        // them holding counts the other has forgotten is how a queue ends up skipping a song that
+        // has never failed.
+        ytRecovery.reset()
     }
 
     private val errorListener = object : Player.Listener {
@@ -274,7 +281,10 @@ class PlaybackService : MediaLibraryService() {
                 // Only the *playing* track's budget is spent on success. Clearing everything
                 // here would hand a fresh 45 s window to a track that failed, was skipped, and
                 // is now queued again behind this one.
-                session?.player?.currentMediaItem?.mediaId?.let(arbiter::onPlaying)
+                val playingId = session?.player?.currentMediaItem?.mediaId
+                playingId?.let(arbiter::onPlaying)
+                // A track that actually played is not on its second strike from this morning.
+                playingId?.let(ytRecovery::onPlaying)
             }
         }
 
@@ -283,9 +293,11 @@ class PlaybackService : MediaLibraryService() {
             retryJob?.cancel()
             retryJob = null
             // The listener moved on; a reconnect still in flight would reopen the track
-            // they just left.
+            // they just left, and a re-resolve would fight the new one for the queue slot.
             reconnectJob?.cancel()
             reconnectJob = null
+            reResolveJob?.cancel()
+            reResolveJob = null
         }
 
         override fun onPlayerError(error: PlaybackException) = handlePlayerError(error)
@@ -372,10 +384,120 @@ class PlaybackService : MediaLibraryService() {
             return
         }
 
+        // A re-resolve already in flight will decide what happens to this track; a second one
+        // would resolve twice and the loser would replace the item under the winner.
+        if (reResolveJob?.isActive == true) return
+
+        // A YouTube track whose URL stopped being accepted gets a new URL before anyone decides
+        // this is the track's fault.
+        //
+        // This has to come before the arbiter for two reasons. Sonora's classifier reads 403 as
+        // EXPIRED - correct for Deezer, whose data source renews its own signature, and wrong
+        // here, where nothing renews anything. And the arbiter's answer for EXPIRED is "retry the
+        // same track", which would retry the same refused URL: a retry that cannot succeed.
+        if (youtubeRoute != null && YtMediaItem.claims(player.currentMediaItem ?: return)) {
+            when (val verdict = ytRecovery.verdictFor(trackId, statusOf(error))) {
+                is YtRecovery.Verdict.ReResolve -> {
+                    reResolveYouTube(player, index, position, trackId, verdict.attempt, reason)
+                    return
+                }
+                YtRecovery.Verdict.GiveUp -> Unit
+            }
+        }
+
         // The decision is only taken once it is known to be needed. Asking the arbiter above
         // this branch spent the track's budget on failures that a reconnect then fixed, so three
         // recoverable re-authorisations could still push the queue towards StopQueue.
         perform(arbiter.onFailure(trackId, trouble), player, index, position, trackId, trouble, reason)
+    }
+
+    /**
+     * Drop the stale URL, resolve another, and reopen the same track where it stopped.
+     *
+     * Runs off the main thread because a resolve can cost a mint. Three things have to happen, and
+     * the third is the one that is easy to miss:
+     *
+     * 1. `forget` evicts the cached URL, so the next resolve cannot hand back the refused one.
+     * 2. The item is replaced with one whose URI differs, which is what makes ExoPlayer build a
+     *    **new** media source. Without it the retry re-prepares the source it already has and
+     *    fails identically - verified against `ProgressiveMediaSource.canUpdateMediaItem`, which
+     *    returns true whenever the URI is unchanged.
+     * 3. The position is restored explicitly, because a replaced item may report a different
+     *    window offset and the user asked to hear the rest of the song, not the start of it.
+     *
+     * If the resolve itself fails, the track gets the ordinary verdict: this is a recovery
+     * attempt, not a route that can report success it did not have.
+     */
+    private fun reResolveYouTube(
+        player: Player,
+        index: Int,
+        position: Long,
+        trackId: String,
+        attempt: Int,
+        reason: String,
+    ) {
+        val original = player.currentMediaItem ?: return
+        android.util.Log.i(
+            "TrosicPlayback",
+            "YouTube URL refused for $trackId, re-resolving (attempt $attempt of " +
+                "${YtRecovery.DEFAULT_ATTEMPTS}): $reason",
+        )
+        // Its own job, not `retryJob`. `handlePlayerError` returns early while `retryJob` is
+        // active, so reusing it would make the re-resolve block the very error handling it needs
+        // to fall back into - the failure that arrives while the resolve is running would be
+        // dropped, and the track would stall with no decision made about it.
+        reResolveJob?.cancel()
+        reResolveJob =
+            libraryScope.launch {
+                val resolved =
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val sources = youTubeSources
+                            sources?.forget(trackId)
+                            sources?.resolveFor(trackId)
+                        }
+                    }
+                withContext(Dispatchers.Main) {
+                    val failure = resolved.exceptionOrNull()
+                    if (failure != null || resolved.getOrNull() == null) {
+                        // The new resolve failed too, so this is no longer a stale-URL problem.
+                        // Hand the original failure to the arbiter rather than looping.
+                        android.util.Log.w(
+                            "TrosicPlayback",
+                            "re-resolve for $trackId failed; treating as a track failure",
+                            failure,
+                        )
+                        announceResolveFailure(
+                            failure?.message ?: "YouTube did not offer a stream for this track.",
+                        )
+                        // Actually hand it over, rather than only logging that we did. Without
+                        // this the track would sit in an error state indefinitely: the recovery
+                        // has been used up and no other layer has been told.
+                        perform(
+                            arbiter.onFailure(trackId, StreamTrouble.TRACK),
+                            player,
+                            index,
+                            position,
+                            trackId,
+                            StreamTrouble.TRACK,
+                            failure?.message ?: reason,
+                        )
+                        return@withContext
+                    }
+                    if (session?.player !== player) return@withContext
+                    if (player.currentMediaItemIndex != index) return@withContext
+                    if (player.currentMediaItem?.mediaId != trackId) return@withContext
+
+                    runCatching {
+                        player.replaceMediaItem(index, YtRecovery.retryItem(original, attempt))
+                        player.seekTo(index, position.coerceAtLeast(0))
+                        player.prepare()
+                        player.play()
+                    }.onFailure { error ->
+                        android.util.Log.e("TrosicPlayback", "re-resolve retry failed for $trackId", error)
+                    }
+                }
+            }
     }
 
     /**
@@ -522,6 +644,24 @@ class PlaybackService : MediaLibraryService() {
     private var authorized = false
 
     /**
+     * Re-resolve policy for YouTube tracks.
+     *
+     * Separate from [arbiter] because it answers a different question. The arbiter asks "whose
+     * fault was that, and does the track still have budget"; this asks "is this URL simply no
+     * longer accepted, so that a new one would work".
+     */
+    private val ytRecovery = YtRecovery()
+
+    /**
+     * The YouTube source factory, kept so the recovery path can evict a refused URL and resolve
+     * another. Null exactly when this build has no YouTube route.
+     */
+    private var youTubeSources: YtMediaSourceFactory? = null
+
+    /** The re-resolve in flight. Separate from [retryJob] so the two guards cannot fight. */
+    private var reResolveJob: kotlinx.coroutines.Job? = null
+
+    /**
      * The anonymous YouTube Music route, when this build could construct one.
      *
      * Null is a legitimate state, not an error: the route owns a bound service and a second
@@ -581,6 +721,7 @@ class PlaybackService : MediaLibraryService() {
             youtubeRoute?.let { route ->
                 YtMediaSourceFactory(this, route)
             }
+        youTubeSources = youtubeSourceFactory
         // One retry policy for every route.
         //
         // Set explicitly rather than forwarded through a callback: the callback would have to
@@ -936,6 +1077,7 @@ class PlaybackService : MediaLibraryService() {
         // would leave the holder believing a dead route was still live.
         runCatching { TrosicSession.closeYouTube() }
         youtubeRoute = null
+        youTubeSources = null
         // Written here rather than left to the debounce: this is the last moment the queue
         // exists, and the file is the only copy of it that outlives the process.
         saveJob?.cancel()
