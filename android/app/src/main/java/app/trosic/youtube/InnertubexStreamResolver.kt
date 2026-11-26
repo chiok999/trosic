@@ -84,6 +84,17 @@ internal class InnertubexStreamResolver(
             expiresAt = stream.expiresAt?.let { Instant.ofEpochMilli(it.toEpochMilliseconds()) },
             mimeType = stream.mimeType,
             clientProfile = stream.clientName,
+            // Carried, not collapsed. The extractor computed all four and the player is the
+            // only one who can act on them; dropping them here is silent data loss that
+            // surfaces as a 403 at playback time.
+            media =
+                YtMediaRequest.from(
+                    headers = stream.headers,
+                    requireBoundedRange = stream.requireBoundedRange,
+                    useRangeChunks = stream.useRangeChunks,
+                    contentLengthBytes = stream.contentLengthBytes,
+                    rangeChunkSizeBytes = stream.rangeChunkSizeBytes,
+                ),
         )
     }
 

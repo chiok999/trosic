@@ -59,6 +59,15 @@ data class YtStreamSpec(
     val mimeType: String?,
     /** Which client profile produced this, for telemetry and for failure attribution. */
     val clientProfile: String,
+    /**
+     * Everything the extractor decided about how to fetch this URL.
+     *
+     * These four values exist on `ExtractedStream` and were previously dropped at the seam.
+     * Dropping them is how a working resolver becomes a failing player: `requireBoundedRange`
+     * is the extractor saying *this stream demands bounded ranges*, and a straight read is
+     * then refused or truncated by the CDN.
+     */
+    val media: YtMediaRequest = YtMediaRequest(headers = headers),
 )
 
 /**
