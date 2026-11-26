@@ -157,6 +157,12 @@ dependencies {
     // Instrumented proof for the token minter. These run on a device or emulator, not in CI's
     // normal job, because a WebView cannot be faked and a token that came from a fake would
     // prove nothing.
+    // junit4 itself is required *explicitly*: androidx.test.ext:junit declares it as compileOnly,
+    // so D8 dexes AndroidJUnit4 without the JUnit types it extends and fails with
+    // "Type org.junit.rules.ExternalResource was not found, required for default or static
+    // interface methods desugaring". The unit-test source set gets junit from `testImplementation`
+    // above, which does not apply to androidTest.
+    androidTestImplementation 'junit:junit:4.13.2'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0'
