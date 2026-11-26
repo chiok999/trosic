@@ -139,11 +139,17 @@ jobs:
             | paste -sd '|' - | sed 's/|/ | /g')
           if [ -n "$FINDINGS" ]; then
             echo "::notice title=attestation::$FINDINGS"
+          else
+            # No [YtAttest] lines at all: the test did not report. Say so with the little that is
+            # known, rather than leaving an empty annotation and no explanation.
+            echo "::warning title=attestation::no [YtAttest] output; log $(wc -c < /tmp/attest.log) bytes; tail: $(tail -5 /tmp/attest.log | tr '\n' ' ' | cut -c1-800)"
           fi
           if [ $rc -ne 0 ]; then
             echo "::error::attestation probe failed (rc=$rc)"
-            DIAG=$(grep -E "FAILED|AssertionError|Exception|Caused by|test.*failed" /tmp/attest.log \
-              | head -n 25 | paste -sd '|' - | sed 's/|/ | /g')
+            # Three separate probes, because the first two attempts at this produced an empty
+            # annotation: instrumentation failures and Gradle failures use different words.
+            DIAG=$(grep -E "FAILED|AssertionError|Exception|Caused by|junit|INSTRUMENTATION|test.*failed|No tests found|error:" /tmp/attest.log \
+              | grep -v "^Download" | head -n 25 | paste -sd '|' - | sed 's/|/ | /g')
             if [ -n "$DIAG" ]; then
               echo "::error title=attestation failure::$DIAG"
             else
