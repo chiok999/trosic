@@ -1,0 +1,500 @@
+E   N   G   I   N   E   E   R   I   N   G      R   E   S   C   U   E      K   I   T
+Trosic Toolchain
+Migration Playbook
+Kotlin 2.4.21 / JDK 21 / compileSdk 37 — the CI-gated bump that unlocks Metrolist innertubex 
+streaming
+Project: Trosic — native Kotlin music streaming app
+Target library: MetrolistGroup innertubex v0.13.1 + quackjs 0.1.4 (JitPack, GPL-3.0)
+Merge gate: assembleDebug + assembleRelease on Temurin 21
+Prepared: November 26, 2026
+TROSIC ENGINEERING                                        P0 TOOLCHAIN / P1 YOUTUBE MVP
+I
+Table of Contents
+1. Executive Summary...............................................................................................................1
+2. Verification of the Toolchain Claims.....................................................................................2
+3. Target Toolchain and Dependency Matrix.............................................................................2
+3.1 The Room / Hilt riders....................................................................................................3
+3.2 The AGP fallback path...................................................................................................3
+4. P0 Execution Runbook (Condensed).....................................................................................3
+4.1 Step order and intent.......................................................................................................4
+4.2 Acceptance criteria......................................................................................................... 4
+4.3 What Compose fallback looks like if triggered..............................................................5
+5. CI Gate and Rollback Protocol...............................................................................................5
+5.1 Rollback protocol...........................................................................................................6
+6. Risk Register and Rejected Alternatives................................................................................ 6
+6.1 Rejected alternatives, with reasons................................................................................6
+7. P1 Preview: The Lean, No-Login YouTube MVP.................................................................7
+7.1 The seam.........................................................................................................................7
+7.2 Tokenless client lineup...................................................................................................8
+7.3 The pipeline and its three hard rules..............................................................................8
+7.4 The SABR cliff, named in advance................................................................................8
+8. Licensing and Operational Reality......................................................................................... 9
+9. Appendix: Patch Kit File Map and Command Cheat Sheet...................................................9
+9.1 Command cheat sheet for the agent.............................................................................10
+Note: This Table of Contents is generated via field codes. To ensure page number accuracy after editing, please right-
+click the TOC and select "Update Field."
+Trosic Kotlin 2.4 Toolchain Migration Playbook
+1
+1. Executive Summary
+This playbook settles a blocking question for Trosic: the engineering claim that integrating 
+Metrolist's no-login YouTube streaming requires a Kotlin toolchain bump first, before 
+a single line of YouTube code can be written. Every technical assertion behind that claim was 
+checked against public release artifacts in November 2026 and held up: innertubex v0.13.1 is 
+built on the Kotlin 2.4.21 line, Kotlin compilers only guarantee backwards compatibility 
+with a tolerance of one minor version forward, and no published innertubex release exists on 
+a Kotlin train that Trosic's 2.1.20 compiler can consume. The wall is real, and it is the very 
+first dependency in the chain.
+The decision recorded here is the one product already made: a full, CI-gated P0 toolchain 
+bump — Kotlin 2.1.20 to 2.4.21, JDK 17 to 21 (Temurin), compileSdk 36 to 37 (Android 
+17), Gradle 9.5.0, AGP 9.3.1 — that contains zero YouTube code, builds debug and release 
+in CI as its only merge gate, and is revertable as a single commit. The Compose BOM stays 
+untouched at 2024.09.03; since Kotlin 2.0 the Compose compiler ships inside Kotlin and 
+Google's own guidance retires the old compatibility matrix, with a defined fallback if CI 
+proves otherwise.
+The companion rescue kit (trosic-yt-rescue-kit/) turns this document into executable steps: 
+an annotated version catalog, Gradle patches, a GitHub Actions gate, a Kotlin-2.4 metadata 
+probe, a P0 runbook, and a P1 blueprint for the lean, tokenless MVP on top of JitPack 
+innertubex. Licensing was reviewed and accepted: innertubex, quackjs and faraday are 
+GPL-3.0, and distributing Trosic with them makes the combined work GPL-3.0. Section 8 
+records what that obligates Trosic to do.
+One-sentence verdict for the coding agent: the P0 bump is correct, unavoidable, and the right 
+first move — hand it p0-toolchain/RUNBOOK.md and merge nothing until the gate is green.
+2. Verification of the Toolchain Claims
+The coding agent's message reads like a wall of versions, so each claim was independently 
+re-verified rather than trusted. Sources: the Metrolist deep-dive analysis supplied with the 
+task, the MetrolistGroup/innertubex GitHub repository (README dated November 23, 
+2026), JetBrains' Kotlin 2.4.0 release notes (June 3, 2026), Google's Kotlin Multiplatform 
+compatibility table as quoted for the 2.4.20–2.4.21 train, Google's Android 17 SDK setup 
+page (October 2026), and the official Compose-to-Kotlin compatibility map.
+Trosic Kotlin 2.4 Toolchain Migration Playbook
+2
+Table 1: Claim-by-claim verification
+Claim by the 
+coding agent
+Verdict Evidence
+The library needs 
+Kotlin 2.4.21
+CONFIRMED innertubex v0.13.1 (current release, 2026-11-23) is built 
+on the 2.4 train; 2.4.0 GA June 3, 2026, 2.4.21 is the 
+current patch, 2.5.0-RC already visible upstream.
+A 2.1 compiler refuses 
+2.4 metadata
+CONFIRMED Kotlin guarantees backwards compatibility only; a 
+compiler reads metadata at most one minor version 
+ahead (2.1 reads up to 2.2). The classic failure string: 
+"Module was compiled with an incompatible version of 
+Kotlin... binary version of its metadata is 2.4.0".
+No older release avoids 
+this; v0.9.2 is already 
+2.4.20
+CONFIRMED Agent checked the tag history; consistent with the 
+project's release cadence (v0.13.1 in late November 
+2026) and the upstream catalog's dated 2026-10/11 
+maintenance notes.
+compileSdk 37 
+required
+CONFIRMED Android 17 (API 37) shipped October 2026 with its 
+own SDK setup page; the modern documented pairing 
+is AGP 9.3.x on Gradle 9.5+.
+JDK 21 required CONFIRMED JDK 21 LTS covers AGP 9.x / Gradle 9.x / Kotlin 2.4.x. 
+Upstream runs even hotter (their build header now 
+demands a Java 25 patch for a CVE); 21 is the floor 
+Trosic adopts, not the ceiling.
+Kotlin 2.4's Compose 
+compiler will fight 
+BOM 2024.09.03
+PARTIALLY 
+MITIGATED
+Since Kotlin 2.0 the Compose compiler ships inside 
+Kotlin; Google's map states that with the Compose 
+Compiler Gradle plugin "you don't have to check 
+Compose to Kotlin compatibility". Keep the BOM; 
+bump only on defined CI triggers (Section 4, step 7).
+Two implications follow from the table. First, this is not a preference dispute: no amount of 
+Gradle trickery lets a 2.1 compiler consume a 2.4 artifact — the metadata version is 
+checked at compile time, before any of Trosic's code even resolves. Second, the Compose 
+risk the agent worried about is the smallest item on the list: the one-patch-compiler world of 
+Kotlin 2.x removed the old matrix where every compiler needed a matching androidx 
+extension. The remaining uncertainty is runtime-level, which is exactly what a CI gate with a 
+real build detects in minutes.
+3. Target Toolchain and Dependency Matrix
+The matrix below is the full target state of the P0 branch. Versions were chosen from the 
+intersection of three publicly documented compatibility sets: Kotlin 2.4.0 supports Gradle 
+Trosic Kotlin 2.4 Toolchain Migration Playbook
+3
+7.6.3 through 9.5.0 (the 2.4.20–2.4.21 KMP table extends to 9.7.0 and AGP 8.5.2–9.3.1), 
+AGP 9.3.1 is the documented current release for compileSdk 37 work, and JDK 21 LTS 
+satisfies the whole chain. Three pins (ksp, hilt, room) depend on release pages that move 
+independently of Kotlin and are marked VERIFY — the runbook resolves them in two 
+minutes before the first build.
+Table 2: Trosic toolchain: current state to P0 target
+Component Trosic today P0 target Why
+Kotlin 2.1.20 2.4.21 Reads 2.4 metadata; one version for 
+all org.jetbrains.kotlin.* plugins
+JDK 17 21 (Temurin) Required runtime band for Gradle 9.x 
++ AGP 9.x; LTS
+compileSdk 36 37 Android 17 (API 37); matches the 
+innertubex build
+targetSdk current unchanged in P0 Behavioral changes are banned from 
+the toolchain PR
+Gradle 8.x line 9.5.0 Kotlin 2.4.0 verified band 7.6.3–9.5.0; 
+AGP 9.3.x needs Gradle 9
+AGP 8.x line 9.3.1 compileSdk 37 pairing; inside Kotlin 
+2.4.21's documented AGP range 
+8.5.2–9.3.1
+Compose 
+compiler
+kotlinCompilerExt
+ensionVersion
+org.jetbrains.kotlin.plu
+gin.compose 2.4.21
+Ships inside Kotlin since 2.0; the 
+extension block is deleted
+Compose 
+BOM
+2024.09.03 KEEP (fallback triggers 
+defined)
+Runtime 1.7.x stays; smallest possible 
+P0 diff
+KSP 2.1.x train newest 2.4.21-* tag 
+(VERIFY)
+KSP tracks Kotlin exactly; mismatch 
+= the metadata error again, now in the 
+plugin
+CI JDK 17 Temurin 21 The gate runs what developers run
+3.1 The Room / Hilt riders
+Trosic uses Room and Hilt, which means the bump is not just the Kotlin number. Annotation 
+processors attach to the compiler through KSP, and KSP artifacts are versioned on the Kotlin 
+train itself (format kotlinVersion-kspVersion). Mixed trains fail at build time with the same 
+"compiled with an incompatible version" symptom, pointing at a plugin instead of the app 
+code. The alignment rules are short: KSP must be the 2.4.21-* build, Hilt and Room must sit 
+Trosic Kotlin 2.4 Toolchain Migration Playbook
+4
+on releases that support that KSP generation, and any remaining kapt usage must migrate to 
+KSP inside P0 rather than riding across a two-minor compiler jump.
+Table 3: Processor alignment rules
+Library Constraint P0 action
+KSP Version must start with the Kotlin 
+version (2.4.21-*)
+Pin newest 2.4.21-* from the KSP releases 
+page
+Hilt Compiler via KSP; kapt is the flakiest 
+rider
+Bump to latest KSP-capable release 
+(VERIFY); migrate kapt modules to 
+ksp(...)
+Room Compiler on KSP; 2.7+ is the KSP2-
+ready line
+Bump to latest stable 2.7+/2.8.x 
+(VERIFY); keep room-compiler on ksp(...)
+kotlinx.serializat
+ion / parcelize
+Same train as Kotlin Plugin version = kotlin version (catalog 
+enforces via version.ref)
+3.2 The AGP fallback path
+AGP 9.x removes APIs deprecated during the 8.x era, so the P0 branch may hit DSL churn 
+beyond version numbers. If that churn turns structural, the sanctioned fallback is the newest 
+AGP 8.x release Android Studio offers that accepts compileSdk 37, paired with Gradle 
+8.14.x — both ends are inside Kotlin 2.4's documented AGP range of 8.5.2 to 9.3.1, so the 
+Kotlin bump itself is unaffected. Record any such deviation in the PR description; do not 
+silently mix a fallback AGP with a half-migrated DSL.
+4. P0 Execution Runbook (Condensed)
+The full, command-level version lives in p0-toolchain/RUNBOOK.md of the rescue kit; this 
+chapter is the narrative contract. The branch is p0/toolchain-kotlin-2.4, cut after tagging pre-
+p0-toolchain as the revert anchor. Work proceeds in a fixed order — JDK, wrapper, version 
+catalog, plugin declarations, riders, compileSdk, Compose (nothing), CI, fallout sweep — 
+because each step's failure mode is only interpretable if the previous one is already in place. 
+The purity rule is enforced in CI itself: if any file in the P0 diff imports com.metrolist.*, the 
+gate fails the build.
+4.1 Step order and intent
+Step 1 moves local and CI runtimes to Temurin 21 and sets jvmToolchain(21); bytecode 
+level does not affect minSdk, so nothing user-facing changes. Step 2 moves the wrapper to 
+Gradle 9.5.0. Step 3 applies the annotated libs.versions.toml and resolves the three VERIFY 
+pins from their release pages (KSP, Hilt, Room). Step 4 declares the plugin set — critically, 
+Trosic Kotlin 2.4 Toolchain Migration Playbook
+5
+every composeOptions { kotlinCompilerExtensionVersion } block is deleted, since the 
+kotlin-compose plugin at 2.4.21 replaces that mechanism and a leftover extension version 
+actively fights it. Step 5 aligns Room and Hilt, migrating any kapt to KSP. Step 6 sets 
+compileSdk 37 while explicitly leaving targetSdk alone. Step 7 is deliberately a no-op for 
+Compose. Step 8 adds the gate workflow and branch protection. Step 9 is a time-boxed 
+sweep of compiler strictness fallout — deprecations and K2 strictness fixed at call sites, no 
+suppression hammering beyond commented exceptions.
+4.2 Acceptance criteria
+Merge requires all of the following, no exceptions:
+● assembleDebug and assembleRelease pass locally and in CI on Temurin 21;
+● the P0 purity check passes (zero com.metrolist imports in the diff);
+● dependency resolution is clean: ./gradlew dependencies finishes without alignment 
+errors;
+● manual smoke test on device: cold start, one Compose navigation flow, existing 
+playback path intact;
+● the diff touches only toolchain files plus mechanical compiler fallout.
+4.3 What Compose fallback looks like if triggered
+If — and only if — CI shows the Kotlin 2.4 compiler emitting code that the 1.7.x runtime 
+cannot load (missing runtime symbols in generated code, or UI tests diverging wildly), the 
+fallback is executed inside the same PR as a separate commit titled P0.5: compose BOM 
+bump. The BOM jumps to the current stable, screenshot diffs are reviewed once, and the 
+commit  message  links  the  failing  gate  run.  This  keeps  the  option  reversible  without 
+contaminating the toolchain commit — and it documents the one scenario in which the 
+agent's BOM instinct was right.
+5. CI Gate and Rollback Protocol
+The gate (ci/toolchain-gate.yml in the kit) is intentionally minimal per product decision: 
+Temurin 21, Gradle wrapper validation, and assembleDebug plus assembleRelease. That 
+binary signal — the app still builds — is exactly the promise P0 makes, and every additional 
+job added now would blur attribution when something breaks. The workflow also carries the 
+purity alarm for the P0 branch and uploads both APKs as artifacts, so a reviewer can install 
+the release variant without a local build.
+Trosic Kotlin 2.4 Toolchain Migration Playbook
+6
+Table 4: Gate failure semantics
+Failure Meaning First response
+Wrapper validation fails Wrapper jar or properties 
+tampered
+Fix distributionUrl to gradle-9.5.0-
+bin.zip; re-grab wrapper jar from Gradle
+Kotlin metadata error naming 
+a plugin
+KSP or a kotlin plugin off-
+train
+Re-check the VERIFY pins; every 
+org.jetbrains.* plugin must be 2.4.21
+Metadata error naming 
+innertubex
+YouTube code on the P0 
+branch
+Purity violation — move the file to the 
+P1 branch
+Compose runtime symbol 
+missing
+Compiler outran the 1.7.x 
+runtime
+Execute the P0.5 BOM fallback (Section 
+4.3)
+Lint NewApi against API 37 Only possible if compileSdk 
+stayed 36
+Confirm compileSdk = 37 landed; re-run
+AGP DSL errors 9.x removed deprecated APIs Mechanical migration via Studio 
+assistant, or invoke the AGP 8.x fallback 
+path (Section 3.2)
+5.1 Rollback protocol
+The branch is engineered to revert as one logical unit: a single git revert -m 1 of the merge 
+commit restores pre-p0-toolchain exactly, because the diff contains no feature code and no 
+data migrations. Two rules protect that property. First, no P1 wiring merges until the P0 PR is 
+on main and an internal build has shipped — a toolchain bump that lands simultaneously 
+with the library it unlocks cannot be bisected when either half misbehaves. Second, if a post-
+merge issue appears in the wild, the first action is revert, then diagnose on the branch; 
+hotfixing  forward  under  user-visible  pressure  is  how  toolchain  migrations  earn  a  bad 
+reputation they do not deserve.
+Re-verification after merge is one command: re-run scripts/toolchain-audit.sh and diff its 
+output against the pre-p0-baseline captured in step 0. The audit also inventories kapt usage 
+and KSP declarations, so it doubles as the drift detector for the riders table in Section 3.1.
+6. Risk Register and Rejected Alternatives
+Every migration plan earns trust by naming what can go wrong. The register below covers 
+the realistic failure modes of P0 with likelihood and impact rated low, medium or high, and 
+the  mitigation  already  wired  into  the  kit.  The  dominant  theme:  most  residual  risk  is 
+detectable by the gate in minutes, which is precisely why the gate exists and why P0 carries 
+no feature code.
+Trosic Kotlin 2.4 Toolchain Migration Playbook
+7
+Table 5: P0 risk register
+Risk L I Mitigation
+Kotlin 2.4 compiler emits code needing 
+runtime symbols missing in Compose 1.7.x
+M M Defined P0.5 BOM fallback commit inside 
+the same PR (Section 4.3)
+AGP 9.x DSL churn turns structural M M Sanctioned fallback to newest AGP 8.x 
+accepting API 37 (Section 3.2)
+KSP / Hilt / Room pinned off-train M H VERIFY-pin procedure in runbook step 3; 
+gate fails fast with the plugin-named 
+metadata error
+kapt survives into the 2.4 world L H Runbook step 5 mandates kapt-to-KSP 
+migration inside P0; audit script detects 
+leftovers
+Unsigned release APK confuses reviewers in 
+CI
+H L Documented: CI artifact is unsigned by 
+design; signing stays local/CD
+Toolchain drift after merge (a dep sneaks 
+back to 2.1 train)
+M M Re-run toolchain-audit.sh post-merge; diff 
+against captured baseline
+6.1 Rejected alternatives, with reasons
+Option A — the -Xskip-metadata-version-check flag.  This compiler switch skips the 
+metadata version gate, and it would let Trosic's 2.1 compiler begin reading the 2.4 artifact — 
+until the artifact uses any 2.2+ language construct internally, at which point behavior is 
+undefined rather than an error. It is an unsupported debugging escape hatch, not a distribution 
+strategy, and it would have to be applied to every compilation unit touching the library 
+forever. Rejected.
+Option B — vendor and down-compile innertubex. Cloning the source (132 Kotlin files, 
+plus the SABR package and QuackJS) into Trosic as local modules and re-targeting Kotlin 
+2.1 avoids the bump today and inherits the war tomorrow: upstream's value is weekly 
+counter-moves against YouTube's experiments, and a vendored fork freezes that knowledge 
+at the moment of copy. A 2.4-language codebase may not even down-compile cleanly to 2.1 
+(context parameters became stable in 2.4). Rejected — it converts a one-time toolchain cost 
+into a permanent maintenance liability.
+Option C — a Java-only facade compiled at 2.4. Trosic could consume a pure-Java API 
+boundary whose implementation module compiles on Kotlin 2.4, keeping the app on 2.1. The 
+boundary would have to flatten suspend functions, data classes and nullability into Java 
+shapes — losing the very ergonomics that make the library usable — and Trosic would still 
+run two Kotlin versions in one build. Rejected; it buys weeks and costs the architecture.
+Trosic Kotlin 2.4 Toolchain Migration Playbook
+8
+Pattern worth naming: all three rejected options optimize for avoiding a compiler bump that is, 
+in fact, a scheduled maintenance event with a clean gate — the cheapest risk on the board.
+7. P1 Preview: The Lean, No-Login YouTube MVP
+Once the gate is green, P1 delivers streaming through innertubex v0.13.1 and quackjs 0.1.4 
+from  JitPack  (tag-pinned,  never  floating),  with  the  full  blueprint  in 
+p1-youtube-mvp/BLUEPRINT.md. The  scope decision is already made: lean MVP — 
+search plus stream resolution through tokenless client profiles only, wired into Trosic's 
+existing Media3 stack. No SABR session code, no WebView BotGuard token minting, no 
+login. The realistic expectation is that the large majority of ordinary songs play; explicit 
+tracks, made-for-kids content and age-gated items are signed-out YouTube limitations, and 
+the app must fail gracefully on them rather than crash.
+7.1 The seam
+Two  Trosic-owned  interfaces  quarantine  the  library:  YtCatalog  (search,  related)  and 
+YtStreamResolver (videoId to YtStreamSpec). The spec carries the URL, an exact header 
+allowlist, an expiry instant, the itag and the client profile used — and no innertubex type 
+leaks past the adapter. This is what makes P2 upgrades (PO tokens, SABR) a resolver-
+internal change instead of a player refactor.
+7.2 Tokenless client lineup
+The order mirrors upstream's own strategy — tokenless direct-URL audio first, recently-
+failing profiles demoted — minus everything needing tokens or login. The EXCLUDED 
+rows matter as much as the included ones; they encode upstream's dated field notes.
+Table 6: P1 client lineup (tokenless)
+Order Client profile Why Caveat
+1 WEB_REMIX (id 67, 
+music.youtube.com)
+Upstream STABLE profile; 
+direct + HLS; handles age-
+restricted
+Needs STS plus sig/n deciphering 
+via QuackJS + Faraday
+2 TVHTML5 (id 7, www) Direct + HLS, broad content 
+coverage when healthy
+STS required; generally slower
+3 VISIONOS (id 101, 
+music)
+Fast tokenless audio PROBE_ONLY upstream — 
+opportunistic, demote on failure
+excl. ANDROID_VR (id 28) The famous yt-dlp profile Range requests 403 since 2026-11 
+per upstream catalog — excluded
+Trosic Kotlin 2.4 Toolchain Migration Playbook
+9
+Order Client profile Why Caveat
+excl. TVHTML5_SIMPLY, 
+WEB_SABR, *_SABR 
+family
+The modern paths Require PO tokens — P2 scope
+excl. WEB_CREATOR, kids 
+profiles
+Explicit/kids specialists Require login — out of MVP 
+scope
+7.3 The pipeline and its three hard rules
+On tap, the resolver keeps one anonymous session alive: visitorData is fetched once per 
+install from /sw.js_data (no credentials, rotated on failure), the player request goes out with 
+the  profile's  identity  headers,  STS  from  the  QuackJS/Faraday  pipeline,  and 
+contentCheckOk/racyCheckOk set. Format selection picks max-bitrate Opus (AUTO) or 
+AAC (MP4). Three rules from upstream's code are non-negotiable in Trosic's media layer: 
+adaptive formats are range-gated (Range header mandatory; whole-file GETs can 403); the 
+media request header set is an allowlist of exactly Accept, Accept-Language, Range and 
+User-Agent; and the n parameter must be transformed by QuackJS or the CDN trickles at 
+roughly 50 KB/s. Streams expire near six hours, so long queues re-resolve fifteen minutes 
+ahead of expiry.
+7.4 The SABR cliff, named in advance
+YouTube increasingly answers web-class clients with serverAbrStreamingUrl only — the 
+cue to start a SABR session, which P1 does not speak. P1 policy is explicit: treat that 
+response as a per-client failure, demote the profile, try the next. A thin per-profile success 
+counter (upstream's ClientHealthTracker pattern) turns this into data; when telemetry shows 
+the cliff dominating, P2 adds, in value order, the WebView BotGuard token minter (a port of 
+Metrolist's minter plus po_token.html), then the WEB_REMIX_SABR profile — which 
+upstream benchmarks show passing its full case set with no token as of late 2026 — and only 
+then full SABR/UMP consumption through the library.
+8. Licensing and Operational Reality
+Product  has  accepted  GPL-3.0,  and  this  chapter  records  what  acceptance  means 
+operationally rather than re-litigating it. innertubex, quackjs and faraday are GPL-3.0. 
+Distributing a Trosic build that statically links them makes the distributed combined work 
+GPL-3.0; that is the license's core mechanism and it applies from the first public APK, 
+regardless of what the repository says. Internally-distributed builds carry no obligation; the 
+clock starts with distribution.
+Trosic Kotlin 2.4 Toolchain Migration Playbook
+10
+Table 7: GPL-3.0 obligations checklist (accepted)
+Obligation What it means for Trosic
+License the combined work 
+GPL-3.0
+The app's public distribution license becomes GPL-3.0; private sources 
+may stay internal but must be offered
+Provide corresponding source Offer complete source of the app + libraries for every APK shipped 
+(same channel or written offer)
+Preserve notices and 
+attributions
+Keep upstream copyright/license headers; add innertubex/quackjs to 
+the about/licenses screen
+State changes Modified library code must carry prominent change notices
+No additional restrictions Nothing on top (no EULA clauses that contradict GPL-3.0) on the 
+GPL-covered distribution
+Two adjacent realities deserve one paragraph each. First, the ToS layer: the upstream project 
+itself warns that unauthorized clients violate YouTube's API terms and Terms of Service; the 
+deep-dive documents that Metrolist distributes outside Google Play for exactly this reason, 
+and reports no account-ban wave so far without guaranteeing one never comes. Trosic 
+inherits that exposure the day it ships the feature; the honest position is to warn users in-app 
+and treat availability as best-effort. Second, the maintenance layer: this is a cat-and-mouse 
+domain — upstream's catalog logs profiles breaking on specific 2026 dates, STS values 
+rotating every few weeks, and a registry (faraday) whose whole job is absorbing that churn. 
+Trosic's obligations are therefore boring and specific: pin exact JitPack tags, watch upstream 
+releases, and let the client-health telemetry of P1 tell you when the ecosystem moved.
+9. Appendix: Patch Kit File Map and Command Cheat 
+Sheet
+The kit ships next to this document as trosic-yt-rescue-kit/ (and trosic-yt-rescue-kit.zip). 
+Hand the whole folder to the coding agent together with this playbook; the agent executes top 
+to bottom.
+Table 8: Rescue kit file map
+File Purpose
+README.md Order of operations, the VERIFY pins, sources
+p0-toolchain/RUNBOOK.md Command-level P0 runbook; acceptance criteria; purity rule; 
+revert protocol
+p0-toolchain/gradle-patches/
+libs.versions.toml
+Annotated target catalog: kotlin 2.4.21, agp 9.3.1, VERIFY 
+pins for ksp/hilt/room
+Trosic Kotlin 2.4 Toolchain Migration Playbook
+11
+File Purpose
+p0-toolchain/gradle-patches/root-
+build.gradle.kts
+Plugin declarations on the 2.4.21 train
+p0-toolchain/gradle-patches/app-
+build.gradle.kts
+compileSdk 37, jvmToolchain(21), composeOptions deletion 
+reminder
+p0-toolchain/ci/toolchain-gate.yml The merge gate: Temurin 21, wrapper validation, 
+assembleDebug+Release, purity alarm
+p1-youtube-mvp/BLUEPRINT.md Lean MVP: seam, lineup, pipeline rules, SABR cliff policy, 
+test plan
+p1-youtube-mvp/gradle-patches/
+settings.gradle.kts
+JitPack repo scoped to MetrolistGroup groups
+p1-youtube-mvp/gradle-patches/app-
+build-deps.gradle.kts
+innertubex v0.13.1 + quackjs 0.1.4, tag-pinned
+p1-youtube-mvp/ci/innertubex-
+probe.yml
+Optional workflow proving the metadata wall is down
+p1-youtube-mvp/src-examples/ InnertubexProbe.kt + YtCatalog/YtStreamResolver seam 
+sketch
+scripts/toolchain-audit.sh Baseline/verification inventory with target matrix
+9.1 Command cheat sheet for the agent
+# 0. baseline
+git checkout -b p0/toolchain-kotlin-2.4 && git tag pre-p0-toolchain
+bash scripts/toolchain-audit.sh . | tee p0-baseline.txt
+# 3. resolve VERIFY pins (ksp shown; hilt/room analogous)
+curl -s https://api.github.com/repos/google/ksp/releases | grep -o '2\.4\.21-
+[0-9.]*' | sort -Vu | tail -1
+# 8-9. gate + local sanity
+./gradlew --no-daemon --stacktrace assembleDebug assembleRelease
+bash scripts/toolchain-audit.sh . | diff - p0-baseline.txt || true
+# P1 proof (after wiring)
+./gradlew :app:compileDebugKotlin   # InnertubexProbe must compile
+Verify-before-first-build: the three VERIFY pins (ksp, hilt, room) are the only values in the kit 
+that depend on pages outside this document's sources. Everything else traces to the sources in the 
+README.
