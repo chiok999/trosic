@@ -97,6 +97,7 @@ class YtPlaybackProbeTest {
             )
             println("[YtPlayback] route built, attestation present")
 
+            YtDiagnostics.clear()
             runBlocking {
                 // Stage 1: mint and resolve. This is where a provider that is declared but not
                 // consulted shows up - the call succeeds with an empty or refusal-shaped result.
@@ -104,11 +105,22 @@ class YtPlaybackProbeTest {
                     try {
                         route.resolve(videoId)
                     } catch (failure: YtPlaybackException) {
-                        // The trail is the useful part: one line per client profile tried, and
-                        // a sweep of token-gate refusals reads completely differently from a
-                        // sweep of expired configs.
+                        // Two diagnostics, and the second is the one that was missing until now.
+                        //
+                        // `attempts` is the per-client outcome list. It says what each profile
+                        // answered. What it cannot say is why - which gate rejected it, whether
+                        // a request was even sent, whether a token was minted. The library knew
+                        // all of that and narrated it to a logger that was discarding it, so it
+                        // is read out of the recorder here.
                         val trail = failure.attempts.joinToString(" | ").ifEmpty { "(no per-client trail)" }
-                        throw AssertionError("resolve failed: ${failure.message} :: $trail", failure)
+                        val narrated = YtDiagnostics.snapshot()
+                        println("[YtPlayback] library recorded ${narrated.size} events for this resolve")
+                        narrated.takeLast(40).forEach { println("[YtPlayback][yt] $it") }
+                        throw AssertionError(
+                            "resolve failed: ${failure.message} :: $trail :: " +
+                                "library said: ${YtDiagnostics.summary(limit = 8)}",
+                            failure,
+                        )
                     }
 
                 println(

@@ -239,6 +239,16 @@ jobs:
           grep -E "PoTokenService|TrosicTokenProvider|BotGuardPoTokenMinter|PoTokenClient|chromium|cr_|WebView|AndroidRuntime|app\.trosic|MintedPoToken|potoken" /tmp/logcat.txt \
             | grep -vE "^\s*$" | head -60 || true
           echo "--- end logcat ---"
+          # The extractor's own narration. This is the thing that was being thrown away:
+          # which client, which gate, whether a request was sent, whether a token was minted.
+          YTNARR=$(grep -oF "[YtPlayback][yt]" /tmp/logcat.txt | head -1)
+          if [ -n "$YTNARR" ]; then
+            NARR=$(grep -E "\[YtPlayback\]\[yt\]" /tmp/logcat.txt | sed 's/^.*\[YtPlayback\]\[yt\] //' \
+              | grep -E "WARN|ERROR" | head -n 8 | tr '\n' '|' | cut -c1-2000)
+            if [ -n "$NARR" ]; then
+              echo "::error title=library diagnosis::$NARR"
+            fi
+          fi
           POTOKEN=$(grep -iE "potoken|BotGuard|WebView|chromium|app\.trosic|AndroidRuntime" /tmp/logcat.txt \
             | head -n 12 | tr '\n' ' ' | cut -c1-2000)
           if [ -n "$POTOKEN" ]; then

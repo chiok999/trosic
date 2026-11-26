@@ -169,6 +169,7 @@ class YouTubeMusic private constructor(
         fun createWithoutAttestation(): YouTubeMusic = build(null)
 
         private fun build(context: android.content.Context?): YouTubeMusic {
+            val logger = YtDiagnostics.logger()
             val json = Json {
                 ignoreUnknownKeys = true
                 isLenient = true
@@ -183,13 +184,13 @@ class YouTubeMusic private constructor(
                     socketTimeoutMillis = 60_000
                 }
             }
-            val innerTube = InnerTube(httpClient, logger = InnerTubeLogger.NONE)
+            val innerTube = InnerTube(httpClient, logger = logger)
 
             // The extraction chain, wired the way Metrolist itself wires it: a cipher
             // service for signature and `n` transforms, a config parser that can reuse that
             // cipher service's player download, and an extractor that owns client choice.
             //
-            val cipherService = YouTubeCipherService(httpClient, logger = InnerTubeLogger.NONE)
+            val cipherService = YouTubeCipherService(httpClient, logger = logger)
 
             // The token provider is what P4 proved was missing. Supplying it is not a hint
             // that tokens are preferred - it is the eligibility condition: without a provider
@@ -198,13 +199,14 @@ class YouTubeMusic private constructor(
             // eight of them. Null here is the deliberately token-free baseline.
             val tokenProvider = context?.let(::TrosicTokenProvider)
 
+
             val extractor =
                 InnerTubeExtractor(
                     configParser =
                         YtConfigParserImpl(
                             httpClient,
                             innerTube,
-                            logger = InnerTubeLogger.NONE,
+                            logger = logger,
                             cipherService = cipherService,
                         ),
                     cipherService = cipherService,
@@ -212,7 +214,7 @@ class YouTubeMusic private constructor(
                     // The library treats a null provider as "no token available" and routes
                     // around it, which is exactly the createWithoutAttestation() contract.
                     tokenProvider = tokenProvider,
-                    logger = InnerTubeLogger.NONE,
+                    logger = logger,
                 )
 
             return YouTubeMusic(
