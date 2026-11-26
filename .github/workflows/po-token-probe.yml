@@ -243,6 +243,10 @@ jobs:
             | paste -sd '|' - | sed 's/|/ | /g')
           if [ -n "$FINDINGS" ]; then
             echo "::notice title=attestation::$FINDINGS"
+            CONCLUSION=$(echo "$FINDINGS" | tr '|' '\n' | grep -F "conclusion:" | head -2 | paste -sd ' ' -)
+            if [ -n "$CONCLUSION" ]; then
+              echo "::notice title=probe conclusion::$CONCLUSION"
+            fi
           else
             # No [YtAttest] lines at all: the test never reported, so what failed is build
             # plumbing rather than attestation. Surface the actual build failure - the previous
