@@ -59,8 +59,12 @@ android {
         //                 from the middle on every correction pass, so the lyrics jumped and never
         //                 settled. Patch, and the second release of the same screen in a day: the
         //                 defect was in the fix, not in the feature.
-        versionCode 39
-        versionName "1.8.4"
+        //   40 -> v1.8.5  1.8.4's edge fade was half the card, not an edge fade: it covered the
+        //                 whole viewport, so only the active line stayed legible. Also the lyric
+        //                 style trimmed its line box, clipping descenders - the stray dark sliver
+        //                 by the "j". Word-level highlighting added for sheets that carry it.
+        versionCode 40
+        versionName "1.8.5"
     }
 
     signingConfigs {

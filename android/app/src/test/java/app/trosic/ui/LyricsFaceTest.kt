@@ -121,6 +121,78 @@ class LyricsFaceTest {
     }
 
     @Test
+    fun `the edge fade is thin and stays under the text`() {
+        val player = code("DesignPlayer.kt")
+        val face = player.substringAfter("private fun SyncedPlayerLyrics")
+            .substringBefore("private suspend fun centerActiveLine")
+
+        // 1.8.3 sized the overlays at half the card each, which covered the whole viewport: the
+        // active line was legible only because it sat where the gradient hit zero, and every other
+        // line was washed out. The fade is the reason only one line could be read.
+        assertFalse(
+            "the fade must not be half the card: two of those cover the whole viewport",
+            face.contains("height(inset)"),
+        )
+        assertTrue(
+            "the edge fade is 12% of the card, leaving the middle 76% clear",
+            face.contains("maxHeight * .12f"),
+        )
+
+        // Drawn after the list, an overlay sits ON the lyrics and dims them. It has to be drawn
+        // before the list so the text renders over it.
+        val fadeAt = face.indexOf("val fade = maxHeight")
+        val listAt = face.indexOf("LazyColumn(")
+        assertTrue("the fade overlay must be declared before the list", fadeAt in 0 until listAt)
+    }
+
+    @Test
+    fun `lyrics do not trim their line box`() {
+        // Trim.Both removes the leading above the ascent and below the descent, so a glyph that
+        // overshoots - the hook of a "j", the tail of a "g" - is clipped flat. That was the stray
+        // dark sliver at the left edge in 1.8.3: a severed descender, not an overflowing child.
+        val theme = code("Theme.kt")
+        val lyric = theme.substringAfter("val lyricLine")
+            .substringBefore("\n    val ")
+        assertTrue(
+            "the lyric style must not trim its line box: that clips descenders",
+            lyric.contains("trim = LineHeightStyle.Trim.None"),
+        )
+        assertFalse(lyric.contains("trim = LineHeightStyle.Trim.Both"))
+    }
+
+    @Test
+    fun `a line that is not laid out yet is centred once it is`() {
+        val player = code("DesignPlayer.kt")
+        val fn = player.substringAfter("private suspend fun centerActiveLine")
+            .substringBefore("private fun LyricsLine.highlighted")
+        // Unmeasured, the item's height reads 0 and the offset collapses to 0, putting the active
+        // line at the TOP of the card - which looks like the highlight being on the wrong line
+        // right after a seek.
+        assertTrue(
+            "an unmeasured line must be re-centred after layout, not left at the top",
+            fn.contains("snapshotFlow") && fn.contains("it.size > 0"),
+        )
+    }
+
+    @Test
+    fun `word timings are drawn as spans in one Text`() {
+        val player = code("DesignPlayer.kt")
+        assertTrue(
+            "words already sung must take the active colour",
+            player.contains("LyricsLine.highlighted") && player.contains("withStyle(SpanStyle"),
+        )
+        // Several Text widgets per line would break the highlight at a row boundary. One
+        // AnnotatedString over one laid-out paragraph cannot.
+        val fn = player.substringAfter("private fun LyricsLine.highlighted")
+            .substringBefore("private suspend fun centerActiveLine")
+        assertTrue(
+            "the highlight must be built as spans, not as separate composables",
+            fn.contains("buildAnnotatedString") && fn.contains("append("),
+        )
+        assertFalse("no composable per word", fn.contains("Row(") || fn.contains("Text("))
+    }
+
+    @Test
     fun `the inactive lyrics toggle matches the icons beside it`() {
         val player = code("DesignPlayer.kt")
         // The queue and clock take PlayerIconButton's t1 default; the lyrics button used t2, so

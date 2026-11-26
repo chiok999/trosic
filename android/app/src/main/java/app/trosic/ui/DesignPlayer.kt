@@ -47,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +61,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -69,6 +74,7 @@ import androidx.media3.common.Player
 import app.trosic.core.lyrics.LyricsHit
 import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.core.lyrics.activeLineAt
+import kotlinx.coroutines.flow.firstOrNull
 import kotlin.math.roundToInt
 
 /** Full-screen overlay matching the prototype's constrained, shrinking artwork player. */
@@ -436,6 +442,32 @@ private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) 
             if (active < 0) return@LaunchedEffect
             centerActiveLine(listState, active, animated = !reduceMotion, inset = inset)
         }
+        // The card fades at its two edges, over the outer 12% at each end. The middle 76% is
+        // untouched, so the lines above and below the active one keep their full colour.
+        //
+        // The previous version sized this at half the card, which covered the whole viewport: the
+        // active line was legible only because it happened to sit at the centre where the gradient
+        // reached zero, and every other line was washed towards white. That is why only one line
+        // could be read - the fade, not the line colours.
+        //
+        // At 12% of the card each, neither overlay can reach the centre where the active line sits,
+        // so even a line wrapped taller than one row is clear of both by construction.
+        //
+        // Both are drawn BEFORE the list. Drawn after, they would sit on top of the lyrics and wash
+        // them out; the effect wanted is a card that dissolves at its edges, which means the overlay
+        // must be underneath the text and above the card background, not above the text.
+        //
+        // pointerInput(Unit) {} because a Box with a background is hit-testable and would otherwise
+        // swallow taps meant for the lyrics drawn over it.
+        val fade = maxHeight * .12f
+        Box(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(fade).pointerInput(Unit) {}
+                .background(Brush.verticalGradient(listOf(T.c.s1, T.c.s1.copy(alpha = 0f)))),
+        )
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(fade).pointerInput(Unit) {}
+                .background(Brush.verticalGradient(listOf(T.c.s1.copy(alpha = 0f), T.c.s1))),
+        )
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -448,48 +480,55 @@ private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) 
                     active + 1 -> T.c.t2
                     else -> T.c.t3
                 }
+                // One Text per line, with the words coloured individually when the provider gave
+                // word timings. A single Text is what makes wrapping safe: the highlight is a span
+                // over a range of the same laid-out text, so it flows across a row break by
+                // construction. Composing the line out of several Text/Row widgets would break at
+                // the wrap, which is the defect this is written to avoid.
                 Text(
-                    line.text,
+                    text = line.highlighted(positionMs, color, T.c.t1),
                     style = TrosicType.lyricLine,
-                    color = color,
-                    // No maxLines and no overflow: a lyric that does not fit wraps to as many
-                    // lines as it needs. Truncating it to two rows with an ellipsis hid the rest
-                    // of the line the user is listening to, which is the one thing this screen is
-                    // for. softWrap is Text's default and is left explicit so the intent survives
-                    // a future reader "tidying" it into a single row.
+                    // A lyric wraps to as many rows as it needs. Truncating it with an ellipsis hid
+                    // the rest of the line being sung, which is the one thing this screen is for.
+                    // softWrap is Text's default and is left explicit so a later tidy-up cannot
+                    // quietly make it a single row again.
                     softWrap = true,
                     modifier = Modifier.fillMaxWidth().pressScale(.98f, { onSeek(line.startMs) }),
                 )
             }
         }
-        // The card fades out over the ends of the list, so lines dissolve instead of being sliced
-        // mid-glyph. Eased rather than linear: a straight ramp to a flat stop reads as a band.
-        //
-        // Height is the same `inset` that centres a line - exactly half the card. Anything faded
-        // at an end is therefore, by construction, a line that is not the active one.
-        //
-        // pointerInput(Unit) {} because a Box with a background is hit-testable and would otherwise
-        // swallow taps meant for the lyrics underneath.
-        Box(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(inset).pointerInput(Unit) {}
-                .background(
-                    Brush.verticalGradient(
-                        0f to T.c.s1,
-                        .55f to T.c.s1.copy(alpha = .92f),
-                        1f to T.c.s1.copy(alpha = 0f),
-                    ),
-                ),
-        )
-        Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(inset).pointerInput(Unit) {}
-                .background(
-                    Brush.verticalGradient(
-                        0f to T.c.s1.copy(alpha = 0f),
-                        .45f to T.c.s1.copy(alpha = .92f),
-                        1f to T.c.s1,
-                    ),
-                ),
-        )
+    }
+}
+
+/**
+ * The line's text with anything already sung drawn in the active colour.
+ *
+ * Only does anything when the provider supplied word timings; otherwise the whole line takes
+ * [baseColor] and behaves exactly as before. That is deliberate - most sheets are line-synced, and
+ * a line-synced sheet has no honest way to say which word is being sung, so the line stays whole
+ * rather than having a guessed boundary invented for it.
+ *
+ * Returning an AnnotatedString rather than composing several Text widgets is what keeps this
+ * correct across a wrapped row: the spans index into one laid-out paragraph, so a word that begins
+ * on the first row and ends on the second is still one span. [sung] is the colour for words whose
+ * start has passed.
+ */
+private fun LyricsLine.highlighted(positionMs: Long, baseColor: Color, sung: Color): AnnotatedString {
+    if (words.isEmpty()) return AnnotatedString(text)
+    return buildAnnotatedString {
+        words.forEachIndexed { index, word ->
+            val isSung = positionMs >= word.startMs
+            if (isSung) {
+                withStyle(SpanStyle(color = sung)) { append(word.text) }
+            } else {
+                append(word.text)
+            }
+            // Providers usually keep their own separators inside the word text. When they do not,
+            // a space between words stops the line collapsing into one unreadable run.
+            if (index != words.lastIndex && !word.text.endsWith(" ") && !words[index + 1].text.startsWith(" ")) {
+                append(" ")
+            }
+        }
     }
 }
 
@@ -530,4 +569,18 @@ private suspend fun centerActiveLine(
     } else {
         state.scrollToItem(index, offset)
     }
+
+    // The height above is only known when the line has already been laid out. After a seek across
+    // several lines it often has not been, so itemHeight is 0, the offset collapses to 0, and the
+    // line lands at the TOP of the card instead of the middle - which looks exactly like the
+    // highlight being on the wrong line. Wait for the layout that includes this index, then centre
+    // it again with the real height. Suspended, so it cannot spin: the snapshot fires once per
+    // frame and only while the index is missing.
+    if (itemHeight > 0) return
+    val measured = snapshotFlow { state.layoutInfo.visibleItemsInfo }
+        .firstOrNull { items -> items.any { it.index == index && it.size > 0 } }
+        ?.firstOrNull { it.index == index }
+        ?: return
+    val settled = (inset.value - (viewport - measured.size) / 2f).roundToInt()
+    if (animated) state.animateScrollToItem(index, settled) else state.scrollToItem(index, settled)
 }
