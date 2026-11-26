@@ -1,10 +1,5 @@
 # Deezer response samples
 
-> **Status as of v1.8.2:** still current. The four Explore endpoints and the genre-artists route
-> below are exactly what `DeezerApi.fetchExplore` and `DeezerApi.genreArtists` request today
-> (`core/deezer/DeezerApi.kt`), and all ten fixtures are still on disk. Re-capture only if a
-> request's parameters change.
-
 Captured 2026-11-24 UTC with `functions.fetch_page` from the public Deezer JSON API. The JSON fixtures are trimmed subsets of the returned bodies: values and field names are genuine; large descriptions, unneeded siblings and signed preview URLs were removed. They are evidence for model shape, not stable catalogue snapshots. All fixture files passed `python3 -m json.tool` before model work.
 
 | Fixture | Captured URL | What it verifies |
