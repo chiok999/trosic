@@ -55,8 +55,12 @@ android {
         //                 the lyrics toggle is the mic the user asked for rather than a
         //                 voice-search glyph. Patch, because these are defects in the screen as
         //                 shipped, not new features.
-        versionCode 38
-        versionName "1.8.3"
+        //   39 -> v1.8.4  1.8.3 shipped a centring calculation that moved the active line further
+        //                 from the middle on every correction pass, so the lyrics jumped and never
+        //                 settled. Patch, and the second release of the same screen in a day: the
+        //                 defect was in the fix, not in the feature.
+        versionCode 39
+        versionName "1.8.4"
     }
 
     signingConfigs {

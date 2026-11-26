@@ -8,10 +8,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -71,6 +69,7 @@ import androidx.media3.common.Player
 import app.trosic.core.lyrics.LyricsHit
 import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.core.lyrics.activeLineAt
+import kotlin.math.roundToInt
 
 /** Full-screen overlay matching the prototype's constrained, shrinking artwork player. */
 @Composable
@@ -429,9 +428,13 @@ private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) 
         // Without it the list simply stops at the end and the last lines stay pinned low, which is
         // the bottom half of the same bug as an active line stuck at the top.
         val inset = maxHeight / 2f
-        LaunchedEffect(active, hit, reduceMotion) {
+        // Keyed on the index alone. `positionMs` ticks several times a second, and `hit` is a data
+        // class that only changes when a new sheet arrives - keying on the latter meant a
+        // recomposition carrying an equal-but-new instance restarted the scroll mid-flight, which
+        // is half of why the screen would not settle.
+        LaunchedEffect(active) {
             if (active < 0) return@LaunchedEffect
-            centerActiveLine(listState, active, animated = !reduceMotion)
+            centerActiveLine(listState, active, animated = !reduceMotion, inset = inset)
         }
         LazyColumn(
             state = listState,
@@ -459,46 +462,72 @@ private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) 
                 )
             }
         }
-        // The card's own background, fading out, drawn over the ends of the list. A gradient
-        // overlay rather than a hard clip: lines dissolve into the card instead of being cut off
-        // mid-glyph at the edge of the scroll area.
+        // The card fades out over the ends of the list, so lines dissolve instead of being sliced
+        // mid-glyph. Eased rather than linear: a straight ramp to a flat stop reads as a band.
+        //
+        // Height is the same `inset` that centres a line - exactly half the card. Anything faded
+        // at an end is therefore, by construction, a line that is not the active one.
+        //
+        // pointerInput(Unit) {} because a Box with a background is hit-testable and would otherwise
+        // swallow taps meant for the lyrics underneath.
         Box(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(LyricFadeHeight)
-                .background(Brush.verticalGradient(listOf(T.c.s1, T.c.s1.copy(alpha = 0f)))),
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(inset).pointerInput(Unit) {}
+                .background(
+                    Brush.verticalGradient(
+                        0f to T.c.s1,
+                        .55f to T.c.s1.copy(alpha = .92f),
+                        1f to T.c.s1.copy(alpha = 0f),
+                    ),
+                ),
         )
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(LyricFadeHeight)
-                .background(Brush.verticalGradient(listOf(T.c.s1.copy(alpha = 0f), T.c.s1))),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(inset).pointerInput(Unit) {}
+                .background(
+                    Brush.verticalGradient(
+                        0f to T.c.s1.copy(alpha = 0f),
+                        .45f to T.c.s1.copy(alpha = .92f),
+                        1f to T.c.s1,
+                    ),
+                ),
         )
     }
 }
 
-/** How far the lyrics dissolve at each end of the card. */
-private val LyricFadeHeight = 40.dp
-
 /**
- * Bring [index] to the vertical middle of the lyrics list.
+ * Bring [index] to the vertical middle of the lyrics list, in one scroll.
  *
- * Two passes, because one cannot work: how tall a lyric is only becomes known once it has been
- * laid out, and these lines are ragged by nature - one wraps to three rows, the next fits in one.
- * A fixed offset would centre a one-line lyric and leave a three-line one sitting low. So the
- * first pass brings the line on screen and the second centres it using its measured height.
+ * `scrollToItem(i, offset)` places item i's START at `inset - offset` in viewport coordinates:
+ * a positive offset is a forward scroll, which moves the item up. To centre a line of height h in
+ * a viewport of height V its start must sit at (V - h)/2, so the offset to pass is
+ * `inset - (V - h)/2`. The content padding is exactly V/2, so this reduces to h/2 - the general
+ * form is kept because it says why.
  *
- * The repeat is bounded rather than a loop until settled: a scroll that has not converged in two
- * passes is a layout that is still changing, and spinning on it would keep the list moving under
- * the user's finger.
+ * This replaced a version that measured `item.offset` after scrolling and applied a correction
+ * with the sign inverted. Each of its two passes pushed the line *further* from the centre (about
+ * 11dp, then 23dp) and every line change repeated it, so the lyrics appeared to jump and never
+ * settle. The lesson is in the shape of the fix: compute the target position, do not iteratively
+ * correct towards one.
+ *
+ * The height has to be read for the line being centred, because a lyric that wraps to three rows
+ * is three times as tall as its neighbour - a fixed offset centres a one-row lyric and leaves a
+ * three-row one sitting low.
  */
-private suspend fun centerActiveLine(state: LazyListState, index: Int, animated: Boolean) {
-    if (animated) state.animateScrollToItem(index) else state.scrollToItem(index)
-    repeat(2) {
-        val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
-        val target = (state.layoutInfo.viewportSize.height - item.size) / 2f
-        val delta = target - item.offset
-        if (delta > -1f && delta < 1f) return
-        if (animated) {
-            state.animateScrollBy(delta, tween(300, easing = CubicBezierEasing(.4f, 0f, .2f, 1f)))
-        } else {
-            state.scrollBy(delta)
-        }
+private suspend fun centerActiveLine(
+    state: LazyListState,
+    index: Int,
+    animated: Boolean,
+    inset: androidx.compose.ui.unit.Dp,
+) {
+    val viewport = state.layoutInfo.viewportSize.height
+    if (viewport <= 0) return
+    val itemHeight = state.layoutInfo.visibleItemsInfo
+        .firstOrNull { it.index == index }
+        ?.size
+        ?: 0
+    val offset = (inset.value - (viewport - itemHeight) / 2f).roundToInt()
+    if (animated) {
+        state.animateScrollToItem(index, offset)
+    } else {
+        state.scrollToItem(index, offset)
     }
 }

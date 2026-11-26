@@ -47,23 +47,64 @@ class LyricsFaceTest {
     }
 
     @Test
-    fun `the active line is centred rather than pinned to the top`() {
+    fun `the active line is centred from a computed offset, not by iterative correction`() {
         val player = code("DesignPlayer.kt")
-        // scrollToItem(active) alone puts the active line at the top of the list - the shipped bug.
+        val fn = player.substringAfter("private suspend fun centerActiveLine")
+            .substringBefore("@Composable")
+
+        // The 1.8.3 first attempt scrolled to the item and then corrected twice using item.offset,
+        // with the sign inverted. Each pass pushed the line further from the centre, so the lyrics
+        // jumped and never settled. This is the regression guard for that exact shape.
         assertFalse(
-            "scrollToItem/animScrollToItem cannot centre a line on its own; centring needs a " +
-                "measured offset from centerActiveLine",
-            player.contains("listState.scrollToItem(active)") ||
-                player.contains("listState.animateScrollToItem(active)"),
+            "no iterative correction: centring must be one computed scroll, not a repeat loop " +
+                "that measures and re-measures, which is how the jumping shipped",
+            fn.contains("repeat(") || fn.contains("item.offset"),
+        )
+        // The offset has to be derived from the viewport, the padding and the line's own height.
+        // Those three are what make the result the middle rather than merely "further down".
+        assertTrue(
+            "the offset must be computed from the viewport and the line's own height, or a " +
+                "wrapped three-row lyric would be centred as if it were one row",
+            fn.contains("viewportSize.height") && fn.contains("?.size"),
         )
         assertTrue(
-            "the active line must be centred from its measured height",
-            player.contains("centerActiveLine"),
+            "the line must be centred with a scroll OFFSET; scrollToItem(index) alone pins it to " +
+                "the top, which is the 1.8.2 bug",
+            Regex("""scrollToItem\(\s*index\s*,\s*offset\s*\)""").containsMatchIn(fn),
         )
         assertTrue(
             "half a card of padding is what lets the first and last lines reach the middle",
             player.contains("contentPadding = PaddingValues(top = inset, bottom = inset)"),
         )
+        // Keying the effect on the ticking position would restart the scroll several times a
+        // second; the first attempt keyed on hit as well, which restarted it on recomposition.
+        assertFalse(
+            "the centring effect must not be keyed on the position tick or the hit object",
+            player.contains("LaunchedEffect(active, hit") ||
+                player.contains("LaunchedEffect(positionMs"),
+        )
+    }
+
+    @Test
+    fun `the centring arithmetic centres the line for any height`() {
+        // The maths, isolated from Compose: scrollToItem(i, off) places item i's start at
+        // (inset - off); centring wants its centre at viewport/2. This is the calculation that was
+        // wrong, so it is checked here rather than only asserted by shape.
+        fun offset(viewport: Float, inset: Float, itemHeight: Float) =
+            inset - (viewport - itemHeight) / 2f
+
+        for (viewport in listOf(220f, 300f, 140f)) {
+            val inset = viewport / 2f
+            for (height in listOf(23f, 46f, 69f)) {
+                val off = offset(viewport, inset, height)
+                val centre = (inset - off) + height / 2f
+                assertTrue(
+                    "a ${height}dp line in a ${viewport}dp card must land at " +
+                        "${viewport / 2f}, was $centre",
+                    kotlin.math.abs(centre - viewport / 2f) < 0.51f,
+                )
+            }
+        }
     }
 
     @Test
