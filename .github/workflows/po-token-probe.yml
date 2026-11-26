@@ -159,6 +159,14 @@ jobs:
             if [ -n "$D8CAUSE" ]; then
               echo "::error title=D8::$D8CAUSE"
             fi
+            # connectedDebugAndroidTest failures say so in instrumentation's own vocabulary.
+            # Grep that first: it names the device, the runner and the test that failed, where
+            # Gradle's own message only names the task.
+            INSTR=$(grep -E "INSTRUMENTATION_|Failure in |Process crashed|Unable to find instrumentation|Test .* failed|No tests found|Starting 0 tests|tests on |on device|AndroidJUnitRunner|RuntimeException|Caused by" /tmp/attest.log \
+              | grep -v "Caching disabled" | head -n 15 | paste -sd '|' - | sed 's/|/ | /g' | cut -c1-2200)
+            if [ -n "$INSTR" ]; then
+              echo "::error title=instrumentation::$INSTR"
+            fi
             CAUSE=$(grep -E "^e: |error: |Unresolved reference|Execution failed for task|Could not resolve|Cannot |What went wrong" /tmp/attest.log \
               | grep -v "Caching disabled" | head -n 12 | paste -sd '|' - | sed 's/|/ | /g' | cut -c1-1400)
             if [ -n "$CAUSE" ]; then
