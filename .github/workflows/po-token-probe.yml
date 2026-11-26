@@ -104,6 +104,14 @@ jobs:
 
           echo no | avdmanager create avd -n test -k "system-images;android-35;google_apis;x86_64" -d pixel_6 --force
           echo "avd created"
+          # A runner has about 7 GB. pixel_6 defaults to 2 GB of guest RAM, and this project's
+          # own notes record a 4 GB Gradle daemon being OOM-killed here. 1536 MB is enough for
+          # the instrumented test and leaves the dexer room.
+          CFG="$HOME/.android/avd/test.avd/config.ini"
+          if [ -f "$CFG" ]; then
+            sed -i 's/^hw.ramSize=.*/hw.ramSize=1536/' "$CFG" || echo "hw.ramSize=1536" >> "$CFG"
+            grep -E "^hw.ramSize|^disk.dataPartition.size" "$CFG" || true
+          fi
 
           nohup emulator -avd test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect \
             -camera-back none -no-snapshot < /dev/null > /tmp/emulator.log 2>&1 &
@@ -116,6 +124,7 @@ jobs:
           done
           echo "--- adb devices ---"; adb devices
           echo "--- emulator.log tail ---"; tail -20 /tmp/emulator.log
+          echo "--- memory after boot ---"; free -m | head -2
 
       - name: Run the attestation probe on the emulator
         env:
@@ -143,8 +152,15 @@ jobs:
             # No [YtAttest] lines at all: the test never reported, so what failed is build
             # plumbing rather than attestation. Surface the actual build failure - the previous
             # run said only "BUILD FAILED", which is the one line that explains nothing.
-            CAUSE=$(grep -E "^e: |error: |Unresolved reference|Execution failed|Could not |Cannot |FAILURE:" /tmp/attest.log \
-              | head -n 12 | paste -sd '|' - | sed 's/|/ | /g' | cut -c1-1400)
+            # D8's actual complaint is the one line that names the missing type. Everything
+            # around it is transform chatter, which is what the last attempt reported.
+            D8CAUSE=$(grep -E "D8: |Type .* was not found|DexArchiveMerger|mergeDex|Cannot fit|minSdkVersion" /tmp/attest.log \
+              | grep -v "Caching disabled" | head -n 8 | paste -sd '|' - | sed 's/|/ | /g' | cut -c1-1200)
+            if [ -n "$D8CAUSE" ]; then
+              echo "::error title=D8::$D8CAUSE"
+            fi
+            CAUSE=$(grep -E "^e: |error: |Unresolved reference|Execution failed for task|Could not resolve|Cannot |What went wrong" /tmp/attest.log \
+              | grep -v "Caching disabled" | head -n 12 | paste -sd '|' - | sed 's/|/ | /g' | cut -c1-1400)
             if [ -n "$CAUSE" ]; then
               echo "::error title=attestation build failure::$CAUSE"
             else
