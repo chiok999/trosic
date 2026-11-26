@@ -44,6 +44,9 @@ class YtMediaSourceFactory(
     /** One video, one resolve. Shared across every caller of this factory. */
     private val gate = YtResolveGate()
 
+    /** Resolved URLs, until they are close enough to expiry to stop trusting. */
+    private val cache = YtResolveCache()
+
     /** Everything the player needs to start a track. */
     data class Resolved(
         val source: MediaSource,
@@ -62,12 +65,41 @@ class YtMediaSourceFactory(
         val videoId =
             YtMediaItem.videoIdOf(item)
                 ?: throw YtResolveFailure("This queue entry is not a YouTube item.")
+        return resolveFor(videoId)
+    }
+
+    /**
+     * The same thing, from a video id.
+     *
+     * The player has the item, but a pre-resolve has only the id, and both must go through the
+     * same cache and the same gate - otherwise a warm track is resolved twice and the second
+     * resolve can pick a different client for the same song.
+     */
+    suspend fun resolveFor(videoId: String): Resolved {
+        if (videoId.isBlank()) throw YtResolveFailure("This queue entry has no video id.")
+
+        // A usable URL is handed straight to the player, because building a media source cannot
+        // wait for a mint: `MediaSource.Factory.createMediaSource` runs on the player's thread
+        // while the item is being prepared.
+        cache.get(videoId)?.let { cached ->
+            return Resolved(source = mediaSourceFor(cached), spec = cached, videoId = videoId)
+        }
 
         // One video is resolved once. A queue that skips quickly asks for the same video more
         // than once in the ordinary course of things, and each resolve can cost a mint.
         val spec = gate.join(videoId) { resolveValidated(videoId) }.await()
+        cache.put(videoId, spec)
         return Resolved(source = mediaSourceFor(spec), spec = spec, videoId = videoId)
     }
+
+    /**
+     * Drops a cached URL the CDN has refused.
+     *
+     * Called by the recovery path before re-resolving. Without it the next attempt would be
+     * handed the same refused URL from the cache, and the retry would fail identically - which
+     * makes a 403 look permanent when it is not.
+     */
+    fun forget(videoId: String) = cache.evict(videoId)
 
     /**
      * Resolves and then proves the URL works, before any player sees it.

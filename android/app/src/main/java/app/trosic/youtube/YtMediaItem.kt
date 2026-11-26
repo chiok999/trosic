@@ -71,9 +71,19 @@ object YtMediaItem {
      * message about tokens.
      */
     fun videoIdOf(item: MediaItem): String? =
-        item.mediaId.takeIf {
-            it.isNotBlank() && item.localConfiguration?.uri.toString().startsWith("$SCHEME://")
-        }
+        item.mediaId.takeIf { it.isNotBlank() && claims(item) }
+
+    /**
+     * Whether a queue entry belongs to this route, by scheme alone.
+     *
+     * Separate from [videoIdOf] because the two questions are asked at different times and must
+     * not be conflated: the player asks "is this mine to handle" when routing an item, and the
+     * resolver asks "which video" afterwards. An item with a `yt-media://` URI but a blank id is
+     * still this route's item - it is a broken entry that owes the user an explanation, not a
+     * Deezer item to hand to the wrong resolver.
+     */
+    fun claims(item: MediaItem): Boolean =
+        item.localConfiguration?.uri.toString().startsWith("$SCHEME://")
 
     /**
      * Builds a queue entry.

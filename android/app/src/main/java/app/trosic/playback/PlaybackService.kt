@@ -40,6 +40,7 @@ import app.trosic.core.deezer.BrowseRowKind
 import app.trosic.core.deezer.DeezerApi
 import app.trosic.core.stream.DeezerStreamUri
 import app.trosic.core.stream.SonoraStream
+import app.trosic.youtube.YouTubeMusicRoute
 import app.trosic.core.stream.StreamTrouble
 import java.io.File
 import com.google.common.collect.ImmutableList
@@ -71,6 +72,7 @@ import kotlinx.coroutines.sync.withLock
  * It is bound when [app.trosic.MainActivity] connects a MediaController, or when a media browser
  * connects - whichever happens first.
  */
+@androidx.media3.common.util.UnstableApi
 class PlaybackService : MediaLibraryService() {
 
     private var session: MediaLibrarySession? = null
@@ -519,6 +521,32 @@ class PlaybackService : MediaLibraryService() {
     @Volatile
     private var authorized = false
 
+    /**
+     * The anonymous YouTube Music route, when this build could construct one.
+     *
+     * Null is a legitimate state, not an error: the route owns a bound service and a second
+     * process, and a phone that cannot host a WebView keeps playing Deezer. Every use below is
+     * nullable for that reason.
+     */
+    private var youtubeRoute: YouTubeMusicRoute? = null
+
+    /**
+     * Records why a YouTube track would not resolve, so it can be shown rather than lost.
+     *
+     * media3 replaces an exception from `createMediaSource` with an error code, so the message is
+     * captured here first. Both channels are used: the app log, which is where a device run
+     * looks, and the player error path, which is what a connected UI would already be reading.
+     */
+    private fun announceResolveFailure(reason: String) {
+        android.util.Log.w("TrosicPlayback", "YouTube resolve failed: $reason")
+        lastResolveFailure = reason
+    }
+
+    /** The most recent reason a YouTube item refused to load, for the UI to read. */
+    @Volatile
+    var lastResolveFailure: String? = null
+        private set
+
     override fun onCreate() {
         super.onCreate()
         TrosicSession.primeStreamSecret(libraryScope)
@@ -532,10 +560,33 @@ class PlaybackService : MediaLibraryService() {
         // Sonora's Option A: queue items carry their own trosic-stream:// URI and a scheme
         // dispatcher routes only those into the decrypting source. There is no localhost proxy
         // and no catch-all base factory, so http URLs can never reach the Deezer-only parser.
-        val mediaSourceFactory = DefaultMediaSourceFactory(
+        val deezerSources = DefaultMediaSourceFactory(
             DeezerDataSource.Factory(this, resolverProvider = { DeezerStreaming.resolver }),
         )
-            .setLoadErrorHandlingPolicy(SonoraLoadPolicy())
+        // The YouTube route is additive and optional, in exactly that order.
+        //
+        // Additive: `YtPlaybackSources` hands every item that is not `yt-media://` straight to
+        // the factory above, so the Deezer path is byte-for-byte what it was. A new route that
+        // can change how the old one plays is not acceptable, and this is how that is enforced
+        // rather than promised.
+        //
+        // Optional: `create()` returns null when the InnerTube client cannot be built, and this
+        // build then has one route instead of none. A phone that cannot host a WebView loses
+        // YouTube and keeps its music.
+        youtubeRoute = YouTubeMusicRoute.create(this)
+        val youtubeSourceFactory =
+            youtubeRoute?.let { route ->
+                YtMediaSourceFactory(this, route)
+            }
+        val mediaSourceFactory =
+            YtPlaybackSources(
+                delegate = deezerSources,
+                youtubeSources = youtubeSourceFactory,
+                // The reason a track would not resolve has nowhere else to go: media3 turns an
+                // exception from `createMediaSource` into a code, so the message is put on screen
+                // here before it is thrown away.
+                onResolveFailure = { reason -> announceResolveFailure(reason) },
+            ).setLoadErrorHandlingPolicy(SonoraLoadPolicy())
 
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
@@ -866,6 +917,11 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        // The route owns a WebView renderer in another process, and it kills that process when
+        // unbound. Releasing it here is what stops a music player carrying a browser between
+        // songs - the reason the minter was put in its own service in the first place.
+        runCatching { youtubeRoute?.close() }
+        youtubeRoute = null
         // Written here rather than left to the debounce: this is the last moment the queue
         // exists, and the file is the only copy of it that outlives the process.
         saveJob?.cancel()
