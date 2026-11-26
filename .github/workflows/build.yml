@@ -109,10 +109,15 @@ jobs:
           rc=$?
           if [ $rc -ne 0 ]; then
             echo "--- androidTest build failures ---"
-            grep -E "^e: |error:|Unresolved reference|Execution failed for task|What went wrong|Caused by|D8: Type" \
-              /tmp/androidtest-build.log | grep -v "Caching disabled" | head -n 25
+            # Everything from "What went wrong" onward: the task name alone says nothing, and the
+            # D8 exception body that follows it is the only text that names the missing class.
+            sed -n '/\* What went wrong/,$p' /tmp/androidtest-build.log | head -n 40
             echo "--- end ---"
-            echo "::error title=androidTest build::$(grep -E '^e: |error:|Unresolved reference|Execution failed for task|What went wrong|D8: Type' /tmp/androidtest-build.log | grep -v 'Caching disabled' | head -n 20 | paste -sd '|' - | cut -c1-20000)"
+            DETAIL=$(sed -n '/\* What went wrong/,$p' /tmp/androidtest-build.log | head -n 30 | paste -sd '|' - | cut -c1-20000)
+            if [ -z "$DETAIL" ]; then
+              DETAIL=$(grep -E "^e: |error:|Unresolved reference" /tmp/androidtest-build.log | head -n 20 | paste -sd '|' - | cut -c1-20000)
+            fi
+            echo "::error title=androidTest build::$DETAIL"
             exit $rc
           fi
           echo "::notice title=androidTest::instrumented test source set compiles"
