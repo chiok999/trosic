@@ -17,17 +17,24 @@ Last updated: 2026-11-26 · branch `arena/f2069967-trosic`
 | **Provider is consulted** | ✅ **PROVEN.** The library logs `tokenized request selected { client=TVHTML5_SIMPLY }` then `token fetch completed { tokenPresent=true }`. The first unknown is closed. |
 | **Resolve → playable URL** | ❌ Still never produced one. Now for a *known* reason: the token is present, the request is sent, and YouTube answers `UNPLAYABLE` / `LOGIN_REQUIRED`. |
 | **Audio actually playing** | ❌ **Never happened. Not once, not on any machine, in any run.** |
-| **Player wiring** | ✅ **Wired.** `PlaybackService` installs `YtPlaybackSources`, which routes `yt-media://` items through `resolveFor` and delegates every other item to the Deezer factory untouched. What is missing is not the wiring but a **way to get a YouTube item into the queue** — no UI creates one yet (P7/P8). |
+| **Player wiring** | ✅ **Wired.** `PlaybackService` installs `YtPlaybackSources`, which routes `yt-media://` items through `resolveFor` and delegates every other item to the Deezer factory untouched. |
+| **Browse/search UI (P7)** | ✅ **Built.** `YtBrowseScreen` + `YtBrowsePresenter`: search, anonymous home feed, related tracks. Reachable from the app (see P8). **Never rendered on a device.** |
+| **Source switch (P8)** | ✅ **Built.** `MusicSource` persisted in `settings.json` as an enum name; the switch appears in Settings **only when the build can actually offer YouTube**, and the stored choice is honoured only if it can be. |
 | **Pre-flight validation** | ✅ Built and tested. `YtStreamValidator` asks the CDN for one byte before any player sees the URL, so a refused stream fails on the resolve path with a status code instead of mid-track as a silent skip. **Now reachable from the device probe** — see below. |
 | **Single-flight resolve** | ✅ Built and tested. `YtResolveGate`: one video resolves once, no matter how many callers arrive at the same time. |
 
 **The single most important sentence in this project:** everything is built, tested and green,
-and no audio has ever played. **166 app tests passing** says the pieces compose in a test; it does
+and no audio has ever played. **189 app tests passing** says the pieces compose in a test; it does
 not say a song comes out of a speaker.
 
-**What wiring changed, precisely.** The player can now play a YouTube item if one appears in its
-queue. Nothing puts one there. So P6 is complete as a *route* and still incomplete as a *feature*:
-the remaining gap is P7/P8, and the gate on all of it is still the device run.
+**What P7 and P8 changed, precisely.** Every layer now exists end to end: a switch in Settings
+selects the route, `YtBrowseScreen` searches and lists tracks, tapping one builds a `yt-media://`
+queue through `YtMediaItem.playableOf`, and `YtPlaybackSources` turns each entry into a stream.
+**Nothing in that chain has ever run on a device.** Compiling and passing 189 JVM tests says the
+pieces agree with each other; it says nothing about whether a song comes out.
+
+**The remaining unknown is now narrow and testable**: on a phone, does `route.resolve(videoId)`
+return a `googlevideo.com` URL that the CDN will serve? Everything else is built.
 
 **The second most important sentence:** on the CI runner the CDN is never even asked, because
 resolution is refused before a URL exists (see §9). So:
@@ -96,6 +103,9 @@ would have presented as something else on a real device.
 | `computeIfAbsent` used to install a job whose completion handler **modifies the map** | `IllegalStateException: Recursive update`, thrown from inside the resolve for **every track that fails fast** — i.e. every unavailable video, which is the common case. Only the test that let a body throw immediately found it; every other test held the job open with a latch. | Both map operations now happen while the job is `CoroutineStart.LAZY` and has never started. An unstarted coroutine cannot already be complete, so the handler cannot fire inline inside `putIfAbsent`. |
 | `join(key, start: () -> suspend () -> T)` — one wrapper more than needed | Every call site read `join(key) { { work() } }`, and a bare `async { }` around it could not infer `T`. Eleven compile errors, none of them in code that was wrong. | `start: suspend () -> T`. A suspend lambda is already lazy; the extra wrapper bought nothing. |
 | Retry table duplicated in the validator and the exception | Two places to change, one of them certain to be forgotten | One table, on `YtResolveFailure.retryable(status)`; the validator only classifies |
+| A local function in a composable called two functions declared **below** it | `Unresolved reference 'toast'`, then the same for `runHaptic`. Kotlin local functions do not forward-reference. | The block moved below `toast`; the haptic call is inlined. The whole addition was then checked mechanically for forward references rather than re-read. |
+| `route.catalog` reached for a property that did not exist | `Unresolved reference 'catalog' on receiver of type 'YouTubeMusicRoute'` — the catalogue is on `YouTubeMusic`, which is private to the route. | Exposed on the route, which is the route's surface. Reaching through would make the UI depend on the object that owns the minter's lifecycle. |
+| `AtomicBoolean` used to guard route creation | It flipped **before** creation finished, so a second thread mid-create read a null route and concluded the build has no YouTube - while the first thread went on to create one. The player would then refuse a route that exists. | Three states under a lock: unknown, created, unavailable. "Attempted and failed" is a real state; a release resets to unknown. |
 | `YtResolveCache` computed the "unknown expiry" deadline from `now()` inside the predicate | A spec with no known expiry would have been kept **forever**, because `now < now + ttl` is true at every instant. The test written alongside it asserted the correct behaviour and **failed against the buggy code in the model** rather than in CI — the arithmetic is testable without Kotlin. | Deadline computed once, at insertion, and a second test pins that reads do not extend it. |
 | `YtResolveFailure(what, retryElsewhere)` positionally | The Boolean landed in the `cause` slot. Failed to compile **only because the parameter order happened to put `cause` second** | Named arguments at every multi-argument call site |
 
@@ -195,8 +205,18 @@ ordering and a health tracker; hand-tuning it is how a working route gets broken
 4. **403 recovery with re-resolve at the same position**, mirroring `SonoraLoadPolicy`'s shape.
    The status code and the retryability decision are now carried on `YtResolveFailure`, so this
    step has what it needs and nothing to re-derive.
-5. **Then player wiring** — `resolveFor` into `PlaybackService`, the queue, and the UI route
-   switch. This is P6's last piece, then P7 (browse/search UI) and P8 (source switch).
+5. ~~Player wiring, browse UI, source switch~~ — **all done.** `YtPlaybackSources` (P6c),
+   `YtBrowseScreen` + `YtBrowsePresenter` (P7), `MusicSource` + the Settings switch (P8).
+
+**What is actually left.** Not much, and the order is short:
+
+- **The device run.** Unchanged, still first, still the only thing that answers the question.
+  Everything else on this page is built and unexercised on a device.
+- **403 recovery at the same position** — the one engineering-guide step not yet taken. The
+  status code and `retryElsewhere` are already carried on `YtResolveFailure`, and
+  `YtResolveCache.evict` is what makes the retry resolve a *new* URL instead of the refused one.
+- **Library sync** — still undefined rather than unbuilt. The Deezer route has no sync either, so
+  this needs a definition before it is a task.
 
 Steps 2–4 convert a failure the user would experience mid-song into one that happens before
 playback starts. 2 and 3 are in; 4 is the remaining one of that group.
@@ -226,6 +246,9 @@ for what a disagreement between the probe and the follow-up fetch means.
   `join` signature were both reproduced in a twenty-line model before another CI round was spent.
   Model the dispatcher too — coroutine bodies do not run before the call returns, and a model
   that runs them synchronously reports failures in code that is correct.
+- **A local function cannot call one declared below it, and the compiler will not warn.** In a
+  large composable, declare helpers before their callers, and check a new block for forward
+  references mechanically after writing it.
 - **A test suite built on latches will not find a bug that needs an instant failure.** Every gate
   test held the work open; the one that let a body throw immediately found a bug that would fire
   on every unavailable video in production. Keep at least one test per concurrent class where the
