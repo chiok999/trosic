@@ -54,10 +54,14 @@ private fun trosicIconResource(name: String, filled: Boolean): Int {
         "shuffle" -> R.drawable.ic_trosic_shuffle
         "repeat" -> R.drawable.ic_trosic_repeat
         "repeat_one" -> R.drawable.ic_trosic_repeat_one
-        // The lyrics toggle draws a microphone. The old glyph was three bare lines, which is
-        // nearly the queue glyph next to it (three lines with bullets); at 20dp on the player
-        // row the two were hard to tell apart, and nothing about it said "lyrics". Mapped here
-        // rather than repointing the name so the caller keeps asking for what it means.
+        // The lyrics toggle draws a microphone, and which microphone is a deliberate choice: the
+        // vertical outlined one that shipped in 1.8.2 read as a voice-search glyph rather than as
+        // a mic, so 1.8.3 uses the tilted handheld mic the user supplied. The older glyph was
+        // three bare lines, which is nearly the queue glyph beside it; that is why this is mapped
+        // rather than repointing the name - the caller keeps asking for what it means.
+        //
+        // "mic" keeps the old vertical glyph so the name still resolves for anything else that
+        // wants a generic microphone.
         "heart" -> R.drawable.ic_trosic_heart
         "search" -> R.drawable.ic_trosic_search
         "home" -> R.drawable.ic_trosic_home
@@ -77,7 +81,7 @@ private fun trosicIconResource(name: String, filled: Boolean): Int {
         "dl", "download" -> R.drawable.ic_trosic_dl
         "back" -> R.drawable.ic_trosic_back
         "cast" -> R.drawable.ic_trosic_cast
-        "lyrics" -> R.drawable.ic_trosic_mic
+        "lyrics" -> R.drawable.ic_trosic_mic_hand
         "clock" -> R.drawable.ic_trosic_clock
         "check" -> R.drawable.ic_trosic_check
         "queue" -> R.drawable.ic_trosic_queue

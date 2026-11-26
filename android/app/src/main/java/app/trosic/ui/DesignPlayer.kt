@@ -8,8 +8,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -50,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
@@ -323,7 +327,11 @@ internal fun BoxScope.TrosicFullPlayer(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PlayerIconButton("lyrics", "Lyrics", onClick = { showLyrics = !showLyrics }, size = 44.dp, tint = if (showLyrics) T.c.brand else T.c.t2)
+                // Active is the brand accent; inactive is the same tint as the queue and clock
+                // beside it. It used to be t2 while they took the t1 default, so with lyrics off
+                // the mic was visibly lighter than the two icons next to it - which reads as
+                // "disabled" rather than "off".
+                PlayerIconButton("lyrics", "Lyrics", onClick = { showLyrics = !showLyrics }, size = 44.dp, tint = if (showLyrics) T.c.brand else T.c.t1)
                 PlayerIconButton("list", "Open queue", onQueue, size = 44.dp)
                 if (onCast != null) PlayerIconButton("cast", "Output device", onCast, size = 44.dp)
                 PlayerIconButton("clock", "Sleep timer", onSleep, size = 44.dp)
@@ -416,30 +424,81 @@ private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) 
     // the app that ignored the preference: every other one goes through designMotionDuration,
     // which returns 0 when reduced, while this scrolled fully animated regardless.
     val reduceMotion = LocalReduceMotion.current
-    LaunchedEffect(active, hit, reduceMotion) {
-        if (active < 0) return@LaunchedEffect
-        if (reduceMotion) listState.scrollToItem(active) else listState.animateScrollToItem(active)
-    }
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        itemsIndexed(hit.lines) { index, line ->
-            val color = when (index) {
-                active -> T.c.t1
-                active + 1 -> T.c.t2
-                else -> T.c.t3
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Half the card above and below, so the first and last line can reach the middle too.
+        // Without it the list simply stops at the end and the last lines stay pinned low, which is
+        // the bottom half of the same bug as an active line stuck at the top.
+        val inset = maxHeight / 2f
+        LaunchedEffect(active, hit, reduceMotion) {
+            if (active < 0) return@LaunchedEffect
+            centerActiveLine(listState, active, animated = !reduceMotion)
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = inset, bottom = inset),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            itemsIndexed(hit.lines) { index, line ->
+                val color = when (index) {
+                    active -> T.c.t1
+                    active + 1 -> T.c.t2
+                    else -> T.c.t3
+                }
+                Text(
+                    line.text,
+                    style = TrosicType.lyricLine,
+                    color = color,
+                    // No maxLines and no overflow: a lyric that does not fit wraps to as many
+                    // lines as it needs. Truncating it to two rows with an ellipsis hid the rest
+                    // of the line the user is listening to, which is the one thing this screen is
+                    // for. softWrap is Text's default and is left explicit so the intent survives
+                    // a future reader "tidying" it into a single row.
+                    softWrap = true,
+                    modifier = Modifier.fillMaxWidth().pressScale(.98f, { onSeek(line.startMs) }),
+                )
             }
-            Text(
-                line.text,
-                style = TrosicType.lyricLine,
-                color = color,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().pressScale(.98f, { onSeek(line.startMs) }),
-            )
+        }
+        // The card's own background, fading out, drawn over the ends of the list. A gradient
+        // overlay rather than a hard clip: lines dissolve into the card instead of being cut off
+        // mid-glyph at the edge of the scroll area.
+        Box(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(LyricFadeHeight)
+                .background(Brush.verticalGradient(listOf(T.c.s1, T.c.s1.copy(alpha = 0f)))),
+        )
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(LyricFadeHeight)
+                .background(Brush.verticalGradient(listOf(T.c.s1.copy(alpha = 0f), T.c.s1))),
+        )
+    }
+}
+
+/** How far the lyrics dissolve at each end of the card. */
+private val LyricFadeHeight = 40.dp
+
+/**
+ * Bring [index] to the vertical middle of the lyrics list.
+ *
+ * Two passes, because one cannot work: how tall a lyric is only becomes known once it has been
+ * laid out, and these lines are ragged by nature - one wraps to three rows, the next fits in one.
+ * A fixed offset would centre a one-line lyric and leave a three-line one sitting low. So the
+ * first pass brings the line on screen and the second centres it using its measured height.
+ *
+ * The repeat is bounded rather than a loop until settled: a scroll that has not converged in two
+ * passes is a layout that is still changing, and spinning on it would keep the list moving under
+ * the user's finger.
+ */
+private suspend fun centerActiveLine(state: LazyListState, index: Int, animated: Boolean) {
+    if (animated) state.animateScrollToItem(index) else state.scrollToItem(index)
+    repeat(2) {
+        val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+        val target = (state.layoutInfo.viewportSize.height - item.size) / 2f
+        val delta = target - item.offset
+        if (delta > -1f && delta < 1f) return
+        if (animated) {
+            state.animateScrollBy(delta, tween(300, easing = CubicBezierEasing(.4f, 0f, .2f, 1f)))
+        } else {
+            state.scrollBy(delta)
         }
     }
 }
