@@ -189,6 +189,7 @@ jobs:
             skipped=$(grep -c '<skipped' "$RESULTS" || true)
             failed=$(grep -c '<failure' "$RESULTS" || true)
             echo "results: total=${total:-0} skipped=${skipped:-0} failed=${failed:-0}"
+            echo "::notice title=results::total=${total:-0} skipped=${skipped:-0} failed=${failed:-0}"
             if [ "${failed:-0}" -gt 0 ]; then
               # The assertion message is in the XML and nowhere else in the log. One annotation.
               MSG=$(sed -n 's/.*<failure[^>]*>\(.*\)/\1/p' "$RESULTS" | head -c 1800)
@@ -204,21 +205,27 @@ jobs:
             rc=1
           fi
           echo "--- [YtAttest] findings ---"
+          # println() inside an instrumented test becomes System.out in logcat. It does not reach
+          # Gradle's log at this level, and it is not reliably in the results XML either. logcat
+          # is the channel that actually carries it.
+          adb logcat -d -v brief > /tmp/logcat.txt 2>/dev/null || true
+          grep -F "[YtAttest]" /tmp/logcat.txt | sed 's/^.*\[YtAttest\]/[YtAttest]/' | head -20 || true
+
           if grep -qF "[YtAttest]" /tmp/attest.log; then
             grep -F "[YtAttest]" /tmp/attest.log
           else
             # Gradle only forwards instrumentation stdout at certain log levels. The results XML
             # always carries it in <system-out>, so that is the reliable source.
             for f in $(find . -name 'TEST-*.xml' -path '*androidTest*' 2>/dev/null); do
-              grep -oF "[YtAttest]" -A0 "$f" > /dev/null 2>&1 || true
               sed -n 's/.*\(\[YtAttest\][^<]*\).*/\1/p' "$f"
-            done || echo "(no [YtAttest] output in log or XML)"
+            done
+            echo "(note: findings above come from logcat or XML; empty means neither carried them)"
           fi
           echo "--- end ---"
 
           # Annotations are the only channel that survives a runner this repo's agent cannot
           # reach. One annotation, because GitHub silently drops everything past the tenth.
-          FINDINGS=$(grep -F "[YtAttest]" /tmp/attest.log \
+          FINDINGS=$(grep -F "[YtAttest]" /tmp/attest.log /tmp/logcat.txt \
             | sed 's/^.*\[YtAttest\] //; s/%/%25/g; s/\r//g' \
             | paste -sd '|' - | sed 's/|/ | /g')
           if [ -n "$FINDINGS" ]; then
