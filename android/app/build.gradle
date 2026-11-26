@@ -63,8 +63,13 @@ android {
         //                 whole viewport, so only the active line stayed legible. Also the lyric
         //                 style trimmed its line box, clipping descenders - the stray dark sliver
         //                 by the "j". Word-level highlighting added for sheets that carry it.
-        versionCode 40
-        versionName "1.8.5"
+        //   41 -> v1.8.6  the word highlight was applied to every line, so every line's sung words
+        //                 were painted in the active colour and the whole sheet looked active. It
+        //                 is now the active line's alone. Separately, centring gave up silently
+        //                 when the list had not been laid out yet and never retried, leaving the
+        //                 live line low for the whole track.
+        versionCode 41
+        versionName "1.8.6"
     }
 
     signingConfigs {
