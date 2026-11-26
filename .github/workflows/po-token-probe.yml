@@ -66,64 +66,96 @@ jobs:
 
       # Boots an emulator, waits for it, and runs the instrumented test. `api-level` tracks the
       # app's targetSdk so the WebView under test is the one real users have.
-      # Prints what the emulator installation actually looks like before the action runs, so a
-      # failure inside the action is attributable. The last two runs died there with only a
-      # shell exit code and no log, which is not enough to act on.
-      - name: Report the Android SDK state
+      # The emulator is driven directly rather than through reactivecircus/android-emulator-runner.
+      #
+      # That action failed three times inside its own startup, before its `script` ran: no log
+      # file, no test output, and the only signal was the shell's exit code. Its job log lives on
+      # a blob host this sandbox cannot read. An action that fails silently is worse than no
+      # action, because it looks like a test failure.
+      #
+      # So: install the system image with sdkmanager, boot the emulator with emulator, wait for
+      # sys.boot_completed, then run Gradle. Every step prints something, and the log is captured
+      # to a file this workflow can grep and annotate.
+      - name: Install the emulator and system image
         run: |
-          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
-          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}"
-          ls -d "$ANDROID_HOME"/* 2>/dev/null || echo "(no sdk dir)"
-          which sdkmanager avdmanager emulator 2>/dev/null || echo "(sdk tools not yet on PATH)"
-          uname -m
-          nproc
-          free -m | head -2
+          set -eu
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
+          echo "SDK=$SDK"
+          export ANDROID_SDK_ROOT="$SDK"
+          export ANDROID_HOME="$SDK"
 
-      - name: Run the attestation probe on an emulator
-        uses: reactivecircus/android-emulator-runner@v2
+          # components needed: the emulator binary, a platform, build tools, and one image
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install \
+            "emulator" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "system-images;android-35;google_apis;x86_64" 2>&1 | tail -5
+
+          echo "--- installed ---"
+          ls "$SDK/system-images/android-35/google_apis/" 2>/dev/null || echo "(image missing)"
+
+      - name: Boot the emulator
+        run: |
+          set +e
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
+          export ANDROID_SDK_ROOT="$SDK"; export ANDROID_HOME="$SDK"
+          export PATH="$SDK/emulator:$SDK/platform-tools:$SDK/cmdline-tools/latest/bin:$PATH"
+
+          echo no | avdmanager create avd -n test -k "system-images;android-35;google_apis;x86_64" -d pixel_6 --force
+          echo "avd created"
+
+          nohup emulator -avd test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect \
+            -camera-back none -no-snapshot < /dev/null > /tmp/emulator.log 2>&1 &
+          echo "emulator pid $!"
+
+          for i in $(seq 1 90); do
+            boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            if [ "$boot" = "1" ]; then echo "booted after ~$((i*5))s"; break; fi
+            sleep 5
+          done
+          echo "--- adb devices ---"; adb devices
+          echo "--- emulator.log tail ---"; tail -20 /tmp/emulator.log
+
+      - name: Run the attestation probe on the emulator
         env:
           TROSIC_YT_LIVE: '1'
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          # arm64 images cannot run on an x86_64 runner; 35 is the newest api with a
-          # google_apis x86_64 image that does not need a Play Store licence.
-          profile: pixel_6
-          disable-animations: true
-          emulator-boot-timeout: 600
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            set +e
-            echo "emulator step script started: $(date -u)"
-            ( cd android && ./gradlew :app:connectedDebugAndroidTest \
-                -Pandroid.testInstrumentationRunnerArguments.class=app.trosic.youtube.potoken.PoTokenInstrumentedProbeTest \
-                --info --console=plain ) > /tmp/attest.log 2>&1
-            rc=$?
-            echo "--- [YtAttest] findings ---"
-            grep -F "[YtAttest]" /tmp/attest.log || echo "(no [YtAttest] output - did the test run?)"
-            echo "--- end ---"
+        run: |
+          set +e
+          echo "script started: $(date -u)"
+          ( cd android && ./gradlew :app:connectedDebugAndroidTest \
+              -Pandroid.testInstrumentationRunnerArguments.class=app.trosic.youtube.potoken.PoTokenInstrumentedProbeTest \
+              --info --console=plain ) > /tmp/attest.log 2>&1
+          rc=$?
+          echo "gradle rc=$rc"
+          echo "--- [YtAttest] findings ---"
+          grep -F "[YtAttest]" /tmp/attest.log || echo "(no [YtAttest] output - did the test run?)"
+          echo "--- end ---"
 
-            # Annotations are the only channel that survives a runner this repo's agent cannot
-            # reach: the job log and the artifact both live on a blob host that is blocked here.
-            # One annotation, because GitHub silently drops everything past the tenth per step.
-            FINDINGS=$(grep -F "[YtAttest]" /tmp/attest.log \
-              | sed 's/^.*\[YtAttest\] //; s/%/%25/g; s/\r//g' \
-              | paste -sd '|' - | sed 's/|/ | /g')
-            if [ -n "$FINDINGS" ]; then
-              echo "::notice title=attestation::$FINDINGS"
+          # Annotations are the only channel that survives a runner this repo's agent cannot
+          # reach. One annotation, because GitHub silently drops everything past the tenth.
+          FINDINGS=$(grep -F "[YtAttest]" /tmp/attest.log \
+            | sed 's/^.*\[YtAttest\] //; s/%/%25/g; s/\r//g' \
+            | paste -sd '|' - | sed 's/|/ | /g')
+          if [ -n "$FINDINGS" ]; then
+            echo "::notice title=attestation::$FINDINGS"
+          fi
+          if [ $rc -ne 0 ]; then
+            echo "::error::attestation probe failed (rc=$rc)"
+            DIAG=$(grep -E "FAILED|AssertionError|Exception|Caused by|test.*failed" /tmp/attest.log \
+              | head -n 25 | paste -sd '|' - | sed 's/|/ | /g')
+            if [ -n "$DIAG" ]; then
+              echo "::error title=attestation failure::$DIAG"
+            else
+              # Nothing matched: say what the log does contain, in one line, rather than nothing.
+              echo "::error title=attestation failure::no failure lines matched; log was $(wc -c < /tmp/attest.log) bytes; tail: $(tail -3 /tmp/attest.log | paste -sd '|' -)"
             fi
+          fi
+          exit $rc
 
-            if [ $rc -ne 0 ]; then
-              echo "::error::attestation probe failed (rc=$rc)"
-              # Group the interesting lines into one annotated block rather than many, for the
-              # same ten-annotation reason.
-              DIAG=$(grep -E "FAILED|AssertionError|Exception|junit|allowed|Caused by" /tmp/attest.log | head -n 25 | paste -sd '|' - | sed 's/|/ | /g')
-              if [ -n "$DIAG" ]; then
-                echo "::error title=attestation failure::$DIAG"
-              fi
-            fi
-            exit $rc
+      - name: Kill the emulator
+        if: always()
+        run: adb emu kill 2>/dev/null || true
 
       - name: Upload probe log
         if: always()
