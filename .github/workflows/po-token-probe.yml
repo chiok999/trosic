@@ -117,14 +117,26 @@ jobs:
             -camera-back none -no-snapshot < /dev/null > /tmp/emulator.log 2>&1 &
           echo "emulator pid $!"
 
-          for i in $(seq 1 90); do
+          # Wait for the device to APPEAR before asking it anything. The previous version polled
+          # `adb shell` immediately, and adb's exit code there is indistinguishable from a slow
+          # device, so the loop fell through after 7.5 minutes and this step reported success
+          # while Gradle later failed with "No connected devices!".
+          adb wait-for-device || echo "wait-for-device returned non-zero"
+          echo "--- adb devices (after wait-for-device) ---"; adb devices
+
+          booted=0
+          for i in $(seq 1 120); do
             boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
-            if [ "$boot" = "1" ]; then echo "booted after ~$((i*5))s"; break; fi
+            if [ "$boot" = "1" ]; then echo "boot_completed after ~$((i*5))s"; booted=1; break; fi
             sleep 5
           done
           echo "--- adb devices ---"; adb devices
           echo "--- emulator.log tail ---"; tail -20 /tmp/emulator.log
           echo "--- memory after boot ---"; free -m | head -2
+          if [ "$booted" != "1" ]; then
+            echo "::error title=emulator::device did not report sys.boot_completed; emulator.log tail: $(tail -15 /tmp/emulator.log | tr '\n' ' ' | cut -c1-1500)"
+            exit 1
+          fi
 
       - name: Run the attestation probe on the emulator
         env:
