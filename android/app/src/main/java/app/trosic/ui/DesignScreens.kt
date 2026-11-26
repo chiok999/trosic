@@ -231,6 +231,14 @@ internal fun TrosicDesignApp(
     val uriHandler = LocalUriHandler.current
     val haptics = LocalHapticFeedback.current
 
+    fun toast(message: String) {
+        toastText = message
+        toastSerial++
+    }
+
+    // Declared after `toast` because a local function cannot call one defined below it. The
+    // route block was originally above and failed to compile for exactly that reason.
+
     // Which catalogue is on screen.
     //
     // The stored choice is honoured only if this build can actually offer it. A phone that could
@@ -256,12 +264,11 @@ internal fun TrosicDesignApp(
         if (queue == null) return toast("Nothing playable in this selection")
         player.playQueue(queue.first, queue.second)
         playerOpen = true
-        runHaptic()
-    }
-
-    fun toast(message: String) {
-        toastText = message
-        toastSerial++
+        // Inlined rather than calling runHaptic: a local function cannot call one declared below
+        // it, and runHaptic is defined further down this composable.
+        if (previewSettings.haptics) {
+            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        }
     }
 
     fun savePreview(next: PreviewSettings) {

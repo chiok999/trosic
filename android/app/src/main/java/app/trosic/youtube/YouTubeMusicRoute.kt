@@ -38,6 +38,17 @@ class YouTubeMusicRoute private constructor(
         get() = music.streamResolver
 
     /**
+     * The catalogue, for the browse screen.
+     *
+     * Exposed here rather than letting callers reach through to the underlying [YouTubeMusic],
+     * because [music] is private for a reason: this class is the route's surface, and everything a
+     * caller needs should be visible on it. Reaching through would also make the browse screen
+     * depend on `YouTubeMusic`, which owns the minter's lifecycle.
+     */
+    val catalog: YtCatalog
+        get() = music.catalog
+
+    /**
      * Turns a video id into a playable stream: URL, headers, expiry, and how to fetch it.
      *
      * This is the whole server-side requirement for P6. Everything else is player plumbing.
