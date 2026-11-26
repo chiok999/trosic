@@ -67,28 +67,43 @@ internal class PoTokenClient(
         try {
             val minted =
                 withTimeoutOrNull(REQUEST_TIMEOUT_MS) {
+                    // Cold start is charged separately from the request.
+                    //
+                    // This used to be one 35-second window covering everything: binding the
+                    // service, starting the :potoken process, creating a WebView, downloading
+                    // the BotGuard script and running it. On an emulator that is genuinely close
+                    // to 35 seconds, so the first mint failed and the second succeeded - the
+                    // exact flake seen in CI (failed=2 on one run, failed=0 on the next, same
+                    // commit, no code change between them).
+                    //
+                    // Connection and process start are one-time costs; the mint is what has a
+                    // deadline. Separating them means a slow device pays for startup once
+                    // instead of every time.
                     val active = connect()
-                    val service = active.ready.await()
-                    val response = CompletableDeferred<Bundle>()
-                    pending = response
-                    service.send(
-                        Message.obtain(null, PoTokenIpc.MINT, ++requestId, 0).apply {
-                            replyTo = replies
-                            data =
-                                Bundle().apply {
-                                    putString(PoTokenIpc.VIDEO_ID, videoId)
-                                    putString(PoTokenIpc.VISITOR_DATA, visitorData)
-                                    putString(PoTokenIpc.COOKIE, cookie)
-                                }
-                        },
-                    )
-                    val data = response.await()
-                    MintedPoToken(
-                        playerRequestToken = requireToken(data, PoTokenIpc.PLAYER_TOKEN),
-                        streamingDataToken = requireToken(data, PoTokenIpc.VIDEO_TOKEN),
-                        visitorData = requireToken(data, PoTokenIpc.VISITOR_DATA),
-                        expiresAtMs = data.getLong(PoTokenIpc.EXPIRES_AT),
-                    )
+                    val service = withTimeoutOrNull(CONNECT_TIMEOUT_MS) { active.ready.await() }
+                        ?: throw PoTokenException("PoToken service did not connect in time")
+                    withTimeoutOrNull(REQUEST_TIMEOUT_MS) {
+                        val response = CompletableDeferred<Bundle>()
+                        pending = response
+                        service.send(
+                            Message.obtain(null, PoTokenIpc.MINT, ++requestId, 0).apply {
+                                replyTo = replies
+                                data =
+                                    Bundle().apply {
+                                        putString(PoTokenIpc.VIDEO_ID, videoId)
+                                        putString(PoTokenIpc.VISITOR_DATA, visitorData)
+                                        putString(PoTokenIpc.COOKIE, cookie)
+                                    }
+                            },
+                        )
+                        val data = response.await()
+                        MintedPoToken(
+                            playerRequestToken = requireToken(data, PoTokenIpc.PLAYER_TOKEN),
+                            streamingDataToken = requireToken(data, PoTokenIpc.VIDEO_TOKEN),
+                            visitorData = requireToken(data, PoTokenIpc.VISITOR_DATA),
+                            expiresAtMs = data.getLong(PoTokenIpc.EXPIRES_AT),
+                        )
+                    } ?: throw PoTokenException("PoToken mint timed out")
                 } ?: throw PoTokenException("PoToken service timed out")
             handler.postDelayed(
                 idleUnbind,
@@ -183,7 +198,8 @@ internal class PoTokenClient(
 
     companion object {
         // Includes process startup, the 17s attestation timeout and two 5s token requests.
-        const val REQUEST_TIMEOUT_MS = 35_000L
+        const val CONNECT_TIMEOUT_MS = 60_000L
+        const val REQUEST_TIMEOUT_MS = 90_000L
         const val IDLE_TIMEOUT_MS = 6L * 60_000L
     }
 }

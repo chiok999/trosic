@@ -374,9 +374,10 @@ plus `search()` / `next()` / `getQueue()` from `InnerTube.kt`.
 | **P2** — catalogue seam | ✅ shipped (#98) | `YtCatalog` + parser, 13 tests |
 | **P3** — stream resolver | ✅ shipped (#98) | `YtStreamResolver`; TVHTML5, which P4 then disproved |
 | **P4** — first real request | ✅ **shipped (#100)** | Probe runs live; found three bugs, two in product code |
-| **P5** — PO token provider | ⬜ **next** | BotGuard minter in a WebView; without it resolve is refused (see below) |
-| **P6** — browse/search UI | ⬜ | Adapter into `HomePageItem`'s `raw*` fields |
-| **P7** — source switch + settings | ⬜ | The two-routes requirement made visible |
+| **P5** — PO token provider | ✅ **shipped (#101)** | Minter runs on-device; both instrumented probes pass |
+| **P6** — playback wiring | ⬜ **next** | `YouTubeMusic.create()` has no production caller yet |
+| **P7** — browse/search UI | ⬜ | Adapter into `HomePageItem`'s `raw*` fields |
+| **P8** — source switch + settings | ⬜ | The two-routes requirement made visible |
 
 **P4 asked three questions and got three answers.**
 
