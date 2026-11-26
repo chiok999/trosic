@@ -11,8 +11,6 @@ import app.trosic.youtube.YtMediaItem
 import app.trosic.youtube.YtMediaRequest
 import app.trosic.youtube.YtStreamSpec
 import app.trosic.youtube.YouTubeMusicRoute
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -46,17 +44,6 @@ class YtMediaSourceFactory(
     /** One video, one resolve. Shared across every caller of this factory. */
     private val gate = YtResolveGate()
 
-    private companion object {
-        /**
-         * Short on purpose. The probe exists to catch a refusal quickly; if the media host is
-         * slow, waiting on it here delays a track the player could already be buffering. A
-         * timeout is reported as [YtStreamValidator.Result.Unreachable], which is a different
-         * message from a refusal - and the player's own timeouts still apply afterwards.
-         */
-        const val PROBE_CONNECT_TIMEOUT_MS = 8_000
-        const val PROBE_READ_TIMEOUT_MS = 8_000
-    }
-
     /** Everything the player needs to start a track. */
     data class Resolved(
         val source: MediaSource,
@@ -89,78 +76,60 @@ class YtMediaSourceFactory(
      * refuse fails several layers down, as a skip with no explanation partway into a track.
      * With it, the failure is a status code on the resolve path, which has an error model.
      */
-    private suspend fun resolveValidated(videoId: String): YtStreamSpec =
-        withContext(Dispatchers.IO) {
-            val spec =
-                try {
-                    route.resolve(videoId)
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    throw YtResolveFailure(
-                        message = failure.message ?: "YouTube did not offer a stream for this track.",
-                        cause = failure,
-                    )
-                }
-
-            when (val probe = probeStream(spec)) {
-                is YtStreamValidator.Result.Playable -> spec
-                is YtStreamValidator.Result.Refused -> {
-                    val what =
-                        when {
-                            probe.status == 403 ->
-                                "YouTube refused this stream (403). The client that produced it " +
-                                    "is not accepted for this track."
-                            probe.status == 410 || probe.status == 404 ->
-                                "This track is no longer available on YouTube."
-                            probe.status == 429 ->
-                                "YouTube is rate limiting this connection. Try again shortly."
-                            else -> "YouTube refused this stream (HTTP ${probe.status})."
-                        }
-                    throw YtResolveFailure(
-                        message = what,
-                        // Named on purpose: the second positional slot is `cause`, and passing
-                        // a Boolean there compiles as a different, silent bug.
-                        retryElsewhere = YtResolveFailure.retryable(probe.status),
-                    )
-                }
-                is YtStreamValidator.Result.Unreachable -> {
-                    // A network failure is not a refusal. Reporting it as one would send the
-                    // queue looking for another client when the wire is down.
-                    throw YtResolveFailure(
-                        message = "Could not reach YouTube's media servers: ${probe.reason}",
-                    )
-                }
-            }
-        }
-
-    /**
-     * Asks the CDN for one byte.
-     *
-     * Uses `HttpURLConnection` rather than the media3 data source on purpose: this asks whether
-     * the *contract* - URL plus headers - works, independently of the class that will later
-     * read the bytes. If the probe passes and playback still fails, the bug is in the data
-     * source, and knowing that is worth the duplication.
-     */
-    private fun probeStream(spec: YtStreamSpec): YtStreamValidator.Result =
-        runCatching {
-            val connection = URL(spec.url).openConnection() as HttpURLConnection
+    private suspend fun resolveValidated(videoId: String): YtStreamSpec {
+        val spec =
             try {
-                connection.connectTimeout = PROBE_CONNECT_TIMEOUT_MS
-                connection.readTimeout = PROBE_READ_TIMEOUT_MS
-                connection.instanceFollowRedirects = true
-                YtStreamValidator.probeHeaders(spec).forEach { (name, value) ->
-                    connection.setRequestProperty(name, value)
-                }
-                // Reading the response line is enough: the status is the finding, and pulling
-                // the body would spend bandwidth to learn nothing further.
-                YtStreamValidator.classify(connection.responseCode)
-            } finally {
-                connection.disconnect()
+                withContext(Dispatchers.IO) { route.resolve(videoId) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                throw YtResolveFailure(
+                    message = failure.message ?: "YouTube did not offer a stream for this track.",
+                    cause = failure,
+                )
             }
-        }.getOrElse { failure ->
-            YtStreamValidator.Result.Unreachable(failure.message ?: failure::class.simpleName.orEmpty())
+
+        // `probe` dispatches to IO itself, so this does not nest a dispatcher.
+        return when (val probe = YtStreamValidator.probe(spec)) {
+            is YtStreamValidator.Result.Playable ->
+                // A 206 that delivered nothing is not evidence of a playable stream. This is
+                // the one check that distinguishes "the CDN answered" from "the CDN served".
+                if (probe.bytes > 0) {
+                    spec
+                } else {
+                    throw YtResolveFailure(
+                        message =
+                            "YouTube answered ${probe.status} but sent no media for this track.",
+                    )
+                }
+            is YtStreamValidator.Result.Refused -> {
+                val what =
+                    when {
+                        probe.status == 403 ->
+                            "YouTube refused this stream (403). The client that produced it " +
+                                "is not accepted for this track."
+                        probe.status == 410 || probe.status == 404 ->
+                            "This track is no longer available on YouTube."
+                        probe.status == 429 ->
+                            "YouTube is rate limiting this connection. Try again shortly."
+                        else -> "YouTube refused this stream (HTTP ${probe.status})."
+                    }
+                throw YtResolveFailure(
+                    message = what,
+                    // Named on purpose: the second positional slot is `cause`, and passing
+                    // a Boolean there compiles as a different, silent bug.
+                    retryElsewhere = YtResolveFailure.retryable(probe.status),
+                )
+            }
+            is YtStreamValidator.Result.Unreachable -> {
+                // A network failure is not a refusal. Reporting it as one would send the
+                // queue looking for another client when the wire is down.
+                throw YtResolveFailure(
+                    message = "Could not reach YouTube's media servers: ${probe.reason}",
+                )
+            }
         }
+    }
 
     /**
      * Builds the source that reads the resolved URL.

@@ -2,6 +2,7 @@ package app.trosic.youtube
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.trosic.playback.YtStreamValidator
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.runBlocking
@@ -147,6 +148,35 @@ class YtPlaybackProbeTest {
                     "gzip would break seeking and is not what the CDN should be asked for",
                     headers["Accept-Encoding"] == "identity",
                 )
+
+                // Stage 2.5: the exact probe playback now runs before it hands a URL to the
+                // player. This line is the point of the whole addition: the pre-flight validator
+                // and the resolve gate are otherwise only ever exercised by JVM tests against a
+                // loopback server, so a device run that ignores them would leave the two newest
+                // pieces of the resolve path unmeasured on the only hardware that matters.
+                val probe = YtStreamValidator.probe(spec)
+                println("[YtPlayback] pre-flight probe: $probe")
+                when (probe) {
+                    is YtStreamValidator.Result.Playable ->
+                        assertTrue(
+                            "the pre-flight probe said playable but received no byte, so playback " +
+                                "would now refuse this stream as EMPTY rather than play it",
+                            probe.bytes > 0,
+                        )
+                    is YtStreamValidator.Result.Refused ->
+                        throw AssertionError(
+                            "the pre-flight probe refused a URL the extractor just produced " +
+                                "(HTTP ${probe.status}). This is the failure the probe exists to " +
+                                "catch before playback, so it is a finding about the URL or the " +
+                                "headers, not about the player.",
+                        )
+                    is YtStreamValidator.Result.Unreachable ->
+                        throw AssertionError(
+                            "the pre-flight probe could not reach the media host: " +
+                                "${probe.reason}. A network failure is not a refusal - check the " +
+                                "device's connectivity before reading anything into this.",
+                        )
+                }
 
                 // Stage 3: fetch real bytes. Range first, because that is what the extractor asks
                 // for and what the CDN expects for adaptive formats.

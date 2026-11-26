@@ -64,6 +64,7 @@ adb logcat -s System.out | grep YtPlayback
 
 - the line starting `[YtPlayback] resolved:` — client profile, mime, host, expiry
 - the line starting `[YtPlayback] headers:` — which headers, encoding, chunked, size
+- the line starting `[YtPlayback] pre-flight probe:` — **this is the newest thing to measure**
 - the line starting `[YtPlayback] ranged:` — **HTTP code and byte count**
 - whether `[YtPlayback] === conclusion: PLAYBACK WORKS` appeared
 
@@ -76,6 +77,20 @@ adb logcat -s System.out | grep YtPlayback
 | `200` but bytes arrive | Range ignored. Playable but unseekable; worth knowing. |
 | `resolve failed` with a per-client trail | Send the trail. "Token gate" refusals and "expired config" refusals mean completely different work. |
 | Anything about `:potoken` or WebView | The minter failed on a real device — this is new information, send the logcat. |
+
+**About the pre-flight probe specifically.** The line beginning `[YtPlayback] pre-flight probe:`
+comes from `YtStreamValidator` — the same function playback itself calls before handing a URL to
+the player, not a copy written for the test. It has **never run against a real YouTube URL on any
+machine**, only against a loopback HTTP server in the JVM tests, because CI is refused before a
+resolved URL ever exists. So if it disagrees with the `ranged:` line that follows it, that
+disagreement is the finding, and it is worth more than either line alone:
+
+| Pre-flight probe says | `ranged:` says | What it means |
+|---|---|---|
+| `Playable(206, 1)` | `206`, bytes > 0 | Both layers agree. The pre-flight is sound and playback's condition is met. |
+| `Refused(403)` | `206`, bytes > 0 | **A bug in the probe**, not in playback — it is sending something worse than the test does. Send both lines; do not let it ship, because it would refuse a working track. |
+| `Playable(206, 1)` | `403` | The probe sent a header the follow-up fetch did not, or vice versa. A difference between the two requests is the whole explanation. |
+| `Unreachable(...)` | anything | The host was not reachable at probe time. Not a refusal — check connectivity before reading anything into it. |
 
 ---
 
