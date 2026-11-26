@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.media3.common.Player
 import app.trosic.core.lyrics.LyricsHit
+import app.trosic.core.lyrics.LyricsLine
 import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.core.lyrics.activeLineAt
 import kotlinx.coroutines.flow.firstOrNull
