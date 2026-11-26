@@ -93,6 +93,30 @@ jobs:
           done
           echo "::notice title=kotlin tests::${count_crypto} :core:crypto, ${count_stream} :core:stream, ${count_deezer} :core:deezer, ${count_lyrics} :core:lyrics and ${count_app} :app tests passed"
 
+      # Compiles the instrumented test source set. This is a *build* check, not a test run: it
+      # needs no device and no emulator, takes under a minute, and is the only place a
+      # breakage in androidTest is caught cheaply.
+      #
+      # Learning that androidTest does not compile took four runs of an eleven-minute emulator
+      # job, each reporting one layer of Gradle noise at a time. That was the wrong loop: a
+      # compiler error does not need a device to find, and paying emulator prices for it made an
+      # ordinary build mistake look like an attestation problem.
+      - name: Compile the instrumented tests
+        run: |
+          set +e
+          ( cd android && ./gradlew :app:assembleDebugAndroidTest --console=plain ) \
+            > /tmp/androidtest-build.log 2>&1
+          rc=$?
+          if [ $rc -ne 0 ]; then
+            echo "--- androidTest build failures ---"
+            grep -E "^e: |error:|Unresolved reference|Execution failed for task|What went wrong|Caused by|D8: Type" \
+              /tmp/androidtest-build.log | grep -v "Caching disabled" | head -n 25
+            echo "--- end ---"
+            echo "::error title=androidTest build::$(grep -E '^e: |error:|Unresolved reference|Execution failed for task|What went wrong|D8: Type' /tmp/androidtest-build.log | grep -v 'Caching disabled' | head -n 20 | paste -sd '|' - | cut -c1-20000)"
+            exit $rc
+          fi
+          echo "::notice title=androidTest::instrumented test source set compiles"
+
       # Lint over the app module. Not fatal: this project carries a lot of legacy Java in
       # DownloadService, and 84 lint errors predate the native rewrite - a lint opinion is not
       # a reason to hold a PR. Real problems (missing resources, unresolved manifest
