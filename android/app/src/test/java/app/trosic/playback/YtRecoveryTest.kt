@@ -140,7 +140,12 @@ class YtRecoveryTest {
         // @UnstableApi and pulls in Android - so it is covered by the instrumented probe rather
         // than pretended at here with a stand-in class that would test nothing.
         assertEquals(null, YtRecovery.statusOf(IOException("connection reset")))
-        assertEquals(null, YtRecovery.statusOf(IllegalStateException(IOException("nested")){}.let { IOException(it) }))
+
+        // A nested chain is walked to the end rather than stopping at the first cause. Built
+        // plainly: an earlier version of this line used a trailing lambda and parsed as a call to
+        // a two-argument constructor that does not exist.
+        val nested: Throwable = IllegalStateException("outer", IOException("middle", IOException("inner")))
+        assertEquals(null, YtRecovery.statusOf(nested))
     }
 
     // -----------------------------------------------------------------------------------------
