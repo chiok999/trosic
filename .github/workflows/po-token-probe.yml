@@ -121,8 +121,15 @@ jobs:
           # `adb shell` immediately, and adb's exit code there is indistinguishable from a slow
           # device, so the loop fell through after 7.5 minutes and this step reported success
           # while Gradle later failed with "No connected devices!".
-          adb wait-for-device || echo "wait-for-device returned non-zero"
-          echo "--- adb devices (after wait-for-device) ---"; adb devices
+          # Bounded, not adb wait-for-device: that blocks forever when the emulator never
+          # registers, which is what happened - the step sat for thirty minutes and said nothing.
+          for i in $(seq 1 60); do
+            if adb devices 2>/dev/null | grep -qE "emulator-[0-9]+[[:space:]]+device"; then
+              echo "device visible after ~$((i*5))s"; break
+            fi
+            sleep 5
+          done
+          echo "--- adb devices (after waiting for a device) ---"; adb devices
 
           booted=0
           for i in $(seq 1 120); do
@@ -131,7 +138,9 @@ jobs:
             sleep 5
           done
           echo "--- adb devices ---"; adb devices
-          echo "--- emulator.log tail ---"; tail -20 /tmp/emulator.log
+          echo "--- emulator.log (first 40 lines: startup errors appear here) ---"; head -40 /tmp/emulator.log
+          echo "--- kvm ---"; ls -l /dev/kvm 2>/dev/null || echo "no /dev/kvm"
+          echo "--- accel check ---"; emulator -accel-check 2>&1 | head -5 || true
           echo "--- memory after boot ---"; free -m | head -2
           if [ "$booted" != "1" ]; then
             echo "::error title=emulator::device did not report sys.boot_completed; emulator.log tail: $(tail -15 /tmp/emulator.log | tr '\n' ' ' | cut -c1-1500)"
