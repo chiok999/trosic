@@ -1,8 +1,5 @@
 package app.trosic.youtube
 
-import com.sun.net.httpserver.HttpServer
-import java.net.InetSocketAddress
-import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,45 +18,25 @@ import org.junit.Test
  * against is invisible until a real track plays on a real device: sending Deezer's user agent
  * to `googlevideo.com` produces a 403 that looks like a token problem.
  *
- * The server here is `com.sun.net.httpserver`, which ships with the JDK, so this adds no
- * dependency. It records the headers it actually received rather than ones we believe we
- * sent, which is the only version of the check worth having.
+ * The server is a plain `java.net.ServerSocket` (see [RecordingHttpServer]) because this is an
+ * Android unit test, not a JVM test: `com.sun.net.httpserver` is not on the Android test
+ * classpath and importing it fails to compile. The socket version is also stricter - it sees
+ * the bytes on the wire, so a header sent twice is visible rather than merged by an HTTP
+ * implementation. It records what was actually received, which is the only version of the
+ * check worth having.
  */
 class YtMediaRequestTest {
 
-    private lateinit var server: HttpServer
-    private lateinit var received: CopyOnWriteArrayList<Map<String, List<String>>>
-    private var baseUrl: String = ""
+    private lateinit var server: RecordingHttpServer
 
     @Before
     fun startServer() {
-        received = CopyOnWriteArrayList()
-        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/audio") { exchange ->
-            received += exchange.requestHeaders.entries.associate { it.key to it.value }
-            // A small body with a length, so a ranged read has something to read.
-            val body = ByteArray(4096) { (it % 251).toByte() }
-            val range = exchange.requestHeaders.getFirst("Range")
-            if (range != null && range.startsWith("bytes=")) {
-                val spec = range.removePrefix("bytes=").split("-")
-                val start = spec.getOrNull(0)?.toIntOrNull() ?: 0
-                val end = spec.getOrNull(1)?.toIntOrNull()?.coerceAtMost(body.size - 1) ?: (body.size - 1)
-                val slice = body.copyOfRange(start, end + 1)
-                exchange.responseHeaders.add("Content-Range", "bytes $start-$end/${body.size}")
-                exchange.sendResponseHeaders(206, slice.size.toLong())
-                exchange.responseBody.use { it.write(slice) }
-            } else {
-                exchange.sendResponseHeaders(200, body.size.toLong())
-                exchange.responseBody.use { it.write(body) }
-            }
-        }
-        server.start()
-        baseUrl = "http://127.0.0.1:${server.address.port}/audio"
+        server = RecordingHttpServer()
     }
 
     @After
     fun stopServer() {
-        server.stop(0)
+        server.close()
     }
 
     // ── the header block ────────────────────────────────────────────────────────────────────
@@ -181,35 +158,38 @@ class YtMediaRequestTest {
     // ── against a real socket ───────────────────────────────────────────────────────────────
 
     @Test
-    fun `a real server receives identity and sees a 206 for a ranged read`() {
-        val url = java.net.URL(baseUrl)
-        val connection = url.openConnection() as java.net.HttpURLConnection
+    fun `a real socket receives identity, and a ranged read returns 206`() {
+        val connection = java.net.URL(server.url).openConnection() as java.net.HttpURLConnection
         connection.setRequestProperty("User-Agent", "ua-from-extractor")
         connection.setRequestProperty("Accept-Encoding", "identity")
         connection.setRequestProperty("Range", "bytes=0-1023")
         assertEquals(206, connection.responseCode)
         val body = connection.inputStream.use { it.readBytes() }
-        assertEquals(1024, body.size)
+        assertEquals("the range must bound the body, not be ignored", 1024, body.size)
         connection.disconnect()
 
-        // 206, not 200: the server honoured the range, which is what the extractor asked for.
-        // If this ever came back 200 the whole body would arrive and seeking would be a
-        // download in disguise.
-        assertTrue("the server must have seen a Range header", received.first().keys.any { it.equals("Range", true) })
+        // Assert on what the socket actually received, not on what we believe we sent.
         assertEquals(
             "identity",
-            received.first().entries.first { it.key.equals("Accept-Encoding", true) }.value.first(),
+            server.lastHeaders.first { it.first.equals("Accept-Encoding", ignoreCase = true) }.second,
+        )
+        assertEquals(
+            "ua-from-extractor",
+            server.lastHeaders.first { it.first.equals("User-Agent", ignoreCase = true) }.second,
         )
     }
 
     @Test
     fun `an unbounded request still works, so the non-range path is not broken`() {
-        val connection = java.net.URL(baseUrl).openConnection() as java.net.HttpURLConnection
+        val connection = java.net.URL(server.url).openConnection() as java.net.HttpURLConnection
         connection.setRequestProperty("Accept-Encoding", "identity")
         assertEquals(200, connection.responseCode)
         val body = connection.inputStream.use { it.readBytes() }
         assertEquals(4096, body.size)
         connection.disconnect()
-        assertNull("no Range was sent, so none should be recorded", received.first()["Range"])
+        assertTrue(
+            "no Range was sent, so none should be recorded",
+            server.lastHeaders.none { it.first.equals("Range", ignoreCase = true) },
+        )
     }
 }
