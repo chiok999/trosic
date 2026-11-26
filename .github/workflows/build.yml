@@ -113,7 +113,10 @@ jobs:
             # D8 exception body that follows it is the only text that names the missing class.
             sed -n '/\* What went wrong/,$p' /tmp/androidtest-build.log | head -n 40
             echo "--- end ---"
-            DETAIL=$(sed -n '/\* What went wrong/,$p' /tmp/androidtest-build.log | head -n 30 | paste -sd '|' - | cut -c1-20000)
+            # The exception body is a stack trace; the cause is in the "Caused by" chain or in a
+            # D8/R8 diagnostics line, and those are never within the first thirty lines.
+            DETAIL=$(grep -E "Caused by|CompilationError|Duplicate|NoClassDefFound|D8: |R8: |Cannot fit|Program type already present|javax.inject|Type .* not found" \
+              /tmp/androidtest-build.log | grep -v "Caching disabled" | head -n 20 | paste -sd '|' - | cut -c1-20000)
             if [ -z "$DETAIL" ]; then
               DETAIL=$(grep -E "^e: |error:|Unresolved reference" /tmp/androidtest-build.log | head -n 20 | paste -sd '|' - | cut -c1-20000)
             fi
