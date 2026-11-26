@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import app.trosic.MusicSource
 import app.trosic.TrosicApp
 import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.SettingsFile
@@ -160,6 +161,11 @@ internal fun TrosicSettingsContent(
     onMobileQuality: (Int) -> Unit,
     onTheme: (SettingsTheme) -> Unit,
     onClearCache: () -> Unit,
+    /** Which catalogues this build can offer. One entry means the switch is not shown at all. */
+    availableSources: List<MusicSource> = listOf(MusicSource.DEEZER),
+    /** The catalogue currently selected. */
+    musicSource: MusicSource = MusicSource.DEEZER,
+    onMusicSource: (MusicSource) -> Unit = {},
     onSignOut: () -> Unit,
     onOpenUpdates: () -> Unit,
     onToast: (String) -> Unit,
@@ -198,6 +204,37 @@ internal fun TrosicSettingsContent(
     SettingsGroup("Playback") {
         SettingToggle("Autoplay", "Keep playing after the queue ends", repeatIsAll ?: preview.autoplay) { onPreview(preview.copy(autoplay = it)) }
         SettingToggle("Normalise volume", "Even out loudness between tracks", preview.normalize) { onPreview(preview.copy(normalize = it)) }
+    }
+
+    // The two-route requirement, made visible. Shown only when there is a choice to make: a build
+    // or a phone without the YouTube route gets no switch rather than a switch that leads to an
+    // empty screen - which would read as a broken feature rather than an unavailable one.
+    if (availableSources.size > 1) {
+        SettingsGroup("Music source") {
+            SettingsColumnRow(title = "Catalogue") {
+                TrosicSegmentedControl(
+                    options = availableSources.map(::musicSourceLabel),
+                    selected = musicSourceLabel(musicSource),
+                    modifier = Modifier.fillMaxWidth(),
+                    onSelected = { label ->
+                        availableSources.firstOrNull { musicSourceLabel(it) == label }
+                            ?.let(onMusicSource)
+                    },
+                )
+                Text(
+                    if (musicSource == MusicSource.YOUTUBE) {
+                        "YouTube Music plays full songs anonymously. Your Deezer library and " +
+                            "playlists stay on the Deezer side."
+                    } else {
+                        "Deezer is your account: library, playlists and favourites. Switch to " +
+                            "YouTube Music to search and play without signing in to anything."
+                    },
+                    style = TrosicType.settingSub,
+                    color = T.c.t3,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+            }
+        }
     }
 
     SettingsGroup("Content") {
@@ -671,6 +708,18 @@ private fun CategoryGridContent(genres: List<DesignGenre>, small: Boolean, onCli
             }
         }
     }
+}
+
+/**
+ * The word a person reads for a route.
+ *
+ * "YouTube" rather than "YouTube Music" in the control, because the label sits in a segmented
+ * control next to "Deezer" and one of them being two words is what makes a segmented control look
+ * broken. The full name is in the explanatory line underneath.
+ */
+private fun musicSourceLabel(source: MusicSource): String = when (source) {
+    MusicSource.DEEZER -> "Deezer"
+    MusicSource.YOUTUBE -> "YouTube"
 }
 
 private val SettingsTheme.designLabel: String

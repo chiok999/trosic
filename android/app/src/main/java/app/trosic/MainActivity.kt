@@ -251,6 +251,7 @@ class MainActivity : ComponentActivity() {
                         onWifiQuality = ::saveWifiQuality,
                         onMobileQuality = ::saveMobileQuality,
                         onTheme = ::saveTheme,
+                        onMusicSource = ::saveMusicSource,
                     )
                 }
             }
@@ -408,6 +409,26 @@ class MainActivity : ComponentActivity() {
     private fun saveTheme(theme: SettingsTheme) {
         uiScope.launch {
             val saved = withContext(Dispatchers.IO) { settings.saveTheme(theme) }
+            if (saved) refreshUserSettings()
+        }
+    }
+
+    /**
+     * Persist the chosen catalogue, and rebuild the YouTube route if it is being chosen for the
+     * first time.
+     *
+     * The rebuild is the part that matters: a user who launches, never opens YouTube, and then
+     * switches to it would otherwise find the route was never constructed, and the screen would
+     * report the build as having no YouTube when it has one. Construction happens off the main
+     * thread because this is the first point it can be expensive - the route builds an HTTP
+     * client and an extractor.
+     */
+    private fun saveMusicSource(source: MusicSource) {
+        uiScope.launch {
+            if (source == MusicSource.YOUTUBE) {
+                withContext(Dispatchers.IO) { TrosicSession.youTubeRoute(this@MainActivity) }
+            }
+            val saved = withContext(Dispatchers.IO) { settings.saveMusicSource(source) }
             if (saved) refreshUserSettings()
         }
     }

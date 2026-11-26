@@ -99,7 +99,9 @@ import app.trosic.BuildConfig
 import app.trosic.R
 import app.trosic.SleepTimer
 import app.trosic.SettingsPreferences
+import app.trosic.MusicSource
 import app.trosic.TrosicSession
+import app.trosic.youtube.YtMediaItem
 import app.trosic.core.deezer.Album
 import app.trosic.core.deezer.Artist
 import app.trosic.core.deezer.BrowsePresenter
@@ -193,6 +195,7 @@ internal fun TrosicDesignApp(
     onWifiQuality: (Int) -> Unit,
     onMobileQuality: (Int) -> Unit,
     onTheme: (SettingsTheme) -> Unit,
+    onMusicSource: (MusicSource) -> Unit = {},
 ) {
     val state by presenter.state.collectAsStateWithLifecycle()
     val clearCacheScope = rememberCoroutineScope()
@@ -227,6 +230,34 @@ internal fun TrosicDesignApp(
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
     val haptics = LocalHapticFeedback.current
+
+    // Which catalogue is on screen.
+    //
+    // The stored choice is honoured only if this build can actually offer it. A phone that could
+    // not construct the minter has no YouTube route, and opening the app on a screen that cannot
+    // load anything looks like a bug in the route that does work.
+    val youTubeRoute = remember(context) { TrosicSession.youTubeRoute(context) }
+    val availableSources = remember(youTubeRoute) { MusicSource.availableIn(youTubeRoute != null) }
+    var source by remember(settings.musicSource, availableSources) {
+        mutableStateOf(if (settings.musicSource in availableSources) settings.musicSource else MusicSource.DEEZER)
+    }
+    val youTubeCatalog = youTubeRoute?.catalog
+    val ytPresenter = remember(youTubeCatalog, scope) {
+        youTubeCatalog?.let { YtBrowsePresenter(it, scope) }
+    }
+    val ytState = ytPresenter?.state?.collectAsStateWithLifecycle()?.value ?: YtBrowseState.Idle
+
+    // Playing a YouTube track. The queue decision lives in YtMediaItem so the index-shift bug that
+    // filtering causes is fixed once, in a tested function, rather than in each screen.
+    fun playYouTube(track: app.trosic.youtube.YtTrack, collection: List<app.trosic.youtube.YtTrack>) {
+        val player = actions ?: return toast("Playback is unavailable right now.")
+        val index = collection.indexOfFirst { it.videoId == track.videoId }.coerceAtLeast(0)
+        val queue = YtMediaItem.queueFor(collection, index, allowExplicit = previewSettings.explicit)
+        if (queue == null) return toast("Nothing playable in this selection")
+        player.playQueue(queue.first, queue.second)
+        playerOpen = true
+        runHaptic()
+    }
 
     fun toast(message: String) {
         toastText = message
@@ -639,6 +670,25 @@ internal fun TrosicDesignApp(
                                     },
                                     onMore = { activeSheet = DesignSheet.QueueActions(it) },
                                 )
+                            } else if (source == MusicSource.YOUTUBE && ytPresenter != null) {
+                                // The YouTube route takes over the tab content. It is a sibling of
+                                // the Deezer state machine, not a variant of it: the presenter
+                                // below never learns this exists, which is why selecting YouTube
+                                // cannot change how Deezer behaves.
+                                YtBrowseScreen(
+                                    state = ytState,
+                                    onSearch = ytPresenter::search,
+                                    onHome = ytPresenter::home,
+                                    onRelated = { videoId, title -> ytPresenter.related(videoId, title) },
+                                    onBack = {
+                                        // Back leaves the route rather than emptying the screen: the
+                                        // user came here from a switch, so the switch is home.
+                                        ytPresenter.reset()
+                                        source = MusicSource.DEEZER
+                                        onMusicSource(MusicSource.DEEZER)
+                                    },
+                                    onTrack = { track, collection -> playYouTube(track, collection) },
+                                )
                             } else when (val current = state) {
                                 is BrowseState.Home -> HomeDesignScreen(
                                     mode = homeMode,
@@ -843,6 +893,15 @@ internal fun TrosicDesignApp(
                             onWifiQuality = onWifiQuality,
                             onMobileQuality = onMobileQuality,
                             onTheme = onTheme,
+                            // Only what this build can honour, so the switch cannot offer a route
+                            // that would open an empty screen.
+                            availableSources = availableSources,
+                            musicSource = source,
+                            onMusicSource = { chosen ->
+                                source = chosen
+                                onMusicSource(chosen)
+                                if (chosen == MusicSource.YOUTUBE) ytPresenter?.home()
+                            },
                             onClearCache = {
                                 // Deleting a grid of Coil images on Main would jank the sheet.
                                 clearCacheScope.launch(Dispatchers.IO) {
