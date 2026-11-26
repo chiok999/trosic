@@ -93,7 +93,7 @@ internal object YtDiagnostics {
             append(event.level.name.padEnd(5))
             append(' ')
             append(event.tag)
-            event.mediaId?.let { append("[".append(it).append(']')) }
+            event.mediaId?.let { id -> append('[').append(id).append(']') }
             append(": ")
             append(event.message)
             if (details.isNotEmpty()) append(" { ").append(details).append(" }")
