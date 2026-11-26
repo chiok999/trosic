@@ -17,13 +17,17 @@ Last updated: 2026-11-26 · branch `arena/f2069967-trosic`
 | **Provider is consulted** | ✅ **PROVEN.** The library logs `tokenized request selected { client=TVHTML5_SIMPLY }` then `token fetch completed { tokenPresent=true }`. The first unknown is closed. |
 | **Resolve → playable URL** | ❌ Still never produced one. Now for a *known* reason: the token is present, the request is sent, and YouTube answers `UNPLAYABLE` / `LOGIN_REQUIRED`. |
 | **Audio actually playing** | ❌ **Never happened. Not once, not on any machine, in any run.** |
-| **Player wiring** | ❌ `YtMediaSourceFactory.resolveFor` has no caller. No UI reaches the route. |
+| **Player wiring** | ✅ **Wired.** `PlaybackService` installs `YtPlaybackSources`, which routes `yt-media://` items through `resolveFor` and delegates every other item to the Deezer factory untouched. What is missing is not the wiring but a **way to get a YouTube item into the queue** — no UI creates one yet (P7/P8). |
 | **Pre-flight validation** | ✅ Built and tested. `YtStreamValidator` asks the CDN for one byte before any player sees the URL, so a refused stream fails on the resolve path with a status code instead of mid-track as a silent skip. **Now reachable from the device probe** — see below. |
 | **Single-flight resolve** | ✅ Built and tested. `YtResolveGate`: one video resolves once, no matter how many callers arrive at the same time. |
 
 **The single most important sentence in this project:** everything is built, tested and green,
-and no audio has ever played. **151 app tests passing** says the pieces compose in a test; it does
+and no audio has ever played. **166 app tests passing** says the pieces compose in a test; it does
 not say a song comes out of a speaker.
+
+**What wiring changed, precisely.** The player can now play a YouTube item if one appears in its
+queue. Nothing puts one there. So P6 is complete as a *route* and still incomplete as a *feature*:
+the remaining gap is P7/P8, and the gate on all of it is still the device run.
 
 **The second most important sentence:** on the CI runner the CDN is never even asked, because
 resolution is refused before a URL exists (see §9). So:
@@ -92,6 +96,7 @@ would have presented as something else on a real device.
 | `computeIfAbsent` used to install a job whose completion handler **modifies the map** | `IllegalStateException: Recursive update`, thrown from inside the resolve for **every track that fails fast** — i.e. every unavailable video, which is the common case. Only the test that let a body throw immediately found it; every other test held the job open with a latch. | Both map operations now happen while the job is `CoroutineStart.LAZY` and has never started. An unstarted coroutine cannot already be complete, so the handler cannot fire inline inside `putIfAbsent`. |
 | `join(key, start: () -> suspend () -> T)` — one wrapper more than needed | Every call site read `join(key) { { work() } }`, and a bare `async { }` around it could not infer `T`. Eleven compile errors, none of them in code that was wrong. | `start: suspend () -> T`. A suspend lambda is already lazy; the extra wrapper bought nothing. |
 | Retry table duplicated in the validator and the exception | Two places to change, one of them certain to be forgotten | One table, on `YtResolveFailure.retryable(status)`; the validator only classifies |
+| `YtResolveCache` computed the "unknown expiry" deadline from `now()` inside the predicate | A spec with no known expiry would have been kept **forever**, because `now < now + ttl` is true at every instant. The test written alongside it asserted the correct behaviour and **failed against the buggy code in the model** rather than in CI — the arithmetic is testable without Kotlin. | Deadline computed once, at insertion, and a second test pins that reads do not extend it. |
 | `YtResolveFailure(what, retryElsewhere)` positionally | The Boolean landed in the `cause` slot. Failed to compile **only because the parameter order happened to put `cause` second** | Named arguments at every multi-argument call site |
 
 ### In the build
@@ -102,6 +107,8 @@ would have presented as something else on a real device.
 | `com.sun.net.httpserver` imported in a unit test | `Unresolved reference 'sun'` — not on the Android test classpath | Plain `ServerSocket`, which is stricter: it sees bytes on the wire |
 | `kotlinx-coroutines-test:1.11.0` declared for androidTest | **Does not exist on Maven Central**, and nothing used it. Failed only once androidTest had to resolve. | Removed |
 | `junit` not declared for androidTest | `androidx.test.ext:junit` declares it `compileOnly`, so D8 dexed `AndroidJUnit4` without the JUnit types it extends | Explicit `androidTestImplementation 'junit:junit:4.13.2'` |
+| `import androidx.media3.exoplayer.source.LoadErrorHandlingPolicy` | Unresolved; the class is in `...exoplayer.upstream`. One wrong import produced **five** errors, four of them looking like a design problem ("does not implement abstract members", "overload ambiguity"). | Imported from `upstream`. The repo already had the correct import in `SonoraLoadPolicy.kt` — it should have been looked up rather than recalled. |
+| `MediaSource.Factory` implemented by hand from memory | `Class 'YtPlaybackSources' is not abstract and does not implement abstract member:` **and then nothing** — GitHub truncates the annotation exactly where the member's name would be. Guessing again would have been a third round. | `MediaSource.Factory by delegate`. Kotlin's interface delegation forwards every member not overridden, so a media3 release that adds one cannot break it. |
 | `tools/check_kotlin_comments.py` did not lex **backtick identifiers** | A test name containing an apostrophe (`` `the 429 is not the client's fault` ``) opened a phantom char literal and the scanner reported an *unterminated block comment* on a file with nothing wrong with it. | Backtick handling added, then the tool was checked **both ways**: a clean file with an apostrophe and a wildcard inside a string passes, a wildcard inside a KDoc is still caught. A checker that cries wolf gets ignored. |
 
 ---

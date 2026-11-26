@@ -117,12 +117,16 @@ def scan(path):
 
 def main(argv):
     bad = False
-    for path in argv[1:]:
+    # Only Kotlin. The tool is named for it, and feeding it anything else produces false
+    # positives: a Markdown file's inline code fences look exactly like backtick identifiers,
+    # and this scanner has already cried wolf once on a mechanism it did not understand.
+    paths = [p for p in argv[1:] if p.endswith(".kt")]
+    for path in paths:
         for line, msg in scan(path):
             print(f"{path}:{line}: {msg}")
             bad = True
     if not bad:
-        print(f"all {len(argv) - 1} Kotlin files lexically clean")
+        print(f"all {len(paths)} Kotlin files lexically clean")
     return 1 if bad else 0
 
 
