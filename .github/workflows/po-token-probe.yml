@@ -202,7 +202,16 @@ jobs:
             rc=1
           fi
           echo "--- [YtAttest] findings ---"
-          grep -F "[YtAttest]" /tmp/attest.log || echo "(no [YtAttest] output - did the test run?)"
+          if grep -qF "[YtAttest]" /tmp/attest.log; then
+            grep -F "[YtAttest]" /tmp/attest.log
+          else
+            # Gradle only forwards instrumentation stdout at certain log levels. The results XML
+            # always carries it in <system-out>, so that is the reliable source.
+            for f in $(find android/app/build build -name 'TEST-*.xml' -path '*androidTest*' 2>/dev/null); do
+              grep -oF "[YtAttest]" -A0 "$f" > /dev/null 2>&1 || true
+              sed -n 's/.*\(\[YtAttest\][^<]*\).*/\1/p' "$f"
+            done || echo "(no [YtAttest] output in log or XML)"
+          fi
           echo "--- end ---"
 
           # Annotations are the only channel that survives a runner this repo's agent cannot
