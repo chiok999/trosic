@@ -578,6 +578,14 @@ class PlaybackService : MediaLibraryService() {
             youtubeRoute?.let { route ->
                 YtMediaSourceFactory(this, route)
             }
+        // One retry policy for every route.
+        //
+        // Set explicitly rather than forwarded through a callback: the callback would have to
+        // capture `youtubeSourceFactory` inside the initialiser of a value derived from it, which
+        // is the kind of ordering that compiles by luck. Assigning it here states the intent in
+        // the one place that knows both objects.
+        val loadPolicy = SonoraLoadPolicy()
+        youtubeSourceFactory?.useLoadErrorHandlingPolicy(loadPolicy)
         val mediaSourceFactory =
             YtPlaybackSources(
                 delegate = deezerSources,
@@ -586,7 +594,7 @@ class PlaybackService : MediaLibraryService() {
                 // exception from `createMediaSource` into a code, so the message is put on screen
                 // here before it is thrown away.
                 onResolveFailure = { reason -> announceResolveFailure(reason) },
-            ).setLoadErrorHandlingPolicy(SonoraLoadPolicy())
+            ).setLoadErrorHandlingPolicy(loadPolicy)
 
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)

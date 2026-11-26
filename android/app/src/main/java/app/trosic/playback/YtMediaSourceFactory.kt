@@ -7,6 +7,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import app.trosic.youtube.YtMediaItem
 import app.trosic.youtube.YtMediaRequest
 import app.trosic.youtube.YtStreamSpec
@@ -46,6 +47,27 @@ class YtMediaSourceFactory(
 
     /** Resolved URLs, until they are close enough to expiry to stop trusting. */
     private val cache = YtResolveCache()
+
+    /**
+     * The retry policy the player installed, so YouTube sources use the same one as every other
+     * route.
+     *
+     * Defaults to Sonora's rather than media3's default, because a route with different retry
+     * semantics is a route whose failures look different for no reason the user can see. When
+     * the service installs a policy it replaces this.
+     */
+    var loadErrorHandlingPolicy: LoadErrorHandlingPolicy = SonoraLoadPolicy()
+        private set
+
+    /**
+     * Adopts the player's policy, and rebuilds nothing.
+     *
+     * Sources are created per item from the current value, so a policy installed after this
+     * factory was constructed still applies to every item played afterwards.
+     */
+    fun useLoadErrorHandlingPolicy(policy: LoadErrorHandlingPolicy) {
+        loadErrorHandlingPolicy = policy
+    }
 
     /** Everything the player needs to start a track. */
     data class Resolved(
@@ -183,7 +205,9 @@ class YtMediaSourceFactory(
         // appears here; every http request is routed through the YouTube factory.
         val dataSource: DataSource.Factory =
             DefaultDataSource.Factory(context, httpFactory)
-        return ProgressiveMediaSource.Factory(dataSource).createMediaSource(
+        return ProgressiveMediaSource.Factory(dataSource)
+            .setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+            .createMediaSource(
             MediaItem.Builder()
                 .setUri(spec.url)
                 .setMimeType(spec.mimeType)

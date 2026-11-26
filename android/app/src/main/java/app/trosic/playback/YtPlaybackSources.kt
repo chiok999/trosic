@@ -54,24 +54,32 @@ class YtPlaybackSources(
      * the exception propagates.
      */
     private val onResolveFailure: (String) -> Unit = {},
-) : MediaSource.Factory {
+) : MediaSource.Factory by delegate {
 
+    /**
+     * Kotlin interface delegation, and the reason for it.
+     *
+     * `MediaSource.Factory` has abstract members this class has no interest in - the DRM session
+     * manager provider among them - and an earlier version tried to implement the interface by
+     * hand and named the wrong set, which does not compile and reports only "does not implement
+     * abstract member" with no name attached. Delegating forwards everything not overridden
+     * here, so a member added to the interface in a future media3 release cannot silently break
+     * this class.
+     *
+     * Only two members need the wrapper's behaviour: [createMediaSource], which is the whole
+     * point of the class, and this one, which must return `this` rather than the delegate so the
+     * fluent chain in `PlaybackService` keeps operating on the wrapper.
+     */
     override fun setLoadErrorHandlingPolicy(
         loadErrorHandlingPolicy: LoadErrorHandlingPolicy,
     ): MediaSource.Factory {
+        // Applied to the delegate, and to the YouTube factory directly by `PlaybackService`.
+        // Forwarding it from here through a callback would mean capturing the YouTube factory
+        // inside the initialiser of the value that owns it, which is an ordering hazard for no
+        // gain: the service already holds both objects at the point it installs the policy.
         delegate.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
         return this
     }
-
-    /**
-     * The delegate's types, because this factory can build exactly what it can.
-     *
-     * `MediaSource.Factory` declares this as a *method* rather than a property, so a Kotlin
-     * override has to be `fun getSupportedTypes()`. Reading `delegate.supportedTypes` would be
-     * the Kotlin property-syntax call onto the same getter, which works, but writing it as a
-     * property override would not compile against the interface.
-     */
-    override fun getSupportedTypes(): IntArray = delegate.supportedTypes
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
         // The scheme check is the whole routing decision: everything that is not ours - a
