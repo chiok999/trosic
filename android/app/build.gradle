@@ -157,11 +157,13 @@ dependencies {
     // Instrumented proof for the token minter. These run on a device or emulator, not in CI's
     // normal job, because a WebView cannot be faked and a token that came from a fake would
     // prove nothing.
-    // junit4 itself is required *explicitly*: androidx.test.ext:junit declares it as compileOnly,
-    // so D8 dexes AndroidJUnit4 without the JUnit types it extends and fails with
-    // "Type org.junit.rules.ExternalResource was not found, required for default or static
-    // interface methods desugaring". The unit-test source set gets junit from `testImplementation`
-    // above, which does not apply to androidTest.
+    // junit4 explicitly as well as the AndroidX wrapper. androidx.test.ext:junit declares junit
+    // as compileOnly, and the androidTest configuration is separate from testImplementation, so
+    // without this D8 dexes AndroidJUnit4 with none of the JUnit types it extends.
+    //
+    // Kept even though it was not the cause of the dex failure chased earlier: that was spaces
+    // in test method names, and this is a real missing dependency that only showed up once the
+    // test classes got far enough to be dexed.
     androidTestImplementation 'junit:junit:4.13.2'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     androidTestImplementation 'androidx.test:runner:1.6.2'

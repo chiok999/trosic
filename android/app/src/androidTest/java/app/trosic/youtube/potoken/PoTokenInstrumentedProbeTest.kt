@@ -46,10 +46,19 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class PoTokenInstrumentedProbeTest {
 
+    // Test names here are camelCase rather than the backticked sentences used in the JVM
+    // suites. That is not a style choice: this source set is dexed, and DEX versions below 040
+    // - which is what minSdk 26 compiles to - reject SimpleNames containing spaces. The failure
+    // arrives as
+    //
+    //   D8: Space characters in SimpleName '...' are not allowed prior to DEX version 040
+    //
+    // buried under a dexBuilder task exception, which is why it cost several CI rounds to find.
+
     private val catalog = Json { ignoreUnknownKeys = true }
 
     @Test
-    fun `the minter produces two distinct tokens and can do it twice`() {
+    fun theMinterProducesTwoDistinctTokensAndCanDoItTwice() {
         val live = System.getenv("TROSIC_YT_LIVE") == "1"
         assumeTrue("set TROSIC_YT_LIVE=1 to run the attestation probe", live)
 
@@ -115,7 +124,7 @@ class PoTokenInstrumentedProbeTest {
      * token, and the extraction fails later with a message about the client, not about this.
      */
     @Test
-    fun `tokens for different videos are not identical`() {
+    fun tokensForDifferentVideosAreNotIdentical() {
         val live = System.getenv("TROSIC_YT_LIVE") == "1"
         assumeTrue("set TROSIC_YT_LIVE=1 to run the attestation probe", live)
 
