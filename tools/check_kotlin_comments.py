@@ -7,7 +7,8 @@ comment ends mid-sentence, every following line parses as a top-level declaratio
 compiler reports a cascade of "Expecting a top level declaration" syntax errors twenty lines
 away from the real cause.
 
-It has now cost this project two CI rounds. Brace counting cannot see it - the braces balance
+It has now cost this project two CI rounds. It later reported a false positive of the same kind
+against a test name containing an apostrophe, because it did not lex backtick identifiers. Brace counting cannot see it - the braces balance
 perfectly, because the mis-lexed text is not code being counted. So this walks each file the
 way a lexer would, tracking string and comment state.
 
@@ -45,6 +46,19 @@ def scan(path):
             if c == "'":
                 in_char = False
             i += 1
+            continue
+
+        # A backtick-quoted identifier - which in practice means a test name, since that is
+        # where Kotlin allows them - can contain spaces, apostrophes and comment markers.
+        # Without this, a name like `client's fault` opens a phantom char literal and every
+        # quote after it desynchronises the scan. That produced a false "unterminated block
+        # comment" on a file with no comments problem at all.
+        if c == "`":
+            end = src.find("`", i + 1)
+            if end < 0:
+                issues.append((src[:i].count("\n") + 1, "unterminated backtick identifier"))
+                break
+            i = end + 1
             continue
 
         # A triple-quoted string can contain anything, including comment markers.
