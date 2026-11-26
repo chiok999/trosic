@@ -36,7 +36,13 @@ JavaScript bridge survived R8 (it would otherwise fail only on a phone, and woul
 "YouTube is broken" rather than "our bridge was shrunk"), and the signature matches
 `EXPECTED_CERT_SHA256`. Because GitHub excludes prereleases from `/releases/latest` — the endpoint
 `AppUpdateNotifier` reads — the build is downloadable by choice and offered to nobody who already
-has the app. Stable `v1.9.0` is the promotion after the device run passes.
+has the app.
+
+**On promotion.** Tagging v1.9.0-test.1 made versionCode 39 a shipped version, and the release gate
+correctly refuses to let this branch keep claiming it. The branch therefore sits at 40 / `1.9.0`;
+tagging `v1.9.0` publishes that same code as a stable release to whoever's device run passed. That
+is one tag push, and it is deliberately not done here: the promotion is the step that says the
+route works, and only a phone can say that.
 
 **What P7 and P8 changed, precisely.** Every layer now exists end to end: a switch in Settings
 selects the route, `YtBrowseScreen` searches and lists tracks, tapping one builds a `yt-media://`

@@ -22,7 +22,7 @@ verbatim at [`docs/upstream-README.md`](./docs/upstream-README.md).
 |---|---|
 | **App name** | Trosic (`music, unfrozen`) |
 | **Latest release** | **v1.8.2** — [APK](https://github.com/chiok999/trosic/releases/latest) |
-| **Device test build** | **v1.9.0-test.1** — [APK](https://github.com/chiok999/trosic/releases/download/v1.9.0-test.1/app-release.apk) · the second catalogue, unproven on a phone |
+| **Device test build** | **v1.9.0-test.1** — [APK](https://github.com/chiok999/trosic/releases/download/v1.9.0-test.1/app-release.apk) · the second catalogue, unproven on a phone. A prerelease, so it is not offered as an update to existing installs |
 | **Package** | `app.trosic` (debug: `app.trosic.debug`) |
 | **Platform** | Android — Kotlin 2.1.20, AGP 8.10, min SDK 26, target SDK 35 |
 | **License** | GPL-3.0 ([`LICENSE`](./LICENSE)) — derivative of ReFreezer, © the ReFreezer & Freezer contributors |
