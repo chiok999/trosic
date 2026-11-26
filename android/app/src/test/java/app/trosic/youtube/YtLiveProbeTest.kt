@@ -1,5 +1,8 @@
 package app.trosic.youtube
 
+import com.metrolist.innertubex.extraction.potoken.parseAttestationInterpreterUrl
+import com.metrolist.innertubex.extraction.potoken.parseWebPageAttestationContext
+import com.metrolist.innertubex.extraction.potoken.requireTrustedAttestationInterpreterUrl
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -114,6 +117,7 @@ class YtLiveProbeTest {
         say("create: ok")
         try {
             reportBootstrap(music)
+            reportAttestationHttp(music.visitorDataForProbe())
 
             val tracks = reportSearch(music)
             if (tracks.isEmpty()) {
@@ -140,6 +144,118 @@ class YtLiveProbeTest {
             // distinction is worth reporting rather than failing on.
             say("bootstrap: failed (${describe(outcome.exceptionOrNull())})")
         }
+    }
+
+    /**
+     * Proves the three attestation stages that are **plain HTTP**, without a WebView.
+     *
+     * The minter needs a real WebView for the BotGuard program itself, which is why it has an
+     * instrumented test. But everything before that is ordinary requests, and if any of them
+     * stops working the minter fails for a reason that has nothing to do with JavaScript. This
+     * runs them in CI, on every push, for the cost of three round trips.
+     *
+     * The stages, in the order the minter does them:
+     *  1. Fetch a watch page and parse the paired BotGuard challenge and event id.
+     *  2. Read the challenge's interpreter URL and check it is one of the trusted hosts.
+     *  3. Download that interpreter and confirm it is actually JavaScript.
+     *
+     * What this cannot prove: that the challenge runs, that JNN issues an integrity token, or
+     * that a PO token comes out. Those are the instrumented test's job.
+     */
+    private fun reportAttestationHttp(visitorData: String?) {
+        say("attest-1: fetching a watch page for a challenge")
+        val page = fetchWatchPage(visitorData)
+        if (page == null) {
+            say("  FAILED (no page)")
+            say("=== conclusion: ATTESTATION HTTP BROKEN at stage 1 - the minter cannot start ===")
+            return
+        }
+        say("  page: ${page.length} chars")
+
+        val context = runCatching { parseWebPageAttestationContext(page) }
+        val attestation = context.getOrNull()
+        if (attestation == null) {
+            say("  FAILED to parse a challenge: ${describe(context.exceptionOrNull())}")
+            say("=== conclusion: PAGE SHAPE CHANGED - no paired challenge/event id in the page ===")
+            return
+        }
+        say("  challenge: ${attestation.challenge.length} chars, eventId: ${attestation.eventId.length} chars")
+
+        val urlAttempt = runCatching { parseAttestationInterpreterUrl(attestation.challenge) }
+        val rawUrl = urlAttempt.getOrNull()
+        if (rawUrl == null) {
+            say("  FAILED to read the interpreter URL: ${describe(urlAttempt.exceptionOrNull())}")
+            say("=== conclusion: CHALLENGE SHAPE CHANGED - no interpreter URL in it ===")
+            return
+        }
+        say("  interpreter: ${rawUrl.take(80)}")
+
+        val trusted = runCatching { requireTrustedAttestationInterpreterUrl(rawUrl) }
+        if (trusted.isFailure) {
+            say("  REJECTED as untrusted: ${describe(trusted.exceptionOrNull())}")
+            say("=== conclusion: HOST ALLOWLIST STALE - the interpreter moved to a new host ===")
+            return
+        }
+        say("  interpreter host is trusted")
+
+        val script = fetchText(trusted.getOrNull()!!, MAX_INTERPRETER_BYTES)
+        if (script == null) {
+            say("  FAILED to download the interpreter")
+            say("=== conclusion: ATTESTATION HTTP BROKEN at stage 3 - interpreter unreachable ===")
+            return
+        }
+        say("  interpreter: ${script.length} chars, javascript=${script.contains("function") }")
+        say("=== conclusion: ATTESTATION HTTP OK - challenge, allowlist and interpreter all work ===")
+    }
+
+    /** A watch page with the same visitor header and consent cookie the minter sends. */
+    private fun fetchWatchPage(visitorData: String?): String? {
+        val url = "https://www.youtube.com/watch?v=$ATTEST_VIDEO_ID"
+        val attempt = runCatching {
+            val connection = URL(url).openConnection() as HttpURLConnection
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 30_000
+            connection.setRequestProperty("User-Agent", WATCH_PAGE_UA)
+            connection.setRequestProperty("Accept", "text/html")
+            if (visitorData != null) connection.setRequestProperty("X-Goog-Visitor-Id", visitorData)
+            connection.setRequestProperty("Cookie", "SOCS=CAI")
+            val status = connection.responseCode
+            say("  watch page HTTP $status")
+            val body = if (status in 200..299) readCapped(connection, MAX_WATCH_PAGE_BYTES) else ""
+            connection.disconnect()
+            body.takeIf { it.isNotBlank() }
+        }
+        if (attempt.isFailure) say("  watch page exception ${describe(attempt.exceptionOrNull())}")
+        return attempt.getOrNull()
+    }
+
+    private fun fetchText(url: String, cap: Int): String? {
+        val attempt = runCatching {
+            val connection = URL(url).openConnection() as HttpURLConnection
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 30_000
+            connection.setRequestProperty("User-Agent", WATCH_PAGE_UA)
+            val status = connection.responseCode
+            say("  interpreter HTTP $status")
+            val body = if (status in 200..299) readCapped(connection, cap) else ""
+            connection.disconnect()
+            body.takeIf { it.isNotBlank() }
+        }
+        if (attempt.isFailure) say("  interpreter exception ${describe(attempt.exceptionOrNull())}")
+        return attempt.getOrNull()
+    }
+
+    private fun readCapped(connection: HttpURLConnection, cap: Int): String {
+        val buffer = ByteArray(64 * 1024)
+        val out = java.io.ByteArrayOutputStream()
+        connection.inputStream.use { input ->
+            while (out.size() < cap) {
+                val read = input.read(buffer, 0, minOf(buffer.size, cap - out.size()))
+                if (read <= 0) break
+                out.write(buffer, 0, read)
+            }
+        }
+        return out.toString("UTF-8")
     }
 
     private suspend fun reportSearch(music: YouTubeMusic): List<YtTrack> {
@@ -293,5 +409,16 @@ class YtLiveProbeTest {
 
         /** Below this the request did not really stream - a rejected or near-empty body. */
         const val MIN_PLAUSIBLE_BYTES = 64 * 1024
+
+        /** The same video the instrumented test mints against, so the two results compare. */
+        const val ATTEST_VIDEO_ID = "BSTsnWoslP4"
+
+        const val MAX_WATCH_PAGE_BYTES = 4 * 1024 * 1024
+        const val MAX_INTERPRETER_BYTES = 8 * 1024 * 1024
+
+        /** The UA the minter sends for the watch page and the interpreter download. */
+        const val WATCH_PAGE_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     }
 }

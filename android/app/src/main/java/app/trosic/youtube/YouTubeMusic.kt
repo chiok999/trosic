@@ -107,6 +107,16 @@ class YouTubeMusic private constructor(
         }
     }
 
+    /**
+     * The anonymous visitor id, when one has been bootstrapped.
+     *
+     * Exposed for the probes only. The attestation probe needs the same visitor header the
+     * minter sends, and reconstructing one independently would test a different session than
+     * the one playback uses - which is the kind of difference that makes a probe pass while
+     * the app fails.
+     */
+    internal suspend fun visitorDataForProbe(): String? = runCatching { innerTube.sessionSnapshot().visitorData }.getOrNull()
+
     override fun close() {
         // The token provider owns a bound service in another process; leaving it bound keeps a
         // Chromium process alive after the music stops. Closing it is suspending, and close()
