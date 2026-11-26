@@ -58,15 +58,19 @@ internal class YtResolveGate {
     /**
      * Returns the in-flight job for [key], starting one if none exists.
      *
-     * [start] is a factory rather than a value so nothing is computed for a caller who finds an
-     * existing job. It runs inside `computeIfAbsent`, which holds the bin lock - so it must not
-     * block or suspend. Launching a coroutine does neither.
+     * [start] is a suspend lambda, which is already lazy - the body only runs when a coroutine
+     * invokes it, so no work happens for a caller who finds an existing job. That laziness is
+     * why there is no extra `() ->` wrapper: an earlier version had one, and it made every call
+     * site read `join(key) { { work() } }` for no benefit.
+     *
+     * [start] is invoked inside `computeIfAbsent`, which holds the bin lock, so the launch must
+     * not block. `async` with the default start simply hands the coroutine to the dispatcher.
      */
     @Suppress("UNCHECKED_CAST")
-    fun <T> join(key: String, start: () -> suspend () -> T): Deferred<T> {
+    fun <T> join(key: String, start: suspend () -> T): Deferred<T> {
         val created =
             inFlight.computeIfAbsent(key) {
-                val job = scope.async { start()() }
+                val job = scope.async { start() }
                 job.invokeOnCompletion {
                     // Racy by design and correct: a later join may already have replaced this
                     // entry, and removing a newer job because an older one finished would

@@ -78,7 +78,7 @@ class YtMediaSourceFactory(
 
         // One video is resolved once. A queue that skips quickly asks for the same video more
         // than once in the ordinary course of things, and each resolve can cost a mint.
-        val spec = gate.join(videoId) { { resolveValidated(videoId) } }.await()
+        val spec = gate.join(videoId) { resolveValidated(videoId) }.await()
         return Resolved(source = mediaSourceFor(spec), spec = spec, videoId = videoId)
     }
 
