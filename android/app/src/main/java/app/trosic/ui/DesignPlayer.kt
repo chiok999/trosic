@@ -434,10 +434,25 @@ private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) 
         // Half the card above and below, so the first and last lines can also reach the middle.
         // Without it the list stops at the last line and the last lines can never be centred.
         val inset = maxHeight / 2f
-        // Scroll only when the active index changes. Keyed on `active` alone: positionMs ticks
-        // twice a second and `hit` is a data class that can be recreated on any recomposition,
-        // and keying on either restarts the scroll while it is still moving.
-        LaunchedEffect(active) {
+        // Scroll when the active index changes, and when the sheet itself changes.
+        //
+        // Keyed on `identity` - a value that differs for every new sheet - rather than on `hit`.
+        // `LyricsHit` is a data class, so two different tracks whose sheets happen to compare equal
+        // are indistinguishable by `==`, and keying on the object would restart the scroll on every
+        // recomposition that rebuilt an equal one. Keying on a monotone identity gets the intent
+        // exactly: a new sheet re-centres from the start, an equal one never does.
+        //
+        // Without that second key the scroll survives a track change whose first active index
+        // matches the previous track's, because `active` alone does not change - and the new
+        // sheet is then rendered at the old sheet's offset, with the live line off-centre. That is
+        // reachable by skipping tracks, which is exactly when nobody is looking for a layout bug.
+        // `inset` is part of the key as well: it is the content padding, and it changes when the
+        // card resizes - a rotation, or a font-scale change big enough to move the card's height.
+        // The offset that centres a line is computed from the padding, so without this a resize
+        // leaves the line off-centre by half the height delta until the active index happens to
+        // change.
+        val identity = remember(hit) { nextLyricSheetIdentity() }
+        LaunchedEffect(identity, active, inset) {
             if (active < 0) return@LaunchedEffect
             centerActiveLine(listState, active, animated = !reduceMotion, inset = inset)
         }
@@ -507,6 +522,18 @@ private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) 
         }
     }
 }
+
+/**
+ * A value that is different for every lyric sheet this process is shown.
+ *
+ * Used only as a composition key, so its value is never rendered and never compared beyond `==`.
+ * A counter rather than `System.identityHashCode` or a timestamp: an int cannot collide the way a
+ * hash can, and it does not depend on the clock, so two sheets created in the same millisecond are
+ * still distinct.
+ */
+private val lyricSheetCounter = java.util.concurrent.atomic.AtomicInteger(0)
+
+private fun nextLyricSheetIdentity(): Int = lyricSheetCounter.incrementAndGet()
 
 /**
  * The active line with the words already sung drawn darker.

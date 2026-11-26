@@ -148,6 +148,37 @@ class LyricsCardTest {
         assertTrue("an out-of-range index must be refused", fn.contains("index >= state.layoutInfo.totalItemsCount"))
     }
 
+    @Test
+    fun `a new sheet re-centres even when the active index is unchanged`() {
+        // Track change: sheet A's active index and sheet B's can be the same number, so keying the
+        // scroll on `active` alone leaves B rendered at A's offset and the live line off-centre.
+        val player = code("DesignPlayer.kt")
+        val effect = Regex("""LaunchedEffect\(([^)]*)\)""").findAll(player).map { it.groupValues[1] }.toList()
+        assertTrue(
+            "the centring effect must be keyed on the sheet's identity as well as the index",
+            effect.any { it.contains("identity") && it.contains("active") },
+        )
+        assertTrue(
+            "a card resize changes the padding the offset is computed from, so the inset must " +
+                "be a key too or the line is left off-centre after a rotation",
+            effect.any { it.contains("inset") },
+        )
+        // Keying on the hit directly would restart the scroll on any recomposition that rebuilt an
+        // equal-but-new instance, which is the opposite failure.
+        assertFalse(
+            "the effect must not key on the hit object itself",
+            effect.any { it.trim() == "hit" || it.contains("active, hit") },
+        )
+        assertTrue(
+            "identity must be stable per sheet, not recomputed per frame",
+            player.contains("remember(hit) { nextLyricSheetIdentity() }"),
+        )
+        assertTrue(
+            "the counter must be atomic: composition can run on more than one thread",
+            player.contains("AtomicInteger"),
+        )
+    }
+
     private fun code(name: String): String {
         val file = java.io.File("src/main/java").walkTopDown()
             .firstOrNull { it.isFile && it.name == name }
