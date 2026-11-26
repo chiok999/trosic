@@ -587,6 +587,59 @@ a device or a real track.
   code that already ships. Trosic does not speak SABR itself; it delegates to something that
   does, and the "don't half-implement a protocol" principle is honoured rather than dropped.
 
+## 8.5 What the `must read/` kit settles — and one finding that matters
+
+The kit contains a second, unrelated prototype (`com.agon.app`) plus captured evidence from
+running its search against live YouTube. It resolves an ambiguity this plan has carried.
+
+**`playback_audit.png` and `standard_player_audit.png` are both YouTube's interstitial:**
+
+> Sign in to confirm you're not a bot
+
+One from an embedded player, one from the standard watch page, both captured from a datacenter
+IP. **Search works from that IP; playback does not.** The agon prototype therefore never
+attempts YouTube playback at all - it searches `music.youtube.com/youtubei/v1/search`
+anonymously and then plays a 30-second **Apple iTunes preview** (`previewUrl`, host-locked to
+`itunes.apple.com` / `mzstatic.com`, with strict title and artist matching so a tribute band or
+a live version is never substituted). Its own error text is the honest summary:
+
+> No matching audio preview is available for this recording. Full-track playback still requires
+> YouTube.
+
+So the kit's position is: **search is fine anonymously; full playback is what the BotGuard
+chain exists for, and it needs a real device behind a normal IP.**
+
+**This is consistent with the user's own evidence and with everything in this plan.**
+Metrolist plays for them on a phone on a mobile network. The kit's screenshots are from a
+server. Neither observation contradicts the other, and together they locate the variable
+precisely:
+
+> It is not the code and it is not the token. **It is where the request comes from.**
+
+Consequences, all of which change what "done" means:
+
+| Question | Answer |
+|---|---|
+| Can the sandbox or CI prove playback? | **No.** The CI emulator has the same datacenter IP that produced those screenshots. |
+| Can a local Android Studio on a home connection prove playback? | **Yes, and it is the only place that can.** |
+| Should the app detect this state? | **Yes.** "YouTube is asking this network to sign in" is a truthful message; a silent 403 is not. |
+| Is the Apple-preview path a fallback worth having? | **It is a different product.** 30-second clips are not music playback, and the user asked for playback. Not adopted, but recorded. |
+
+### The five things only a device on a real network can answer
+
+Written down so they are asked once, from a machine that can answer them:
+
+1. Does `YouTubeMusicRoute.create(context)` return non-null, and does `hasAttestation` say true?
+2. Does `resolve(videoId)` return a **non-null URL**, or throw with `LOGIN_REQUIRED`? This is
+   the P4 gate, asked a fourth time, from a network where the answer may be different.
+3. **What is in `spec.headers` and `spec.media`?** The port claims to carry the extractor's
+   user agent, `Accept-Encoding: identity`, and the range flags. Those are the values this
+   port has never seen on a successful resolve.
+4. Does a `Range: bytes=0-1048575` request for `spec.url` return **206** with **non-zero
+   bytes**, using exactly `spec.headers`? That is P5's exit criterion.
+5. Does media3 play it - does `YtMediaSourceFactory.resolveFor(item)` produce a source that
+   reaches `STATE_READY`, and does the notification show the right artwork and artist?
+
 ## 9. Risks — revisited after the build
 
 The original table had eight rows. Four of them are now settled, one was wrong, and three are
