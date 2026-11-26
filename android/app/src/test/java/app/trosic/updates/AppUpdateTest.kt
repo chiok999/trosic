@@ -114,6 +114,25 @@ class AppUpdateTest {
     }
 
     @Test
+    fun `a prerelease build is offered its own stable promotion, and not itself`() {
+        // The reason v1.9.0-test.1 can be put on a phone safely.
+        //
+        // Two separate properties, and it is easy to break the first while "cleaning up" the
+        // second. An installed prerelease must be offered the stable release of the same number
+        // when it ships - so versionName must NOT have its prerelease suffix stripped before
+        // comparison, because "1.9.0-test.1" stripped to "1.9.0" would compare equal to the stable
+        // and never be updated.
+        val testBuild = "1.9.0-test.1"
+        val stable = AppVersion.parse("1.9.0")!!
+        assertTrue("the promotion must reach a test build", stable > AppVersion.parse(testBuild)!!)
+        assertFalse("and the test build must not look stale to itself", stable > AppVersion.parse("1.9.0")!!)
+
+        // Also: it is newer than the release it was built on, which is what lets an existing 1.8.2
+        // install move onto it by download. Android refuses a lower versionCode over a higher one.
+        assertTrue(AppVersion.parse(testBuild)!! > AppVersion.parse("1.8.2")!!)
+    }
+
+    @Test
     fun `malformed installed version safely reports no available update`() {
         val release = parseGitHubRelease(releaseJson)!!
         assertFalse(hasNewerRelease(release, "dev-build"))

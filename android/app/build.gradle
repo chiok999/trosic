@@ -52,12 +52,26 @@ android {
         //                 and no longer skips the song, and an expired signature can no longer
         //                 retry for ever. Patch, because skipping a song the connection could
         //                 have recovered is a defect in shipped behaviour, not a new feature.
-        //   38 -> next    documentation pass after 1.8.2. Bumped rather than left at 37 because
+        //   38 -> 1.8.3   documentation pass after 1.8.2. Bumped rather than left at 37 because
         //                 the release gate refuses to build a pull request whose version has
         //                 already shipped - which is the gate working, not an obstacle to route
         //                 around.
-        versionCode 38
-        versionName "1.8.3"
+        //   39 -> 1.9.0-test.1  the second catalogue. A whole YouTube Music route - search,
+        //                 browse, its own playback path and settings switch - so a minor bump, not
+        //                 a patch.
+        //
+        //                 The "-test.1" is load-bearing, not decoration. The release job requires
+        //                 the pushed tag to equal versionName exactly, so a prerelease suffix has
+        //                 to live in versionName for v1.9.0-test.1 to be taggable at all. And it
+        //                 is what makes GitHub publish the release as a prerelease, which keeps it
+        //                 out of /releases/latest - the endpoint AppUpdateNotifier reads. So this
+        //                 build is downloadable by anyone who wants it and offered to nobody: the
+        //                 route has still never played audio on a device, and shipping that as a
+        //                 stable update to existing installs would be the wrong order.
+        //
+        //                 When the device run passes, 40 / "1.9.0" is the promotion, tag v1.9.0.
+        versionCode 39
+        versionName "1.9.0-test.1"
     }
 
     signingConfigs {
