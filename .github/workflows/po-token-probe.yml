@@ -177,10 +177,12 @@ jobs:
           # been skipped. Count what actually executed and fail on zero.
           # Path varies by AGP version (outputs/androidTest-results/connected/... vs
           # .../managedDevice/..., and debug/ subdirs), so search the whole build tree.
-          RESULTS=$(find android/app/build build -name 'TEST-*.xml' -path '*androidTest*' 2>/dev/null | head -1)
+          RESULTS=$(find . -name 'TEST-*.xml' -path '*androidTest*' 2>/dev/null | grep -v node_modules | head -1)
           if [ -z "$RESULTS" ]; then
             echo "--- searching for any test result xml ---"
-            find android/app/build build -name 'TEST-*.xml' 2>/dev/null | head -5
+            find . -name 'TEST-*.xml' 2>/dev/null | head -5
+            echo "--- cwd: $(pwd); android tree: ---"
+            ls -d android/app/build/outputs/* 2>/dev/null || echo "(no outputs dir)"
           fi
           if [ -n "$RESULTS" ]; then
             total=$(grep -c '<testcase' "$RESULTS" || true)
@@ -207,7 +209,7 @@ jobs:
           else
             # Gradle only forwards instrumentation stdout at certain log levels. The results XML
             # always carries it in <system-out>, so that is the reliable source.
-            for f in $(find android/app/build build -name 'TEST-*.xml' -path '*androidTest*' 2>/dev/null); do
+            for f in $(find . -name 'TEST-*.xml' -path '*androidTest*' 2>/dev/null); do
               grep -oF "[YtAttest]" -A0 "$f" > /dev/null 2>&1 || true
               sed -n 's/.*\(\[YtAttest\][^<]*\).*/\1/p' "$f"
             done || echo "(no [YtAttest] output in log or XML)"
@@ -266,6 +268,16 @@ jobs:
       - name: Kill the emulator
         if: always()
         run: adb emu kill 2>/dev/null || true
+
+      - name: Upload results XML
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: attestation-results
+          path: |
+            **/TEST-*.xml
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Upload probe log
         if: always()
