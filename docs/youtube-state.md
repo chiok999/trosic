@@ -18,18 +18,26 @@ Last updated: 2026-11-26 · branch `arena/f2069967-trosic`
 | **Resolve → playable URL** | ❌ Still never produced one. Now for a *known* reason: the token is present, the request is sent, and YouTube answers `UNPLAYABLE` / `LOGIN_REQUIRED`. |
 | **Audio actually playing** | ❌ **Never happened. Not once, not on any machine, in any run.** |
 | **Player wiring** | ❌ `YtMediaSourceFactory.resolveFor` has no caller. No UI reaches the route. |
-| **Pre-flight validation** | ✅ Built and tested. `YtStreamValidator` asks the CDN for one byte before any player sees the URL, so a refused stream fails on the resolve path with a status code instead of mid-track as a silent skip. |
+| **Pre-flight validation** | ✅ Built and tested. `YtStreamValidator` asks the CDN for one byte before any player sees the URL, so a refused stream fails on the resolve path with a status code instead of mid-track as a silent skip. **Now reachable from the device probe** — see below. |
 | **Single-flight resolve** | ✅ Built and tested. `YtResolveGate`: one video resolves once, no matter how many callers arrive at the same time. |
 
 **The single most important sentence in this project:** everything is built, tested and green,
-and no audio has ever played. **145 app tests passing** says the pieces compose in a test; it does
+and no audio has ever played. **151 app tests passing** says the pieces compose in a test; it does
 not say a song comes out of a speaker.
 
 **The second most important sentence:** on the CI runner the CDN is never even asked, because
-resolution is refused before a URL exists (see §9). The pre-flight validator and the resolve gate
-are therefore proven only against JVM tests and a model of their own behaviour — **neither has
-ever run against a real YouTube URL.** They are correct by construction and unexercised in
-practice, and that distinction is the whole reason this document exists.
+resolution is refused before a URL exists (see §9). So:
+
+- `YtStreamValidator` is proven against **a real HTTP server on loopback** (7 behaviours: 206 with
+  a byte, headers on the wire, 403, an empty 206, a closed port) and against **nothing on the
+  public internet**.
+- `YtResolveGate` is proven against **JVM concurrency tests** and a model of its own algorithm,
+  and has never deduplicated a real resolve.
+
+`YtPlaybackProbeTest` now calls `YtStreamValidator.probe()` directly — the same function playback
+calls — so the device run is the first thing that will exercise it against a googlevideo host.
+Configured, correct by construction, and unexercised in practice are three different states, and
+this document's job is to keep them apart.
 
 ---
 
@@ -173,7 +181,8 @@ ordering and a health tracker; hand-tuning it is how a working route gets broken
    on a phone? Everything below is worth nothing if the answer is no, and nothing above proves
    it is yes. CI cannot answer it: the runner's address is refused before a URL exists (§9).
 
-2. ~~Pre-flight URL validation~~ — **done**, `YtStreamValidator`, 11 tests.
+2. ~~Pre-flight URL validation~~ — **done**, `YtStreamValidator`: 16 tests, of which 5 run
+   against a real HTTP server on loopback, and the device probe now calls the same `probe()`.
 3. ~~Per-video single-flight~~ — **done**, `YtResolveGate`, 10 tests. (Implemented as a gate
    rather than a mutex around the route; see §3 for why the two-lock version was replaced.)
 4. **403 recovery with re-resolve at the same position**, mirroring `SonoraLoadPolicy`'s shape.
@@ -185,10 +194,11 @@ ordering and a health tracker; hand-tuning it is how a working route gets broken
 Steps 2–4 convert a failure the user would experience mid-song into one that happens before
 playback starts. 2 and 3 are in; 4 is the remaining one of that group.
 
-**A caution about steps 2 and 3.** They are proven by JVM tests and by a model of their own
-algorithm — not by a single real request, because CI never gets a URL to probe. Treat them as
-unvalidated until the device run exercises them. That is the reason step 1 is above them and not
-merely first.
+**A caution about steps 2 and 3.** The validator has been run against a loopback HTTP server, so
+its request is real; it has never been run against a googlevideo host. The gate has never
+deduplicated a real resolve. Treat both as unvalidated until the device run exercises them — that
+is why step 1 is above them and not merely first. See the table in `docs/device-verification.md`
+for what a disagreement between the probe and the follow-up fetch means.
 
 ---
 
