@@ -520,6 +520,39 @@ looking like a token problem.** Mitigation is small and belongs in the resolver:
 five fields through `YtStreamSpec`, and give the YouTube path its own data source that sets
 the extractor's headers plus `Accept-Encoding: identity`, rather than reusing Deezer's.
 
+### P6a result — the fetch instructions now survive the seam
+
+Built and green, with 22 new JVM tests (114 in `:app`, up from 92):
+
+| Piece | What it does |
+|---|---|
+| `YtMediaRequest` | carries the extractor's headers, range flags, size and chunk size; applies `Accept-Encoding: identity` |
+| `YtRange` | the ranged-read arithmetic, Android-free so it is testable |
+| `YtMediaDataSource` | a media3 `DataSource` that sends those headers instead of inheriting Deezer's user agent |
+| `YtStreamSpec.media` | the seam no longer drops four of the nine fields |
+
+Three bugs were found while doing it, all in the new code and all before a device was
+involved, which is the point of building this layer where it can be tested:
+
+1. **A KDoc containing a wildcard media type closed itself.** `*/*` contains `*/`, so the
+   comment ended mid-sentence and the compiler reported twenty lines of "Expecting a top
+   level declaration". Brace counting cannot see this, because the braces genuinely balance.
+   `tools/check_kotlin_comments.py` now lexes the files properly and runs in CI.
+2. **`DataSpec.withLength` does not exist** in media3 1.11.1; `buildUpon().setLength()` does.
+3. **`com.sun.net.httpserver` is not on the Android unit-test classpath.** Replaced with a
+   plain `ServerSocket`, which is stricter anyway: it sees the bytes on the wire, so a header
+   sent twice is visible rather than merged.
+
+And one that predates this work: `kotlinx-coroutines-test:1.11.0` was declared for androidTest,
+is not used by anything, and does not exist on Maven Central. It only failed once the
+androidTest classpath actually had to resolve.
+
+### What is still unproven
+
+The header and range logic is tested; the **composition is not**. Nothing has yet taken a
+resolved `YtStreamSpec` and played it. That is still the P6 exit criterion, and it still needs
+a device or a real track.
+
 ### Deliberate non-goals, still
 
 - No Google account login, ever. Google blocks third-party sign-in and it is not needed.
