@@ -12,7 +12,7 @@ subprojects {
 
     // This will make sure all the sub projects have an android namespace,
     // if not it will read it from AndroidManifest.xml
-    // Also sets the compileSdk to 37 (innertubex/quackjs require it via aarMetadata) while leaving targetSdk at 35,
+    // Also sets the compileSdk to 36 (media3 1.11 requires it) while leaving targetSdk at 35,
     // and the target javaVersion to 17
     // (needs to be changed manually to the latest in the future)
     afterEvaluate {
@@ -33,7 +33,7 @@ subprojects {
 
             def javaVersion = JavaVersion.VERSION_17
             android {
-                def androidCompileApiVersion = 37
+                def androidCompileApiVersion = 36
                 def androidTargetApiVersion = 35
                 compileSdk androidCompileApiVersion
                 // targetSdk is an application concern; library modules (core:*) only need a
@@ -43,13 +43,14 @@ subprojects {
                         targetSdk androidTargetApiVersion
                     }
                 }
-                // jvmTarget is set per module in each build.gradle via
-                //   kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
-                // Kotlin 2.4 rejects the old `kotlinOptions { jvmTarget = "17" }` form as a hard
-                // error, and configuring it a second time here would only risk the two disagreeing.
                 compileOptions {
                     sourceCompatibility javaVersion
                     targetCompatibility javaVersion
+                }
+                tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+                    kotlinOptions {
+                        jvmTarget = javaVersion.toString()
+                    }
                 }
                 println("Setting java version to ${javaVersion.toString()} which is $javaVersion")
                 println("Setting compileSdk to $androidCompileApiVersion and targetSdk to $androidTargetApiVersion")
