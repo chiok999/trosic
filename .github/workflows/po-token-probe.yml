@@ -140,9 +140,16 @@ jobs:
           if [ -n "$FINDINGS" ]; then
             echo "::notice title=attestation::$FINDINGS"
           else
-            # No [YtAttest] lines at all: the test did not report. Say so with the little that is
-            # known, rather than leaving an empty annotation and no explanation.
-            echo "::warning title=attestation::no [YtAttest] output; log $(wc -c < /tmp/attest.log) bytes; tail: $(tail -5 /tmp/attest.log | tr '\n' ' ' | cut -c1-800)"
+            # No [YtAttest] lines at all: the test never reported, so what failed is build
+            # plumbing rather than attestation. Surface the actual build failure - the previous
+            # run said only "BUILD FAILED", which is the one line that explains nothing.
+            CAUSE=$(grep -E "^e: |error: |Unresolved reference|Execution failed|Could not |Cannot |FAILURE:" /tmp/attest.log \
+              | head -n 12 | paste -sd '|' - | sed 's/|/ | /g' | cut -c1-1400)
+            if [ -n "$CAUSE" ]; then
+              echo "::error title=attestation build failure::$CAUSE"
+            else
+              echo "::warning title=attestation::no [YtAttest] output; log $(wc -c < /tmp/attest.log) bytes; tail: $(tail -5 /tmp/attest.log | tr '\n' ' ' | cut -c1-800)"
+            fi
           fi
           if [ $rc -ne 0 ]; then
             echo "::error::attestation probe failed (rc=$rc)"
