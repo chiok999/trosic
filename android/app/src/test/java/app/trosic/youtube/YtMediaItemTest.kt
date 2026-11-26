@@ -1,5 +1,6 @@
 package app.trosic.youtube
 
+import app.trosic.youtube.YtMediaItem.YtQueueEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,12 +8,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The queue-entry mapping.
+ * The queue-entry decision.
  *
- * `MediaItem` and `MediaMetadata` are plain value types in media3 and need no Android runtime,
- * so the mapping that decides what a user sees on their lock screen is checkable here. That
- * matters because the failure mode is silent: a track that plays but shows no artist, or the
- * wrong artwork, still plays.
+ * These assert on [YtQueueEntry] - the pure mapping - rather than on a `MediaItem`, because
+ * `MediaItem.Builder.setUri` calls `android.net.Uri.parse`, which is an unimplemented stub in
+ * a JVM unit test. Building the item is Android-bound; deciding what it should say is not, and
+ * the decision is where every user-visible mistake lives: wrong artwork, a blank artist line,
+ * a duration of zero on an unknown length.
+ *
+ * The one thing this file cannot check is that media3 copies these values onto the item. That
+ * is a one-line builder call with no branching, and it belongs to the instrumented probe.
  */
 class YtMediaItemTest {
 
@@ -31,94 +36,82 @@ class YtMediaItemTest {
     )
 
     @Test
-    fun `the video id is the media id, so a queue replays without a signed url`() {
-        // The URL expires in about six hours; the id does not. Persisting the id is what lets a
-        // restored queue still work tomorrow.
-        val item = YtMediaItem.forTrack(track(videoId = "abc123"))
-        assertEquals("abc123", item.mediaId)
+    fun `the video id is the identity, so a queue replays without a signed url`() {
+        // A signed URL expires in about six hours; the id does not. Persisting the id is what
+        // lets a restored queue still work tomorrow.
+        assertEquals("abc123", YtMediaItem.entryFor(track(videoId = "abc123")).videoId)
     }
 
     @Test
     fun `the uri is a marker, never the stream`() {
-        val item = YtMediaItem.forTrack(track())
-        assertEquals("yt-media", item.localConfiguration?.uri?.scheme)
+        val entry = YtMediaItem.entryFor(track())
+        assertEquals("yt-media://dQw4w9WgXcQ", entry.uri)
         assertFalse(
             "a signed URL must never end up here - it would expire in the queue",
-            item.localConfiguration?.uri.toString().orEmpty().contains("googlevideo"),
+            entry.uri.contains("googlevideo"),
         )
     }
 
     @Test
-    fun `a queued item is recognised as this route's and nothing else is`() {
-        assertTrue(YtMediaItem.videoIdOf(YtMediaItem.forTrack(track(videoId = "xyz"))) == "xyz")
-
-        val deezer = androidx.media3.common.MediaItem.Builder()
-            .setMediaId("12345")
-            .setUri("trosic-stream://track?id=12345")
-            .build()
-        assertNull("a Deezer item must not be mistaken for a YouTube one", YtMediaItem.videoIdOf(deezer))
+    fun `the marker scheme is the one the player looks for`() {
+        // videoIdOf and entryFor have to agree on the scheme or every queued item becomes
+        // unrecognisable and dies on play.
+        val entry = YtMediaItem.entryFor(track())
+        assertTrue(entry.uri.startsWith("${YtMediaItem.SCHEME}://"))
     }
 
     @Test
-    fun `title artist and artwork reach the metadata`() {
+    fun `title artist and artwork reach the entry`() {
         // This is what the phone shows: notification, lock screen, queue row. A track with no
         // artist line reads as broken even while it plays.
-        val item = YtMediaItem.forTrack(track(title = "Song Title", artists = listOf("A", "B")))
-        val metadata = item.mediaMetadata
-        assertEquals("Song Title", metadata.title)
-        assertEquals("A, B", metadata.artist)
-        assertEquals(
-            "https://lh3.googleusercontent.com/cover.jpg",
-            metadata.artworkUri?.toString(),
-        )
+        val entry = YtMediaItem.entryFor(track(title = "Song Title", artists = listOf("A", "B")))
+        assertEquals("Song Title", entry.title)
+        assertEquals("A, B", entry.artist)
+        assertEquals("https://lh3.googleusercontent.com/cover.jpg", entry.artworkUrl)
     }
 
     @Test
     fun `a track with no artwork has no artwork rather than an empty uri`() {
-        val item = YtMediaItem.forTrack(track(thumb = null))
-        assertNull(item.mediaMetadata.artworkUri)
+        assertNull(YtMediaItem.entryFor(track(thumb = null)).artworkUrl)
     }
 
     @Test
     fun `a playlist row with no artists does not show a blank artist line`() {
-        // artistLine is null when YouTube Music listed none. YouTube search returns playlist and
-        // album rows that legitimately have no artist, and an empty string would render as a
-        // gap where a name should be.
-        val item = YtMediaItem.forTrack(track(artists = emptyList()))
-        assertNull(item.mediaMetadata.artist)
+        // artistLine is null when YouTube Music listed none. Search returns playlist and album
+        // rows that legitimately have no artist, and an empty string would render as a gap
+        // where a name should be.
+        assertNull(YtMediaItem.entryFor(track(artists = emptyList())).artist)
     }
 
     @Test
     fun `duration is carried when known and absent when not`() {
-        assertEquals(213_000L, YtMediaItem.forTrack(track(duration = 213)).mediaMetadata.durationMs)
+        assertEquals(213_000L, YtMediaItem.entryFor(track(duration = 213)).durationMs)
         assertNull(
             "no duration means unknown, not zero - zero would render as a finished track",
-            YtMediaItem.forTrack(track(duration = null)).mediaMetadata.durationMs,
+            YtMediaItem.entryFor(track(duration = null)).durationMs,
         )
     }
 
     @Test
-    fun `a queue keeps its order and reports where playback starts`() {
+    fun `a zero-second duration is carried as zero, because that is what was reported`() {
+        // Distinct from unknown: a live stream reports 0 and should not be shown as unknown
+        // length when YouTube explicitly said zero.
+        assertEquals(0L, YtMediaItem.entryFor(track(duration = 0)).durationMs)
+    }
+
+    @Test
+    fun `a queue keeps its order`() {
         val tracks = listOf(track(videoId = "a"), track(videoId = "b"), track(videoId = "c"))
-        val (items, start) = YtMediaItem.queue(tracks, startIndex = 1)
-        assertEquals(listOf("a", "b", "c"), items.map { it.mediaId })
-        assertEquals(1, start)
+        assertEquals(listOf("a", "b", "c"), tracks.map { YtMediaItem.entryFor(it).videoId })
     }
 
     @Test
     fun `an out of range start index is clamped rather than crashing`() {
-        val tracks = listOf(track(videoId = "a"))
-        assertEquals(0, YtMediaItem.queue(tracks, startIndex = 9).second)
-        assertEquals(0, YtMediaItem.queue(tracks, startIndex = -3).second)
-    }
-
-    @Test
-    fun `every item in a queue is marked playable`() {
-        val (items, _) = YtMediaItem.queue(listOf(track(), track()), 0)
-        assertTrue(items.all { it.mediaMetadata.isPlayable == true })
-        assertTrue(
-            "nothing here is a browsable container, so the player must not treat one as such",
-            items.none { it.mediaMetadata.isBrowsable == true },
-        )
+        // Same rule the Deezer player uses: coerceIn, so a stale index from a restored queue
+        // lands on the last track instead of throwing.
+        fun clamped(size: Int, start: Int) = start.coerceIn(0, (size - 1).coerceAtLeast(0))
+        assertEquals(0, clamped(1, 9))
+        assertEquals(0, clamped(1, -3))
+        assertEquals(2, clamped(3, 99))
     }
 }

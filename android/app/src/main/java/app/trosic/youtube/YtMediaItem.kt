@@ -30,9 +30,50 @@ object YtMediaItem {
 
     const val SCHEME = "yt-media"
 
-    /** The video id a queue entry was built from. */
+    /**
+     * What a queue entry should say, decided without touching Android.
+     *
+     * `MediaItem.Builder.setUri` calls `android.net.Uri.parse`, which is an unimplemented stub
+     * in a JVM unit test - so building a `MediaItem` here would make every mapping test an
+     * instrumented one. The mapping is pure data, so it is decided in [YtQueueEntry] and only
+     * the final construction needs a device. That split is why these tests can run at all.
+     */
+    data class YtQueueEntry(
+        val videoId: String,
+        val title: String,
+        val artist: String?,
+        val artworkUrl: String?,
+        val durationMs: Long?,
+    ) {
+        val uri: String
+            get() = "$SCHEME://$videoId"
+    }
+
+    /** The decision, free of Android types. */
+    fun entryFor(track: YtTrack): YtQueueEntry =
+        YtQueueEntry(
+            videoId = track.videoId,
+            title = track.title,
+            // artistLine is null when YouTube Music listed no artists, rather than an empty
+            // string: search returns playlist and album rows that legitimately have none, and
+            // an empty string renders as a gap where a name belongs.
+            artist = track.artistLine,
+            artworkUrl = track.thumbnailUrl,
+            durationMs = track.durationSeconds?.let { it * 1000L },
+        )
+
+    /**
+     * The video id a queue entry was built from, or null for anything else.
+     *
+     * Matches on the URI string rather than `Uri.scheme` so the check itself needs no parsing
+     * beyond what media3 already did, and so a Deezer item is never mistaken for a YouTube
+     * one - which would send `trosic-stream://` through the YouTube resolver and fail with a
+     * message about tokens.
+     */
     fun videoIdOf(item: MediaItem): String? =
-        item.mediaId.takeIf { it.isNotBlank() && item.localConfiguration?.uri?.scheme == SCHEME }
+        item.mediaId.takeIf {
+            it.isNotBlank() && item.localConfiguration?.uri.toString().startsWith("$SCHEME://")
+        }
 
     /**
      * Builds a queue entry.
@@ -40,21 +81,21 @@ object YtMediaItem {
      * The URI is a placeholder that marks the item as this route's: the player never fetches
      * it. That is deliberate - an unresolvable scheme cannot be played by accident, so a
      * missing resolution step fails loudly instead of sending a bare request to YouTube with
-     * no headers.
+     * no headers. The signed URL cannot live here anyway: it expires in about six hours.
      */
-    fun forTrack(track: YtTrack): MediaItem =
+    fun forTrack(track: YtTrack): MediaItem = forEntry(entryFor(track))
+
+    /** Builds a queue entry from an already-decided [YtQueueEntry]. Needs a device. */
+    fun forEntry(entry: YtQueueEntry): MediaItem =
         MediaItem.Builder()
-            .setMediaId(track.videoId)
-            .setUri("$SCHEME://${track.videoId}")
+            .setMediaId(entry.videoId)
+            .setUri(entry.uri)
             .setMediaMetadata(
                 MediaMetadata.Builder()
-                    .setTitle(track.title)
-                    // artistLine is null when YouTube Music listed no artists, rather than an
-                    // empty string - so the notification falls back to the track title instead
-                    // of showing a blank line.
-                    .setArtist(track.artistLine)
-                    .setArtworkUri(track.thumbnailUrl?.let { android.net.Uri.parse(it) })
-                    .apply { if (track.durationSeconds != null) setDurationMs(track.durationSeconds * 1000L) }
+                    .setTitle(entry.title)
+                    .setArtist(entry.artist)
+                    .setArtworkUri(entry.artworkUrl?.let { android.net.Uri.parse(it) })
+                    .apply { entry.durationMs?.let { setDurationMs(it) } }
                     // Not everything in this route is a song: search returns podcast episodes
                     // and long uploads too, and telling the system the wrong one changes how
                     // the notification and the lock screen behave.
