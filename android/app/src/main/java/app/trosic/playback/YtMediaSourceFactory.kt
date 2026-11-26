@@ -118,18 +118,17 @@ class YtMediaSourceFactory(
                             else -> "YouTube refused this stream (HTTP ${probe.status})."
                         }
                     throw YtResolveFailure(
-                        what,
-                        // Retryability is carried, not decided here: the queue is the only
-                        // layer that may change what plays.
-                        YtResolveFailure.retryable(probe.status),
+                        message = what,
+                        // Named on purpose: the second positional slot is `cause`, and passing
+                        // a Boolean there compiles as a different, silent bug.
+                        retryElsewhere = YtResolveFailure.retryable(probe.status),
                     )
                 }
                 is YtStreamValidator.Result.Unreachable -> {
                     // A network failure is not a refusal. Reporting it as one would send the
                     // queue looking for another client when the wire is down.
                     throw YtResolveFailure(
-                        "Could not reach YouTube's media servers: ${probe.reason}",
-                        cause = null,
+                        message = "Could not reach YouTube's media servers: ${probe.reason}",
                     )
                 }
             }
