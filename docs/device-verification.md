@@ -113,10 +113,40 @@ WebView implementation.
 
 ## Q3 — Install the app and see whether the route is reachable
 
+**A signed build already exists. You do not need to build anything.**
+
+**[Download `app-release.apk`](https://github.com/chiok999/trosic/releases/download/v1.9.0-test.1/app-release.apk)**
+— tag `v1.9.0-test.1`, versionCode 39, versionName `1.9.0-test.1`.
+
+It is signed with the project key (`CN=Trosic, O=Trosic, C=US`, cert SHA-256
+`8b13d9f56694d2996b6946dccd85090b5b531f89d314ca513f8e720348638d5a`), so it installs over any
+existing Trosic that came from a release, and it is a **prerelease**, which means it is excluded
+from `/releases/latest` and is therefore *not* being offered to anyone who already has the app.
+Whoever installs it is choosing to.
+
+Two things were verified on this exact artifact before it was published, because both would
+otherwise have failed only on a phone:
+
+- **The PO token bridge survives R8.** Seven methods on `PoTokenBridge` are called from JavaScript
+  by name, which R8 cannot see. `tools/check_r8_bridge.py` reads the DEX of the shrunk APK and
+  confirms all eight names are present — in the release job, on the published APK.
+- **The signature is the project's**, not the CI debug fallback key, which is what a missing secret
+  would silently produce.
+
+Install it the normal way: open the file on the phone and allow install-from-this-source when
+asked. If a Trosic signed with a *different* key is already installed, uninstall it first — a
+newer `versionCode` updates over an older one, but a key change cannot.
+
+### If you would rather build it yourself
+
 ```bash
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
+
+The debug APK installs side by side (it has `.debug` appended to its package id) and is *not*
+shrunk, so it does not exercise the R8 path the release build does. For testing the route it is
+equivalent; for testing what actually ships, use the release APK above.
 
 The app should start and work exactly as before.
 

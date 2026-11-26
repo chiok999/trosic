@@ -22,6 +22,7 @@ verbatim at [`docs/upstream-README.md`](./docs/upstream-README.md).
 |---|---|
 | **App name** | Trosic (`music, unfrozen`) |
 | **Latest release** | **v1.8.2** — [APK](https://github.com/chiok999/trosic/releases/latest) |
+| **Device test build** | **v1.9.0-test.1** — [APK](https://github.com/chiok999/trosic/releases/download/v1.9.0-test.1/app-release.apk) · the second catalogue, unproven on a phone |
 | **Package** | `app.trosic` (debug: `app.trosic.debug`) |
 | **Platform** | Android — Kotlin 2.1.20, AGP 8.10, min SDK 26, target SDK 35 |
 | **License** | GPL-3.0 ([`LICENSE`](./LICENSE)) — derivative of ReFreezer, © the ReFreezer & Freezer contributors |
@@ -82,6 +83,7 @@ CI runs three checks before Gradle, each guarding something a compiler cannot se
 |---|---|
 | [`check_fake_catalogue.py`](./tools/check_fake_catalogue.py) | a hand-written list of invented tracks/playlists reappears in the UI |
 | [`check_release_version.py`](./tools/check_release_version.py) | a pull request would merge a `versionCode` that has already shipped |
+| [`check_r8_bridge.py`](./tools/check_r8_bridge.py) | the PO token JavaScript bridge did not survive R8 in the release APK |
 | [`check_vector_arcs.py`](./tools/check_vector_arcs.py) | an icon uses arc flags Android's path parser mis-reads |
 
 The third one exists because of a real release: see the arc-flag entry below.

@@ -25,13 +25,23 @@ Last updated: 2026-11-26 · branch `arena/f2069967-trosic`
 | **403 recovery** | ✅ Built and tested. `YtRecovery`: a 403/410 drops the cached URL and resolves again, two attempts per track, restored when a track plays. **The retry rewrites the queue entry's URI** — see §3, because the obvious implementation is a silent no-op. |
 
 **The single most important sentence in this project:** everything is built, tested and green,
-and no audio has ever played. **205 app tests passing** says the pieces compose in a test; it does
+and no audio has ever played. **206 app tests passing** says the pieces compose in a test; it does
 not say a song comes out of a speaker.
+
+**There is now something to install.** `v1.9.0-test.1` (versionCode 39) is published as a
+**prerelease** with an APK signed by the project key, so the device run no longer needs a build
+machine or Android Studio — see `docs/device-verification.md` Q3. Two properties were verified on
+the published artifact rather than assumed: `tools/check_r8_bridge.py` confirms the PO token
+JavaScript bridge survived R8 (it would otherwise fail only on a phone, and would have read as
+"YouTube is broken" rather than "our bridge was shrunk"), and the signature matches
+`EXPECTED_CERT_SHA256`. Because GitHub excludes prereleases from `/releases/latest` — the endpoint
+`AppUpdateNotifier` reads — the build is downloadable by choice and offered to nobody who already
+has the app. Stable `v1.9.0` is the promotion after the device run passes.
 
 **What P7 and P8 changed, precisely.** Every layer now exists end to end: a switch in Settings
 selects the route, `YtBrowseScreen` searches and lists tracks, tapping one builds a `yt-media://`
 queue through `YtMediaItem.playableOf`, and `YtPlaybackSources` turns each entry into a stream.
-**Nothing in that chain has ever run on a device.** Compiling and passing 189 JVM tests says the
+**Nothing in that chain has ever run on a device.** Compiling and passing 206 JVM tests says the
 pieces agree with each other; it says nothing about whether a song comes out.
 
 **The remaining unknown is now narrow and testable**: on a phone, does `route.resolve(videoId)`
