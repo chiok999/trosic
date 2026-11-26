@@ -50,8 +50,13 @@ android {
         //                 and no longer skips the song, and an expired signature can no longer
         //                 retry for ever. Patch, because skipping a song the connection could
         //                 have recovered is a defect in shipped behaviour, not a new feature.
-        versionCode 37
-        versionName "1.8.2"
+        //   38 -> v1.8.3  the Now Playing screen: the active lyric line is centred instead of
+        //                 pinned to the top, lyrics are no longer truncated with an ellipsis, and
+        //                 the lyrics toggle is the mic the user asked for rather than a
+        //                 voice-search glyph. Patch, because these are defects in the screen as
+        //                 shipped, not new features.
+        versionCode 38
+        versionName "1.8.3"
     }
 
     signingConfigs {
