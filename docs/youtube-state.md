@@ -22,9 +22,10 @@ Last updated: 2026-11-26 · branch `arena/f2069967-trosic`
 | **Source switch (P8)** | ✅ **Built.** `MusicSource` persisted in `settings.json` as an enum name; the switch appears in Settings **only when the build can actually offer YouTube**, and the stored choice is honoured only if it can be. |
 | **Pre-flight validation** | ✅ Built and tested. `YtStreamValidator` asks the CDN for one byte before any player sees the URL, so a refused stream fails on the resolve path with a status code instead of mid-track as a silent skip. **Now reachable from the device probe** — see below. |
 | **Single-flight resolve** | ✅ Built and tested. `YtResolveGate`: one video resolves once, no matter how many callers arrive at the same time. |
+| **403 recovery** | ✅ Built and tested. `YtRecovery`: a 403/410 drops the cached URL and resolves again, two attempts per track, restored when a track plays. **The retry rewrites the queue entry's URI** — see §3, because the obvious implementation is a silent no-op. |
 
 **The single most important sentence in this project:** everything is built, tested and green,
-and no audio has ever played. **189 app tests passing** says the pieces compose in a test; it does
+and no audio has ever played. **205 app tests passing** says the pieces compose in a test; it does
 not say a song comes out of a speaker.
 
 **What P7 and P8 changed, precisely.** Every layer now exists end to end: a switch in Settings
@@ -103,6 +104,9 @@ would have presented as something else on a real device.
 | `computeIfAbsent` used to install a job whose completion handler **modifies the map** | `IllegalStateException: Recursive update`, thrown from inside the resolve for **every track that fails fast** — i.e. every unavailable video, which is the common case. Only the test that let a body throw immediately found it; every other test held the job open with a latch. | Both map operations now happen while the job is `CoroutineStart.LAZY` and has never started. An unstarted coroutine cannot already be complete, so the handler cannot fire inline inside `putIfAbsent`. |
 | `join(key, start: () -> suspend () -> T)` — one wrapper more than needed | Every call site read `join(key) { { work() } }`, and a bare `async { }` around it could not infer `T`. Eleven compile errors, none of them in code that was wrong. | `start: suspend () -> T`. A suspend lambda is already lazy; the extra wrapper bought nothing. |
 | Retry table duplicated in the validator and the exception | Two places to change, one of them certain to be forgotten | One table, on `YtResolveFailure.retryable(status)`; the validator only classifies |
+| Retry re-prepared the **same** `MediaSource` | Dropping the cache and calling `player.prepare()` again changes nothing: `prepare()` re-prepares the source the player holds, and `createMediaSource` is not called again. `replaceMediaItem` is not a fix either — read from `ExoPlayerImpl`/`ProgressiveMediaSource`, ExoPlayer reuses the source whenever `canUpdateMediaItem` is true, i.e. whenever the URI is unchanged, and `yt-media://<id>` never changes. The entire recovery would have been a no-op that logged a retry. | The retry rewrites the entry to `yt-media://<id>?r=<attempt>`: same scheme and same `mediaId`, but a URI the old source cannot claim. |
+| The re-resolve reused `retryJob` | `handlePlayerError` returns early while `retryJob` is active, so the re-resolve would have blocked the very error handling it needs to fall back into — a failure arriving mid-resolve dropped silently, track stalled, no decision made. | Its own `reResolveJob`, cancelled alongside the others and on every track change, with a guard so a second error cannot start a competing resolve. |
+| A comment claimed the failed-resolve branch handed off to the arbiter; it only logged | A re-resolve that cannot resolve has spent the allowance, so nothing decided anything and the track sat in an error state forever. | It calls `perform(arbiter.onFailure(...))` now. |
 | A local function in a composable called two functions declared **below** it | `Unresolved reference 'toast'`, then the same for `runHaptic`. Kotlin local functions do not forward-reference. | The block moved below `toast`; the haptic call is inlined. The whole addition was then checked mechanically for forward references rather than re-read. |
 | `route.catalog` reached for a property that did not exist | `Unresolved reference 'catalog' on receiver of type 'YouTubeMusicRoute'` — the catalogue is on `YouTubeMusic`, which is private to the route. | Exposed on the route, which is the route's surface. Reaching through would make the UI depend on the object that owns the minter's lifecycle. |
 | `AtomicBoolean` used to guard route creation | It flipped **before** creation finished, so a second thread mid-create read a null route and concluded the build has no YouTube - while the first thread went on to create one. The player would then refuse a route that exists. | Three states under a lock: unknown, created, unavailable. "Attempted and failed" is a real state; a release resets to unknown. |
@@ -202,9 +206,10 @@ ordering and a health tracker; hand-tuning it is how a working route gets broken
    against a real HTTP server on loopback, and the device probe now calls the same `probe()`.
 3. ~~Per-video single-flight~~ — **done**, `YtResolveGate`, 10 tests. (Implemented as a gate
    rather than a mutex around the route; see §3 for why the two-lock version was replaced.)
-4. **403 recovery with re-resolve at the same position**, mirroring `SonoraLoadPolicy`'s shape.
-   The status code and the retryability decision are now carried on `YtResolveFailure`, so this
-   step has what it needs and nothing to re-derive.
+4. ~~403 recovery with re-resolve at the same position~~ — **done**, `YtRecovery`, 16 tests. It
+   does **not** mirror `SonoraLoadPolicy`: that policy reads 403 as EXPIRED, which is right for
+   Deezer's self-renewing data source and wrong here. The YouTube branch hooks in ahead of the
+   arbiter and rewrites the queue entry's URI so ExoPlayer builds a new media source.
 5. ~~Player wiring, browse UI, source switch~~ — **all done.** `YtPlaybackSources` (P6c),
    `YtBrowseScreen` + `YtBrowsePresenter` (P7), `MusicSource` + the Settings switch (P8).
 
@@ -212,11 +217,16 @@ ordering and a health tracker; hand-tuning it is how a working route gets broken
 
 - **The device run.** Unchanged, still first, still the only thing that answers the question.
   Everything else on this page is built and unexercised on a device.
-- **403 recovery at the same position** — the one engineering-guide step not yet taken. The
-  status code and `retryElsewhere` are already carried on `YtResolveFailure`, and
-  `YtResolveCache.evict` is what makes the retry resolve a *new* URL instead of the refused one.
+- ~~**403 recovery at the same position**~~ — **done**, `YtRecovery`, 16 tests. Note that
+  `SonoraStream.trouble` already reads 403 as `EXPIRED`; that stays correct for Deezer and the
+  YouTube branch is what needed adding.
 - **Library sync** — still undefined rather than unbuilt. The Deezer route has no sync either, so
   this needs a definition before it is a task.
+
+**And one thing that is now the only engineering-guide item left undone:** the guide's cache
+(§10) suggests a `SimpleCache` keyed by videoId. Nothing in this app uses one, so `.evict` calls
+into a URL cache rather than a byte cache. Fine for now — a byte cache is a memory/disk policy
+decision, not a correctness one — but it is listed here so it is not rediscovered as a surprise.
 
 Steps 2–4 convert a failure the user would experience mid-song into one that happens before
 playback starts. 2 and 3 are in; 4 is the remaining one of that group.

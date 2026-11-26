@@ -118,13 +118,34 @@ WebView implementation.
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The app should start and work exactly as before. **The YouTube route is not wired into the UI
-yet** — that is the next commit, deliberately, because wiring it before Q1 answers would mean
-building on an unverified assumption.
+The app should start and work exactly as before.
 
-**Report:** does the app start; does Deezer playback still work. The second matters: the
-YouTube additions were built to be additive, and a regression there is worse than a missing
-feature.
+**The YouTube route is now wired in**, so this is no longer just a regression check — it is the
+only end-to-end test of the second route that exists anywhere:
+
+1. Open **Settings → Music source**. The switch must be there, offering Deezer and YouTube. If it
+   is **missing**, this build or this phone could not construct the route, and everything below
+   is moot — send that finding first, because it is the difference between "YouTube is broken" and
+   "YouTube is not available here".
+2. Select **YouTube**. The screen should show a search box and a home feed.
+3. Search for something specific, e.g. `kate bush running up that hill`.
+4. **Tap a result.**
+
+Step 4 is the whole integration in one gesture: it builds a `yt-media://` queue entry, resolves
+it, probes the URL, and hands it to the player. It has never run on a phone.
+
+**Report, in this order:**
+
+- whether the switch was present at all;
+- whether search returned rows;
+- after tapping a track: **did audio play**, and if not, the exact text shown;
+- `adb logcat -d | grep -E "TrosicPlayback|yt"` — the resolve path logs its reason there;
+- whether Deezer still plays after switching back. The additions were built to be additive and a
+  regression there is worse than a missing feature.
+
+**If the tap fails with a resolve reason**, that is more useful than a pass: it is the first
+evidence this project has ever had about what YouTube actually says to a real phone, rather than
+to a datacenter IP.
 
 ---
 
