@@ -1913,7 +1913,7 @@ private fun ArtistReleaseRow(
         ) {
             items(releases, key = { it.id }) { release ->
                 Column(
-                    Modifier.width(124.dp).pressScale(.97f) { if (release.id.isNotBlank()) onAlbum(release.id) },
+                    Modifier.width(124.dp).pressScale(.97f, { if (release.id.isNotBlank()) onAlbum(release.id) }),
                 ) {
                     Box(Modifier.size(124.dp).clip(RoundedCornerShape(10.dp))) {
                         DesignCoverImage(release.album.art?.full, Modifier.fillMaxSize()) {

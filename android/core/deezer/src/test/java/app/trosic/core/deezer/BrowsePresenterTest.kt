@@ -168,7 +168,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
-        http.enqueueResults("""{"error":{"code":800,"message":"no such artist"}}""")
+        http.enqueueGarbage()
         val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
 
         presenter.start()
@@ -177,8 +177,9 @@ class BrowsePresenterTest {
         advanceUntilIdle()
 
         val page = presenter.state.value as BrowseState.ArtistPage
-        assertNull(page.artist)
         assertNotNull("the failure must be reported on the page", page.error)
+        // The route is still the artist page, not a bounced sign-out or a dead screen.
+        assertEquals("nope", page.id)
         // Back still works, because the parent route was pushed before the request.
         presenter.back()
         advanceUntilIdle()
@@ -485,10 +486,13 @@ class BrowsePresenterTest {
         presenter.openArtist("27")
         advanceUntilIdle()
 
-        val detail = presenter.state.value as BrowseState.Detail
-        assertEquals("Daft Punk", detail.artist?.name)
-        assertEquals("Discovery", detail.artist?.albums?.single()?.title)
-        assertEquals("One", detail.tracks.single().title)
+        // This used to assert BrowseState.Detail: the artist page had no route of its own and was
+        // squeezed into the generic detail screen. It has one now, so the assertion moves with
+        // the behaviour rather than being deleted - the same three facts must survive.
+        val page = presenter.state.value as BrowseState.ArtistPage
+        assertEquals("Daft Punk", page.artist?.name)
+        assertEquals("Discovery", page.discography.albums.single().title)
+        assertEquals("One", page.topTracks.single().title)
     }
 
     @Test
