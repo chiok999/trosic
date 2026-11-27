@@ -256,6 +256,90 @@ class BrowsePresenterTest {
     }
 
     @Test
+    fun `popular never reveals more than the design ceiling, even when more arrived`() = runTest {
+        // pageArtist can return more than the table is meant to reveal. Expanding to whatever
+        // happened to arrive would let the endpoint decide the layout, so the ceiling wins.
+        val http = FakeHttp()
+        http.enqueueResults(userResults)
+        http.enqueueResults(homeResults)
+        val forty = (1..40).joinToString(",") { """{"SNG_ID":"$it","SNG_TITLE":"T$it"}""" }
+        http.enqueueResults(
+            """{"DATA":{"ART_ID":"5","ART_NAME":"A"},"ALBUMS":{"data":[]},"TOP":{"data":[$forty]}}""",
+        )
+        val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+        presenter.start()
+        advanceUntilIdle()
+        presenter.openArtist("5")
+        advanceUntilIdle()
+
+        assertEquals(5, (presenter.state.value as BrowseState.ArtistPage).popularShown)
+        presenter.togglePopular()
+        assertEquals(
+            "the ceiling is the design's, not the endpoint's",
+            10,
+            (presenter.state.value as BrowseState.ArtistPage).popularShown,
+        )
+        presenter.togglePopular()
+        assertEquals(5, (presenter.state.value as BrowseState.ArtistPage).popularShown)
+    }
+
+    @Test
+    fun `a genre shows its preview and then keeps loading until a page adds nothing`() = runTest {
+        val http = FakeHttp()
+        http.enqueueResults(userResults)
+        http.enqueueResults(homeResults)
+        http.enqueueResults("""{"data":[{"id":"1","name":"A"},{"id":"2","name":"B"},{"id":"3","name":"C"}]}""")
+        val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+        presenter.start()
+        advanceUntilIdle()
+        presenter.openPublicGenre(DeezerPublicGenre(id = "132", name = "Pop"))
+        advanceUntilIdle()
+
+        val preview = presenter.state.value as BrowseState.PublicGenrePage
+        assertEquals("the preview is three artists", 3, preview.artists.size)
+        assertEquals(3, preview.shown)
+        assertTrue(preview.canLoadMore)
+
+        // First tap has nothing held back, so it asks for the next page.
+        http.enqueueResults("""{"data":[{"id":"4","name":"D"},{"id":"5","name":"E"}]}""")
+        presenter.toggleGenreArtists()
+        advanceUntilIdle()
+        val grown = presenter.state.value as BrowseState.PublicGenrePage
+        assertEquals(5, grown.artists.size)
+        assertEquals("newly arrived rows are visible immediately", 5, grown.shown)
+        assertTrue(grown.canLoadMore)
+
+        // A page of artists already on screen is the end of the list.
+        http.enqueueResults("""{"data":[{"id":"1","name":"A"}]}""")
+        presenter.toggleGenreArtists()
+        advanceUntilIdle()
+        val done = presenter.state.value as BrowseState.PublicGenrePage
+        assertEquals("nothing was duplicated", 5, done.artists.size)
+        assertFalse("nothing new arrived, so the button must go", done.canLoadMore)
+    }
+
+    @Test
+    fun `a non-numeric artist id is refused instead of being sent as zero`() = runTest {
+        // Sending art_id 0 is a real request and Deezer answers it, so a bad id would draw some
+        // other artist's releases under this artist's name. Nothing should go out at all.
+        val http = FakeHttp()
+        val api = DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined)
+
+        var message: String? = null
+        try {
+            api.discographyPage("not-a-number", start = 0, nb = 50)
+        } catch (e: Exception) {
+            message = e.message
+        }
+        assertNotNull("a non-numeric id must be refused, not sent as 0", message)
+        assertTrue(
+            "the message must name the real problem: $message",
+            message!!.contains("not numeric"),
+        )
+        assertEquals("no request may reach the network", 0, http.requests.size)
+    }
+
+    @Test
     fun `an artist that fails to load keeps the page with an error instead of the queue`() = runTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)

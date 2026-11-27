@@ -340,13 +340,25 @@ class DeezerApi(
     }
 
     /** Artists for a public genre. This response shape is captured at genre 132 (Pop). */
-    suspend fun publicGenreArtists(genreId: String, limit: Int = 3): List<DeezerPublicArtist> {
+    suspend fun publicGenreArtists(genreId: String, limit: Int = 3, index: Int = 0): List<DeezerPublicArtist> {
         val id = genreId.toLongOrNull()?.toString()
             ?: throw DeezerApiException("Genre id is not numeric")
         val boundedLimit = limit.coerceIn(1, 50)
-        return callPublicApiCached("genre/$id/artists?limit=$boundedLimit")
+        // `index` is Deezer's own paging parameter on this endpoint, the same one its
+        // `/album/{id}/tracks` uses. It is passed only when the caller is asking past the first
+        // page, so the preview request stays exactly the URL it has always been.
+        val path = if (index > 0) {
+            "genre/$id/artists?limit=$boundedLimit&index=${index.coerceAtLeast(0)}"
+        } else {
+            "genre/$id/artists?limit=$boundedLimit"
+        }
+        return callPublicApiCached(path)
             .objects("data")
             .mapNotNull { DeezerPublicArtist.fromJson(it) }
+            // An artist with no id cannot be opened and cannot be keyed: two of them would share
+            // the empty-string key and the list would drop one. Hiding it beats drawing a row
+            // that does nothing when tapped.
+            .filter { !it.id.isNullOrBlank() }
     }
 
     /** Milliseconds until this caller's slot; the reservation is made atomically. */
@@ -887,17 +899,24 @@ class DeezerApi(
         callGwApi("tracklist.getShuffledCollection", json("nb" to 50, "start" to start))
             .objects("results", "data").map { Track.fromPrivateJson(it) }
 
-    suspend fun discographyPage(artistId: String, start: Int = 0, nb: Int = 50): List<Album> =
-        callGwApi(
+    suspend fun discographyPage(artistId: String, start: Int = 0, nb: Int = 50): List<Album> {
+        // Refuse rather than fall back to 0. `art_id: 0` is a real request, and Deezer answers it
+        // with some artist's discography - which would then be drawn under this artist's name.
+        // Deezer's ids are numeric, so a non-numeric id means the caller has the wrong value, and
+        // an empty grid is a far smaller lie than another artist's releases.
+        val id = artistId.toLongOrNull()
+            ?: throw DeezerApiException("Artist id \"$artistId\" is not numeric")
+        return callGwApi(
             "album.getDiscography",
             json(
-                "art_id" to (artistId.toIntOrNull() ?: 0),
+                "art_id" to id,
                 "discography_mode" to "all",
                 "nb" to nb,
                 "start" to start,
                 "nb_songs" to 30,
             ),
         ).objects("results", "data").map { Album.fromPrivateJson(it) }
+    }
 
     suspend fun searchSuggestions(query: String): List<String> =
         callGwApi("search_getSuggestedQueries", json("QUERY" to query))

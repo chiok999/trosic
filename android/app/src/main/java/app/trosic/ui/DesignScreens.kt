@@ -102,6 +102,7 @@ import app.trosic.SleepTimer
 import app.trosic.SettingsPreferences
 import app.trosic.TrosicSession
 import app.trosic.core.deezer.Album
+import app.trosic.core.deezer.ARTIST_POPULAR_FIRST
 import app.trosic.core.deezer.ArtistRelease
 import app.trosic.core.deezer.ReleaseFilter
 import app.trosic.core.deezer.Artist
@@ -739,6 +740,7 @@ internal fun TrosicDesignApp(
                                     state = current,
                                     onBack = presenter::back,
                                     onArtist = { id -> presenter.openArtist(id) },
+                                    onSeeAll = presenter::toggleGenreArtists,
                                 )
                                 is BrowseState.Channel -> ChannelDesignScreen(
                                     state = current,
@@ -1793,15 +1795,6 @@ private fun DetailDesignScreen(
     }
 }
 
-/**
- * How many rows the Popular table shows before "Show more".
- *
- * Mirrors the presenter's own first-page size: the presenter holds ten tracks and the table shows
- * five of them, so this is the display equivalent of that constant rather than a second guess at
- * how many the endpoint returns.
- */
-private const val ARTIST_POPULAR_ROWS = 5
-
 @Composable
 private fun ArtistDesignScreen(
     state: BrowseState.ArtistPage,
@@ -1931,13 +1924,21 @@ private fun ArtistDesignScreen(
                         onFavourite = { onFavourite(track) },
                     )
                 }
-                // "Show more" only while there is more to show. Once expanded, it collapses
-                // rather than disappearing, so the table can be put back to five rows.
-                if (tracks.size > ARTIST_POPULAR_ROWS) {
+                // Two states, and the button exists in both only when it can do something.
+                //
+                // Collapsed: rows are being held back, so "Show all" reveals them. The label is
+                // Sonora's, and "Show all" rather than "Show more" matters: the page has already
+                // fetched every track it will ever show, so "more" would promise a next page
+                // that does not exist.
+                //
+                // Expanded: the user has revealed the rest, so the button collapses the table
+                // back to its first page instead of vanishing.
+                val expanded = state.popularShown > ARTIST_POPULAR_FIRST
+                if (expanded || tracks.size > ARTIST_POPULAR_FIRST) {
                     item {
                         ShowMoreRow(
-                            label = if (state.popularShown > ARTIST_POPULAR_ROWS) "Show less" else "Show more",
-                            expanded = state.popularShown > ARTIST_POPULAR_ROWS,
+                            label = if (expanded) "Show less" else "Show all",
+                            expanded = expanded,
                             onClick = onPopularMore,
                         )
                     }
@@ -2080,7 +2081,14 @@ private fun ArtistPopularRow(
     }
 }
 
-/** A chip with the number of releases it would show, counting everything loaded. */
+/**
+ * A chip with the number of releases it would show.
+ *
+ * The count is over every release loaded so far, not only the last page, so a chip describes the
+ * grid it filters. It is deliberately not a catalogue total: `album.getDiscography` returns no
+ * total for the artist, and Sonora reads a `total` only from an album's own song list. Where no
+ * total exists, none is shown - an invented one would be the lie.
+ */
 @Composable
 private fun ReleaseChip(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
     Box(
@@ -2503,8 +2511,17 @@ private fun SearchResultRow(title: String, subtitle: String, image: String?, cir
 // ----------------------------------------------------------------------------- Public genre, channel, podcasts
 
 @Composable
-private fun PublicGenreDesignScreen(state: BrowseState.PublicGenrePage, onBack: () -> Unit, onArtist: (String) -> Unit) {
+private fun PublicGenreDesignScreen(
+    state: BrowseState.PublicGenrePage,
+    onBack: () -> Unit,
+    onArtist: (String) -> Unit,
+    onSeeAll: () -> Unit,
+) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // The preview the Explore rail links from is three, and "See all" is the door out of it.
+    // A page that showed three artists and offered no way to the rest was the bug: the number is
+    // fine, the missing hand-off was not.
+    val visible = state.artists.take(state.shown)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
         item {
             Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2515,8 +2532,24 @@ private fun PublicGenreDesignScreen(state: BrowseState.PublicGenrePage, onBack: 
         state.error?.let { item { DesignErrorBanner(it) } }
         item { Text("Artists", style = TrosicType.railTitle, color = T.c.t1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) }
         if (state.busy && state.artists.isEmpty()) item { LoadingInline() }
-        items(state.artists, key = { it.id.orEmpty() }) { artist ->
+        items(visible, key = { it.id.orEmpty() }) { artist ->
             SearchResultRow(artist.name.orEmpty(), "Artist", artist.pictureMedium, circle = true) { artist.id?.let(onArtist) }
+        }
+        // Shown when rows are held back, and when more rows can be asked for. It disappears only
+        // once every artist Deezer has for this genre is on screen.
+        if (state.shown < state.artists.size || state.canLoadMore) {
+            item {
+                ShowMoreRow(
+                    label = when {
+                        state.loadingMore -> "Loading…"
+                        state.shown < state.artists.size -> "Show all"
+                        else -> "Load more"
+                    },
+                    expanded = false,
+                    enabled = !state.loadingMore,
+                    onClick = onSeeAll,
+                )
+            }
         }
         if (state.artists.isEmpty() && !state.busy) item { Text("No artists are available for this genre.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(22.dp), textAlign = TextAlign.Center) }
     }
