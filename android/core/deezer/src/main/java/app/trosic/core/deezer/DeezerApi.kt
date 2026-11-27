@@ -482,6 +482,9 @@ class DeezerApi(
         val response = http.execute(
             HttpRequest("GET", "$PUBLIC_API/$path", headers = headers()),
         )
+        if (response.status !in 200..299) {
+            throw DeezerApiException("api.deezer.com/$path returned HTTP ${response.status}")
+        }
         return response.json() as? JsonObject ?: throw DeezerApiException("invalid public response for $path")
     }
 
