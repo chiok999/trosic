@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.net.URLEncoder
 
 private const val SEARCH_DEBOUNCE_MS = 250L
 
@@ -862,11 +863,13 @@ class BrowsePresenter(
                 // once the four required ones are in.
                 val extras = async { runCatching { api.search(trimmed) } }
                 val encoded = URLEncoder.encode(trimmed, "UTF-8")
+                val trackLimit = 50
+                val mixLimit = 30
                 val requests = listOf(
-                    PublicSearchSection.TRACKS to "search?q=$encoded&limit=$TRACK_LIMIT",
-                    PublicSearchSection.ARTISTS to "search/artist?q=$encoded&limit=$MIX_LIMIT",
-                    PublicSearchSection.ALBUMS to "search/album?q=$encoded&limit=$MIX_LIMIT",
-                    PublicSearchSection.PLAYLISTS to "search/playlist?q=$encoded&limit=$MIX_LIMIT",
+                    DeezerApi.PublicSearchSection.TRACKS to "search?q=$encoded&limit=$trackLimit",
+                    DeezerApi.PublicSearchSection.ARTISTS to "search/artist?q=$encoded&limit=$mixLimit",
+                    DeezerApi.PublicSearchSection.ALBUMS to "search/album?q=$encoded&limit=$mixLimit",
+                    DeezerApi.PublicSearchSection.PLAYLISTS to "search/playlist?q=$encoded&limit=$mixLimit",
                 )
                 // Launch all four searches concurrently, then paint each section as its answer
                 // lands, so a fast section (artists) shows while a slow one (tracks) is still in
