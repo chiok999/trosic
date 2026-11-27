@@ -857,14 +857,36 @@ class BrowsePresenter(
             try {
                 delay(SEARCH_DEBOUNCE_MS)
                 var running = previous
-                // Podcasts and episodes are not one of the four kinds the public API searches
-                // separately, but they were searchable before this page existed and losing them
-                // would be a regression dressed up as a redesign. They ride along in parallel on
-                // the private gateway, which does index them, and land in their own sections once
-                // the four required ones are in.
+                // The four public searches run concurrently and each section is painted as its
+                // answer lands. Podcasts and episodes ride along on the private gateway and land
+                // once the four required ones are in.
                 val extras = async { runCatching { api.search(trimmed) } }
-                api.publicSearchEach(trimmed).collect { (section, answer) ->
-                    if (generation != searchGeneration) return@collect
+                val encoded = URLEncoder.encode(trimmed, "UTF-8")
+                val requests = listOf(
+                    PublicSearchSection.TRACKS to "search?q=$encoded&limit=$TRACK_LIMIT",
+                    PublicSearchSection.ARTISTS to "search/artist?q=$encoded&limit=$MIX_LIMIT",
+                    PublicSearchSection.ALBUMS to "search/album?q=$encoded&limit=$MIX_LIMIT",
+                    PublicSearchSection.PLAYLISTS to "search/playlist?q=$encoded&limit=$MIX_LIMIT",
+                )
+                // Launch all four searches concurrently, then paint each section as its answer
+                // lands, so a fast section (artists) shows while a slow one (tracks) is still in
+                // flight.
+                val answers = coroutineScope {
+                    requests.map { (section, path) ->
+                        async {
+                            val answer = try {
+                                Result.success(fromPublicSearch(section, readPublicSearch(path)))
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Result.failure(e)
+                            }
+                            section to answer
+                        }
+                    }.awaitAll()
+                }
+                for ((section, answer) in answers) {
+                    if (generation != searchGeneration) return@launch
                     running = answer.fold(
                         onSuccess = { part -> merge(running, part, section) },
                         onFailure = { running },
@@ -877,8 +899,6 @@ class BrowsePresenter(
                         originTab = originTab,
                         pending = SearchSection.entries.filter { it != SearchSection.ALL }.toSet() - landed,
                         failed = if (answer.isFailure) setOf(landed) else emptySet(),
-                        // A message only when there is nothing at all to look at, so a failure in
-                        // one section cannot push an error banner over three that worked.
                         error = if (answer.isFailure && running.isEmpty) describe(answer.exceptionOrNull() ?: DeezerApiException("search failed")) else null,
                     )
                     lastSearch = next
