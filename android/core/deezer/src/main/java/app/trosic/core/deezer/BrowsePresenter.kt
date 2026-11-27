@@ -170,6 +170,30 @@ sealed interface BrowseState {
         val originTab: BrowseTab = BrowseTab.EXPLORE,
     ) : BrowseState
 
+    /**
+     * The full list behind one home-section "See all".
+     *
+     * A separate route rather than a bigger sheet, because a sheet cannot page, cannot be
+     * returned to with `back`, and has nowhere to put a filter row. [pagePath] is the section's
+     * own `target` from the feed - the address Deezer gives for "the rest of this row" - so the
+     * page asks for exactly the row it came from and cannot drift into a different list.
+     *
+     * [items] are the real feed items, not a drawing card: a tile has to keep the album, artist
+     * or playlist it stands for, or tapping it does nothing.
+     */
+    data class SectionPage(
+        val title: String,
+        val pagePath: String? = null,
+        val sections: List<HomePageSection> = emptyList(),
+        /** Which kind the grid is narrowed to; null means every kind the section actually holds. */
+        val kind: HomePageItemType? = null,
+        /** Newest first by default; flipped by the sort control. */
+        val newestFirst: Boolean = true,
+        val originTab: BrowseTab = BrowseTab.HOME,
+        val busy: Boolean = false,
+        val error: String? = null,
+    ) : BrowseState
+
     /** A service-backed show page and its playable episodes. */
     data class ShowPage(
         val show: Show,
@@ -712,6 +736,71 @@ class BrowsePresenter(
                 )
             }
         }
+    }
+
+    /**
+     * Open the full list behind a section's "See all".
+     *
+     * [pagePath] is the section's own target. A section with no target has no "further" list to
+     * ask for, so the page opens on what the feed already gave us rather than guessing an
+     * endpoint - the rail's own items, drawn full width.
+     */
+    fun openSection(title: String, pagePath: String?) {
+        val path = pagePath?.removePrefix("/")?.takeIf { it.isNotBlank() }
+        cancelSearchRequest()
+        cancelNavigation()
+        val generation = navigationGeneration
+        navigationJob = scope.launch {
+            val parent = _state.value
+            val originTab = tabFor(parent)
+            stack.addLast(parent)
+            if (path == null) {
+                // Nothing to fetch: draw what the feed already delivered. Matched on the title
+                // the caller passed, case-insensitively, and falling back to every section so a
+                // renamed row cannot leave the page blank when the items are right there.
+                val sections = home?.sections.orEmpty()
+                val matching = sections.filter { it.title?.equals(title, ignoreCase = true) == true }
+                _state.value = BrowseState.SectionPage(
+                    title = title,
+                    sections = matching.ifEmpty { sections },
+                    originTab = originTab,
+                )
+                return@launch
+            }
+            _state.value = BrowseState.SectionPage(title = title, pagePath = path, busy = true, originTab = originTab)
+            try {
+                val next = BrowseState.SectionPage(
+                    title = title,
+                    pagePath = path,
+                    sections = api.getChannel(path).sections,
+                    originTab = originTab,
+                )
+                if (generation != navigationGeneration) return@launch
+                _state.value = next
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != navigationGeneration) return@launch
+                _state.value = BrowseState.SectionPage(
+                    title = title,
+                    pagePath = path,
+                    error = describe(e),
+                    originTab = originTab,
+                )
+            }
+        }
+    }
+
+    /** Narrow a section page to one kind of item, or back to all of them. */
+    fun setSectionKind(kind: HomePageItemType?) {
+        val page = _state.value as? BrowseState.SectionPage ?: return
+        _state.value = page.copy(kind = kind)
+    }
+
+    /** Flip a section page between newest first and oldest first. */
+    fun toggleSectionOrder() {
+        val page = _state.value as? BrowseState.SectionPage ?: return
+        _state.value = page.copy(newestFirst = !page.newestFirst)
     }
 
     /**
@@ -1418,6 +1507,7 @@ class BrowsePresenter(
         is BrowseState.Search -> state.originTab
         is BrowseState.PublicGenrePage -> state.originTab
         is BrowseState.Channel -> state.originTab
+        is BrowseState.SectionPage -> state.originTab
         is BrowseState.ShowPage -> state.originTab
         is BrowseState.Detail -> state.originTab
         is BrowseState.ArtistPage -> state.originTab
