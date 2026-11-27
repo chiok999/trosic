@@ -1719,7 +1719,7 @@ private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifie
     ) {
         TrosicIcon("search", size = 16.dp, tint = T.c.t3)
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text("Search for a playlist", style = TrosicType.searchHint, color = T.c.t3, maxLines = 1)
+            if (value.isEmpty()) Text("Search your library", style = TrosicType.searchHint, color = T.c.t3, maxLines = 1)
             BasicTextField(value, onValue, singleLine = true, textStyle = TrosicType.searchHint.copy(color = T.c.t1), modifier = Modifier.fillMaxWidth())
         }
     }

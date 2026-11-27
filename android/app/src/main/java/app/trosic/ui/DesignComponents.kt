@@ -617,11 +617,6 @@ internal fun TrosicTrackRow(
         if (onMore != null || removeAction) {
             Box(
                 Modifier
-                    // The old -8.dp end padding threw "Padding must be non-negative" the
-                    // moment a track row with an overflow button was drawn - which was every
-                    // first tap on a song. Offset shifts the button the same way without asking
-                    // Compose for a negative inset.
-                    .offset(x = 8.dp)
                     .size(38.dp)
                     .clip(CircleShape)
                     .pressScale(.92f, onMore ?: onClick),
