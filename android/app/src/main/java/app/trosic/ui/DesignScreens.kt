@@ -226,6 +226,8 @@ internal fun TrosicDesignApp(
     var activeSheet by remember { mutableStateOf<DesignSheet?>(null) }
     var toastText by remember { mutableStateOf("") }
     var toastSerial by remember { mutableIntStateOf(0) }
+    /** Bumped when the cache is cleared, so TrosicSettingsContent recomputes the displayed size. */
+    var cacheSizeRefreshKey by remember { mutableIntStateOf(0) }
     var resolvingPublicTrack by remember { mutableStateOf<String?>(null) }
     var publicTrackError by remember { mutableStateOf<String?>(null) }
     var playlistSaved by remember { mutableStateOf(false) }
@@ -1019,6 +1021,7 @@ internal fun TrosicDesignApp(
                             repeatMode = if (actions != null) snapshot.repeatMode else null,
                             familyProfiles = familyProfiles,
                             activeProfileId = activeProfileId,
+                            cacheSizeRefreshKey = cacheSizeRefreshKey,
                             onSelectProfile = { id ->
                                 scope.launch {
                                     val error = presenter.selectFamilyProfile(id)
@@ -1038,9 +1041,24 @@ internal fun TrosicDesignApp(
                             onClearCache = {
                                 // Deleting a grid of Coil images on Main would jank the sheet.
                                 clearCacheScope.launch(Dispatchers.IO) {
-                                    runCatching { context.cacheDir.deleteRecursively() }
+                                    // Only delete app-owned caches, never the update download
+                                    // stored in cacheDir/updates/ - that would break "Install
+                                    // update" after the user has already downloaded the APK.
+                                    val coilDir = File(context.cacheDir, "coil")
+                                    val streamVaultDir = File(context.cacheDir, "stream-vault")
+                                    var deleted = false
+                                    runCatching {
+                                        listOf(coilDir, streamVaultDir).forEach { dir ->
+                                            if (dir.exists() && dir.deleteRecursively()) deleted = true
+                                        }
+                                    }.onFailure {
+                                        android.util.Log.w("TrosicCache", "cache clear failed", it)
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        toast(if (deleted) "Cache cleared" else "Nothing to clear")
+                                        cacheSizeRefreshKey++
+                                    }
                                 }
-                                toast("Cache cleared")
                             },
                             onSignOut = {
                                 activeSheet = null
@@ -1789,20 +1807,23 @@ private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifie
 private fun LibraryCard(item: DesignLibraryItem, seed: Int, likedCount: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
     BoxWithConstraints(modifier) {
         val cardWidth = maxWidth
-        val outerClick = if (item.kind == DesignLibraryItem.Kind.EDITORIAL) Modifier else {
-            Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
-        }
-        Column(Modifier.fillMaxWidth().then(outerClick)) {
+        // A single click owner per card: the whole Column gets pressScale for non-editorial
+        // cards. EDITORIAL cards are handled by TrosicCard's own onClick. No outer clickable
+        // plus inner pressScale - that made tapping the artwork fire onItem twice.
+        Column(
+            Modifier.fillMaxWidth()
+                .then(if (item.kind == DesignLibraryItem.Kind.EDITORIAL) Modifier else Modifier.pressScale(.97f, onClick))
+        ) {
             when (item.kind) {
                 DesignLibraryItem.Kind.PEACH -> {
-                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(T.c.systemPeach).pressScale(.97f, onClick), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(T.c.systemPeach), contentAlignment = Alignment.Center) {
                         Box(Modifier.size(62.dp).clip(CircleShape).border(4.dp, T.c.systemAccent, CircleShape), contentAlignment = Alignment.Center) {
                             TrosicIcon(item.icon, size = 27.dp, tint = T.c.systemAccent)
                         }
                     }
                 }
                 DesignLibraryItem.Kind.FAVOURITE -> {
-                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(lerp(T.c.brand, T.c.s2, .85f)).pressScale(.97f, onClick), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(lerp(T.c.brand, T.c.s2, .85f)), contentAlignment = Alignment.Center) {
                         Box(Modifier.size(70.dp), contentAlignment = Alignment.Center) { TrosicIcon("heart", size = 43.dp, tint = T.c.brand, filled = true) }
                     }
                 }

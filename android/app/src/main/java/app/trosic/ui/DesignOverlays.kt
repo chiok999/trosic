@@ -160,6 +160,8 @@ internal fun TrosicSettingsContent(
     onMobileQuality: (Int) -> Unit,
     onTheme: (SettingsTheme) -> Unit,
     onClearCache: () -> Unit,
+    /** Current cache-size refresh key; incremented externally to recompute the displayed size. */
+    cacheSizeRefreshKey: Int = 0,
     onSignOut: () -> Unit,
     onOpenUpdates: () -> Unit,
     onToast: (String) -> Unit,
@@ -167,7 +169,7 @@ internal fun TrosicSettingsContent(
     var selectedTheme by remember(theme) { mutableStateOf(theme) }
     val context = LocalContext.current
     var cacheSize by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(cacheSizeRefreshKey) {
         cacheSize = withContext(Dispatchers.IO) {
             val bytes = context.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
             "%.0f MB".format(bytes / (1024f * 1024f))
@@ -280,12 +282,12 @@ internal fun TrosicSettingsContent(
                         crashLog,
                     )
                     val share = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
+                        type = "application/octet-stream"
                         putExtra(Intent.EXTRA_STREAM, uri)
-                        // Also send the text itself: apps that ignore EXTRA_STREAM still get the
-                        // report, and this was the row that reported "length=37; index=38" before
-                        // the FileProvider root was changed from the file to its directory.
-                        putExtra(Intent.EXTRA_TEXT, runCatching { crashLog.readText() }.getOrDefault(""))
+                        // Share only the URI, not the full log text as EXTRA_TEXT: the text would
+                        // be visible to any app the user picks, and the crash log can contain
+                        // internal URLs and stack traces. The URI is protected by a temporary
+                        // read permission granted to the chosen target.
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     context.startActivity(
