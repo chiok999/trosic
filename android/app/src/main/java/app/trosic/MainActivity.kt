@@ -356,8 +356,8 @@ class MainActivity : ComponentActivity() {
             val resolved = coroutineScope {
                 saved.queue.mapIndexed { position, entry ->
                     async {
-                        val track = runCatching { api.track(entry.id) }.getOrNull() ?: return@async null
-                        val item = mediaItemFor(track) ?: return@async null
+                        val track = runCatching { api.track(entry.id) }.getOrNull() ?: return@async position to null
+                        val item = mediaItemFor(track) ?: return@async position to null
                         position to item
                     }
                 }.map { it.await() }
