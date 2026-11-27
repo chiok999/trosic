@@ -97,13 +97,13 @@ internal fun BoxScope.TrosicBottomSheet(
                 .fillMaxSize()
                 .background(T.c.scrim.copy(alpha = T.c.scrim.alpha * scrimAlpha))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
-                .zIndex(49f),
+                .zIndex(61f),
         )
     }
     val maxHeight = (LocalConfiguration.current.screenHeightDp.dp * .86f)
     AnimatedVisibility(
         visible = visible,
-        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().widthIn(max = 430.dp).zIndex(50f),
+        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().widthIn(max = 430.dp).zIndex(62f),
         enter = slideInVertically(
             initialOffsetY = { it },
             animationSpec = tween(motion, easing = CubicBezierEasing(.22f, .9f, .24f, 1f)),
@@ -192,11 +192,8 @@ internal fun TrosicSettingsContent(
     // literally said they were for a mock - plus a "Gapless" switch media3 already guarantees.
     // Those three are gone rather than left looking broken. Autoplay and Normalise are wired to
     // the player; Explicit already filtered content in nine places and moves to its own group.
-    // Reported from the live controller, not from the stored preference: the player's own repeat
-    // button is the same piece of state, so a stored copy would drift out of sync on first tap.
-    val repeatIsAll: Boolean? = repeatMode?.let { it == Player.REPEAT_MODE_ALL }
     SettingsGroup("Playback") {
-        SettingToggle("Autoplay", "Keep playing after the queue ends", repeatIsAll ?: preview.autoplay) { onPreview(preview.copy(autoplay = it)) }
+        SettingToggle("Autoplay", "Keep playing after the queue ends", preview.autoplay) { onPreview(preview.copy(autoplay = it)) }
         SettingToggle("Normalise volume", "Even out loudness between tracks", preview.normalize) { onPreview(preview.copy(normalize = it)) }
     }
 

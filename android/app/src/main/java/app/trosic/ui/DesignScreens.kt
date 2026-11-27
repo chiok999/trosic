@@ -811,6 +811,7 @@ internal fun TrosicDesignApp(
                                 )
                                 is BrowseState.Channel -> ChannelDesignScreen(
                                     state = current,
+                                    onBack = presenter::back,
                                     onOpen = ::openHomeItem,
                                     onOpenChannel = presenter::openChannel,
                                     onSearch = ::searchFor,
@@ -1809,8 +1810,8 @@ private fun FavouritesDesignScreen(
         }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TrosicButton("Play", icon = "play", solid = true) { if (tracks.isEmpty()) onExplore() else onPlay(false) }
-                TrosicButton("Shuffle", icon = "shuffle", solid = false) { if (tracks.isEmpty()) onExplore() else onPlay(true) }
+                TrosicButton("Play", icon = "play", solid = true, enabled = tracks.isNotEmpty()) { onPlay(false) }
+                TrosicButton("Shuffle", icon = "shuffle", solid = false, enabled = tracks.isNotEmpty()) { onPlay(true) }
             }
         }
         state.error?.let { error -> item { DesignErrorBanner(error) } }
@@ -1874,7 +1875,7 @@ private fun DetailDesignScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 CircleIconButton("back", "Back", onBack)
-                Text("PLAYLIST", style = TrosicType.fullLabel, color = T.c.t3, maxLines = 1)
+                Text(state.kind.displayTitle.uppercase(), style = TrosicType.fullLabel, color = T.c.t3, maxLines = 1)
                 if (onMore != null) CircleIconButton("more", "More options", onMore) else Spacer(Modifier.size(40.dp))
             }
         }
@@ -2948,6 +2949,7 @@ private fun releaseYear(item: HomePageItem): Int? =
 @Composable
 private fun ChannelDesignScreen(
     state: BrowseState.Channel,
+    onBack: () -> Unit,
     onOpen: (HomePageItem) -> Unit,
     onOpenChannel: (String, String) -> Unit,
     onSearch: (String) -> Unit,
@@ -2955,7 +2957,16 @@ private fun ChannelDesignScreen(
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
-        item { Text(state.title, style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) }
+        item {
+            Row(
+                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircleIconButton("back", "Back", onBack)
+                Text(state.title, style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f).padding(start = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        state.error?.let { item { DesignErrorBanner(it) } }
         state.error?.let { item { DesignErrorBanner(it) } }
         items(state.sections) { section ->
             val key = section.title.orEmpty()

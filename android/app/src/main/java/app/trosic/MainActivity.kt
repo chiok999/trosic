@@ -57,6 +57,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The app. One activity, one Compose tree, talking to [PlaybackService] through a media3
@@ -291,7 +292,9 @@ class MainActivity : ComponentActivity() {
                 runCatching { api.parseLink(url) }.getOrNull()
             } ?: return@launch
             val id = link.id?.takeIf { it.isNotBlank() } ?: return@launch
-            presenter.state.first { it !is BrowseState.Loading }
+            withTimeoutOrNull(5_000L) {
+                presenter.state.first { it !is BrowseState.Loading }
+            } ?: return@launch
             when (link.type) {
                 DeezerLinkType.TRACK -> presenter.openTrack(id)
                 DeezerLinkType.ALBUM -> presenter.openAlbum(id)
@@ -348,11 +351,20 @@ class MainActivity : ComponentActivity() {
                 api.authorize()
             }
 
+            val resolved = coroutineScope {
+                saved.queue.mapIndexed { position, entry ->
+                    async {
+                        val track = runCatching { api.track(entry.id) }.getOrNull() ?: return@async null
+                        val item = mediaItemFor(track) ?: return@async null
+                        position to item
+                    }
+                }.map { it.await() }
+            }
+
             val items = mutableListOf<MediaItem>()
             var at = 0
-            saved.queue.forEachIndexed { position, entry ->
-                val track = runCatching { api.track(entry.id) }.getOrNull() ?: return@forEachIndexed
-                val item = mediaItemFor(track) ?: return@forEachIndexed
+            for ((position, item) in resolved) {
+                if (item == null) continue
                 // The index follows the track, not the slot: a track that no longer resolves
                 // must not shift what the user was listening to onto its neighbour.
                 if (position == saved.index) at = items.size
