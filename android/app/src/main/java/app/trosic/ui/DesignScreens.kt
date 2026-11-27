@@ -369,7 +369,7 @@ internal fun TrosicDesignApp(
         when (index) {
             0 -> presenter.showHome()
             1 -> presenter.showExplore()
-            2 -> presenter.showLibrary(LibrarySection.TRACKS)
+            2 -> presenter.loadLibraryAll()
             3 -> presenter.showFavourites()
         }
     }
@@ -767,7 +767,7 @@ internal fun TrosicDesignApp(
                                             else -> "A–Z"
                                         }
                                     },
-                                    onCreate = null,
+                                    onCreate = { toast("New playlist coming soon") },
                                     onItem = ::openLibraryItem,
                                     likedCount = likedIds.size,
                                 )

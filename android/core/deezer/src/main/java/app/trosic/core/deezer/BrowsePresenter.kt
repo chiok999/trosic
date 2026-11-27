@@ -1108,6 +1108,54 @@ class BrowsePresenter(
         }
     }
 
+    /** Loads every library section at once so the filter chips show real content instead of only tracks. */
+    fun loadLibraryAll() {
+        cancelPublicBrowseRequests()
+        cancelSearchRequest()
+        favouritesJob?.cancel()
+        favouritesGeneration++
+        cancelNavigation()
+        val generation = navigationGeneration
+        stack.clear()
+        _state.value = BrowseState.Library(section = LibrarySection.TRACKS, busy = true)
+        navigationJob = scope.launch {
+            try {
+                val id = api.favoritesPlaylistId
+                if (id.isNullOrEmpty()) {
+                    val next = BrowseState.Library(
+                        section = LibrarySection.TRACKS,
+                        error = "This account has no favourites playlist.",
+                    )
+                    if (generation != navigationGeneration) return@launch
+                    libraryCache[LibrarySection.TRACKS] = next
+                    _state.value = next
+                    return@launch
+                }
+                val next = coroutineScope {
+                    val tracks = async { api.playlist(id).tracks }
+                    val albums = async { api.getAlbums() }
+                    val artists = async { api.getArtists() }
+                    val playlists = async { api.getPlaylists() }
+                    BrowseState.Library(
+                        section = LibrarySection.TRACKS,
+                        tracks = tracks.await(),
+                        albums = albums.await(),
+                        artists = artists.await(),
+                        playlists = playlists.await(),
+                    )
+                }
+                if (generation != navigationGeneration) return@launch
+                libraryCache[LibrarySection.TRACKS] = next
+                _state.value = next
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != navigationGeneration) return@launch
+                _state.value = BrowseState.Library(section = LibrarySection.TRACKS, error = describe(e))
+            }
+        }
+    }
+
     /** Loved-track ids shared by the custom player controls and the account's favourites page. */
     suspend fun favouriteTrackIds(): Set<String> = withContext(io) {
         api.getFavoriteTrackIds().orEmpty().toSet()
