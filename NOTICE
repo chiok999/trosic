@@ -27,6 +27,16 @@ Upstream copyright holders
       `crates/music/src/*` from commit 8f01fd7; the code itself was rewritten for
       Kotlin and for a phone-sized surface (no Subsonic/Jellyfin/Spotify/YouTube/
       local-file providers, since Trosic plays from Deezer).
+      `android/core/stream/` and `android/app/.../playback/` likewise follow Sonora's
+      streaming design: the CDN retry window and doubling backoff, the failure
+      classification (expired signature / passing / final), URL renewal on 403/410,
+      the media timeouts, and the queue policy that never skips on a first error
+      (`crates/music/src/ranged.rs`, `trouble.rs`, `crates/state/src/playback.rs`).
+      The transport is not a port: Sonora fetches and decrypts inline, whereas Trosic
+      plays through media3 and a `DataSource`, which is why the rules were re-expressed
+      rather than translated. Reference notes for both subsystems are in
+      `docs/sonora/`, which also records which of their recommendations are already
+      implemented.
 
 Packages formerly bundled
 --------------------------

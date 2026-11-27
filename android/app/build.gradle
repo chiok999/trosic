@@ -75,8 +75,14 @@ android {
         //                  formula was right and the units were not, which is why the arithmetic
         //                  looked correct while the line sat low. The padding is converted to
         //                  pixels once at the call site and the function now takes `insetPx`.
-        versionCode 42
-        versionName "1.8.7"
+        // 1.8.8            Documentation only: `docs/sonora/` stores the Sonora protocol reference
+        //                  and, above all, a verified map of which of its recommendations are
+        //                  already implemented - the supplied notes were written against an older
+        //                  tree and list shipped work as pending. NOTICE now credits Sonora for the
+        //                  streaming ladder and queue policy, which it only credited for lyrics.
+        //                  No runtime change.
+        versionCode 43
+        versionName "1.8.8"
     }
 
     signingConfigs {
