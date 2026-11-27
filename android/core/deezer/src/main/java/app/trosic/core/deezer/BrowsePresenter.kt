@@ -879,7 +879,7 @@ class BrowsePresenter(
                         failed = if (answer.isFailure) setOf(landed) else emptySet(),
                         // A message only when there is nothing at all to look at, so a failure in
                         // one section cannot push an error banner over three that worked.
-                        error = if (answer.isFailure && running.isEmpty) describe(answer.exceptionOrNull()) else null,
+                        error = if (answer.isFailure && running.isEmpty) describe(answer.exceptionOrNull() ?: DeezerApiException("search failed")) else null,
                     )
                     lastSearch = next
                     _state.value = next
