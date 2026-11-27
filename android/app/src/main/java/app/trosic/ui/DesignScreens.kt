@@ -1679,7 +1679,7 @@ private fun LibraryDesignScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    TrosicIcon("arrow-up", size = 13.dp, tint = T.c.t2)
+                    TrosicIcon(if (sort == "Z–A") "down" else "arrow-up", size = 13.dp, tint = T.c.t2)
                     Text(sort, style = TrosicType.sortButton, color = T.c.t2, maxLines = 1)
                 }
                 LibrarySearchField(query, onQuery, Modifier.weight(1f))
@@ -1885,7 +1885,7 @@ private fun DetailDesignScreen(
                 Column(Modifier.weight(1f).padding(bottom = 4.dp)) {
                     Text(state.kind.displayTitle.uppercase(), style = TrosicType.detailKicker, color = T.c.t3, maxLines = 1)
                     Text(state.title, style = TrosicType.detailTitle, color = T.c.t1, modifier = Modifier.padding(top = 5.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(state.subtitle.orEmpty().ifBlank { "${tracks.size} tracks" }, style = TrosicType.detailMeta, color = T.c.t3, modifier = Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(state.subtitle.orEmpty().ifBlank { "${state.tracks.size} tracks" }, style = TrosicType.detailMeta, color = T.c.t3, modifier = Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -1951,7 +1951,7 @@ private fun ArtistDesignScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 CircleIconButton("back", "Back", onBack)
-                Text("ARTIST", style = TrosicType.fullLabel, color = T.c.t3, maxLines = 1)
+                Text(state.artist?.name?.uppercase() ?: "ARTIST", style = TrosicType.fullLabel, color = T.c.t3, maxLines = 1)
                 Spacer(Modifier.size(40.dp))
             }
         }
@@ -2021,7 +2021,7 @@ private fun ArtistDesignScreen(
                     ) {
                         TrosicIcon("heart", size = 16.dp, tint = T.c.brand, filled = true)
                         Text(
-                            "$favourited ${if (favourited == 1) "song" else "songs"} in your Favorites",
+                            "$favourited ${if (favourited == 1) "song" else "songs"} in your Favourites",
                             style = TrosicType.rowTitle,
                             color = T.c.t1,
                             modifier = Modifier.weight(1f),
@@ -2241,7 +2241,7 @@ private fun ArtistReleaseTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    Column(modifier.pressScale(.97f, onClick)) {
+    Column(modifier.pressScale(.97f, onClick = onClick, enabled = release.id.isNotBlank())) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))) {
             DesignCoverImage(release.album.art?.full, Modifier.fillMaxSize()) {
                 val art = designArt(release.title)
