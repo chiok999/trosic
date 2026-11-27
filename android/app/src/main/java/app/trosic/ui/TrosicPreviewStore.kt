@@ -119,6 +119,38 @@ internal class TrosicPreviewStore(context: Context) {
         preferences.edit().putString(HISTORY_KEY, array.toString()).apply()
     }
 
+    /**
+     * The queries this listener actually typed, newest first.
+     *
+     * Separate from [readHistory], which is what they *played*. The search screen used to offer
+     * listening history as if it were search suggestions - tapping "Song Title" ran a search for
+     * that track's name, which is not the same thing as a search the user made. A suggestion that
+     * was never typed is a guess dressed as a memory.
+     */
+    fun readRecentSearches(): List<String> = runCatching {
+        val array = JSONArray(preferences.getString(SEARCHES_KEY, "[]") ?: "[]")
+        buildList {
+            for (index in 0 until array.length()) {
+                val query = array.optString(index).trim()
+                if (query.isNotBlank()) add(query)
+            }
+        }.take(MAX_RECENT_SEARCHES)
+    }.getOrDefault(emptyList())
+
+    /** Records a query. Repeating one moves it to the front instead of adding a duplicate. */
+    fun rememberSearch(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return
+        val updated = (listOf(trimmed) + readRecentSearches().filterNot { it.equals(trimmed, ignoreCase = true) })
+            .take(MAX_RECENT_SEARCHES)
+        val array = JSONArray().also { json -> updated.forEach(json::put) }
+        preferences.edit().putString(SEARCHES_KEY, array.toString()).apply()
+    }
+
+    fun clearRecentSearches() {
+        preferences.edit().putString(SEARCHES_KEY, "[]").apply()
+    }
+
     fun clearHistory() {
         preferences.edit().putString(HISTORY_KEY, "[]").apply()
     }
@@ -128,5 +160,7 @@ internal class TrosicPreviewStore(context: Context) {
         const val FAVOURITES_KEY = "trosic.favourites.v3"
         const val HISTORY_KEY = "trosic.history.v3"
         const val MAX_HISTORY = 20
+        const val SEARCHES_KEY = "trosic.searches.v3"
+        const val MAX_RECENT_SEARCHES = 10
     }
 }

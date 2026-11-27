@@ -117,4 +117,32 @@ class NoFakeCatalogueTest {
             offenders.isNotEmpty(),
         )
     }
+
+    @Test
+    fun `search suggestions are searched queries, not listening history`() {
+        // The search screen used to offer "Recent plays" as its suggestion list: tapping a song
+        // title ran a search *for that title*, which finds songs named that and not the track the
+        // user played. A suggestion that was never searched is a remembered guess.
+        //
+        // The two lists are separate now, and this guard keeps them that way: the suggestion rows
+        // must be drawn from `searches`, and history rows must offer a play rather than a search.
+        val sources = uiSources()
+        val screen = sources.firstOrNull { it.name == "DesignScreens.kt" }
+        assertFalse("DesignScreens.kt not found; this guard would pass vacuously", screen == null)
+
+        val code = codeOf(screen!!)
+        // The overlay still takes a real query list...
+        val signature = Regex("""searches: List<String>""").find(code)
+        assertFalse(
+            "the search overlay no longer takes real queries; update this guard",
+            signature == null,
+        )
+        // ...and history rows no longer trigger a search by title.
+        val offenders = Regex("""pressScale\(\.97f, \{ onRecent\(listen\.title\) \}\)""")
+            .findAll(code).map { it.value }.toList()
+        assertFalse(
+            "a recent-play row searches for its own title again in: $offenders",
+            offenders.isNotEmpty(),
+        )
+    }
 }

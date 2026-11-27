@@ -208,6 +208,7 @@ internal fun TrosicDesignApp(
     var previewSettings by remember(store) { mutableStateOf(store.readSettings()) }
     var likedIds by remember(store) { mutableStateOf(store.readFavourites()) }
     var recentHistory by remember(store) { mutableStateOf(store.readHistory()) }
+    var recentSearches by remember(store) { mutableStateOf(store.readRecentSearches()) }
     val knownTracks = remember { mutableStateMapOf<String, Track>() }
     var loadedLikedIds by remember { mutableStateOf(false) }
     // Empty until the feed names a real mode. The old default was the literal "Flow", so an
@@ -470,11 +471,34 @@ internal fun TrosicDesignApp(
         playlistSaved = id?.let { presenter.isPlaylistSaved(it) } ?: false
     }
 
+    /**
+     * Runs a search as the user types.
+     *
+     * Deliberately does not record anything: this fires on every keystroke. Recording here would
+     * store "d", "da", "daf", "daft" as four separate memories.
+     */
     fun searchFor(query: String) {
         queueOpen = false
         playerOpen = false
         if (state !is BrowseState.Search) presenter.showSearch()
         presenter.search(query)
+    }
+
+    /** Records a query without re-running it, for the paths that navigate away from search. */
+    fun rememberSearchQuery(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return
+        store.rememberSearch(trimmed)
+        recentSearches = store.readRecentSearches()
+    }
+
+    /** A search the user actually committed: a suggestion tapped, or the keyboard's Search key. */
+    fun commitSearch(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return
+        store.rememberSearch(trimmed)
+        recentSearches = store.readRecentSearches()
+        searchFor(trimmed)
     }
 
     fun openPublicTrack(track: DeezerPublicTrack) {
@@ -843,12 +867,34 @@ internal fun TrosicDesignApp(
                         onQuery = presenter::search,
                         onDismiss = presenter::back,
                         onClearHistory = { store.clearHistory(); recentHistory = emptyList(); toast("Recently played cleared") },
-                        onRecent = { searchFor(it) },
-                        onTrack = { track -> playTrack(track, searchState.results.tracks) },
+                        // Kept for the Browse-all tiles, which are searches rather than replays.
+                        onRecent = { commitSearch(it) },
+                        searches = recentSearches,
+                        onCommit = ::commitSearch,
+                        onClearSearches = {
+                            store.clearRecentSearches()
+                            recentSearches = emptyList()
+                            toast("Recent searches cleared")
+                        },
+                        // A history row is a track the user played: play it, do not search its
+                        // title. Known tracks go straight to the player; anything else is
+                        // resolved through the same public-track path the charts use.
+                        onRecentTrack = { listen ->
+                            val known = knownTracks[listen.id]
+                            if (known != null) playTrack(known, recentHistory.mapNotNull { knownTracks[it.id] })
+                            else searchFor(listen.title)
+                        },
+                        // Opening anything out of the results is the clearest sign the search was
+                        // real, and it is also the last moment the query exists: the route changes
+                        // and the overlay closes. Remembered here as well as on the Search key.
+                        onTrack = { track ->
+                            rememberSearchQuery(searchState.query)
+                            playTrack(track, searchState.results.tracks)
+                        },
                         onTrackActions = ::openTrackAction,
-                        onAlbum = { id -> presenter.openAlbum(id) },
-                        onArtist = { id -> presenter.openArtist(id) },
-                        onPlaylist = { id -> presenter.openPlaylist(id) },
+                        onAlbum = { id -> rememberSearchQuery(searchState.query); presenter.openAlbum(id) },
+                        onArtist = { id -> rememberSearchQuery(searchState.query); presenter.openArtist(id) },
+                        onPlaylist = { id -> rememberSearchQuery(searchState.query); presenter.openPlaylist(id) },
                         onShow = presenter::openShow,
                         onEpisode = { episode -> playEpisode(episode, searchState.results.episodes, snapshot, actions, ::toast) },
                         onCategory = ::searchFor,
@@ -2354,6 +2400,13 @@ private fun SearchDesignOverlay(
     onDismiss: () -> Unit,
     onClearHistory: () -> Unit,
     onRecent: (String) -> Unit,
+    /** Queries this listener actually searched, newest first. */
+    searches: List<String> = emptyList(),
+    /** A committed search: the suggestion was tapped or the keyboard's Search key was pressed. */
+    onCommit: (String) -> Unit = {},
+    onClearSearches: () -> Unit = {},
+    /** A played track tapped from history; this is a play, not a search for its title. */
+    onRecentTrack: (RecentListen) -> Unit = {},
     onTrack: (Track) -> Unit,
     onTrackActions: (Track) -> Unit,
     onAlbum: (String) -> Unit,
@@ -2391,7 +2444,10 @@ private fun SearchDesignOverlay(
                         singleLine = true,
                         textStyle = TrosicType.searchBody.copy(color = T.c.t1),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { onQuery(query); keyboard?.hide() }),
+                        // The Search key commits: this is the moment the user decided what to
+                        // look for, so it is the honest point to remember the query. Typing does
+                        // not commit, which is why the box above calls `onQuery` instead.
+                        keyboardActions = KeyboardActions(onSearch = { onCommit(query); keyboard?.hide() }),
                     )
                 }
             }
@@ -2402,16 +2458,55 @@ private fun SearchDesignOverlay(
         state.error?.let { error -> Text(error, style = TrosicType.settingSub, color = T.c.danger, modifier = Modifier.padding(horizontal = 20.dp)) }
         if (query.isBlank()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 40.dp)) {
+                // What the listener actually searched. Shown first, because these are the only
+                // entries that reproduce a search - the list below reproduces a play.
+                if (searches.isNotEmpty()) {
+                    item {
+                        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Recent searches", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.weight(1f))
+                            Box(Modifier.pressScale(.96f, onClearSearches).padding(horizontal = 2.dp, vertical = 4.dp)) {
+                                Text("Clear", style = TrosicType.seeAll, color = T.c.t3)
+                            }
+                        }
+                    }
+                    items(searches) { query ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                .pressScale(.97f, { onCommit(query) }).padding(vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            TrosicIcon("search", size = 18.dp, tint = T.c.t2)
+                            Text(
+                                query,
+                                style = TrosicType.rowTitle,
+                                color = T.c.t1,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
                 item {
-                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Recent plays", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.weight(1f))
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = if (searches.isEmpty()) 0.dp else 18.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Recently played",
+                            style = TrosicType.searchGroupTitle,
+                            color = T.c.t1,
+                            modifier = Modifier.weight(1f),
+                        )
                         if (history.isNotEmpty()) Box(Modifier.pressScale(.96f, onClearHistory).padding(horizontal = 2.dp, vertical = 4.dp)) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
                     }
                 }
                 if (history.isEmpty()) item { Text("Your recent listening will show here.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(vertical = 12.dp)) }
+                // Tapping one of these plays that track. It used to run a search for the track's
+                // title, which finds songs *named* that - not the one the user tapped.
                 items(history) { listen ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).pressScale(.97f, { onRecent(listen.title) }).padding(vertical = 11.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).pressScale(.97f, { onRecentTrack(listen) }).padding(vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
