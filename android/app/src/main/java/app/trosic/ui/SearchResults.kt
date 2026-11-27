@@ -602,16 +602,16 @@ private fun ShimmerBlock(
     widthFraction: Float = 1f,
 ) {
     val reduce = LocalReduceMotion.current
-    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "searchShimmer")
-        .animateFloat(
-            initialValue = .45f,
-            targetValue = 1f,
-            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                animation = tween(if (reduce) 0 else 900, easing = CubicBezierEasing(.4f, 0f, .6f, 1f)),
-                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
-            ),
-            label = "searchShimmerAlpha",
-        )
+    val shimmer = androidx.compose.animation.core.rememberInfiniteTransition(label = "searchShimmer")
+    val pulse by shimmer.animateFloat(
+        initialValue = .45f,
+        targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(if (reduce) 0 else 900, easing = CubicBezierEasing(.4f, 0f, .6f, 1f)),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "searchShimmerAlpha",
+    )
     val base = Modifier
         .then(if (size > 0.dp) Modifier.size(size) else Modifier.fillMaxWidth(widthFraction).height(height))
         .clip(shape)
