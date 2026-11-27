@@ -130,88 +130,142 @@ internal fun SearchResultsContent(
         // Songs. The row that is already the top result is not repeated underneath it.
         if (showSongs) {
             val topSongId = (top as? SearchRanking.Hit.Song)?.track?.id
-            val rows = if (chip == SearchSection.ALL) tracks.filterNot { it.id == topSongId }.take(PREVIEW_SONGS) else tracks.filterNot { it.id == topSongId }
-            SearchSectionBlock(
-                title = "Songs",
-                total = tracks.size,
-                shown = rows.size,
-                loading = SearchSection.SONGS in pending,
-                failed = SearchSection.SONGS in failed,
-                onRetry = { onRetry(SearchSection.SONGS) },
-                onSeeAll = { onChip(SearchSection.SONGS) },
-                preview = chip == SearchSection.ALL,
-            ) {
-                items(rows, key = { "song:${it.id}" }) { track ->
-                    TrosicTrackRow(
-                        title = track.title.orEmpty(),
-                        artist = track.artistString.orEmpty(),
-                        duration = track.durationString.orEmpty(),
-                        explicit = track.explicit == true,
-                        coverUrl = track.albumArt?.full,
-                        // The artist's name in a search row opens that artist: a listener who
-                        // reads "Robbery / Juice WRLD" and taps the name is asking for the
-                        // artist, not for the song again.
-                        onArtist = track.artists.firstOrNull()?.id?.let { id -> { onArtist(id) } },
-                        onClick = { onTrack(track) },
-                        onMore = { onTrackActions(track) },
-                    )
+            val songRows = if (chip == SearchSection.ALL) tracks.filterNot { it.id == topSongId }.take(PREVIEW_SONGS) else tracks.filterNot { it.id == topSongId }
+            val songEmpty = songRows.isEmpty()
+            if (!songEmpty || SearchSection.SONGS in pending || SearchSection.SONGS in failed) {
+                item(key = "head:Songs") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Songs", style = TrosicType.searchSubhead, color = T.c.t1, modifier = Modifier.weight(1f))
+                        if (chip != SearchSection.ALL && tracks.size > songRows.size) {
+                            Text("${songRows.size} of ${tracks.size}", style = TrosicType.seeAll, color = T.c.t3)
+                        }
+                        if (chip == SearchSection.ALL && tracks.size > songRows.size) {
+                            Box(Modifier.pressNow(scale = .96f, onClick = { onChip(SearchSection.SONGS) }).padding(start = 8.dp, top = 4.dp, bottom = 4.dp)) {
+                                Text("See all", style = TrosicType.seeAll, color = T.c.t2)
+                            }
+                        }
+                    }
+                }
+                if (SearchSection.SONGS in failed) {
+                    item(key = "fail:Songs") { SearchSectionFailure { onRetry(SearchSection.SONGS) } }
+                } else if (SearchSection.SONGS in pending && songRows.isEmpty()) {
+                    item(key = "load:Songs") { SearchSkeletonRows(count = PREVIEW_SONGS) }
+                } else {
+                    items(songRows, key = { "song:${it.id}" }) { track ->
+                        TrosicTrackRow(
+                            title = track.title.orEmpty(),
+                            artist = track.artistString.orEmpty(),
+                            duration = track.durationString.orEmpty(),
+                            explicit = track.explicit == true,
+                            coverUrl = track.albumArt?.full,
+                            onArtist = track.artists.firstOrNull()?.id?.let { id -> { onArtist(id) } },
+                            onClick = { onTrack(track) },
+                            onMore = { onTrackActions(track) },
+                        )
+                    }
+                    if (SearchSection.SONGS in pending) item(key = "more:Songs") { SearchSkeletonRows(count = PREVIEW_SONGS) }
                 }
             }
         }
 
         if (showArtists) {
-            val rows = if (chip == SearchSection.ALL) results.artists.take(PREVIEW_ARTISTS) else results.artists
-            SearchSectionBlock(
-                title = "Artists",
-                total = results.artists.size,
-                shown = rows.size,
-                loading = SearchSection.ARTISTS in pending,
-                failed = SearchSection.ARTISTS in failed,
-                onRetry = { onRetry(SearchSection.ARTISTS) },
-                onSeeAll = { onChip(SearchSection.ARTISTS) },
-                preview = chip == SearchSection.ALL,
-                skeleton = { SearchSkeletonRows(count = PREVIEW_ARTISTS, circles = true) },
-            ) {
-                items(rows, key = { "artist:${it.id ?: it.name}" }) { artist ->
-                    SearchArtistRow(artist) { artist.id?.let(onArtist) }
+            val artistRows = if (chip == SearchSection.ALL) results.artists.take(PREVIEW_ARTISTS) else results.artists
+            val artistEmpty = artistRows.isEmpty()
+            if (!artistEmpty || SearchSection.ARTISTS in pending || SearchSection.ARTISTS in failed) {
+                item(key = "head:Artists") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Artists", style = TrosicType.searchSubhead, color = T.c.t1, modifier = Modifier.weight(1f))
+                        if (chip != SearchSection.ALL && results.artists.size > artistRows.size) {
+                            Text("${artistRows.size} of ${results.artists.size}", style = TrosicType.seeAll, color = T.c.t3)
+                        }
+                        if (chip == SearchSection.ALL && results.artists.size > artistRows.size) {
+                            Box(Modifier.pressNow(scale = .96f, onClick = { onChip(SearchSection.ARTISTS) }).padding(start = 8.dp, top = 4.dp, bottom = 4.dp)) {
+                                Text("See all", style = TrosicType.seeAll, color = T.c.t2)
+                            }
+                        }
+                    }
+                }
+                if (SearchSection.ARTISTS in failed) {
+                    item(key = "fail:Artists") { SearchSectionFailure { onRetry(SearchSection.ARTISTS) } }
+                } else if (SearchSection.ARTISTS in pending && artistRows.isEmpty()) {
+                    item(key = "load:Artists") { SearchSkeletonRows(count = PREVIEW_ARTISTS, circles = true) }
+                } else {
+                    items(artistRows, key = { "artist:${it.id ?: it.name}" }) { artist ->
+                        SearchArtistRow(artist) { artist.id?.let(onArtist) }
+                    }
+                    if (SearchSection.ARTISTS in pending) item(key = "more:Artists") { SearchSkeletonRows(count = PREVIEW_ARTISTS, circles = true) }
                 }
             }
         }
 
         if (showAlbums) {
-            val rows = if (chip == SearchSection.ALL) results.albums.take(PREVIEW_ALBUMS) else results.albums
-            SearchSectionBlock(
-                title = "Albums",
-                total = results.albums.size,
-                shown = rows.size,
-                loading = SearchSection.ALBUMS in pending,
-                failed = SearchSection.ALBUMS in failed,
-                onRetry = { onRetry(SearchSection.ALBUMS) },
-                onSeeAll = { onChip(SearchSection.ALBUMS) },
-                preview = chip == SearchSection.ALL,
-                skeleton = { SearchSkeletonRows(count = PREVIEW_ALBUMS) },
-            ) {
-                items(rows, key = { "album:${it.id}" }) { album ->
-                    SearchAlbumRow(album) { album.id?.let(onAlbum) }
+            val albumRows = if (chip == SearchSection.ALL) results.albums.take(PREVIEW_ALBUMS) else results.albums
+            val albumEmpty = albumRows.isEmpty()
+            if (!albumEmpty || SearchSection.ALBUMS in pending || SearchSection.ALBUMS in failed) {
+                item(key = "head:Albums") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Albums", style = TrosicType.searchSubhead, color = T.c.t1, modifier = Modifier.weight(1f))
+                        if (chip != SearchSection.ALL && results.albums.size > albumRows.size) {
+                            Text("${albumRows.size} of ${results.albums.size}", style = TrosicType.seeAll, color = T.c.t3)
+                        }
+                        if (chip == SearchSection.ALL && results.albums.size > albumRows.size) {
+                            Box(Modifier.pressNow(scale = .96f, onClick = { onChip(SearchSection.ALBUMS) }).padding(start = 8.dp, top = 4.dp, bottom = 4.dp)) {
+                                Text("See all", style = TrosicType.seeAll, color = T.c.t2)
+                            }
+                        }
+                    }
+                }
+                if (SearchSection.ALBUMS in failed) {
+                    item(key = "fail:Albums") { SearchSectionFailure { onRetry(SearchSection.ALBUMS) } }
+                } else if (SearchSection.ALBUMS in pending && albumRows.isEmpty()) {
+                    item(key = "load:Albums") { SearchSkeletonRows(count = PREVIEW_ALBUMS) }
+                } else {
+                    items(albumRows, key = { "album:${it.id}" }) { album ->
+                        SearchAlbumRow(album) { album.id?.let(onAlbum) }
+                    }
+                    if (SearchSection.ALBUMS in pending) item(key = "more:Albums") { SearchSkeletonRows(count = PREVIEW_ALBUMS) }
                 }
             }
         }
 
         if (showPlaylists) {
-            val rows = if (chip == SearchSection.ALL) results.playlists.take(PREVIEW_PLAYLISTS) else results.playlists
-            SearchSectionBlock(
-                title = "Playlists",
-                total = results.playlists.size,
-                shown = rows.size,
-                loading = SearchSection.PLAYLISTS in pending,
-                failed = SearchSection.PLAYLISTS in failed,
-                onRetry = { onRetry(SearchSection.PLAYLISTS) },
-                onSeeAll = { onChip(SearchSection.PLAYLISTS) },
-                preview = chip == SearchSection.ALL,
-                skeleton = { SearchSkeletonRows(count = PREVIEW_PLAYLISTS) },
-            ) {
-                items(rows, key = { "playlist:${it.id}" }) { playlist ->
-                    SearchPlaylistRow(playlist) { playlist.id?.let(onPlaylist) }
+            val playlistRows = if (chip == SearchSection.ALL) results.playlists.take(PREVIEW_PLAYLISTS) else results.playlists
+            val playlistEmpty = playlistRows.isEmpty()
+            if (!playlistEmpty || SearchSection.PLAYLISTS in pending || SearchSection.PLAYLISTS in failed) {
+                item(key = "head:Playlists") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Playlists", style = TrosicType.searchSubhead, color = T.c.t1, modifier = Modifier.weight(1f))
+                        if (chip != SearchSection.ALL && results.playlists.size > playlistRows.size) {
+                            Text("${playlistRows.size} of ${results.playlists.size}", style = TrosicType.seeAll, color = T.c.t3)
+                        }
+                        if (chip == SearchSection.ALL && results.playlists.size > playlistRows.size) {
+                            Box(Modifier.pressNow(scale = .96f, onClick = { onChip(SearchSection.PLAYLISTS) }).padding(start = 8.dp, top = 4.dp, bottom = 4.dp)) {
+                                Text("See all", style = TrosicType.seeAll, color = T.c.t2)
+                            }
+                        }
+                    }
+                }
+                if (SearchSection.PLAYLISTS in failed) {
+                    item(key = "fail:Playlists") { SearchSectionFailure { onRetry(SearchSection.PLAYLISTS) } }
+                } else if (SearchSection.PLAYLISTS in pending && playlistRows.isEmpty()) {
+                    item(key = "load:Playlists") { SearchSkeletonRows(count = PREVIEW_PLAYLISTS) }
+                } else {
+                    items(playlistRows, key = { "playlist:${it.id}" }) { playlist ->
+                        SearchPlaylistRow(playlist) { playlist.id?.let(onPlaylist) }
+                    }
+                    if (SearchSection.PLAYLISTS in pending) item(key = "more:Playlists") { SearchSkeletonRows(count = PREVIEW_PLAYLISTS) }
                 }
             }
         }
@@ -266,59 +320,6 @@ private const val PREVIEW_SONGS = 5
 private const val PREVIEW_ARTISTS = 4
 private const val PREVIEW_ALBUMS = 4
 private const val PREVIEW_PLAYLISTS = 4
-
-/**
- * One section: its heading, its rows, and the two ways out of a short list.
- *
- * A section with no rows says nothing at all - no heading, no "See all" - unless it is still
- * loading or has failed, in which case it says exactly that and offers the retry. That asymmetry
- * is the point: absence is not news, but a failure is.
- */
-@Composable
-private fun androidx.compose.foundation.lazy.LazyListScope.SearchSectionBlock(
-    title: String,
-    total: Int,
-    shown: Int,
-    loading: Boolean,
-    failed: Boolean,
-    onRetry: () -> Unit,
-    onSeeAll: () -> Unit,
-    preview: Boolean,
-    skeleton: @Composable () -> Unit = { SearchSkeletonRows(count = 3) },
-    rows: @Composable androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
-) {
-    val empty = total == 0
-    if (empty && !loading && !failed) return
-    item(key = "head:$title") {
-        Row(
-            Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(title, style = TrosicType.searchSubhead, color = T.c.t1, modifier = Modifier.weight(1f))
-            // Shown whenever the preview is not the whole list, and on a chip whenever there is
-            // more than is on screen. A shortened list always offers the way to the rest.
-            if (!preview && total > shown) {
-                Text("$shown of $total", style = TrosicType.seeAll, color = T.c.t3)
-            }
-            if (preview && total > shown) {
-                Box(Modifier.pressNow(.96f, onSeeAll).padding(start = 8.dp, top = 4.dp, bottom = 4.dp)) {
-                    Text("See all", style = TrosicType.seeAll, color = T.c.t2)
-                }
-            }
-        }
-    }
-    if (failed) {
-        item(key = "fail:$title") { SearchSectionFailure(onRetry) }
-        return
-    }
-    if (loading && total == 0) {
-        item(key = "load:$title") { skeleton() }
-        return
-    }
-    rows()
-    // A section on its own chip that has rows still arriving appends the skeleton below them.
-    if (loading) item(key = "more:$title") { skeleton() }
-}
 
 /** The best match, drawn as the one card the page leads with. */
 @Composable
