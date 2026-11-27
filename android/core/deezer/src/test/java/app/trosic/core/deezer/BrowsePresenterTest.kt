@@ -155,12 +155,104 @@ class BrowsePresenterTest {
         val page = presenter.state.value as BrowseState.ArtistPage
         assertEquals("NF", page.artist?.name)
         assertEquals(663276, page.artist?.fans)
-        assertEquals(listOf("Perception"), page.discography.albums.map { it.title })
-        // Newest first, so the 2021 EP leads the 2017 single.
-        assertEquals(listOf("Clouds", "Let You Down"), page.discography.singlesAndEps.map { it.title })
-        assertEquals("a featured appearance must not become a release", 3, page.discography.all.size)
+        assertEquals(
+            listOf("Perception"),
+            page.paging.of(ReleaseFilter.ALBUM).map { it.title },
+        )
+        // Newest first across both non-album buckets, so the 2021 EP leads the 2017 single.
+        assertEquals(
+            listOf("Clouds", "Let You Down"),
+            (page.paging.of(ReleaseFilter.EP) + page.paging.of(ReleaseFilter.SINGLE)).map { it.title },
+        )
+        assertEquals("a featured appearance must not become a release", 3, page.paging.countOf(ReleaseFilter.ALL))
         assertEquals(2, page.topTracks.size)
         assertNull(page.error)
+    }
+
+    @Test
+    fun `show more keeps requesting until Deezer returns nothing new`() = runTest {
+        // The requirement is that the grid never stops at a fixed count. Two pages then an empty
+        // one: the button must survive the first two and disappear after the third.
+        val http = FakeHttp()
+        http.enqueueResults(userResults)
+        http.enqueueResults(homeResults)
+        http.enqueueResults(
+            """{"DATA":{"ART_ID":"5","ART_NAME":"A","NB_FAN":1},
+                "ALBUMS":{"total":1,"data":[{"ALB_ID":"1","ALB_TITLE":"First","record_type":"album","DIGITAL_RELEASE_DATE":"2010-01-01"}]},
+                "TOP":{"data":[]}}""",
+        )
+        val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+        presenter.start()
+        advanceUntilIdle()
+        presenter.openArtist("5")
+        advanceUntilIdle()
+
+        val page = presenter.state.value as BrowseState.ArtistPage
+        assertEquals(1, page.paging.countOf(ReleaseFilter.ALL))
+        assertTrue("pageArtist's own block is not the whole discography", page.paging.canLoadMore)
+
+        http.enqueueResults(
+            """{"data":[{"ALB_ID":"2","ALB_TITLE":"Second","record_type":"album","DIGITAL_RELEASE_DATE":"2015-01-01"}]}""",
+        )
+        presenter.loadMoreReleases()
+        advanceUntilIdle()
+        assertEquals(2, (presenter.state.value as BrowseState.ArtistPage).paging.countOf(ReleaseFilter.ALL))
+
+        http.enqueueResults("""{"data":[]}""")
+        presenter.loadMoreReleases()
+        advanceUntilIdle()
+        val done = presenter.state.value as BrowseState.ArtistPage
+        assertEquals(2, done.paging.countOf(ReleaseFilter.ALL))
+        assertFalse("nothing left, so Show more must disappear", done.paging.canLoadMore)
+    }
+
+    @Test
+    fun `a chip filters everything loaded, not the last page`() = runTest {
+        val http = FakeHttp()
+        http.enqueueResults(userResults)
+        http.enqueueResults(homeResults)
+        http.enqueueResults(
+            """{"DATA":{"ART_ID":"5","ART_NAME":"A"},
+                "ALBUMS":{"total":2,"data":[
+                  {"ALB_ID":"1","ALB_TITLE":"Album One","record_type":"album","DIGITAL_RELEASE_DATE":"2010-01-01"},
+                  {"ALB_ID":"2","ALB_TITLE":"Single One","record_type":"single","DIGITAL_RELEASE_DATE":"2019-01-01"}]},
+                "TOP":{"data":[]}}""",
+        )
+        val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+        presenter.start()
+        advanceUntilIdle()
+        presenter.openArtist("5")
+        advanceUntilIdle()
+
+        presenter.setReleaseFilter(ReleaseFilter.SINGLE)
+        val filtered = presenter.state.value as BrowseState.ArtistPage
+        assertEquals(ReleaseFilter.SINGLE, filtered.releaseFilter)
+        assertEquals(listOf("Single One"), filtered.paging.of(filtered.releaseFilter).map { it.title })
+        // The counts still describe the whole list, so the chip labels do not lie.
+        assertEquals(2, filtered.paging.countOf(ReleaseFilter.ALL))
+        assertEquals(1, filtered.paging.countOf(ReleaseFilter.ALBUM))
+    }
+
+    @Test
+    fun `popular expands to every held track and collapses back to five`() = runTest {
+        val http = FakeHttp()
+        http.enqueueResults(userResults)
+        http.enqueueResults(homeResults)
+        val ten = (1..10).joinToString(",") { """{"SNG_ID":"$it","SNG_TITLE":"T$it"}""" }
+        http.enqueueResults(
+            """{"DATA":{"ART_ID":"5","ART_NAME":"A"},"ALBUMS":{"data":[]},"TOP":{"data":[$ten]}}""",
+        )
+        val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+        presenter.start()
+        advanceUntilIdle()
+        presenter.openArtist("5")
+        advanceUntilIdle()
+
+        assertEquals(5, (presenter.state.value as BrowseState.ArtistPage).popularShown)
+        presenter.togglePopular()
+        assertEquals(10, (presenter.state.value as BrowseState.ArtistPage).popularShown)
+        presenter.togglePopular()
+        assertEquals(5, (presenter.state.value as BrowseState.ArtistPage).popularShown)
     }
 
     @Test
@@ -491,7 +583,7 @@ class BrowsePresenterTest {
         // the behaviour rather than being deleted - the same three facts must survive.
         val page = presenter.state.value as BrowseState.ArtistPage
         assertEquals("Daft Punk", page.artist?.name)
-        assertEquals("Discovery", page.discography.albums.single().title)
+        assertEquals("Discovery", page.paging.of(ReleaseFilter.ALBUM).single().title)
         assertEquals("One", page.topTracks.single().title)
     }
 

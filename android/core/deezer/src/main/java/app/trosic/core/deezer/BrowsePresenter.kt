@@ -26,6 +26,17 @@ private const val SEARCH_DEBOUNCE_MS = 250L
  */
 private const val ARTIST_PAGE_TRACKS = 10
 
+/** The Popular table shows five rows until "Show more" is tapped. */
+private const val ARTIST_POPULAR_FIRST = 5
+
+/**
+ * How many releases one "Show more" request asks for.
+ *
+ * Fifty is Deezer's own page size for `album.getDiscography` in Sonora's client, and it keeps an
+ * artist with a large discography to a handful of taps rather than a dozen.
+ */
+private const val RELEASE_PAGE_SIZE = 50
+
 private suspend fun <T> attemptBrowse(block: suspend () -> T): Result<T> = try {
     Result.success(block())
 } catch (e: CancellationException) {
@@ -152,9 +163,28 @@ sealed interface BrowseState {
     data class ArtistPage(
         val id: String,
         val artist: Artist? = null,
+        /** Every top track the page holds; the table shows five and expands to all of them. */
         val topTracks: List<Track> = emptyList(),
-        val discography: ArtistDiscography = ArtistDiscography(),
-        /** The full release list, kept so Show all can re-sort without another request. */
+        /** How many of [topTracks] the Popular table is showing: 5, then all of them. */
+        val popularShown: Int = ARTIST_POPULAR_FIRST,
+        /**
+         * The paged release grid. Paging state rather than a finished list, because the grid
+         * loads another page on every "Show more" until Deezer has nothing left - finishing the
+         * discography up front would either cost one huge request or silently truncate it.
+         */
+        val paging: ReleasePaging = ReleasePaging(),
+        /** Which chip the grid is filtered by. Filtering always runs over everything loaded. */
+        val releaseFilter: ReleaseFilter = ReleaseFilter.ALL,
+        /** True while a "Show more" request is in flight, so the button can show it. */
+        val loadingMore: Boolean = false,
+        /**
+         * How many of this artist's tracks are in the listener's favourites.
+         *
+         * Deezer has no "favourite tracks by artist" endpoint, so this is the favourites
+         * playlist filtered by artist id - an exact answer, not an estimate. Null until the
+         * favourites list has been read, so a zero is never shown as a fact before it is known.
+         */
+        val favouritedCount: Int? = null,
         val originTab: BrowseTab = BrowseTab.HOME,
         val busy: Boolean = false,
         val error: String? = null,
@@ -836,6 +866,88 @@ class BrowsePresenter(
 
     fun openAlbum(id: String) = open(DetailKind.ALBUM, id)
 
+    /**
+     * Load the next page of an artist's releases.
+     *
+     * Repeats until a tap finds nothing left, which is the requirement: the grid must not stop at
+     * a fixed count. Paging ends when a page contributes no release that is not already shown -
+     * see [ReleasePaging.withPage] for why that, and not the page size, is the stopping rule.
+     *
+     * Guarded against re-entry because the button is on screen during the request and a second
+     * tap would otherwise issue the same page twice and fold it in twice.
+     */
+    fun loadMoreReleases() {
+        val page = _state.value as? BrowseState.ArtistPage ?: return
+        if (!page.paging.canLoadMore || page.loadingMore) return
+        val generation = navigationGeneration
+        _state.value = page.copy(loadingMore = true, error = null)
+        scope.launch {
+            try {
+                val next = api.discographyPage(
+                    artistId = page.id,
+                    start = nextPageStart(page.paging),
+                    nb = RELEASE_PAGE_SIZE,
+                )
+                if (generation != navigationGeneration) return@launch
+                val current = _state.value as? BrowseState.ArtistPage ?: return@launch
+                _state.value = current.copy(
+                    paging = current.paging.withPage(next),
+                    loadingMore = false,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != navigationGeneration) return@launch
+                val current = _state.value as? BrowseState.ArtistPage ?: return@launch
+                // A failed page keeps everything already loaded and stops offering more, so the
+                // button cannot spin on a broken endpoint. Reloading the page retries it.
+                _state.value = current.copy(
+                    loadingMore = false,
+                    paging = current.paging.copy(canLoadMore = false),
+                    error = describe(e),
+                )
+            }
+        }
+    }
+
+    /** Switch the release grid's chip. Filtering is over everything loaded, never one page. */
+    fun setReleaseFilter(filter: ReleaseFilter) {
+        val page = _state.value as? BrowseState.ArtistPage ?: return
+        if (page.releaseFilter == filter) return
+        _state.value = page.copy(releaseFilter = filter)
+    }
+
+    /** Reveal the rest of the artist's top tracks, or collapse back to five. */
+    fun togglePopular() {
+        val page = _state.value as? BrowseState.ArtistPage ?: return
+        val expanded = page.popularShown > ARTIST_POPULAR_FIRST
+        _state.value = page.copy(
+            popularShown = if (expanded) ARTIST_POPULAR_FIRST else page.topTracks.size,
+        )
+    }
+
+    /**
+     * Count how many of this artist's tracks are in the listener's favourites.
+     *
+     * There is no endpoint for this - Deezer exposes the favourites playlist, not a per-artist
+     * count - so the playlist is filtered by artist id. The count is only written once the list
+     * has actually been read: showing "0 songs" before then would be a guess presented as a fact,
+     * and the row is meant to be hidden when it is genuinely zero.
+     */
+    fun loadArtistFavouriteCount() {
+        val page = _state.value as? BrowseState.ArtistPage ?: return
+        val generation = navigationGeneration
+        scope.launch {
+            val tracks = runCatching {
+                val playlistId = api.favoritesPlaylistId
+                if (playlistId.isNullOrBlank()) emptyList() else api.fullPlaylist(playlistId).tracks
+            }.getOrDefault(emptyList())
+            if (generation != navigationGeneration) return@launch
+            val current = _state.value as? BrowseState.ArtistPage ?: return@launch
+            _state.value = current.copy(favouritedCount = tracks.count { it.isBy(page.id) })
+        }
+    }
+
     fun openPlaylist(id: String) = open(DetailKind.PLAYLIST, id)
 
     /**
@@ -867,9 +979,30 @@ class BrowsePresenter(
                     // hold; asking for the full top-100 would spend the call on rows that can
                     // never be reached.
                     topTracks = artist.topTracks.take(ARTIST_PAGE_TRACKS),
-                    discography = ArtistDiscography.from(artist.albums),
+                    // pageArtist already returned a first block of releases, so the grid starts
+                    // with something on screen instead of empty while the discography loads.
+                    //
+                    // `consumed` is reset to 0 rather than left at the seed's size: the seed
+                    // came from pageArtist and the paging comes from album.getDiscography, and
+                    // nothing guarantees the two endpoints order their first block the same
+                    // way. Starting the discography at "however many pageArtist happened to
+                    // return" could skip releases that discography had above that offset. The
+                    // first "Show more" therefore re-reads from the beginning and lets dedupe
+                    // absorb the overlap - one redundant request, in exchange for the guarantee
+                    // that no release can be missed.
+                    paging = if (artist.albums.isEmpty()) {
+                        ReleasePaging()
+                    } else {
+                        ReleasePaging.complete(artist.albums)
+                            .copy(canLoadMore = true, consumed = 0)
+                    },
                     originTab = originTab,
                 )
+                // Deliberately after the page is on screen and not awaited: the favourites count
+                // is one extra request against the favourites playlist, and the page must not
+                // wait on it to draw. It fills in when it arrives, and the row is absent until
+                // then rather than showing a zero it has not earned.
+                loadArtistFavouriteCount()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
