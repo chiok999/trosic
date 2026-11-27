@@ -132,7 +132,7 @@ class NoFakeCatalogueTest {
 
         val code = codeOf(screen!!)
         // The overlay still takes a real query list...
-        val signature = Regex("""searches: List<String>""").find(code)
+        val signature = Regex("""searches: List<RecentSearch>""").find(code)
         assertFalse(
             "the search overlay no longer takes real queries; update this guard",
             signature == null,
