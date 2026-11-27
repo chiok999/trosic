@@ -81,8 +81,16 @@ android {
         //                  tree and list shipped work as pending. NOTICE now credits Sonora for the
         //                  streaming ladder and queue policy, which it only credited for lyrics.
         //                  No runtime change.
-        versionCode 43
-        versionName "1.8.8"
+        // 1.9.0            Artist page, phase 1 of the search/artist/album work. An artist now has
+        //                  its own route instead of being squeezed into the generic detail screen,
+        //                  and its releases are split into Albums and Singles-and-EPs by
+        //                  `ArtistDiscography`. That class also fixes two things the raw list gets
+        //                  wrong: a featured appearance is not a release, and regional variants of
+        //                  one record repeat. EPs could never appear at all before, because
+        //                  `AlbumType` had no EP and only the gateway's single-valued field was
+        //                  read - `record_type` is now honoured.
+        versionCode 44
+        versionName "1.9.0"
     }
 
     signingConfigs {

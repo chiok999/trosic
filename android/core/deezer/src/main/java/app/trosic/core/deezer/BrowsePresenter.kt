@@ -18,6 +18,14 @@ import kotlinx.coroutines.withContext
 
 private const val SEARCH_DEBOUNCE_MS = 250L
 
+/**
+ * How many of an artist's top tracks the page holds.
+ *
+ * The page shows five and expands to ten. Holding ten means the expansion costs nothing and the
+ * list cannot scroll past what was actually fetched.
+ */
+private const val ARTIST_PAGE_TRACKS = 10
+
 private suspend fun <T> attemptBrowse(block: suspend () -> T): Result<T> = try {
     Result.success(block())
 } catch (e: CancellationException) {
@@ -126,6 +134,27 @@ sealed interface BrowseState {
         val tracks: List<Track> = emptyList(),
         /** Full profile data is kept for the richer artist screen; other details remain generic. */
         val artist: Artist? = null,
+        val originTab: BrowseTab = BrowseTab.HOME,
+        val busy: Boolean = false,
+        val error: String? = null,
+    ) : BrowseState
+
+    /**
+     * An artist page: the data for the header, the popular tracks and the discography.
+     *
+     * Separate from [Detail] because the page needs the split discography and the fan count,
+     * which a generic album/playlist detail has no use for. [artist] is the parsed profile and
+     * is null only while the first load is in flight.
+     *
+     * [discography] and [topTracks] are each allowed to be empty: an artist with no releases is
+     * unusual but real, and the page hides a section rather than showing it empty.
+     */
+    data class ArtistPage(
+        val id: String,
+        val artist: Artist? = null,
+        val topTracks: List<Track> = emptyList(),
+        val discography: ArtistDiscography = ArtistDiscography(),
+        /** The full release list, kept so Show all can re-sort without another request. */
         val originTab: BrowseTab = BrowseTab.HOME,
         val busy: Boolean = false,
         val error: String? = null,
@@ -809,7 +838,50 @@ class BrowsePresenter(
 
     fun openPlaylist(id: String) = open(DetailKind.PLAYLIST, id)
 
-    fun openArtist(id: String) = open(DetailKind.ARTIST, id)
+    /**
+     * Open an artist page.
+     *
+     * One gateway call: `deezer.pageArtist` already answers with the profile, the albums and the
+     * top tracks together, so the page does not fan out into three requests and cannot show three
+     * sections arriving at different times. The split into Albums and Singles and EPs is done by
+     * [ArtistDiscography] from the one release list that call returns.
+     *
+     * A failure keeps whatever was on screen behind it in the back stack, so Back still works.
+     */
+    fun openArtist(id: String) {
+        if (id.isBlank()) return
+        cancelNavigation()
+        val generation = navigationGeneration
+        navigationJob = scope.launch {
+            val parent = _state.value
+            val originTab = tabFor(parent)
+            stack.addLast(parent)
+            _state.value = BrowseState.ArtistPage(id = id, originTab = originTab, busy = true)
+            try {
+                val artist = api.artist(id)
+                if (generation != navigationGeneration) return@launch
+                _state.value = BrowseState.ArtistPage(
+                    id = id,
+                    artist = artist,
+                    // The page shows five and expands to ten, so ten is the useful number to
+                    // hold; asking for the full top-100 would spend the call on rows that can
+                    // never be reached.
+                    topTracks = artist.topTracks.take(ARTIST_PAGE_TRACKS),
+                    discography = ArtistDiscography.from(artist.albums),
+                    originTab = originTab,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != navigationGeneration) return@launch
+                _state.value = BrowseState.ArtistPage(
+                    id = id,
+                    originTab = originTab,
+                    error = describe(e),
+                )
+            }
+        }
+    }
 
     /**
      * A track link has no detail page of its own. Resolve it and show the one-track result
@@ -1116,6 +1188,7 @@ class BrowsePresenter(
         is BrowseState.Channel -> state.originTab
         is BrowseState.ShowPage -> state.originTab
         is BrowseState.Detail -> state.originTab
+        is BrowseState.ArtistPage -> state.originTab
         is BrowseState.Library -> BrowseTab.LIBRARY
         is BrowseState.Favourites -> BrowseTab.FAVOURITES
         is BrowseState.Home, is BrowseState.Loading, is BrowseState.SignedOut -> BrowseTab.HOME

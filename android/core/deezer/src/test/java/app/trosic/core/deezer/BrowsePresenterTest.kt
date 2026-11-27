@@ -128,6 +128,64 @@ class BrowsePresenterTest {
     }
 
     @Test
+    fun `opening an artist builds a split discography from the one pageArtist answer`() = runTest {
+        // pageArtist answers profile, albums and top tracks together, so the artist route must
+        // not fan out. The split is what the page draws, and it is decided here rather than in
+        // the composable so it can be checked without a device.
+        val http = FakeHttp()
+        http.enqueueResults(userResults)
+        http.enqueueResults(homeResults)
+        val artistResults = """
+            {"DATA":{"ART_ID":"246791","ART_NAME":"NF","NB_FAN":663276,"ART_PICTURE":"abc"},
+             "ALBUMS":{"total":4,"data":[
+                {"ALB_ID":"1","ALB_TITLE":"Perception","record_type":"album","DIGITAL_RELEASE_DATE":"2017-09-01"},
+                {"ALB_ID":"2","ALB_TITLE":"Clouds","record_type":"ep","DIGITAL_RELEASE_DATE":"2021-03-26"},
+                {"ALB_ID":"3","ALB_TITLE":"Let You Down","record_type":"single","DIGITAL_RELEASE_DATE":"2017-01-01"},
+                {"ALB_ID":"4","ALB_TITLE":"Guest Spot","ROLE_ID":5,"record_type":"album","DIGITAL_RELEASE_DATE":"2020-01-01"}]},
+             "TOP":{"data":[{"SNG_ID":"11","SNG_TITLE":"The Search"},{"SNG_ID":"12","SNG_TITLE":"Let You Down"}]}}
+        """.trimIndent()
+        http.enqueueResults(artistResults)
+        val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+
+        presenter.start()
+        advanceUntilIdle()
+        presenter.openArtist("246791")
+        advanceUntilIdle()
+
+        val page = presenter.state.value as BrowseState.ArtistPage
+        assertEquals("NF", page.artist?.name)
+        assertEquals(663276, page.artist?.fans)
+        assertEquals(listOf("Perception"), page.discography.albums.map { it.title })
+        // Newest first, so the 2021 EP leads the 2017 single.
+        assertEquals(listOf("Clouds", "Let You Down"), page.discography.singlesAndEps.map { it.title })
+        assertEquals("a featured appearance must not become a release", 3, page.discography.all.size)
+        assertEquals(2, page.topTracks.size)
+        assertNull(page.error)
+    }
+
+    @Test
+    fun `an artist that fails to load keeps the page with an error instead of the queue`() = runTest {
+        val http = FakeHttp()
+        http.enqueueResults(userResults)
+        http.enqueueResults(homeResults)
+        http.enqueueResults("""{"error":{"code":800,"message":"no such artist"}}""")
+        val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+
+        presenter.start()
+        advanceUntilIdle()
+        presenter.openArtist("nope")
+        advanceUntilIdle()
+
+        val page = presenter.state.value as BrowseState.ArtistPage
+        assertNull(page.artist)
+        assertNotNull("the failure must be reported on the page", page.error)
+        // Back still works, because the parent route was pushed before the request.
+        presenter.back()
+        advanceUntilIdle()
+        assertTrue(presenter.state.value !is BrowseState.ArtistPage)
+    }
+
+    @Test
     fun `an ARL Deezer no longer accepts shows the login screen, not an error`() = runTest {
         val http = FakeHttp()
         // Deezer answers a dead ARL with USER_ID 0 rather than an HTTP error.

@@ -101,6 +101,8 @@ import app.trosic.SleepTimer
 import app.trosic.SettingsPreferences
 import app.trosic.TrosicSession
 import app.trosic.core.deezer.Album
+import app.trosic.core.deezer.ArtistRelease
+import app.trosic.core.deezer.ReleaseKind
 import app.trosic.core.deezer.Artist
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
@@ -752,6 +754,21 @@ internal fun TrosicDesignApp(
                                     onBack = presenter::back,
                                     explicitAllowed = previewSettings.explicit,
                                     onError = ::toast,
+                                )
+                                is BrowseState.ArtistPage -> ArtistDesignScreen(
+                                    state = current,
+                                    activeId = snapshot.nowPlaying.trackId,
+                                    likedIds = likedIds,
+                                    explicitAllowed = previewSettings.explicit,
+                                    onBack = presenter::back,
+                                    onPlay = { shuffle ->
+                                        playTrackList(
+                                            current.topTracks.filter { previewSettings.explicit || it.explicit != true },
+                                            shuffle,
+                                        )
+                                    },
+                                    onTrack = { track -> playTrack(track) },
+                                    onAlbum = { id -> presenter.openAlbum(id) },
                                 )
                                 is BrowseState.Search -> SearchPlaceholder(onClose = presenter::back)
                                 else -> Box(Modifier.fillMaxSize().background(T.c.bg))
@@ -1764,6 +1781,175 @@ private fun DetailDesignScreen(
         }
         if (tracks.isEmpty() && !state.busy) item { Text("Nothing here yet.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center) }
     }
+}
+
+@Composable
+private fun ArtistDesignScreen(
+    state: BrowseState.ArtistPage,
+    activeId: String,
+    likedIds: Set<String>,
+    explicitAllowed: Boolean,
+    onBack: () -> Unit,
+    onPlay: (Boolean) -> Unit,
+    onTrack: (Track) -> Unit,
+    onAlbum: (String) -> Unit,
+) {
+    val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val artist = state.artist
+    val tracks = state.topTracks.filter { explicitAllowed || it.explicit != true }
+    val discography = state.discography
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+        item {
+            Row(
+                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
+                    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                CircleIconButton("back", "Back", onBack)
+                Text("ARTIST", style = TrosicType.fullLabel, color = T.c.t3, maxLines = 1)
+                Spacer(Modifier.size(40.dp))
+            }
+        }
+        item {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                // A circle, because an artist is not an album: the shape is the difference the
+                // design uses everywhere else for people.
+                Box(Modifier.size(96.dp).clip(CircleShape)) {
+                    DesignCoverImage(artist?.picture?.full, Modifier.fillMaxSize()) {
+                        val art = designArt(artist?.name.orEmpty())
+                        Box(Modifier.fillMaxSize().background(art.color))
+                    }
+                }
+                Column(Modifier.weight(1f).padding(bottom = 4.dp)) {
+                    Text(
+                        artist?.name.orEmpty().ifBlank { "Artist" },
+                        style = TrosicType.detailTitle,
+                        color = T.c.t1,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    // "fans", not "monthly listeners": Deezer reports NB_FAN and nothing that
+                    // means monthly listeners, and labelling one as the other would be a guess
+                    // printed as a fact.
+                    artist?.fans?.let { fans ->
+                        Text(
+                            formatFans(fans),
+                            style = TrosicType.detailMeta,
+                            color = T.c.t3,
+                            modifier = Modifier.padding(top = 6.dp),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+        state.error?.let { error -> item { DesignErrorBanner(error) } }
+        if (state.busy && artist == null) item { LoadingInline() }
+        if (artist != null) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 18.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TrosicButton("Play", icon = "play", solid = true, modifier = Modifier.weight(1f)) { onPlay(false) }
+                    TrosicButton("Shuffle", icon = "shuffle", solid = false, modifier = Modifier.weight(1f)) { onPlay(true) }
+                }
+            }
+            if (tracks.isNotEmpty()) {
+                item {
+                    DesignSectionLabel(
+                        "Popular",
+                        Modifier.padding(start = 20.dp, end = 20.dp).padding(top = 18.dp),
+                    )
+                }
+                itemsIndexed(tracks) { index, track ->
+                    TrosicTrackRow(
+                        title = track.title.orEmpty(),
+                        artist = track.artistString.orEmpty(),
+                        duration = track.durationString.orEmpty(),
+                        explicit = track.explicit == true,
+                        active = track.id == activeId,
+                        numbered = index + 1,
+                        coverUrl = track.albumArt?.full,
+                        onClick = { onTrack(track) },
+                    )
+                }
+            }
+            // Both release rows hide themselves when empty. An empty "Albums" heading is a claim
+            // that the artist has none, which is rarely true and never useful.
+            if (discography.albums.isNotEmpty()) {
+                item { ArtistReleaseRow("Albums", discography.albums, onAlbum) }
+            }
+            if (discography.singlesAndEps.isNotEmpty()) {
+                item { ArtistReleaseRow("Singles and EPs", discography.singlesAndEps, onAlbum) }
+            }
+        }
+    }
+}
+
+/**
+ * One horizontal row of releases: cover, title and "year · type".
+ *
+ * Shared by the Albums and the Singles and EPs rows, because they differ only in their heading
+ * and in which bucket they are given.
+ */
+@Composable
+private fun ArtistReleaseRow(
+    title: String,
+    releases: List<ArtistRelease>,
+    onAlbum: (String) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
+        DesignSectionLabel(title, Modifier.padding(horizontal = 20.dp))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            items(releases, key = { it.id }) { release ->
+                Column(
+                    Modifier.width(124.dp).pressScale(.97f) { if (release.id.isNotBlank()) onAlbum(release.id) },
+                ) {
+                    Box(Modifier.size(124.dp).clip(RoundedCornerShape(10.dp))) {
+                        DesignCoverImage(release.album.art?.full, Modifier.fillMaxSize()) {
+                            val art = designArt(release.title)
+                            Box(Modifier.fillMaxSize().background(art.color))
+                        }
+                    }
+                    Text(
+                        release.title,
+                        style = TrosicType.rowTitle,
+                        color = T.c.t1,
+                        modifier = Modifier.padding(top = 8.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        releaseMeta(release),
+                        style = TrosicType.settingSub,
+                        color = T.c.t3,
+                        modifier = Modifier.padding(top = 2.dp),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** "2023 · Album". Falls back to whichever half exists rather than printing a placeholder. */
+internal fun releaseMeta(release: ArtistRelease): String {
+    val kind = when (release.kind) {
+        ReleaseKind.ALBUM -> "Album"
+        ReleaseKind.SINGLE -> "Single"
+        ReleaseKind.EP -> "EP"
+    }
+    return listOfNotNull(release.year?.toString(), kind).joinToString(" · ")
 }
 
 @Composable
