@@ -15,6 +15,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -102,7 +103,7 @@ import app.trosic.SettingsPreferences
 import app.trosic.TrosicSession
 import app.trosic.core.deezer.Album
 import app.trosic.core.deezer.ArtistRelease
-import app.trosic.core.deezer.ReleaseKind
+import app.trosic.core.deezer.ReleaseFilter
 import app.trosic.core.deezer.Artist
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
@@ -769,6 +770,15 @@ internal fun TrosicDesignApp(
                                     },
                                     onTrack = { track -> playTrack(track) },
                                     onAlbum = { id -> presenter.openAlbum(id) },
+                                    onFavourite = { track ->
+                                        track.id?.takeIf(String::isNotBlank)?.let { id ->
+                                            setFavourite(id, id !in likedIds)
+                                        }
+                                    },
+                                    onPopularMore = presenter::togglePopular,
+                                    onReleaseFilter = presenter::setReleaseFilter,
+                                    onReleasesMore = presenter::loadMoreReleases,
+                                    onFavourites = { switchTab(3) },
                                 )
                                 is BrowseState.Search -> SearchPlaceholder(onClose = presenter::back)
                                 else -> Box(Modifier.fillMaxSize().background(T.c.bg))
@@ -1783,6 +1793,15 @@ private fun DetailDesignScreen(
     }
 }
 
+/**
+ * How many rows the Popular table shows before "Show more".
+ *
+ * Mirrors the presenter's own first-page size: the presenter holds ten tracks and the table shows
+ * five of them, so this is the display equivalent of that constant rather than a second guess at
+ * how many the endpoint returns.
+ */
+private const val ARTIST_POPULAR_ROWS = 5
+
 @Composable
 private fun ArtistDesignScreen(
     state: BrowseState.ArtistPage,
@@ -1793,11 +1812,17 @@ private fun ArtistDesignScreen(
     onPlay: (Boolean) -> Unit,
     onTrack: (Track) -> Unit,
     onAlbum: (String) -> Unit,
+    onFavourite: (Track) -> Unit,
+    onPopularMore: () -> Unit,
+    onReleaseFilter: (ReleaseFilter) -> Unit,
+    onReleasesMore: () -> Unit,
+    onFavourites: () -> Unit,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val artist = state.artist
     val tracks = state.topTracks.filter { explicitAllowed || it.explicit != true }
-    val discography = state.discography
+    val visibleTracks = tracks.take(state.popularShown)
+    val releases = state.paging.of(state.releaseFilter)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
         item {
             Row(
@@ -1815,17 +1840,17 @@ private fun ArtistDesignScreen(
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.Bottom,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                // A circle, because an artist is not an album: the shape is the difference the
-                // design uses everywhere else for people.
-                Box(Modifier.size(96.dp).clip(CircleShape)) {
+                // A circle, because an artist is not an album: the shape is what the design uses
+                // everywhere else for a person.
+                Box(Modifier.size(104.dp).clip(CircleShape)) {
                     DesignCoverImage(artist?.picture?.full, Modifier.fillMaxSize()) {
                         val art = designArt(artist?.name.orEmpty())
                         Box(Modifier.fillMaxSize().background(art.color))
                     }
                 }
-                Column(Modifier.weight(1f).padding(bottom = 4.dp)) {
+                Column(Modifier.weight(1f)) {
                     Text(
                         artist?.name.orEmpty().ifBlank { "Artist" },
                         style = TrosicType.detailTitle,
@@ -1833,9 +1858,9 @@ private fun ArtistDesignScreen(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    // "fans", not "monthly listeners": Deezer reports NB_FAN and nothing that
-                    // means monthly listeners, and labelling one as the other would be a guess
-                    // printed as a fact.
+                    // "fans", never "monthly listeners": Deezer reports NB_FAN and nothing that
+                    // means monthly listeners, and labelling one as the other is a guess printed
+                    // as a fact.
                     artist?.fans?.let { fans ->
                         Text(
                             formatFans(fans),
@@ -1853,7 +1878,7 @@ private fun ArtistDesignScreen(
         if (artist != null) {
             item {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 18.dp, bottom = 6.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 16.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1861,80 +1886,128 @@ private fun ArtistDesignScreen(
                     TrosicButton("Shuffle", icon = "shuffle", solid = false, modifier = Modifier.weight(1f)) { onPlay(true) }
                 }
             }
+
+            // The row is drawn only once the count is known, and only when it is non-zero. A
+            // zero here would claim the artist is not in the favorites at all, which the page
+            // cannot know until the list has been read.
+            val favourited = state.favouritedCount
+            if (favourited != null && favourited > 0) {
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 10.dp)
+                            .clip(RoundedCornerShape(12.dp)).background(T.c.s1)
+                            .pressScale(.98f, onFavourites).padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        TrosicIcon("heart", size = 16.dp, tint = T.c.brand, filled = true)
+                        Text(
+                            "$favourited ${if (favourited == 1) "song" else "songs"} in your Favorites",
+                            style = TrosicType.rowTitle,
+                            color = T.c.t1,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        TrosicIcon("right", size = 16.dp, tint = T.c.t3)
+                    }
+                }
+            }
+
             if (tracks.isNotEmpty()) {
                 item {
                     DesignSectionLabel(
                         "Popular",
-                        Modifier.padding(start = 20.dp, end = 20.dp).padding(top = 18.dp),
+                        Modifier.padding(start = 20.dp, end = 20.dp).padding(top = 22.dp),
                     )
                 }
-                itemsIndexed(tracks) { index, track ->
-                    TrosicTrackRow(
-                        title = track.title.orEmpty(),
-                        artist = track.artistString.orEmpty(),
-                        duration = track.durationString.orEmpty(),
-                        explicit = track.explicit == true,
+                itemsIndexed(visibleTracks) { index, track ->
+                    ArtistPopularRow(
+                        index = index + 1,
+                        track = track,
                         active = track.id == activeId,
-                        numbered = index + 1,
-                        coverUrl = track.albumArt?.full,
+                        favourite = likedIds.contains(track.id),
                         onClick = { onTrack(track) },
+                        onFavourite = { onFavourite(track) },
                     )
                 }
+                // "Show more" only while there is more to show. Once expanded, it collapses
+                // rather than disappearing, so the table can be put back to five rows.
+                if (tracks.size > ARTIST_POPULAR_ROWS) {
+                    item {
+                        ShowMoreRow(
+                            label = if (state.popularShown > ARTIST_POPULAR_ROWS) "Show less" else "Show more",
+                            expanded = state.popularShown > ARTIST_POPULAR_ROWS,
+                            onClick = onPopularMore,
+                        )
+                    }
+                }
             }
-            // Both release rows hide themselves when empty. An empty "Albums" heading is a claim
-            // that the artist has none, which is rarely true and never useful.
-            if (discography.albums.isNotEmpty()) {
-                item { ArtistReleaseRow("Albums", discography.albums, onAlbum) }
-            }
-            if (discography.singlesAndEps.isNotEmpty()) {
-                item { ArtistReleaseRow("Singles and EPs", discography.singlesAndEps, onAlbum) }
-            }
-        }
-    }
-}
 
-/**
- * One horizontal row of releases: cover, title and "year · type".
- *
- * Shared by the Albums and the Singles and EPs rows, because they differ only in their heading
- * and in which bucket they are given.
- */
-@Composable
-private fun ArtistReleaseRow(
-    title: String,
-    releases: List<ArtistRelease>,
-    onAlbum: (String) -> Unit,
-) {
-    Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
-        DesignSectionLabel(title, Modifier.padding(horizontal = 20.dp))
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            items(releases, key = { it.id }) { release ->
-                Column(
-                    Modifier.width(124.dp).pressScale(.97f, { if (release.id.isNotBlank()) onAlbum(release.id) }),
-                ) {
-                    Box(Modifier.size(124.dp).clip(RoundedCornerShape(10.dp))) {
-                        DesignCoverImage(release.album.art?.full, Modifier.fillMaxSize()) {
-                            val art = designArt(release.title)
-                            Box(Modifier.fillMaxSize().background(art.color))
+            // Section 3: chips, grid, and a button that loads until Deezer has nothing left.
+            item {
+                Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
+                    DesignSectionLabel("Releases", Modifier.padding(horizontal = 20.dp))
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (filter in ReleaseFilter.entries) {
+                            ReleaseChip(
+                                label = filter.label,
+                                count = state.paging.countOf(filter),
+                                selected = state.releaseFilter == filter,
+                                onClick = { onReleaseFilter(filter) },
+                            )
                         }
                     }
+                }
+            }
+            if (releases.isEmpty() && !state.busy) {
+                item {
                     Text(
-                        release.title,
-                        style = TrosicType.rowTitle,
-                        color = T.c.t1,
-                        modifier = Modifier.padding(top = 8.dp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        releaseMeta(release),
-                        style = TrosicType.settingSub,
+                        if (state.paging.isEmpty) "No releases listed on Deezer." else "Nothing in this filter.",
+                        style = TrosicType.emptyText,
                         color = T.c.t3,
-                        modifier = Modifier.padding(top = 2.dp),
-                        maxLines = 1,
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            } else {
+                // A grid, not a row: the design shows square covers two or three across and the
+                // whole discography is meant to be reachable from here.
+                item {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
+                        releases.chunked(3).forEach { row ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                row.forEach { release ->
+                                    ArtistReleaseTile(
+                                        release = release,
+                                        artistName = artist.name.orEmpty(),
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { if (release.id.isNotBlank()) onAlbum(release.id) },
+                                    )
+                                }
+                                // Keeps the last row left-aligned instead of stretching one tile.
+                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
+            }
+            // The button exists exactly while there is more to load, and disappears when the
+            // last page added nothing - which is the requirement, not an arbitrary page count.
+            if (state.paging.canLoadMore) {
+                item {
+                    ShowMoreRow(
+                        label = if (state.loadingMore) "Loading…" else "Show more",
+                        expanded = true,
+                        enabled = !state.loadingMore,
+                        onClick = onReleasesMore,
                     )
                 }
             }
@@ -1942,14 +2015,150 @@ private fun ArtistReleaseRow(
     }
 }
 
-/** "2023 · Album". Falls back to whichever half exists rather than printing a placeholder. */
-internal fun releaseMeta(release: ArtistRelease): String {
-    val kind = when (release.kind) {
-        ReleaseKind.ALBUM -> "Album"
-        ReleaseKind.SINGLE -> "Single"
-        ReleaseKind.EP -> "EP"
+/** The two-row popular table entry: #, cover, title with heart, artist, album, length. */
+@Composable
+private fun ArtistPopularRow(
+    index: Int,
+    track: Track,
+    active: Boolean,
+    favourite: Boolean,
+    onClick: () -> Unit,
+    onFavourite: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .background(if (active) T.c.s1 else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            "$index",
+            style = TrosicType.settingSub,
+            color = if (active) T.c.brand else T.c.t3,
+            modifier = Modifier.width(18.dp),
+            textAlign = TextAlign.End,
+            maxLines = 1,
+        )
+        Box(Modifier.size(42.dp).clip(RoundedCornerShape(6.dp))) {
+            DesignCoverImage(track.albumArt?.full, Modifier.fillMaxSize()) {
+                val art = designArt(track.title.orEmpty())
+                Box(Modifier.fillMaxSize().background(art.color))
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    track.title.orEmpty(),
+                    style = TrosicType.rowTitle,
+                    color = if (active) T.c.brand else T.c.t1,
+                    modifier = Modifier.weight(1f, fill = false),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // The heart reads the same likedIds the Favourites tab writes, so it cannot
+                // disagree with it.
+                if (favourite) {
+                    Box(Modifier.size(16.dp).pressScale(.88f, onFavourite), contentAlignment = Alignment.Center) {
+                        TrosicIcon("heart", size = 13.dp, tint = T.c.brand, filled = true, contentDescription = "Favourite")
+                    }
+                }
+            }
+            Text(
+                track.artistString.orEmpty(),
+                style = TrosicType.settingSub,
+                color = T.c.t3,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            track.album?.title?.let { album ->
+                Text(album, style = TrosicType.settingSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Text(track.durationString.orEmpty(), style = TrosicType.detailBar, color = T.c.t3, maxLines = 1)
     }
-    return listOfNotNull(release.year?.toString(), kind).joinToString(" · ")
+}
+
+/** A chip with the number of releases it would show, counting everything loaded. */
+@Composable
+private fun ReleaseChip(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.height(34.dp).clip(RoundedCornerShape(17.dp))
+            .background(if (selected) T.c.t1 else T.c.s1)
+            .pressScale(.95f, onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            if (count > 0) "$label $count" else label,
+            style = TrosicType.seeAll,
+            color = if (selected) T.c.bg else T.c.t2,
+            maxLines = 1,
+        )
+    }
+}
+
+/** One square release tile: cover, title, "year · artist". */
+@Composable
+private fun ArtistReleaseTile(
+    release: ArtistRelease,
+    artistName: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(modifier.pressScale(.97f, onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))) {
+            DesignCoverImage(release.album.art?.full, Modifier.fillMaxSize()) {
+                val art = designArt(release.title)
+                Box(Modifier.fillMaxSize().background(art.color))
+            }
+        }
+        Text(
+            release.title,
+            style = TrosicType.rowTitle,
+            color = T.c.t1,
+            modifier = Modifier.padding(top = 8.dp),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            // "year · artist", and the year is dropped rather than replaced with a placeholder
+            // when Deezer did not send one.
+            listOfNotNull(release.year?.toString(), artistName.takeIf { it.isNotBlank() })
+                .joinToString(" · "),
+            style = TrosicType.settingSub,
+            color = T.c.t3,
+            modifier = Modifier.padding(top = 2.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** "Show more" / "Show less" / "Loading…", with the chevron the design puts on it. */
+@Composable
+private fun ShowMoreRow(
+    label: String,
+    expanded: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .pressScale(.98f, onClick, enabled = enabled)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Text(label, style = TrosicType.seeAll, color = if (enabled) T.c.t1 else T.c.t3, maxLines = 1)
+        // There is no chevron-up in the icon set; `arrow_up` is the one that means "collapse".
+        TrosicIcon(
+            if (expanded) "arrow_up" else "down",
+            size = 16.dp,
+            tint = if (enabled) T.c.t1 else T.c.t3,
+        )
+    }
 }
 
 @Composable
