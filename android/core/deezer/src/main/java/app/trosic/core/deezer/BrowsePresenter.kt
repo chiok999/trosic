@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.net.URLEncoder
 
 private const val SEARCH_DEBOUNCE_MS = 250L
 
@@ -860,8 +861,17 @@ class BrowsePresenter(
                 // answer lands. Podcasts and episodes ride along on the private gateway and land
                 // once the four required ones are in.
                 val extras = async { runCatching { api.search(trimmed) } }
-                api.publicSearchAll(trimmed).forEach { (section, answer) ->
-                    if (generation != searchGeneration) return@forEach
+                // The four public searches run one after the other; each section is merged into
+                // the running results as it lands, so a failure in one does not lose the others.
+                for ((section, path) in publicSearchPaths(trimmed)) {
+                    if (generation != searchGeneration) return@launch
+                    val answer = try {
+                        Result.success(fromPublicSearch(section, api.readPublicSearch(path)))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Result.failure(e)
+                    }
                     running = answer.fold(
                         onSuccess = { part -> merge(running, part, section) },
                         onFailure = { running },
@@ -986,6 +996,17 @@ class BrowsePresenter(
         SearchSection.ALBUMS -> DeezerApi.PublicSearchSection.ALBUMS
         SearchSection.PLAYLISTS -> DeezerApi.PublicSearchSection.PLAYLISTS
         else -> DeezerApi.PublicSearchSection.TRACKS
+    }
+
+    /** The four public search paths for a query, in the order the page shows them. */
+    private fun publicSearchPaths(query: String): List<Pair<DeezerApi.PublicSearchSection, String>> {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        return listOf(
+            DeezerApi.PublicSearchSection.TRACKS to "search?q=$encoded&limit=${DeezerApi.Companion.TRACK_LIMIT}",
+            DeezerApi.PublicSearchSection.ARTISTS to "search/artist?q=$encoded&limit=${DeezerApi.Companion.MIX_LIMIT}",
+            DeezerApi.PublicSearchSection.ALBUMS to "search/album?q=$encoded&limit=${DeezerApi.Companion.MIX_LIMIT}",
+            DeezerApi.PublicSearchSection.PLAYLISTS to "search/playlist?q=$encoded&limit=${DeezerApi.Companion.MIX_LIMIT}",
+        )
     }
 
     /** The library tab. [section] decides which of the four lists is loaded. */

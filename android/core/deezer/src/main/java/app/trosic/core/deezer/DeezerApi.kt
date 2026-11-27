@@ -413,7 +413,7 @@ class DeezerApi(
     /** The page's four sections, in the order the page shows them. */
     enum class PublicSearchSection { TRACKS, ARTISTS, ALBUMS, PLAYLISTS }
 
-    private fun fromPublicSearch(section: PublicSearchSection, json: JsonObject): PublicSearchResults {
+    internal fun fromPublicSearch(section: PublicSearchSection, json: JsonObject): PublicSearchResults {
         val rows = json.objects("data")
         return when (section) {
             PublicSearchSection.TRACKS -> PublicSearchResults(tracks = rows.mapNotNull(::trackFromPublicJson))
@@ -471,7 +471,7 @@ class DeezerApi(
      * prune takes no lock - [publicJsonCache] is concurrent and dropping an entry can only cause
      * a refetch - so the four sections still run in parallel.
      */
-    private suspend fun readPublicSearch(path: String): JsonObject {
+    internal suspend fun readPublicSearch(path: String): JsonObject {
         if (publicJsonCache.size > SEARCH_CACHE_ENTRIES) {
             val cutoff = clock() - PUBLIC_BROWSE_TTL_MS
             publicJsonCache.entries.removeAll { (_, entry) -> entry.fetchedAtMs < cutoff }
@@ -1229,10 +1229,10 @@ class DeezerApi(
 
         const val PUBLIC_BROWSE_TTL_MS = 5 * 60 * 1_000L
         /** `/search` answers a page of 50 per kind by default; ask for what Sonora asks for. */
-        private const val TRACK_LIMIT = 50
+        internal const val TRACK_LIMIT = 50
 
         /** Artists, albums and playlists answer 30. */
-        private const val MIX_LIMIT = 30
+        internal const val MIX_LIMIT = 30
 
         /** Past this many cached public answers, stale ones are dropped. */
         private const val SEARCH_CACHE_ENTRIES = 200
