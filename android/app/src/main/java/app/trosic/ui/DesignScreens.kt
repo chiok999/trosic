@@ -1827,7 +1827,7 @@ private fun FavouritesDesignScreen(
                 }
             }
         } else {
-            items(tracks, key = { it.id.orEmpty() }) { track ->
+            itemsIndexed(tracks, key = { index, track -> "${track.id.orEmpty()}:$index" }) { _, track ->
                 TrosicTrackRow(
                     title = track.title.orEmpty(),
                     artist = track.artistString.orEmpty(),
@@ -1903,7 +1903,7 @@ private fun DetailDesignScreen(
         }
         state.error?.let { error -> item { DesignErrorBanner(error) } }
         if (state.busy && tracks.isEmpty()) item { LoadingInline() }
-        items(tracks, key = { it.id.orEmpty() }) { track ->
+        itemsIndexed(tracks, key = { index, track -> "${track.id.orEmpty()}:$index" }) { _, track ->
             TrosicTrackRow(
                 title = track.title.orEmpty(),
                 artist = track.artistString.orEmpty(),
@@ -2719,7 +2719,7 @@ private fun PublicGenreDesignScreen(
         state.error?.let { item { DesignErrorBanner(it) } }
         item { Text("Artists", style = TrosicType.railTitle, color = T.c.t1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) }
         if (state.busy && state.artists.isEmpty()) item { LoadingInline() }
-        items(visible, key = { it.id.orEmpty() }) { artist ->
+        itemsIndexed(visible, key = { index, artist -> "${artist.id.orEmpty()}:$index" }) { _, artist ->
             SearchResultRow(artist.name.orEmpty(), "Artist", artist.pictureMedium, circle = true) { artist.id?.let(onArtist) }
         }
         // Shown when rows are held back, and when more rows can be asked for. It disappears only
@@ -3018,7 +3018,7 @@ private fun ShowDesignScreen(
         }
         item { Text("Episodes", style = TrosicType.railTitle, color = T.c.t1, modifier = Modifier.padding(horizontal = 20.dp).padding(top = 24.dp, bottom = 8.dp)) }
         if (state.busy && state.episodes.isEmpty()) item { LoadingInline() }
-        items(state.episodes, key = { it.id.orEmpty() }) { episode ->
+        itemsIndexed(state.episodes, key = { index, episode -> "${episode.id.orEmpty()}:$index" }) { _, episode ->
             TrosicTrackRow(
                 episode.title.orEmpty(),
                 episode.show?.name.orEmpty(),
