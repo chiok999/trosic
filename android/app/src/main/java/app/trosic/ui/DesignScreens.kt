@@ -3015,7 +3015,7 @@ private fun releaseYear(item: HomePageItem): Int? =
 /** Only https URLs to deezer.com or a subdomain are safe to hand to an external handler. */
 private fun isSafePodcastUri(url: String): Boolean {
     return Uri.parse(url)?.let { uri ->
-        uri.scheme == "https" && (uri.host == "deezer.com" || uri.host.endsWith(".deezer.com"))
+        uri.scheme == "https" && (uri.host == "deezer.com" || uri.host?.endsWith(".deezer.com") == true)
     } == true
 }
 

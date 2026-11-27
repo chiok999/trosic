@@ -41,12 +41,9 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.minimumInteractiveComponentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.Text
@@ -721,10 +718,9 @@ internal fun TrosicToggle(checked: Boolean, onChange: (Boolean) -> Unit) {
             .clip(RoundedCornerShape(13.dp))
             .background(background)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!checked) }
-            .padding(3.dp)
             // The toggle is only 26 dp tall - below the 48 dp recommended touch target.
-            // minimumInteractiveComponentSize enlarges the hit box without changing the visual.
-            .minimumInteractiveComponentSize(48.dp)
+            // Extra padding enlarges the hit box without changing the visual size.
+            .padding(horizontal = 4.dp, vertical = 12.dp)
             .semantics {
                 role = Role.Switch
                 stateDescription = if (checked) "On" else "Off"
