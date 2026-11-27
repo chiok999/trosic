@@ -28,7 +28,7 @@ import com.google.gson.JsonObject
  */
 
 /** Album kind. The order is the Dart enum's, because that order is what the SQL stores. */
-enum class AlbumType { ALBUM, SINGLE, FEATURED }
+enum class AlbumType { ALBUM, SINGLE, EP, FEATURED }
 
 enum class ArtistHighlightType { ALBUM }
 
@@ -291,8 +291,23 @@ data class Album(
          *   response; tracks are not nested in the album object itself.
          */
         fun fromPrivateJson(json: JsonObject, songsJson: JsonObject? = null, library: Boolean = false): Album {
+            // Three different spellings of the same fact, because three endpoints send it:
+            //  * `record_type` is the public API's word: "album" | "single" | "ep" | "compile".
+            //  * `TYPE == "0"` is the gateway's, meaning a single.
+            //  * `ROLE_ID == 5` is not a format at all - it means the artist is featured on
+            //    someone else's release.
+            // EPs used to collapse into ALBUM here, because only the gateway spelling was read
+            // and it has no EP value. An artist page that separates singles and EPs then had an
+            // empty EP list no matter what Deezer returned.
+            val recordType = json.optString("record_type")?.lowercase()
             val type = when {
                 json.optInt("ROLE_ID") == 5 -> AlbumType.FEATURED
+                recordType == "single" -> AlbumType.SINGLE
+                recordType == "ep" -> AlbumType.EP
+                recordType == "album" -> AlbumType.ALBUM
+                // A compilation is a full-length release, so it belongs with the albums rather
+                // than being hidden: it is a record the artist put out.
+                recordType == "compile" -> AlbumType.ALBUM
                 json.optString("TYPE") == "0" -> AlbumType.SINGLE
                 else -> AlbumType.ALBUM
             }
