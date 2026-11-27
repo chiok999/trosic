@@ -26,8 +26,34 @@ private const val SEARCH_DEBOUNCE_MS = 250L
  */
 private const val ARTIST_PAGE_TRACKS = 10
 
-/** The Popular table shows five rows until "Show more" is tapped. */
-private const val ARTIST_POPULAR_FIRST = 5
+/**
+ * The first page of the Popular table. [ARTIST_POPULAR_MAX] is the most it ever reveals.
+ *
+ * Public rather than internal: `internal` is module-scoped in Kotlin, and the UI that draws this
+ * table lives in `:app`, a different module. Growing the table and labelling its button have to
+ * agree on one number, so it is exported instead of copied.
+ */
+const val ARTIST_POPULAR_FIRST = 5
+
+/**
+ * The most the Popular table ever reveals. Sonora's `LISTED_MAX`.
+ *
+ * Named rather than read off the loaded list: "expanded" is a fixed ceiling the design chose, so
+ * the table cannot silently grow to whatever the endpoint happened to send. If `pageArtist`
+ * returns fewer than this, the table expands to what exists, and the button label says "Show all"
+ * - which is true either way. "Show more" would not be, and that was the bug.
+ */
+private const val ARTIST_POPULAR_MAX = 10
+
+/**
+ * How many artists a genre page opens with, and how many each "See all" asks for.
+ *
+ * Three is what the Explore rail links from and what `RECON.md` records as the captured shape.
+ * It stays as the preview; [GENRE_PAGE_SIZE] is what an expansion requests, which is Deezer's own
+ * ceiling on this endpoint.
+ */
+private const val GENRE_PREVIEW = 3
+private const val GENRE_PAGE_SIZE = 50
 
 /**
  * How many releases one "Show more" request asks for.
@@ -112,6 +138,24 @@ sealed interface BrowseState {
     data class PublicGenrePage(
         val genre: DeezerPublicGenre,
         val artists: List<DeezerPublicArtist> = emptyList(),
+        /**
+         * How many of [artists] the page is drawing.
+         *
+         * The page opens on the same three-artist preview the Explore rail links from, and "See
+         * all" reveals the rest. A preview with no way through it was the bug; the number itself
+         * is not the problem, so it is kept and given a door.
+         */
+        val shown: Int = GENRE_PREVIEW,
+        /**
+         * True while more artists can be requested.
+         *
+         * Stops when a page adds nothing new - the same rule `ReleasePaging` uses, and the same
+         * rule Sonora's queue builder uses (`if !fresh || … break`). A page that returns only
+         * artists already on screen is the end of the list, so the button always terminates.
+         */
+        val canLoadMore: Boolean = true,
+        /** True while a "See all" request is in flight. */
+        val loadingMore: Boolean = false,
         val busy: Boolean = false,
         val error: String? = null,
         val originTab: BrowseTab = BrowseTab.EXPLORE,
@@ -165,7 +209,7 @@ sealed interface BrowseState {
         val artist: Artist? = null,
         /** Every top track the page holds; the table shows five and expands to all of them. */
         val topTracks: List<Track> = emptyList(),
-        /** How many of [topTracks] the Popular table is showing: 5, then all of them. */
+        /** How many of [topTracks] the Popular table is showing: 5, then up to [ARTIST_POPULAR_MAX]. */
         val popularShown: Int = ARTIST_POPULAR_FIRST,
         /**
          * The paged release grid. Paging state rather than a finished list, because the grid
@@ -599,7 +643,7 @@ class BrowsePresenter(
         _state.value = BrowseState.PublicGenrePage(genre = genre, busy = true, originTab = originTab)
         genreJob = scope.launch {
             try {
-                val artists = api.publicGenreArtists(id, limit = 3)
+                val artists = api.publicGenreArtists(id, limit = GENRE_PREVIEW)
                 if (generation != genreGeneration) return@launch
                 _state.value = BrowseState.PublicGenrePage(
                     genre = genre,
@@ -614,6 +658,57 @@ class BrowsePresenter(
                     genre = genre,
                     error = describe(e),
                     originTab = originTab,
+                )
+            }
+        }
+    }
+
+    /**
+     * Reveal every artist the genre page is holding.
+     *
+     * If none are being held back, it asks Deezer for the next page instead. That is what makes
+     * "See all" honest: on a genre with more artists than the preview showed, the first tap
+     * shows the ones already fetched and the next tap continues the list, until a page adds
+     * nothing and the button disappears.
+     */
+    fun toggleGenreArtists() {
+        val page = _state.value as? BrowseState.PublicGenrePage ?: return
+        if (page.shown < page.artists.size) {
+            _state.value = page.copy(shown = page.artists.size)
+            return
+        }
+        if (!page.canLoadMore || page.loadingMore) return
+        val generation = genreGeneration
+        _state.value = page.copy(loadingMore = true, error = null)
+        genreJob = scope.launch {
+            try {
+                val next = api.publicGenreArtists(
+                    genreId = page.genre.id.orEmpty(),
+                    limit = GENRE_PAGE_SIZE,
+                    index = page.artists.size,
+                )
+                if (generation != genreGeneration) return@launch
+                val current = _state.value as? BrowseState.PublicGenrePage ?: return@launch
+                val seen = current.artists.mapNotNullTo(HashSet()) { it.id }
+                val added = next.filter { it.id != null && seen.add(it.id) }
+                _state.value = current.copy(
+                    artists = current.artists + added,
+                    // A page that contributes no new artist is the end of the list, so the
+                    // button cannot spin on an endpoint that keeps repeating itself.
+                    canLoadMore = added.isNotEmpty(),
+                    shown = current.artists.size + added.size,
+                    loadingMore = false,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != genreGeneration) return@launch
+                val current = _state.value as? BrowseState.PublicGenrePage ?: return@launch
+                // Keep what is on screen and stop offering more; the message says why.
+                _state.value = current.copy(
+                    loadingMore = false,
+                    canLoadMore = false,
+                    error = describe(e),
                 )
             }
         }
@@ -922,7 +1017,11 @@ class BrowsePresenter(
         val page = _state.value as? BrowseState.ArtistPage ?: return
         val expanded = page.popularShown > ARTIST_POPULAR_FIRST
         _state.value = page.copy(
-            popularShown = if (expanded) ARTIST_POPULAR_FIRST else page.topTracks.size,
+            popularShown = if (expanded) {
+                ARTIST_POPULAR_FIRST
+            } else {
+                minOf(page.topTracks.size, ARTIST_POPULAR_MAX)
+            },
         )
     }
 

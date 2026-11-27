@@ -161,4 +161,45 @@ class PublicBrowseApiTest {
             return HttpResponse(200, "{}", emptyMap())
         }
     }
+
+    @Test
+    fun `a genre page is asked for its preview first and then from the index reached`() = runBlocking {
+        // The preview and the expansion differ only by `index`, and the expansion must ask from
+        // the offset of what is already held - not from zero, which would re-read the preview
+        // forever, and not from a page count, which skips artists on a short page.
+        val http = QueueHttp(
+            listOf(
+                HttpResponse(200, """{"data":[{"id":"1","name":"A"},{"id":"2","name":"B"},{"id":"3","name":"C"}]}""", emptyMap()),
+                HttpResponse(200, """{"data":[{"id":"4","name":"D"},{"id":"5","name":"E"}]}""", emptyMap()),
+            ),
+        )
+        val api = DeezerApi(http)
+
+        val preview = api.publicGenreArtists("132", limit = 3)
+        assertEquals(3, preview.size)
+        assertEquals(
+            "https://api.deezer.com/genre/132/artists?limit=3",
+            http.requests[0].url,
+        )
+
+        val next = api.publicGenreArtists("132", limit = 50, index = preview.size)
+        assertEquals(2, next.size)
+        assertEquals(
+            "the expansion asks from the artists already held",
+            "https://api.deezer.com/genre/132/artists?limit=50&index=3",
+            http.requests[1].url,
+        )
+    }
+
+    @Test
+    fun `a genre artist with no id is dropped so it cannot collide in the list`() = runBlocking {
+        val http = QueueHttp(
+            listOf(
+                HttpResponse(200, """{"data":[{"id":"1","name":"A"},{"name":"No id"},{"id":"","name":"Blank"}]}""", emptyMap()),
+            ),
+        )
+        val artists = DeezerApi(http).publicGenreArtists("132", limit = 3)
+        assertEquals("only the artist that can be opened survives", 1, artists.size)
+        assertEquals("1", artists.single().id)
+    }
 }

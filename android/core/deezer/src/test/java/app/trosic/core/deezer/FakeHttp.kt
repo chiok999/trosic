@@ -34,6 +34,17 @@ class FakeHttp : Http {
         private set
 
     /**
+     * Answers for public API paths, keyed by the path after [DeezerApi.PUBLIC_API].
+     *
+     * Public calls do not consume [queue]: presenter tests arrange gateway fixtures and a
+     * concurrent Explore read must not eat one. That is right for tests that are about something
+     * else, but a test about a public endpoint has to answer it, so it registers the path here.
+     * An unregistered path keeps answering the old empty `data`, so every existing test is
+     * unaffected.
+     */
+    val publicBodies = mutableMapOf<String, String>()
+
+    /**
      * Requests that are not the session bootstrap.
      *
      * What most tests actually want to know is "did anything else go out", and counting raw
@@ -78,7 +89,9 @@ class FakeHttp : Http {
         // Public Explore calls are concurrent and have their own fixtures in API tests. They
         // should not consume the queued gateway responses a presenter test arranged.
         if (request.url.startsWith(DeezerApi.PUBLIC_API)) {
-            return HttpResponse(200, """{"data":[],"total":0}""", emptyMap())
+            val path = request.url.removePrefix(DeezerApi.PUBLIC_API).removePrefix("/")
+            val body = publicBodies[path] ?: """{"data":[],"total":0}"""
+            return HttpResponse(200, body, emptyMap())
         }
         return queue.removeFirstOrNull() ?: fallback
     }
