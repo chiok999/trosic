@@ -18,7 +18,7 @@ class ReleasePagingTest {
     private fun album(id: String, title: String, year: String?, type: AlbumType? = AlbumType.ALBUM) =
         Album(id = id, title = title, type = type, releaseDate = year)
 
-    private fun page(vararg entries: Triple<String, String, String?>): List<Album> =
+    private fun page(vararg entries: Triple<String, String?, String?>): List<Album> =
         entries.mapIndexed { index, (title, year, type) ->
             album(
                 id = "$title-$index",
