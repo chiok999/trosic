@@ -488,7 +488,7 @@ internal fun TrosicDesignApp(
     fun rememberSearchQuery(query: String) {
         val trimmed = query.trim()
         if (trimmed.isBlank()) return
-        store.rememberSearch(trimmed)
+        store.rememberSearch(RecentSearch(RecentSearchType.QUERY, null, trimmed, null))
         recentSearches = store.readRecentSearches()
     }
 
@@ -496,9 +496,27 @@ internal fun TrosicDesignApp(
     fun commitSearch(query: String) {
         val trimmed = query.trim()
         if (trimmed.isBlank()) return
-        store.rememberSearch(trimmed)
+        store.rememberSearch(RecentSearch(RecentSearchType.QUERY, null, trimmed, null))
         recentSearches = store.readRecentSearches()
         searchFor(trimmed)
+    }
+
+    /**
+     * Records the artist or album a search led to.
+     *
+     * Opening an artist out of a search *is* the result of that search, and the next visit should
+     * be able to go straight back to it - which a row of text cannot do. The query is recorded
+     * too, unless it was the artist's own name, in which case the artist entry already covers it
+     * and two rows saying the same thing would spend half the five-entry list on one search.
+     */
+    fun rememberSearchOpen(type: RecentSearchType, id: String?, name: String?, image: String?, query: String) {
+        if (id.isNullOrBlank() || name.isNullOrBlank()) {
+            rememberSearchQuery(query)
+            return
+        }
+        store.rememberSearch(RecentSearch(type, id, name, image))
+        if (!query.trim().equals(name.trim(), ignoreCase = true)) rememberSearchQuery(query)
+        recentSearches = store.readRecentSearches()
     }
 
     fun openPublicTrack(track: DeezerPublicTrack) {
@@ -728,6 +746,7 @@ internal fun TrosicDesignApp(
                                     onRemove = { track -> activeSheet = DesignSheet.TrackActions(track) },
                                     explicitAllowed = previewSettings.explicit,
                                     onExplore = { presenter.showExplore() },
+                                    onArtist = presenter::openArtist,
                                 )
                                 is BrowseState.Library -> LibraryDesignScreen(
                                     // Every other screen renders `state.error`; this one used to
@@ -774,6 +793,7 @@ internal fun TrosicDesignApp(
                                     onTrackActions = ::openTrackAction,
                                     explicitAllowed = previewSettings.explicit,
                                     onOpenAlbum = presenter::openAlbum,
+                                    onArtist = presenter::openArtist,
                                 )
                                 is BrowseState.PublicGenrePage -> PublicGenreDesignScreen(
                                     state = current,
@@ -892,12 +912,38 @@ internal fun TrosicDesignApp(
                             playTrack(track, searchState.results.tracks)
                         },
                         onTrackActions = ::openTrackAction,
-                        onAlbum = { id -> rememberSearchQuery(searchState.query); presenter.openAlbum(id) },
-                        onArtist = { id -> rememberSearchQuery(searchState.query); presenter.openArtist(id) },
-                        onPlaylist = { id -> rememberSearchQuery(searchState.query); presenter.openPlaylist(id) },
+                        // Opening one of these is the result of the search, so it is remembered as
+                        // what it is - an artist row reopens the artist, a query row re-runs the
+                        // search - instead of only as the text that led here.
+                        onAlbum = { id ->
+                            val album = searchState.results.albums.firstOrNull { it.id == id }
+                            rememberSearchOpen(RecentSearchType.ALBUM, id, album?.title, album?.art?.full, searchState.query)
+                            presenter.openAlbum(id)
+                        },
+                        onArtist = { id ->
+                            val artist = searchState.results.artists.firstOrNull { it.id == id }
+                            rememberSearchOpen(RecentSearchType.ARTIST, id, artist?.name, artist?.picture?.full, searchState.query)
+                            presenter.openArtist(id)
+                        },
+                        onPlaylist = { id ->
+                            val playlist = searchState.results.playlists.firstOrNull { it.id == id }
+                            rememberSearchOpen(RecentSearchType.PLAYLIST, id, playlist?.title, playlist?.image?.full, searchState.query)
+                            presenter.openPlaylist(id)
+                        },
                         onShow = presenter::openShow,
                         onEpisode = { episode -> playEpisode(episode, searchState.results.episodes, snapshot, actions, ::toast) },
                         onCategory = ::searchFor,
+                        onRetry = presenter::retrySearchSection,
+                        // Deleting one row deletes one row. The lists are read back rather than
+                        // filtered in place so the screen shows exactly what was stored.
+                        onRemoveSearch = { entry ->
+                            store.removeRecentSearch(entry.key)
+                            recentSearches = store.readRecentSearches()
+                        },
+                        onRemoveHistory = { listen ->
+                            store.forget(listen)
+                            recentHistory = store.readHistory()
+                        },
                         genres = (state as? BrowseState.Explore)?.publicBrowse?.genres.orEmpty(),
                     )
                 }
@@ -1734,6 +1780,7 @@ private fun FavouritesDesignScreen(
     onRemove: (Track) -> Unit,
     explicitAllowed: Boolean,
     onExplore: () -> Unit,
+    onArtist: (String) -> Unit,
 ) {
     val tracks = state.tracks.filter { explicitAllowed || it.explicit != true }
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -1787,6 +1834,7 @@ private fun FavouritesDesignScreen(
                     active = track.id == activeId,
                     removeAction = true,
                     coverUrl = track.albumArt?.full,
+                    onArtist = track.artists.firstOrNull()?.id?.let { id -> { onArtist(id) } },
                     onClick = { onToggle(track) },
                     onMore = { onRemove(track) },
                 )
@@ -1811,6 +1859,7 @@ private fun DetailDesignScreen(
     onTrackActions: (Track) -> Unit,
     explicitAllowed: Boolean,
     onOpenAlbum: (String) -> Unit,
+    onArtist: (String) -> Unit,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val tracks = state.tracks.filter { explicitAllowed || it.explicit != true }
@@ -1860,6 +1909,7 @@ private fun DetailDesignScreen(
                 explicit = track.explicit == true,
                 active = track.id == activeId,
                 coverUrl = track.albumArt?.full,
+                onArtist = track.artists.firstOrNull()?.id?.let { id -> { onArtist(id) } },
                 onClick = { onTrack(track) },
                 onMore = { onTrackActions(track) },
             )
@@ -2417,10 +2467,25 @@ private fun SearchDesignOverlay(
     onCategory: (String) -> Unit,
     /** The live genre list, so "Browse all" is real. */
     genres: List<DeezerPublicGenre> = emptyList(),
+    /** Retries one failed section, or all of them when the search itself failed. */
+    onRetry: (SearchSection) -> Unit = {},
+    /** A saved search or a played track was removed: exactly one row, not the whole list. */
+    onRemoveSearch: (RecentSearch) -> Unit = {},
+    onRemoveHistory: (RecentListen) -> Unit = {},
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     var query by remember { mutableStateOf(state.query) }
+    // The field above is the only copy of what is typed, but [state] can change it from outside:
+    // a recent search tapped, a suggestion committed, or the query restored when the overlay is
+    // reopened. Without this the field keeps whatever it held when it first composed, so the
+    // history list under it never disappears after a tap - the bug that made taps look dead.
+    LaunchedEffect(state.query) {
+        if (state.query != query) query = state.query
+    }
+    // Which chip is selected. Reset to All whenever the query itself changes, because a filter
+    // chosen for one search is not a filter for the next one.
+    var chip by remember(state.query) { mutableStateOf(SearchSection.ALL) }
     val results = state.results
     LaunchedEffect(Unit) { delay(150); runCatching { focusRequester.requestFocus() } }
     Column(
@@ -2464,26 +2529,82 @@ private fun SearchDesignOverlay(
                     item {
                         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Recent searches", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.weight(1f))
-                            Box(Modifier.pressScale(.96f, onClearSearches).padding(horizontal = 2.dp, vertical = 4.dp)) {
+                            // Clears these five and nothing else: "Recently played" below has its
+                            // own Clear, and one button emptying both was a surprise.
+                            Box(Modifier.pressNow(.96f, onClearSearches).padding(horizontal = 2.dp, vertical = 4.dp)) {
                                 Text("Clear", style = TrosicType.seeAll, color = T.c.t3)
                             }
                         }
                     }
-                    items(searches) { query ->
+                    items(searches, key = { "search:${it.key}" }) { entry ->
+                        // The whole row is the target and it fires on the press, not the release:
+                        // see `pressNow`. The X on the right is its own target, and it stops the
+                        // press there, so deleting one entry cannot also run the search.
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                                .pressScale(.97f, { onCommit(query) }).padding(vertical = 11.dp),
+                                .pressNow(.97f, {
+                                    when (entry.type) {
+                                        // A name that can be reopened is reopened, not re-typed:
+                                        // tapping "Juice WRLD" opens the artist, which is what the
+                                        // row shows.
+                                        RecentSearchType.ARTIST -> entry.id?.let(onArtist)
+                                        RecentSearchType.ALBUM -> entry.id?.let(onAlbum)
+                                        RecentSearchType.PLAYLIST -> entry.id?.let(onPlaylist)
+                                        RecentSearchType.QUERY -> onCommit(entry.name)
+                                    }
+                                })
+                                .padding(vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            TrosicIcon("search", size = 18.dp, tint = T.c.t2)
-                            Text(
-                                query,
-                                style = TrosicType.rowTitle,
-                                color = T.c.t1,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            val isArtist = entry.type == RecentSearchType.ARTIST
+                            if (entry.image != null) {
+                                val art = designArt(entry.name)
+                                Box(
+                                    Modifier.size(36.dp)
+                                        .clip(if (isArtist) CircleShape else RoundedCornerShape(6.dp))
+                                        .background(art.color),
+                                ) {
+                                    DesignCoverImage(url = entry.image, modifier = Modifier.fillMaxSize()) {
+                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            Text(entry.name.take(1).uppercase(), style = TrosicType.rowArtInitial, color = art.onColor())
+                                        }
+                                    }
+                                }
+                            } else {
+                                TrosicIcon(if (entry.type == RecentSearchType.QUERY) "search" else "clock", size = 18.dp, tint = T.c.t2)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    entry.name,
+                                    style = TrosicType.rowTitle,
+                                    color = T.c.t1,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                // Saying what kind it is, because a name alone is ambiguous:
+                                // "Juice WRLD" is an artist, and tapping it opens one.
+                                if (entry.type != RecentSearchType.QUERY) {
+                                    Text(
+                                        when (entry.type) {
+                                            RecentSearchType.ARTIST -> "Artist"
+                                            RecentSearchType.ALBUM -> "Album"
+                                            else -> "Playlist"
+                                        },
+                                        style = TrosicType.rowSub,
+                                        color = T.c.t3,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            // Its own press target. `pressNow` consumes the press, so the row's
+                            // gesture underneath never sees it and the search is not run.
+                            Box(
+                                Modifier.size(30.dp).clip(CircleShape).pressNow(.9f, { onRemoveSearch(entry) }),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                TrosicIcon("x", size = 14.dp, tint = T.c.t3, contentDescription = "Remove ${entry.name}")
+                            }
                         }
                     }
                 }
@@ -2498,15 +2619,15 @@ private fun SearchDesignOverlay(
                             color = T.c.t1,
                             modifier = Modifier.weight(1f),
                         )
-                        if (history.isNotEmpty()) Box(Modifier.pressScale(.96f, onClearHistory).padding(horizontal = 2.dp, vertical = 4.dp)) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
+                        if (history.isNotEmpty()) Box(Modifier.pressNow(.96f, onClearHistory).padding(horizontal = 2.dp, vertical = 4.dp)) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
                     }
                 }
                 if (history.isEmpty()) item { Text("Your recent listening will show here.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(vertical = 12.dp)) }
                 // Tapping one of these plays that track. It used to run a search for the track's
                 // title, which finds songs *named* that - not the one the user tapped.
-                items(history) { listen ->
+                items(history, key = { "listen:${it.id}" }) { listen ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).pressScale(.97f, { onRecentTrack(listen) }).padding(vertical = 11.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).pressNow(.97f, { onRecentTrack(listen) }).padding(vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
@@ -2534,7 +2655,13 @@ private fun SearchDesignOverlay(
                 query = query,
                 results = results,
                 busy = state.busy,
+                pending = state.pending,
+                failed = state.failed,
+                error = state.error,
+                chip = chip,
                 explicitAllowed = explicitAllowed,
+                onChip = { chip = it },
+                onRetry = onRetry,
                 onTrack = onTrack,
                 onTrackActions = onTrackActions,
                 onAlbum = onAlbum,
@@ -2543,70 +2670,6 @@ private fun SearchDesignOverlay(
                 onShow = onShow,
                 onEpisode = onEpisode,
             )
-        }
-    }
-}
-
-@Composable
-private fun SearchResultsContent(
-    query: String,
-    results: SearchResults,
-    busy: Boolean,
-    explicitAllowed: Boolean,
-    onTrack: (Track) -> Unit,
-    onTrackActions: (Track) -> Unit,
-    onAlbum: (String) -> Unit,
-    onArtist: (String) -> Unit,
-    onPlaylist: (String) -> Unit,
-    onShow: (Show) -> Unit,
-    onEpisode: (ShowEpisode) -> Unit,
-) {
-    val tracks = results.tracks.filter { explicitAllowed || it.explicit != true }
-    val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 40.dp + safeBottom)) {
-        if (busy && results.isEmpty) item { LoadingInline() }
-        if (tracks.isNotEmpty()) {
-            item {
-                Column(Modifier.padding(top = 4.dp)) {
-                    Text("Top result", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.padding(bottom = 8.dp))
-                    TrosicTrackRow(tracks.first().title.orEmpty(), tracks.first().artistString.orEmpty(), tracks.first().durationString.orEmpty(), tracks.first().explicit == true, coverUrl = tracks.first().albumArt?.full, onClick = { onTrack(tracks.first()) }, onMore = { onTrackActions(tracks.first()) })
-                }
-            }
-            item {
-                Text("Tracks", style = TrosicType.searchSubhead, color = T.c.t1, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
-            }
-            items(tracks.drop(1), key = { "track:${it.id}" }) {
-                TrosicTrackRow(it.title.orEmpty(), it.artistString.orEmpty(), it.durationString.orEmpty(), it.explicit == true, coverUrl = it.albumArt?.full, onClick = { onTrack(it) }, onMore = { onTrackActions(it) })
-            }
-        }
-        if (results.artists.isNotEmpty()) {
-            item { Text("Artists", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp)) }
-            items(results.artists, key = { "artist:${it.id}" }) { artist -> SearchResultRow(artist.name.orEmpty(), "Artist", artist.picture?.full, circle = true, onClick = { artist.id?.let(onArtist) }) }
-        }
-        if (results.playlists.isNotEmpty()) {
-            item { Text("Playlists", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp)) }
-            item {
-                LazyRow(contentPadding = PaddingValues(0.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(results.playlists) { playlist ->
-                        TrosicCard(playlist.title.orEmpty(), playlist.user?.name.orEmpty(), 0, 132.dp, small = true) { playlist.id?.let(onPlaylist) }
-                    }
-                }
-            }
-        }
-        if (results.albums.isNotEmpty()) {
-            item { Text("Albums", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp)) }
-            items(results.albums) { album -> SearchResultRow(album.title.orEmpty(), album.artistString.orEmpty(), album.art?.full, onClick = { album.id?.let(onAlbum) }) }
-        }
-        if (results.shows.isNotEmpty()) {
-            item { Text("Podcasts", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp)) }
-            items(results.shows) { show -> SearchResultRow(show.name.orEmpty(), show.description.orEmpty(), show.art?.full, onClick = { onShow(show) }) }
-        }
-        if (results.episodes.isNotEmpty()) {
-            item { Text("Episodes", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp)) }
-            items(results.episodes) { episode -> SearchResultRow(episode.title.orEmpty(), episode.show?.name.orEmpty(), episode.show?.art?.full, onClick = { onEpisode(episode) }) }
-        }
-        if (!busy && results.isEmpty) item {
-            Text("No results for \"$query\".", style = TrosicType.emptyText, color = T.c.t3, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp))
         }
     }
 }

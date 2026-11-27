@@ -896,6 +896,25 @@ class BrowsePresenterTest {
          "PLAYLIST":{"data":[{"PLAYLIST_ID":"908622995","TITLE":"$title playlist"}]}}
     """.trimIndent()
 
+    /**
+     * Answers the four public searches for [title].
+     *
+     * The page runs them as four separate calls, so a test about search registers the four
+     * paths. They are keyed exactly as [FakeHttp] looks them up: the request path after the host.
+     */
+    private fun FakeHttp.answerSearch(title: String, query: String = "daft punk") {
+        val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+        publicBodies["search?q=$encoded&limit=50"] =
+            """{"data":[{"id":"1","title":"$title","duration":200,
+                "artist":{"id":"27","name":"$title artist"},"album":{"id":"302127","title":"$title album"}}]}"""
+        publicBodies["search/artist?q=$encoded&limit=30"] =
+            """{"data":[{"id":"27","name":"$title artist","nb_fan":10}]}"""
+        publicBodies["search/album?q=$encoded&limit=30"] =
+            """{"data":[{"id":"302127","title":"$title album","artist":{"id":"27","name":"$title artist"}}]}"""
+        publicBodies["search/playlist?q=$encoded&limit=30"] =
+            """{"data":[{"id":"908622995","title":"$title playlist","user":{"id":"7","name":"Made by"}}]}"""
+    }
+
     /** `deezer.pageProfile` nests a tab's list two levels deeper than the other endpoints. */
     private fun profileAlbums(vararg titles: String): String {
         val items = titles.joinToString(",") { title ->
@@ -928,7 +947,8 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         val presenter = signedInPresenter(http)
         advanceUntilIdle()
-        http.enqueueResults(searchResults("One"))
+        http.answerSearch("One")
+        http.enqueueResults("{}")
 
         presenter.search("daft punk")
         advanceUntilIdle()
@@ -939,7 +959,10 @@ class BrowsePresenterTest {
         assertEquals("One artist", state.results.artists[0].name)
         assertEquals(1, state.results.albums.size)
         assertEquals(1, state.results.playlists.size)
+        // The owner is what the playlist row says under the title, so it has to survive the read.
+        assertEquals("Made by", state.results.playlists[0].user?.name)
         assertTrue(!state.busy)
+        assertTrue("every section landed, so nothing is pending", state.pending.isEmpty())
     }
 
     @Test
@@ -947,16 +970,19 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         val presenter = signedInPresenter(http)
         advanceUntilIdle()
-        http.enqueueResults(searchResults("One"))
+        http.answerSearch("One", query = "daft")
+        http.enqueueResults("{}")
         presenter.search("daft")
         advanceUntilIdle()
         assertEquals(1, search(presenter.state.value).results.tracks.size)
+        val before = http.callCount
 
         presenter.search("   ")
 
         assertTrue(search(presenter.state.value).results.isEmpty)
-        // Deezer answers an empty query with the charts, which is not what an empty box means.
-        assertEquals(3, http.callCount)
+        // Deezer answers an empty query with the charts, which is not what an empty box means:
+        // clearing the box must not put a request on the wire at all.
+        assertEquals(before, http.callCount)
     }
 
     @Test
@@ -964,7 +990,8 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         val presenter = signedInPresenter(http)
         advanceUntilIdle()
-        http.enqueueResults(searchResults("Fresh"))
+        http.answerSearch("Fresh", query = "da")
+        http.enqueueResults("{}")
 
         presenter.search("d")
         presenter.search("da")
@@ -973,8 +1000,12 @@ class BrowsePresenterTest {
         val state = search(presenter.state.value)
         assertEquals("da", state.query)
         assertEquals("Fresh", state.results.tracks[0].title)
-        assertEquals(1, http.callsTo("deezer.pageSearch").size)
-        assertTrue(http.callsTo("deezer.pageSearch").single().body.orEmpty().contains("\"query\":\"da\""))
+        // Only the settled query is ever sent: "d" was still inside the debounce when "da"
+        // arrived, so no request mentions it.
+        val asked = http.requests.map { it.url }.filter { it.contains("/search") }
+        assertTrue("expected search requests, saw none", asked.isNotEmpty())
+        assertTrue("the superseded query went out too: $asked", asked.none { it.contains("?q=d&") || it.contains("q=d/") })
+        assertTrue("the settled query was never sent: $asked", asked.any { it.contains("q=da") })
     }
 
     @Test
@@ -982,10 +1013,15 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         val presenter = signedInPresenter(http)
         advanceUntilIdle()
-        http.enqueueResults(searchResults("One"))
+        http.answerSearch("One", query = "daft")
+        http.enqueueResults("{}")
         presenter.search("daft")
         advanceUntilIdle()
 
+        // Every public search now answers nothing at all, and the gateway behind the podcast
+        // lookup fails too: this is a search where nothing could be fetched.
+        http.publicBodies.clear()
+        http.failingPublic = true
         http.enqueueGarbage()
         presenter.search("punk")
         advanceUntilIdle()
@@ -1001,16 +1037,17 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         val presenter = signedInPresenter(http)
         advanceUntilIdle()
-        http.enqueueResults(searchResults("One"))
+        http.answerSearch("One", query = "daft")
+        http.enqueueResults("{}")
         presenter.search("daft")
         advanceUntilIdle()
-        assertEquals(3, http.callCount)
+        val before = http.callCount
 
         presenter.showHome()
         presenter.showSearch()
 
         assertEquals("daft", search(presenter.state.value).query)
-        assertEquals(3, http.callCount)
+        assertEquals("opening the tab again must not search again", before, http.callCount)
     }
 
     @Test
@@ -1018,7 +1055,8 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         val presenter = signedInPresenter(http)
         advanceUntilIdle()
-        http.enqueueResults(searchResults("One"))
+        http.answerSearch("One", query = "discovery")
+        http.enqueueResults("{}")
         http.enqueueResults(albumResults)
         presenter.search("discovery")
         advanceUntilIdle()

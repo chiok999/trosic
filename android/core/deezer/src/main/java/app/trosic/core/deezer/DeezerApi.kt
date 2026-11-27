@@ -2,6 +2,7 @@ package app.trosic.core.deezer
 
 import com.google.gson.JsonObject
 import java.net.URI
+import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CancellationException
 import kotlin.coroutines.resume
@@ -10,10 +11,14 @@ import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -339,6 +344,56 @@ class DeezerApi(
         )
     }
 
+    /**
+     * The four searches the results page runs, each answering on its own.
+     *
+     * They are separate calls so the page can fill one section at a time: whichever answers first
+     * is drawn first, and a failure in one does not hold back the other three. Each is emitted as
+     * it lands, so the caller sees the fastest section without waiting for the slowest.
+     *
+     * A section that fails is emitted as a failure rather than thrown: the page shows what it has
+     * and offers a retry on the one that broke, which is what a partial answer deserves.
+     * Cancellation propagates, because a superseded search is not an error.
+     */
+    fun publicSearchEach(query: String): Flow<Pair<PublicSearchSection, Result<PublicSearchResults>>> = channelFlow {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return@channelFlow
+        val encoded = URLEncoder.encode(trimmed, "UTF-8")
+        val requests = listOf(
+            PublicSearchSection.TRACKS to "search?q=$encoded&limit=$TRACK_LIMIT",
+            PublicSearchSection.ARTISTS to "search/artist?q=$encoded&limit=$MIX_LIMIT",
+            PublicSearchSection.ALBUMS to "search/album?q=$encoded&limit=$MIX_LIMIT",
+            PublicSearchSection.PLAYLISTS to "search/playlist?q=$encoded&limit=$MIX_LIMIT",
+        )
+        requests
+            .map { (section, path) ->
+                async {
+                    val answer = try {
+                        Result.success(fromPublicSearch(section, readPublicSearch(path)))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Result.failure(e)
+                    }
+                    send(section to answer)
+                }
+            }
+            .awaitAll()
+    }
+
+    /** The page's four sections, in the order the page shows them. */
+    enum class PublicSearchSection { TRACKS, ARTISTS, ALBUMS, PLAYLISTS }
+
+    private fun fromPublicSearch(section: PublicSearchSection, json: JsonObject): PublicSearchResults {
+        val rows = json.objects("data")
+        return when (section) {
+            PublicSearchSection.TRACKS -> PublicSearchResults(tracks = rows.mapNotNull(::trackFromPublicJson))
+            PublicSearchSection.ARTISTS -> PublicSearchResults(artists = rows.mapNotNull(::artistFromPublicJson))
+            PublicSearchSection.ALBUMS -> PublicSearchResults(albums = rows.mapNotNull(::albumFromPublicJson))
+            PublicSearchSection.PLAYLISTS -> PublicSearchResults(playlists = rows.mapNotNull(::playlistFromPublicJson))
+        }
+    }
+
     /** Artists for a public genre. This response shape is captured at genre 132 (Pop). */
     suspend fun publicGenreArtists(genreId: String, limit: Int = 3, index: Int = 0): List<DeezerPublicArtist> {
         val id = genreId.toLongOrNull()?.toString()
@@ -372,6 +427,27 @@ class DeezerApi(
     /** A refusal spends the quota for everyone: hold all queued callers back too. */
     private fun holdPublicSlot(ms: Long) = synchronized(publicPaceLock) {
         publicPaceSlot = maxOf(publicPaceSlot, clock() + ms)
+    }
+
+    /**
+     * One search section, fetched at the shared public pace.
+     *
+     * Search is typed, so the same query arrives over and over - and four requests go out per
+     * search. Unpaced, that is 20 calls from five keystrokes, which is how an IP gets a 4. The
+     * pacing and the retry both live in [fetchPublicApiWithRetry]; this reuses them and the
+     * response cache, which also makes the four sections of a repeated search free.
+     *
+     * The cache is pruned here rather than in the cached reader because a search space is
+     * unbounded: every prefix a listener types is a key, and the prototype lives for days. The
+     * prune takes no lock - [publicJsonCache] is concurrent and dropping an entry can only cause
+     * a refetch - so the four sections still run in parallel.
+     */
+    private suspend fun readPublicSearch(path: String): JsonObject {
+        if (publicJsonCache.size > SEARCH_CACHE_ENTRIES) {
+            val cutoff = clock() - PUBLIC_BROWSE_TTL_MS
+            publicJsonCache.entries.removeAll { (_, entry) -> entry.fetchedAtMs < cutoff }
+        }
+        return callPublicApiCached(path)
     }
 
     private suspend fun fetchPublicApiWithRetry(path: String): JsonObject {
@@ -1123,6 +1199,14 @@ class DeezerApi(
         const val METHOD_USER_DATA = "deezer.getUserData"
 
         const val PUBLIC_BROWSE_TTL_MS = 5 * 60 * 1_000L
+        /** `/search` answers a page of 50 per kind by default; ask for what Sonora asks for. */
+        private const val TRACK_LIMIT = 50
+
+        /** Artists, albums and playlists answer 30. */
+        private const val MIX_LIMIT = 30
+
+        /** Past this many cached public answers, stale ones are dropped. */
+        private const val SEARCH_CACHE_ENTRIES = 200
         private const val PUBLIC_RETRY_ATTEMPTS = 3
         private const val PUBLIC_PACE_MS = 110L
         private const val PUBLIC_MAX_RETRY_AFTER_MS = 5_000L

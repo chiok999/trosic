@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -273,6 +274,17 @@ sealed interface BrowseState {
         val error: String? = null,
         /** The browse tab behind the native full-screen search overlay. */
         val originTab: BrowseTab = BrowseTab.HOME,
+        /**
+         * Which sections are still in flight. Each of the four searches reports separately, so
+         * the page can show a skeleton for the ones that have not answered yet and the rows for
+         * the ones that have.
+         */
+        val pending: Set<SearchSection> = emptySet(),
+        /**
+         * The sections the latest search failed to load, so the page can offer a retry without
+         * pretending the four arrive together.
+         */
+        val failed: Set<SearchSection> = emptySet(),
     ) : BrowseState
 
     /** One tab of the library: favourite tracks, or the saved albums, artists and playlists. */
@@ -288,6 +300,9 @@ sealed interface BrowseState {
 }
 
 enum class DetailKind { ALBUM, PLAYLIST, ARTIST, FLOW, SMARTTRACKLIST }
+
+/** The results page's filter chips, in the order they are drawn. */
+enum class SearchSection { ALL, SONGS, ARTISTS, ALBUMS, PLAYLISTS }
 
 enum class BrowseTab { HOME, EXPLORE, LIBRARY, FAVOURITES }
 
@@ -808,6 +823,12 @@ class BrowsePresenter(
      *
      * An empty query clears the results rather than searching for nothing, which is what the
      * gateway would otherwise do: it answers an empty query with the charts.
+     *
+     * The four kinds are four requests against the public catalog, issued together, and each is
+     * painted as it lands. That is what the page is built on: an artist list that answers in 80ms
+     * is on screen while the tracks are still coming, instead of the page waiting for the slowest
+     * of four. [BrowseState.Search.pending] is the set still in flight, which the page renders as
+     * skeletons.
      */
     fun search(query: String) {
         val trimmed = query.trim()
@@ -822,22 +843,58 @@ class BrowsePresenter(
             _state.value = BrowseState.Search(originTab = originTab)
             return
         }
+        // The previous answer stays on screen while the new one is in flight, for the same reason
+        // a failed search keeps its results: a screen that empties on every keystroke flickers.
         val previous = (_state.value as? BrowseState.Search)?.results ?: SearchResults()
         _state.value = BrowseState.Search(
             query = trimmed,
             results = previous,
             busy = true,
             originTab = originTab,
+            pending = SearchSection.entries.filter { it != SearchSection.ALL }.toSet(),
         )
         searchJob = scope.launch {
             try {
                 delay(SEARCH_DEBOUNCE_MS)
-                val results = api.search(trimmed)
-                // A newer keystroke or route has already superseded this answer.
+                var running = SearchResults()
+                // Podcasts and episodes are not one of the four kinds the public API searches
+                // separately, but they were searchable before this page existed and losing them
+                // would be a regression dressed up as a redesign. They ride along in parallel on
+                // the private gateway, which does index them, and land in their own sections once
+                // the four required ones are in.
+                val extras = async { runCatching { api.search(trimmed) } }
+                api.publicSearchEach(trimmed).collect { (section, answer) ->
+                    if (generation != searchGeneration) return@collect
+                    running = answer.fold(
+                        onSuccess = { part -> merge(running, part, section) },
+                        onFailure = { running },
+                    )
+                    val landed = chipOf(section)
+                    val next = BrowseState.Search(
+                        query = trimmed,
+                        results = running,
+                        busy = true,
+                        originTab = originTab,
+                        pending = SearchSection.entries.filter { it != SearchSection.ALL }.toSet() - landed,
+                        failed = if (answer.isFailure) setOf(landed) else emptySet(),
+                        // A message only when there is nothing at all to look at, so a failure in
+                        // one section cannot push an error banner over three that worked.
+                        error = if (answer.isFailure && running.isEmpty) describe(answer.exceptionOrNull()) else null,
+                    )
+                    lastSearch = next
+                    _state.value = next
+                }
+                val found = extras.await().getOrNull()
                 if (generation != searchGeneration) return@launch
-                val next = BrowseState.Search(query = trimmed, results = results, originTab = originTab)
-                lastSearch = next
-                _state.value = next
+                if (found != null) running = running.copy(shows = found.shows, episodes = found.episodes)
+                // Everything landed: the search is done, whatever it found.
+                val settled = BrowseState.Search(
+                    query = trimmed,
+                    results = running,
+                    originTab = originTab,
+                )
+                lastSearch = settled
+                _state.value = settled
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -850,6 +907,88 @@ class BrowsePresenter(
                 )
             }
         }
+    }
+
+    /**
+     * Searches one section again, after it failed.
+     *
+     * Retry is per section because the failure is: three sections showing and one refusing is a
+     * different problem from nothing loading, and re-running the whole search would blank the
+     * three that already worked.
+     */
+    fun retrySearchSection(section: SearchSection) {
+        val current = _state.value as? BrowseState.Search ?: return
+        val trimmed = current.query.trim()
+        if (trimmed.isEmpty()) return
+        val originTab = current.originTab
+        searchGeneration++
+        val generation = searchGeneration
+        searchJob?.cancel()
+        val target = transportOf(section)
+        _state.value = current.copy(
+            busy = true,
+            pending = current.pending + section,
+            failed = current.failed - section,
+            error = null,
+        )
+        searchJob = scope.launch {
+            try {
+                var running = current.results
+                var failure: Throwable? = null
+                // The whole flow is consumed, not just the wanted section: reading only the first
+                // match would leave the other three requests running. Only the target's answer is
+                // applied; the rest are already on screen and are discarded here.
+                api.publicSearchEach(trimmed).collect { (landed, answer) ->
+                    if (generation != searchGeneration) return@collect
+                    if (landed != target) return@collect
+                    answer.onSuccess { part -> running = merge(running, part, landed) }
+                    failure = answer.exceptionOrNull()
+                }
+                if (generation != searchGeneration) return@launch
+                val next = current.copy(
+                    results = running,
+                    busy = false,
+                    pending = current.pending - section,
+                    failed = if (failure == null) current.failed - section else current.failed + section,
+                    error = failure?.let(::describe),
+                )
+                lastSearch = next
+                _state.value = next
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != searchGeneration) return@launch
+                _state.value = current.copy(busy = false, error = describe(e))
+            }
+        }
+    }
+
+    /** Keeps each answer in its own section, rather than replacing the whole result set. */
+    private fun merge(
+        into: SearchResults,
+        part: PublicSearchResults,
+        section: DeezerApi.PublicSearchSection,
+    ): SearchResults = when (section) {
+        DeezerApi.PublicSearchSection.TRACKS -> into.copy(tracks = part.tracks)
+        DeezerApi.PublicSearchSection.ARTISTS -> into.copy(artists = part.artists)
+        DeezerApi.PublicSearchSection.ALBUMS -> into.copy(albums = part.albums)
+        DeezerApi.PublicSearchSection.PLAYLISTS -> into.copy(playlists = part.playlists)
+    }
+
+    /** The chip a wire section reports under. */
+    private fun chipOf(section: DeezerApi.PublicSearchSection): SearchSection = when (section) {
+        DeezerApi.PublicSearchSection.TRACKS -> SearchSection.SONGS
+        DeezerApi.PublicSearchSection.ARTISTS -> SearchSection.ARTISTS
+        DeezerApi.PublicSearchSection.ALBUMS -> SearchSection.ALBUMS
+        DeezerApi.PublicSearchSection.PLAYLISTS -> SearchSection.PLAYLISTS
+    }
+
+    /** The wire section a chip retries. `ALL` is not a single request, so it is not offered. */
+    private fun transportOf(section: SearchSection): DeezerApi.PublicSearchSection = when (section) {
+        SearchSection.ARTISTS -> DeezerApi.PublicSearchSection.ARTISTS
+        SearchSection.ALBUMS -> DeezerApi.PublicSearchSection.ALBUMS
+        SearchSection.PLAYLISTS -> DeezerApi.PublicSearchSection.PLAYLISTS
+        else -> DeezerApi.PublicSearchSection.TRACKS
     }
 
     /** The library tab. [section] decides which of the four lists is loaded. */
