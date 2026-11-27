@@ -1302,9 +1302,9 @@ private fun HomeDesignScreen(
         // that answer; tapping a card uses the same dispatcher as search and Explore.
         items(sections) { section ->
             Column(Modifier.padding(top = 30.dp)) {
-                if (section.title.isNotBlank()) {
+                if (section.title?.isNotBlank() == true) {
                     RailHeader(
-                        section.title,
+                        section.title ?: "",
                         section.subtitle,
                         // A row's "See all" used to run a text search for the row's own title, which
                         // could only ever approximate the list the user was looking at. The section
@@ -2966,13 +2966,13 @@ private fun ChannelDesignScreen(
         }
         state.error?.let { item { DesignErrorBanner(it) } }
         items(state.sections) { section ->
-            if (section.title.isNotBlank()) {
+            if (section.title?.isNotBlank() == true) {
                 Column(Modifier.padding(top = 30.dp)) {
                     RailHeader(
-                        section.title,
+                        section.title ?: "",
                         section.subtitle,
                         seeAll = "See all",
-                        onSeeAll = if (section.hasMore) ({ section.pagePath?.let { onOpenChannel(it, section.title) } }) else null,
+                        onSeeAll = if (section.hasMore) ({ section.pagePath?.let { onOpenChannel(it, section.title ?: "") } }) else null,
                     )
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(section.items) { item ->
