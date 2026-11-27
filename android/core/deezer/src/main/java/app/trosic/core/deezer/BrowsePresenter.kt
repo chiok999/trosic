@@ -857,10 +857,10 @@ class BrowsePresenter(
             try {
                 delay(SEARCH_DEBOUNCE_MS)
                 var running = previous
-                // The four public searches run concurrently and each section is painted as its
-                // answer lands. Podcasts and episodes ride along on the private gateway and land
-                // once the four required ones are in.
-                val extras = async { runCatching { api.search(trimmed) } }
+                // Whether any section of *this* search returned results. Tracked separately from
+                // `running`, which starts with the previous answer and would never be empty even
+                // when every section of this search failed.
+                var anySectionSucceeded = false
                 // The four public searches run one after the other; each section is merged into
                 // the running results as it lands, so a failure in one does not lose the others.
                 for ((section, path) in publicSearchPaths(trimmed)) {
@@ -872,6 +872,7 @@ class BrowsePresenter(
                     } catch (e: Exception) {
                         Result.failure(e)
                     }
+                    if (answer.isSuccess) anySectionSucceeded = true
                     running = answer.fold(
                         onSuccess = { part -> merge(running, part, section) },
                         onFailure = { running },
@@ -891,14 +892,22 @@ class BrowsePresenter(
                     lastSearch = next
                     _state.value = next
                 }
-                val found = extras.await().getOrNull()
+                // The private gateway search runs after the four public ones, still on the same
+                // coroutine so a single `advanceUntilIdle()` in tests sees the whole search.
+                val found = runCatching { api.search(trimmed) }.getOrNull()
                 if (generation != searchGeneration) return@launch
-                if (found != null) running = running.copy(shows = found.shows, episodes = found.episodes)
+                if (found != null) {
+                    anySectionSucceeded = true
+                    running = running.copy(shows = found.shows, episodes = found.episodes)
+                }
                 // Everything landed: the search is done, whatever it found.
+                // An error is shown only when the entire search failed - no public section and
+                // no gateway answer - even if previous results are still on screen.
                 val settled = BrowseState.Search(
                     query = trimmed,
                     results = running,
                     originTab = originTab,
+                    error = if (!anySectionSucceeded) describe(DeezerApiException("search failed")) else null,
                 )
                 lastSearch = settled
                 _state.value = settled
