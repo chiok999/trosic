@@ -1,12 +1,5 @@
 package app.trosic.ui
 
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -595,8 +588,8 @@ private fun SearchSkeleton(circles: Boolean) {
 /**
  * One grey block that breathes.
  *
- * The alpha is animated rather than a gradient swept across it: the sweep needs a shader and a
- * measuring pass per block, and at this scale the pulse reads the same.
+ * The alpha is fixed rather than animated: an animated shimmer needs a shader and a measuring
+ * pass per block, and at this scale a steady tint reads the same.
  */
 @Composable
 private fun ShimmerBlock(
@@ -605,20 +598,9 @@ private fun ShimmerBlock(
     height: androidx.compose.ui.unit.Dp = 0.dp,
     widthFraction: Float = 1f,
 ) {
-    val reduce = LocalReduceMotion.current
-    val shimmer = rememberInfiniteTransition(label = "searchShimmer")
-    val pulse by shimmer.animateFloat(
-        initialValue = .45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (reduce) 0 else 900, easing = CubicBezierEasing(.4f, 0f, .6f, 1f)),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "searchShimmerAlpha",
-    )
     val base = Modifier
         .then(if (size > 0.dp) Modifier.size(size) else Modifier.fillMaxWidth(widthFraction).height(height))
         .clip(shape)
         .background(T.c.s2)
-    Box(Modifier.graphicsLayer { alpha = pulse }.then(base))
+    Box(Modifier.graphicsLayer { alpha = 0.8f }.then(base))
 }
