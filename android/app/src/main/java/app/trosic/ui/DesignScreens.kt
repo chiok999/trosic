@@ -133,10 +133,12 @@ import app.trosic.core.deezer.Show
 import app.trosic.core.deezer.ShowEpisode
 import app.trosic.core.deezer.Track
 import app.trosic.core.lyrics.LyricsLookup
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 
 /**
@@ -1047,12 +1049,12 @@ internal fun TrosicDesignApp(
                                     val coilDir = File(context.cacheDir, "coil")
                                     val streamVaultDir = File(context.cacheDir, "stream-vault")
                                     var deleted = false
-                                    runCatching {
+                                    try {
                                         listOf(coilDir, streamVaultDir).forEach { dir ->
                                             if (dir.exists() && dir.deleteRecursively()) deleted = true
                                         }
-                                    }.onFailure {
-                                        android.util.Log.w("TrosicCache", "cache clear failed", it)
+                                    } catch (e: Exception) {
+                                        android.util.Log.w("TrosicCache", "cache clear failed", e)
                                     }
                                     withContext(Dispatchers.Main) {
                                         toast(if (deleted) "Cache cleared" else "Nothing to clear")
