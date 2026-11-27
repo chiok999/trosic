@@ -2038,7 +2038,7 @@ private fun ArtistDesignScreen(
                         Modifier.padding(start = 20.dp, end = 20.dp).padding(top = 22.dp),
                     )
                 }
-                itemsIndexed(visibleTracks, key = { index, track -> "${track.id.orEmpty()}:$index" }) { _, track ->
+                itemsIndexed(visibleTracks) { index, track ->
                     ArtistPopularRow(
                         index = index + 1,
                         track = track,
