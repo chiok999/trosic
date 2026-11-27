@@ -1653,9 +1653,6 @@ private fun LibraryDesignScreen(
         }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
-        // An error and a genuinely empty library look identical in the card list, so say which
-        // one this is. Loading gets the same treatment as every other screen.
-        error?.let { message -> item { DesignErrorBanner(message) } }
         if (busy && items.isEmpty()) item { LoadingInline() }
         item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1672,6 +1669,7 @@ private fun LibraryDesignScreen(
                 }
             }
         }
+        error?.let { message -> item { DesignErrorBanner(message) } }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -1702,7 +1700,7 @@ private fun LibraryDesignScreen(
         } else {
             items(visible.chunked(2)) { row ->
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEach { item -> LibraryCard(item, items.indexOf(item), likedCount, Modifier.weight(1f)) { onItem(item) } }
+                    row.forEach { item -> LibraryCard(item, items.indexOf(item), visible.size, Modifier.weight(1f)) { onItem(item) } }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(16.dp))
