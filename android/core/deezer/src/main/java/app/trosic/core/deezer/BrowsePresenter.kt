@@ -866,7 +866,7 @@ class BrowsePresenter(
                 for ((section, path) in publicSearchPaths(trimmed)) {
                     if (generation != searchGeneration) return@launch
                     val answer = try {
-                        Result.success(fromPublicSearch(section, api.readPublicSearch(path)))
+                        Result.success(api.fromPublicSearch(section, api.readPublicSearch(path)))
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
