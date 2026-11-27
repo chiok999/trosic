@@ -1,7 +1,11 @@
 package app.trosic.ui
 
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -602,13 +606,13 @@ private fun ShimmerBlock(
     widthFraction: Float = 1f,
 ) {
     val reduce = LocalReduceMotion.current
-    val shimmer = androidx.compose.animation.core.rememberInfiniteTransition(label = "searchShimmer")
+    val shimmer = rememberInfiniteTransition(label = "searchShimmer")
     val pulse by shimmer.animateFloat(
         initialValue = .45f,
         targetValue = 1f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+        animationSpec = infiniteRepeatable(
             animation = tween(if (reduce) 0 else 900, easing = CubicBezierEasing(.4f, 0f, .6f, 1f)),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
+            repeatMode = RepeatMode.Reverse,
         ),
         label = "searchShimmerAlpha",
     )
