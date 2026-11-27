@@ -1316,7 +1316,7 @@ private fun HomeDesignScreen(
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(section.items) { item ->
+                    items(section.items.filter { it.title?.isNotBlank() == true }) { item ->
                         val title = item.title.orEmpty()
                         TrosicCard(
                             title = title,
@@ -2975,7 +2975,7 @@ private fun ChannelDesignScreen(
                         onSeeAll = if (section.hasMore) ({ section.pagePath?.let { onOpenChannel(it, section.title ?: "") } }) else null,
                     )
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(section.items) { item ->
+                        items(section.items.filter { it.title?.isNotBlank() == true }) { item ->
                             when (item.type) {
                                 HomePageItemType.ARTIST -> ArtistItem(
                                     // The real portrait, fan count and id from the item itself, so the
