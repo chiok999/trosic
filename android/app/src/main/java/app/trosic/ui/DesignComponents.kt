@@ -65,6 +65,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 
@@ -720,7 +725,12 @@ internal fun TrosicToggle(checked: Boolean, onChange: (Boolean) -> Unit) {
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!checked) }
             // The toggle is only 26 dp tall - below the 48 dp recommended touch target.
             // Extra padding enlarges the hit box without changing the visual size.
-            .padding(horizontal = 4.dp, vertical = 12.dp),
+            .padding(horizontal = 4.dp, vertical = 12.dp)
+            .semantics {
+                role = Role.Switch
+                stateDescription = if (checked) "On" else "Off"
+                contentDescription = if (checked) "On" else "Off"
+            },
     ) {
         Box(Modifier.offsetX(x).size(20.dp).clip(CircleShape).background(Color.White))
     }
