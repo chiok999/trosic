@@ -103,6 +103,7 @@ import app.trosic.SettingsPreferences
 import app.trosic.TrosicSession
 import app.trosic.core.deezer.Album
 import app.trosic.core.deezer.ARTIST_POPULAR_FIRST
+import app.trosic.core.deezer.ArtistDiscography
 import app.trosic.core.deezer.ArtistRelease
 import app.trosic.core.deezer.ReleaseFilter
 import app.trosic.core.deezer.Artist
@@ -523,6 +524,18 @@ internal fun TrosicDesignApp(
         }
     }
 
+    /**
+     * A home feed row's "See all".
+     *
+     * The section carries its own `target`, which is Deezer's address for the rest of that row.
+     * Opening it keeps the row's real contents - an album stays an album - instead of the sheet
+     * this used to raise, which drew a title and a colour and could not open anything.
+     */
+    fun openSection(section: HomePageSection) {
+        activeSheet = null
+        presenter.openSection(section.title.orEmpty(), section.pagePath)
+    }
+
     fun onSectionSeeAll(key: String) {
         // A real category channel tile: open that channel page, which is a `page.get` on its own
         // target. The prototype had no such route at all - a category tap ran a text search.
@@ -574,6 +587,7 @@ internal fun TrosicDesignApp(
         is BrowseState.Search -> currentState.originTab.index
         is BrowseState.PublicGenrePage -> currentState.originTab.index
         is BrowseState.Channel -> currentState.originTab.index
+        is BrowseState.SectionPage -> currentState.originTab.index
         is BrowseState.ShowPage -> currentState.originTab.index
         is BrowseState.Detail -> currentState.originTab.index
         else -> 0
@@ -652,6 +666,7 @@ internal fun TrosicDesignApp(
                                     onSeeAll = ::onSectionSeeAll,
                                     onSearch = ::searchFor,
                                     onOpenItem = ::openHomeItem,
+                                    onOpenSection = ::openSection,
                                     // Both figures come from the *same* set. The old pair counted every
                                     // saved id but timed only the ones whose Track object happened to be
                                     // known, and `knownTracks` fills in only when a screen carrying
@@ -741,6 +756,13 @@ internal fun TrosicDesignApp(
                                     onBack = presenter::back,
                                     onArtist = { id -> presenter.openArtist(id) },
                                     onSeeAll = presenter::toggleGenreArtists,
+                                )
+                                is BrowseState.SectionPage -> SectionDesignScreen(
+                                    state = current,
+                                    onBack = presenter::back,
+                                    onOpen = ::openHomeItem,
+                                    onKind = presenter::setSectionKind,
+                                    onOrder = presenter::toggleSectionOrder,
                                 )
                                 is BrowseState.Channel -> ChannelDesignScreen(
                                     state = current,
@@ -983,7 +1005,7 @@ internal fun TrosicDesignApp(
 
     val canNavigateBack = playerOpen || queueOpen || activeSheet != null || settingsPage ||
         searchState != null || state is BrowseState.Detail || state is BrowseState.PublicGenrePage ||
-        state is BrowseState.Channel || state is BrowseState.ShowPage
+        state is BrowseState.Channel || state is BrowseState.ShowPage || state is BrowseState.SectionPage
     BackHandler(enabled = canNavigateBack) {
         when {
             playerOpen -> playerOpen = false
@@ -1133,6 +1155,8 @@ private fun HomeDesignScreen(
     onSeeAll: (String) -> Unit,
     onSearch: (String) -> Unit,
     onOpenItem: (HomePageItem) -> Unit,
+    /** See all for one feed row: it carries its own target, so it opens that row's real list. */
+    onOpenSection: (HomePageSection) -> Unit,
     /**
      * The two account lists, as the objects the hero's figure is computed from.
      *
@@ -1186,8 +1210,11 @@ private fun HomeDesignScreen(
                 RailHeader(
                     section.title.orEmpty(),
                     section.subtitle,
-                    onSeeAll = if (section.hasMore && !section.title.isNullOrBlank()) {
-                        { onSearch(section.title.orEmpty()) }
+                    // A row's "See all" used to run a text search for the row's own title, which
+                    // could only ever approximate the list the user was looking at. The section
+                    // carries the address of its full list, so that is what gets opened.
+                    onSeeAll = if (!section.title.isNullOrBlank()) {
+                        { onOpenSection(section) }
                     } else null,
                 )
                 LazyRow(
@@ -2554,6 +2581,209 @@ private fun PublicGenreDesignScreen(
         if (state.artists.isEmpty() && !state.busy) item { Text("No artists are available for this genre.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(22.dp), textAlign = TextAlign.Center) }
     }
 }
+
+/**
+ * The full list behind one section's "See all".
+ *
+ * Two things this screen deliberately does not do. It does not invent a chip set: the chips are
+ * the kinds actually present in the items that came back, so a rail of albums gets no "Artists"
+ * chip that would filter to nothing. And it does not invent an order: sorting is by the release
+ * date Deezer sent, and an item with no date sorts last in either direction rather than being
+ * placed by a guess.
+ */
+@Composable
+private fun SectionDesignScreen(
+    state: BrowseState.SectionPage,
+    onBack: () -> Unit,
+    onOpen: (HomePageItem) -> Unit,
+    onKind: (HomePageItemType?) -> Unit,
+    onOrder: () -> Unit,
+) {
+    val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // One flat list of every item the page came back with. A section page answers in sections,
+    // exactly like a channel, so they are pooled here and drawn as one grid.
+    val all = state.sections.flatMap { it.items }
+    val kinds = HomePageItemType.entries.filter { kind -> all.any { it.type == kind } }
+    val filtered = all.filter { state.kind == null || it.type == state.kind }
+    // Undated items go last in *both* directions. Reversing a sorted list would have pushed them
+    // to the front when the order flipped, which would put the items the app knows least about at
+    // the top of the screen.
+    val ordered = filtered.sortedWith { a, b ->
+        val ya = releaseYear(a)
+        val yb = releaseYear(b)
+        when {
+            ya == null && yb == null -> 0
+            ya == null -> 1
+            yb == null -> -1
+            state.newestFirst -> yb.compareTo(ya)
+            else -> ya.compareTo(yb)
+        }
+    }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+        item {
+            Row(
+                Modifier.fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
+                    .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircleIconButton("back", "Back", onBack)
+                Text(
+                    state.title,
+                    style = TrosicType.pageTitle,
+                    color = T.c.t1,
+                    modifier = Modifier.weight(1f).padding(start = 10.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        state.error?.let { item { DesignErrorBanner(it) } }
+        if (state.busy) item { LoadingInline() }
+        if (kinds.size > 1) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // "All" first, then one chip per kind that is genuinely present.
+                    SectionChip("All", state.kind == null, count = all.size) { onKind(null) }
+                    for (kind in kinds) {
+                        SectionChip(
+                            kindLabel(kind),
+                            state.kind == kind,
+                            count = all.count { it.type == kind },
+                        ) { onKind(kind) }
+                    }
+                }
+            }
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    Row(
+                        Modifier.pressScale(.95f, { onOrder() })
+                            .clip(RoundedCornerShape(15.dp)).background(T.c.s1)
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            if (state.newestFirst) "Newest" else "Oldest",
+                            style = TrosicType.seeAll,
+                            color = T.c.t2,
+                            maxLines = 1,
+                        )
+                        TrosicIcon("down", size = 13.dp, tint = T.c.t2)
+                    }
+                }
+            }
+        }
+        if (ordered.isEmpty() && !state.busy) {
+            item {
+                Text(
+                    "Nothing came back for this section.",
+                    style = TrosicType.emptyText,
+                    color = T.c.t3,
+                    modifier = Modifier.fillMaxWidth().padding(24.dp),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        } else {
+            item {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+                    ordered.chunked(2).forEach { row ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            row.forEach { item ->
+                                SectionTile(
+                                    item = item,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onOpen(item) },
+                                )
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A numbered chip, so the count is the number of items actually behind it. */
+@Composable
+private fun SectionChip(label: String, selected: Boolean, count: Int, onClick: () -> Unit) {
+    Box(
+        Modifier.height(34.dp).clip(RoundedCornerShape(17.dp))
+            .background(if (selected) T.c.t1 else T.c.s1)
+            .pressScale(.95f, onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "$label $count",
+            style = TrosicType.seeAll,
+            color = if (selected) T.c.bg else T.c.t2,
+            maxLines = 1,
+        )
+    }
+}
+
+/** One square result: the item's own artwork, its title and its subtitle. */
+@Composable
+private fun SectionTile(item: HomePageItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(modifier.pressScale(.97f, onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))) {
+            DesignCoverImage(item.imageUrl, Modifier.fillMaxSize()) {
+                val art = designArt(item.title.orEmpty())
+                Box(Modifier.fillMaxSize().background(art.color))
+            }
+        }
+        Text(
+            item.title.orEmpty(),
+            style = TrosicType.rowTitle,
+            color = T.c.t1,
+            modifier = Modifier.padding(top = 8.dp),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        item.subtitle?.takeIf { it.isNotBlank() }?.let {
+            Text(
+                it,
+                style = TrosicType.settingSub,
+                color = T.c.t3,
+                modifier = Modifier.padding(top = 2.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** A kind's own name, not a sentence describing it. */
+private fun kindLabel(kind: HomePageItemType): String = when (kind) {
+    HomePageItemType.ALBUM -> "Albums"
+    HomePageItemType.ARTIST -> "Artists"
+    HomePageItemType.PLAYLIST -> "Playlists"
+    HomePageItemType.TRACK -> "Tracks"
+    HomePageItemType.SHOW -> "Shows"
+    HomePageItemType.FLOW -> "Flow"
+    HomePageItemType.SMARTTRACKLIST -> "Mixes"
+    HomePageItemType.CHANNEL -> "Channels"
+    HomePageItemType.RADIO -> "Radio"
+    HomePageItemType.USER -> "People"
+    HomePageItemType.VIDEO_LINK -> "Videos"
+    HomePageItemType.OTHER -> "Other"
+}
+
+/** The year an item carries, or null when it carries none. No date is invented. */
+private fun releaseYear(item: HomePageItem): Int? =
+    ArtistDiscography.yearOf(item.album?.releaseDate)
 
 @Composable
 private fun ChannelDesignScreen(

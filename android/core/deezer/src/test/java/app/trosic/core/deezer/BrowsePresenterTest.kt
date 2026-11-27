@@ -305,6 +305,121 @@ class BrowsePresenterTest {
     }
 
     @Test
+    fun `see all opens the section's own page and keeps the items it returned`() = runTest {
+        val http = FakeHttp()
+        http.enqueueResults(userResults)
+        http.enqueueResults(homeResults)
+        // The section page is a `page.get` like any other, so it answers in the gateway envelope.
+        http.enqueueResults(
+            """{"sections":[
+                 {"title":"Albums","layout":"grid","hasMoreItems":true,"items":[
+                   {"type":"album","data":{"ALB_ID":"1","ALB_TITLE":"A","DIGITAL_RELEASE_DATE":"2019-01-01"}},
+                   {"type":"album","data":{"ALB_ID":"2","ALB_TITLE":"B","DIGITAL_RELEASE_DATE":"2021-01-01"}}]}]}""",
+        )
+        val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+        presenter.start()
+        advanceUntilIdle()
+
+        presenter.openSection("Albums", "/albums/0")
+        advanceUntilIdle()
+
+        val page = presenter.state.value as BrowseState.SectionPage
+        assertEquals("Albums", page.title)
+        // The slash is stripped because that is the form `page.get` takes; the value is still
+        // exactly the row's own target.
+        assertEquals("albums/0", page.pagePath)
+        val items = page.sections.flatMap { it.items }
+        assertEquals("both real items survive, so a tile can open its album", 2, items.size)
+        assertEquals(listOf("A", "B"), items.map { it.title })
+        assertTrue("newest first is the default", page.newestFirst)
+        assertNull(page.kind)
+    }
+
+    @Test
+    fun `back from a section page returns to the screen it was opened from`() = runTest {
+        val http = FakeHttp()
+        http.enqueueResults(userResults)
+        http.enqueueResults(homeResults)
+        http.enqueueResults("""{"sections":[{"title":"Albums","layout":"grid","items":[]}]}""")
+        val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+        presenter.start()
+        advanceUntilIdle()
+        presenter.openSection("Albums", "/albums/0")
+        advanceUntilIdle()
+        assertTrue(presenter.state.value is BrowseState.SectionPage)
+
+        presenter.back()
+        assertTrue(
+            "back must land on the home page, not refetch or empty out",
+            presenter.state.value is BrowseState.Home,
+        )
+    }
+
+    @Test
+    fun `a section with no target opens on the items the feed already gave us`() = runTest {
+        val http = FakeHttp()
+        http.enqueueResults(userResults)
+        http.enqueueResults(
+            """{"sections":[{"title":"Picks","layout":"grid","items":[
+                 {"type":"album","data":{"ALB_ID":"9","ALB_TITLE":"Kept"}}]}]}""",
+        )
+        val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+        presenter.start()
+        advanceUntilIdle()
+        val callsBefore = http.requests.size
+
+        presenter.openSection("Picks", null)
+        advanceUntilIdle()
+
+        val page = presenter.state.value as BrowseState.SectionPage
+        assertEquals("the feed's own item is shown", listOf("Kept"), page.sections.flatMap { it.items }.map { it.title })
+        assertEquals("and nothing extra was requested", callsBefore, http.requests.size)
+    }
+
+    @Test
+    fun `chips narrow to one kind and back to all of them`() = runTest {
+        val http = FakeHttp()
+        http.enqueueResults(userResults)
+        http.enqueueResults(homeResults)
+        http.enqueueResults(
+            """{"sections":[{"title":"Mixed","layout":"grid","items":[
+                 {"type":"album","data":{"ALB_ID":"1","ALB_TITLE":"Album"}},
+                 {"type":"artist","data":{"ART_ID":"5","ART_NAME":"Artist"}},
+                 {"type":"album","data":{"ALB_ID":"2","ALB_TITLE":"Album 2"}}]}]}""",
+        )
+        val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+        presenter.start()
+        advanceUntilIdle()
+        presenter.openSection("Mixed", "/mixed")
+        advanceUntilIdle()
+
+        presenter.setSectionKind(HomePageItemType.ALBUM)
+        assertEquals(HomePageItemType.ALBUM, (presenter.state.value as BrowseState.SectionPage).kind)
+
+        presenter.setSectionKind(null)
+        assertNull("All restores every kind", (presenter.state.value as BrowseState.SectionPage).kind)
+    }
+
+    @Test
+    fun `the sort control flips the order`() = runTest {
+        val http = FakeHttp()
+        http.enqueueResults(userResults)
+        http.enqueueResults(homeResults)
+        http.enqueueResults("""{"sections":[{"title":"Albums","layout":"grid","items":[]}]}""")
+        val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+        presenter.start()
+        advanceUntilIdle()
+        presenter.openSection("Albums", "/albums/0")
+        advanceUntilIdle()
+
+        assertTrue((presenter.state.value as BrowseState.SectionPage).newestFirst)
+        presenter.toggleSectionOrder()
+        assertFalse((presenter.state.value as BrowseState.SectionPage).newestFirst)
+        presenter.toggleSectionOrder()
+        assertTrue((presenter.state.value as BrowseState.SectionPage).newestFirst)
+    }
+
+    @Test
     fun `an artist that fails to load keeps the page with an error instead of the queue`() = runTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
