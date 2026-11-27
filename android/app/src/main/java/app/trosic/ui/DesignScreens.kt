@@ -2961,7 +2961,7 @@ private fun ChannelDesignScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CircleIconButton("back", "Back", onBack)
-                Text(state.title, style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f).padding(start = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(state.title ?: "Channel", style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f).padding(start = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         state.error?.let { item { DesignErrorBanner(it) } }
