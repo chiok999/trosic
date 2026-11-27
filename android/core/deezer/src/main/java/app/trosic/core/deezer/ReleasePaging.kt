@@ -55,19 +55,35 @@ data class ReleasePaging(
      * entirely of duplicates is also a reason to stop, because that is what the tail of a
      * discography looks like when Deezer starts repeating itself.
      *
-     * The one exception is the very first discography page ([consumed] still zero). The grid can
-     * be seeded from `pageArtist`'s own album block, which overlaps the start of the discography,
-     * so page one can legitimately add nothing new while releases remain further down the list.
-     * Stopping there would lose them. Continuing is safe because [consumed] still advances by
-     * however many raw entries arrived, so `start` moves and the loop terminates on a real empty
-     * page rather than re-reading the same offset forever.
+     * The one exception is the very first discography page ([consumed] still zero) arriving made
+     * entirely of releases that are already loaded. The grid can be seeded from `pageArtist`'s own
+     * album block, which overlaps the start of the discography, so page one can legitimately add
+     * nothing new while releases remain further down the list; stopping there would lose them.
+     * Continuing is safe because [consumed] still advances by however many raw entries arrived, so
+     * `start` moves and the loop terminates on a real empty page.
+     *
+     * That exception is deliberately narrow. It applies only when the page contained usable
+     * releases that were all duplicates - never when the page was unusable, which is a malformed
+     * answer rather than an overlap and must still end paging.
      */
     fun withPage(albums: List<Album>): ReleasePaging {
         val merged = mergeReleases(releases, albums)
         val added = merged.size - releases.size
+        // Usable entries are the ones mergeReleases would consider at all; an entry with no id,
+        // no title or no recognised kind is malformed rather than a duplicate.
+        val usable = albums.filter { album ->
+            !album.id.isNullOrBlank() && ArtistDiscography.kindOf(album) != null
+        }
+        val alreadyLoaded = releases.mapNotNullTo(HashSet()) {
+            ArtistDiscography.dedupeKey(it.title, it.year)
+        }
+        val repeatOfLoaded = usable.isNotEmpty() && usable.all { album ->
+            val key = ArtistDiscography.dedupeKey(album.title, ArtistDiscography.yearOf(album.releaseDate))
+            key != null && key in alreadyLoaded
+        }
         return copy(
             releases = merged,
-            canLoadMore = added > 0 || (albums.isNotEmpty() && consumed == 0),
+            canLoadMore = added > 0 || (consumed == 0 && repeatOfLoaded),
             consumed = consumed + albums.size,
         )
     }

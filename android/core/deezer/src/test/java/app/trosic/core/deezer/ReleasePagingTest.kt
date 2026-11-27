@@ -70,6 +70,17 @@ class ReleasePagingTest {
     }
 
     @Test
+    fun `a malformed first page stops even from a seed`() {
+        // The overlap exemption is for releases that are already loaded, not for entries the
+        // client cannot read. A page of unusable entries is a bad answer, and continuing would
+        // keep asking for the next page of a discography that is not answering properly.
+        val seeded = ReleasePaging.complete(page(Triple("A", "2020-01-01", null)))
+            .copy(canLoadMore = true, consumed = 0)
+        val malformed = listOf(Album(id = "", title = "", releaseDate = null))
+        assertFalse(seeded.withPage(malformed).canLoadMore)
+    }
+
+    @Test
     fun `an empty first page stops even from a seed`() {
         // The exemption is for overlap, not for an empty answer: a real empty page means the
         // end, and the button has to go.
