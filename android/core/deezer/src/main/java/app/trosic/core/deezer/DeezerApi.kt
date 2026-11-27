@@ -384,7 +384,7 @@ class DeezerApi(
      * All four public searches at once, for callers that cannot consume the per-section stream
      * of [publicSearchEach] (for example, tests on a virtual-dispatched scheduler).
      */
-    fun publicSearchAll(query: String): List<Pair<PublicSearchSection, Result<PublicSearchResults>>> {
+    suspend fun publicSearchAll(query: String): List<Pair<PublicSearchSection, Result<PublicSearchResults>>> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return emptyList()
         val encoded = URLEncoder.encode(trimmed, "UTF-8")
