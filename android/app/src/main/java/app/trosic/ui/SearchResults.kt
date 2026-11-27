@@ -602,7 +602,7 @@ private fun ShimmerBlock(
     widthFraction: Float = 1f,
 ) {
     val reduce = LocalReduceMotion.current
-    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "searchShimmer")
+    val pulse by androidx.compose.animation.core.rememberInfiniteTransition<Float>(label = "searchShimmer")
         .animateFloat(
             initialValue = .45f,
             targetValue = 1f,

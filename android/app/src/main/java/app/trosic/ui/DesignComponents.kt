@@ -140,6 +140,7 @@ internal fun Modifier.pressScale(
  * through to whatever ends up underneath.
  */
 @Composable
+@Composable
 internal fun Modifier.pressNow(
     scale: Float,
     onClick: () -> Unit,
