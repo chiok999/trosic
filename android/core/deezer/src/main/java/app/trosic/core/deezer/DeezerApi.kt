@@ -380,6 +380,36 @@ class DeezerApi(
             .awaitAll()
     }
 
+    /**
+     * All four public searches at once, for callers that cannot consume the per-section stream
+     * of [publicSearchEach] (for example, tests on a virtual-dispatched scheduler).
+     */
+    fun publicSearchAll(query: String): List<Pair<PublicSearchSection, Result<PublicSearchResults>>> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val encoded = URLEncoder.encode(trimmed, "UTF-8")
+        val requests = listOf(
+            PublicSearchSection.TRACKS to "search?q=$encoded&limit=$TRACK_LIMIT",
+            PublicSearchSection.ARTISTS to "search/artist?q=$encoded&limit=$MIX_LIMIT",
+            PublicSearchSection.ALBUMS to "search/album?q=$encoded&limit=$MIX_LIMIT",
+            PublicSearchSection.PLAYLISTS to "search/playlist?q=$encoded&limit=$MIX_LIMIT",
+        )
+        return coroutineScope {
+            requests.map { (section, path) ->
+                async {
+                    val answer = try {
+                        Result.success(fromPublicSearch(section, readPublicSearch(path)))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Result.failure(e)
+                    }
+                    section to answer
+                }
+            }.awaitAll()
+        }
+    }
+
     /** The page's four sections, in the order the page shows them. */
     enum class PublicSearchSection { TRACKS, ARTISTS, ALBUMS, PLAYLISTS }
 
