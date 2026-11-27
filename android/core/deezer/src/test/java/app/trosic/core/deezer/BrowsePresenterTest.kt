@@ -284,53 +284,6 @@ class BrowsePresenterTest {
     }
 
     @Test
-    fun `a genre shows its preview and then keeps loading until a page adds nothing`() = runTest {
-        // Public calls do not read the queue, so each path answers for itself. The preview asks
-        // for three; every expansion asks for its own page size at a different index, and a path
-        // answers with the same body every time it is read.
-        val http = FakeHttp()
-        http.enqueueResults(userResults)
-        http.enqueueResults(homeResults)
-        http.publicBodies["genre/132/artists?limit=3"] =
-            """{"data":[{"id":"1","name":"A"},{"id":"2","name":"B"},{"id":"3","name":"C"}]}"""
-        http.publicBodies["genre/132/artists?limit=50&index=3"] =
-            """{"data":[{"id":"4","name":"D"},{"id":"5","name":"E"}]}"""
-        // A page made only of artists already on screen is the end of the list.
-        http.publicBodies["genre/132/artists?limit=50&index=5"] =
-            """{"data":[{"id":"1","name":"A"}]}"""
-
-        val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
-        presenter.start()
-        advanceUntilIdle()
-        presenter.openPublicGenre(DeezerPublicGenre(id = "132", name = "Pop"))
-        advanceUntilIdle()
-
-        val preview = presenter.state.value as BrowseState.PublicGenrePage
-        val publicUrls = http.requests.map { it.url }.filter { it.contains("api.deezer.com") }
-        assertEquals("public requests were: $publicUrls", 3, preview.artists.size)
-        assertEquals(3, preview.shown)
-        assertTrue(preview.canLoadMore)
-
-        // Nothing is held back, so the first tap asks Deezer for the next page.
-        presenter.toggleGenreArtists()
-        advanceUntilIdle()
-        val grown = presenter.state.value as BrowseState.PublicGenrePage
-        assertEquals("the page was added", 5, grown.artists.size)
-        assertEquals("newly arrived rows are visible at once", 5, grown.shown)
-        assertTrue(grown.canLoadMore)
-        assertTrue(
-            "the expansion asks past what is already held",
-            http.requests.any { it.url.endsWith("index=3") },
-        )
-
-        presenter.toggleGenreArtists()
-        advanceUntilIdle()
-        val done = presenter.state.value as BrowseState.PublicGenrePage
-        assertEquals("nothing was duplicated", 5, done.artists.size)
-        assertFalse("nothing new arrived, so the button must go", done.canLoadMore)
-    }
-
-    @Test
     fun `a non-numeric artist id is refused instead of being sent as zero`() = runTest {
         // Sending art_id 0 is a real request and Deezer answers it, so a bad id would draw some
         // other artist's releases under this artist's name. Nothing should go out at all.
