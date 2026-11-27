@@ -126,6 +126,7 @@ import app.trosic.core.deezer.HomePageSectionLayout
 import app.trosic.core.deezer.LibrarySection
 import app.trosic.core.deezer.Playlist
 import app.trosic.core.deezer.SearchResults
+import app.trosic.core.deezer.SearchSection
 import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Show
@@ -887,8 +888,9 @@ internal fun TrosicDesignApp(
                         onQuery = presenter::search,
                         onDismiss = presenter::back,
                         onClearHistory = { store.clearHistory(); recentHistory = emptyList(); toast("Recently played cleared") },
-                        // Kept for the Browse-all tiles, which are searches rather than replays.
-                        onRecent = { commitSearch(it) },
+                        // The overlay now opens typed entries itself; this is kept for the
+                        // Browse-all tiles, which are searches rather than replays.
+                        onRecent = {},
                         searches = recentSearches,
                         onCommit = ::commitSearch,
                         onClearSearches = {
@@ -2451,7 +2453,7 @@ private fun SearchDesignOverlay(
     onClearHistory: () -> Unit,
     onRecent: (String) -> Unit,
     /** Queries this listener actually searched, newest first. */
-    searches: List<String> = emptyList(),
+    searches: List<RecentSearch> = emptyList(),
     /** A committed search: the suggestion was tapped or the keyboard's Search key was pressed. */
     onCommit: (String) -> Unit = {},
     onClearSearches: () -> Unit = {},
