@@ -106,7 +106,11 @@ data class ArtistDiscography(
         fun kindOf(album: Album): ReleaseKind? = when (album.type) {
             AlbumType.FEATURED -> null
             AlbumType.SINGLE -> ReleaseKind.SINGLE
+            AlbumType.EP -> ReleaseKind.EP
             AlbumType.ALBUM -> ReleaseKind.ALBUM
+            // No type at all is a full-length release: that is what every endpoint that omits the
+            // field means, and it is the safer bucket - an album wrongly listed as a single is a
+            // visible mistake, while a single listed as an album is merely one row lower.
             null -> ReleaseKind.ALBUM
         }
 

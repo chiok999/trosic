@@ -75,6 +75,24 @@ class ArtistDiscographyTest {
         assertTrue(discography.singlesAndEps.isEmpty())
     }
 
+    @Test
+    fun `every AlbumType has a defined bucket, so adding one cannot be forgotten`() {
+        // This is the test that would have caught the compile error in this very file: AlbumType
+        // gained EP and `kindOf` did not handle it, so the Kotlin `when` stopped being
+        // exhaustive. Enumerating the values here means a new one fails a test rather than a
+        // build, and the failure names the value.
+        for (value in AlbumType.entries) {
+            val album = Album(id = "1", title = value.name, type = value)
+            val kind = ArtistDiscography.kindOf(album)
+            when (value) {
+                AlbumType.FEATURED -> assertNull("$value must not be drawn as a release", kind)
+                AlbumType.ALBUM -> assertEquals(ReleaseKind.ALBUM, kind)
+                AlbumType.SINGLE -> assertEquals(ReleaseKind.SINGLE, kind)
+                AlbumType.EP -> assertEquals(ReleaseKind.EP, kind)
+            }
+        }
+    }
+
     // ---- dedupe ----
 
     @Test
