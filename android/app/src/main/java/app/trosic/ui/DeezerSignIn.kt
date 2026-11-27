@@ -165,5 +165,5 @@ private const val SIGN_IN_URL = "https://www.deezer.com/login"
 
 /** `deezer.com` and its subdomains, but not `evil-deezer.com`. */
 private fun isDeezerHost(host: String?): Boolean {
-    return host == "deezer.com" || host.endsWith(".deezer.com")
+    return host == "deezer.com" || host?.endsWith(".deezer.com") == true
 }
