@@ -1810,8 +1810,8 @@ private fun FavouritesDesignScreen(
         }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TrosicButton("Play", icon = "play", solid = true, enabled = tracks.isNotEmpty()) { onPlay(false) }
-                TrosicButton("Shuffle", icon = "shuffle", solid = false, enabled = tracks.isNotEmpty()) { onPlay(true) }
+                TrosicButton("Play", icon = "play", solid = true) { if (tracks.isNotEmpty()) onPlay(false) }
+                TrosicButton("Shuffle", icon = "shuffle", solid = false) { if (tracks.isNotEmpty()) onPlay(true) }
             }
         }
         state.error?.let { error -> item { DesignErrorBanner(error) } }
