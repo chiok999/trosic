@@ -64,6 +64,7 @@ assets/                  Fonts, icons, logo, banner, screenshots
   brand/                 Source artwork the icon pipeline starts from
 tools/brand/             Icon/banner generator
 docs/                    Migration record, playback surface, upstream README
+  sonora/                Sonora protocol reference + what is already ported
 ```
 
 The four `core/*` modules are plain Kotlin with no Android imports where it can be avoided, which is
@@ -221,6 +222,12 @@ git -C /tmp/refreezer log --oneline <last-synced>..HEAD -- lib/api lib/service
 
 Behaviour deliberately *not* ported, because it was wrong rather than merely unfinished, is listed
 in [`docs/native-playback-migration.md`](./docs/native-playback-migration.md).
+
+Sonora is the other upstream that matters, but it is a Rust desktop client that is read rather
+than merged: [`docs/sonora/`](./docs/sonora/) holds the protocol reference for its Deezer
+handshake, streaming ladder and queue policy, and records which of its recommendations are
+already implemented here — so a future fix starts from the current state rather than from a
+stale to-do list.
 
 ## Legal
 
