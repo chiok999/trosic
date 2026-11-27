@@ -306,7 +306,8 @@ class BrowsePresenterTest {
         advanceUntilIdle()
 
         val preview = presenter.state.value as BrowseState.PublicGenrePage
-        assertEquals("the preview is the three the rail links from", 3, preview.artists.size)
+        val publicUrls = http.requests.map { it.url }.filter { it.contains("api.deezer.com") }
+        assertEquals("public requests were: $publicUrls", 3, preview.artists.size)
         assertEquals(3, preview.shown)
         assertTrue(preview.canLoadMore)
 
