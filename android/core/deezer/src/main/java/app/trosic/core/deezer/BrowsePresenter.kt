@@ -26,8 +26,14 @@ private const val SEARCH_DEBOUNCE_MS = 250L
  */
 private const val ARTIST_PAGE_TRACKS = 10
 
-/** The Popular table shows five rows until it is expanded. Sonora's `LISTED`. */
-internal const val ARTIST_POPULAR_FIRST = 5
+/**
+ * The first page of the Popular table. [ARTIST_POPULAR_MAX] is the most it ever reveals.
+ *
+ * Public rather than internal: `internal` is module-scoped in Kotlin, and the UI that draws this
+ * table lives in `:app`, a different module. Growing the table and labelling its button have to
+ * agree on one number, so it is exported instead of copied.
+ */
+const val ARTIST_POPULAR_FIRST = 5
 
 /**
  * The most the Popular table ever reveals. Sonora's `LISTED_MAX`.

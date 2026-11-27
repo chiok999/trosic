@@ -288,7 +288,8 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
-        http.enqueueResults("""{"data":[{"id":"1","name":"A"},{"id":"2","name":"B"},{"id":"3","name":"C"}]}""")
+        // The public API answers with a bare object; only the gateway wraps in `results`.
+        http.enqueueBody("""{"data":[{"id":"1","name":"A"},{"id":"2","name":"B"},{"id":"3","name":"C"}]}""")
         val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
         presenter.start()
         advanceUntilIdle()
@@ -301,7 +302,7 @@ class BrowsePresenterTest {
         assertTrue(preview.canLoadMore)
 
         // First tap has nothing held back, so it asks for the next page.
-        http.enqueueResults("""{"data":[{"id":"4","name":"D"},{"id":"5","name":"E"}]}""")
+        http.enqueueBody("""{"data":[{"id":"4","name":"D"},{"id":"5","name":"E"}]}""")
         presenter.toggleGenreArtists()
         advanceUntilIdle()
         val grown = presenter.state.value as BrowseState.PublicGenrePage
@@ -310,7 +311,7 @@ class BrowsePresenterTest {
         assertTrue(grown.canLoadMore)
 
         // A page of artists already on screen is the end of the list.
-        http.enqueueResults("""{"data":[{"id":"1","name":"A"}]}""")
+        http.enqueueBody("""{"data":[{"id":"1","name":"A"}]}""")
         presenter.toggleGenreArtists()
         advanceUntilIdle()
         val done = presenter.state.value as BrowseState.PublicGenrePage
