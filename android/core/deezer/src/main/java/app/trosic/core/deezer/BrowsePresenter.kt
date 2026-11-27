@@ -864,7 +864,7 @@ class BrowsePresenter(
                 // cancel its siblings (a SupervisorJob would do the same, but explicit Result
                 // handling keeps the merge logic in one place).
                 val sectionResults = coroutineScope {
-                    publicSearchPaths(trimmed).map { (section, path) ->
+                    val deferreds = publicSearchPaths(trimmed).map { (section, path) ->
                         async {
                             val answer = try {
                                 Result.success(api.fromPublicSearch(section, api.readPublicSearch(path)))
@@ -874,8 +874,9 @@ class BrowsePresenter(
                                 Result.failure(e)
                             }
                             section to answer
-                        }.await()
+                        }
                     }
+                    deferreds.map { it.await() }
                 }
                 var running = previous
                 var anySectionSucceeded = false
