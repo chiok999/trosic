@@ -254,6 +254,12 @@ internal fun TrosicDesignApp(
         if (playerAutoplay != next.autoplay) actions?.setAutoplay(next.autoplay)
         previewSettings = next
         store.writeSettings(next)
+        // Switching "Save listening history" off must not leave the previous account's entries
+        // on screen for the next account to see.
+        if (!next.saveHistory) {
+            recentHistory = emptyList()
+            store.clearHistory()
+        }
     }
 
     fun noteKnownTracks(items: List<Track>) {
@@ -767,8 +773,14 @@ internal fun TrosicDesignApp(
                                     },
                                     onOpenPodcast = { podcast ->
                                         val actual = current.publicBrowse?.podcasts?.firstOrNull { it.title.equals(podcast.title, true) }
-                                        if (actual?.available != false && !actual?.link.isNullOrBlank()) runCatching { uriHandler.openUri(actual!!.link!!) }
-                                        else searchFor(podcast.title.orEmpty())
+                                        val link = actual?.link?.takeIf { it.isNotBlank() }
+                                        // Only open https URLs to a Deezer host - a gateway-supplied URL
+                                        // must not launch an arbitrary handler outside the app.
+                                        if (actual?.available != false && link != null && isSafePodcastUri(link)) {
+                                            runCatching { uriHandler.openUri(link) }
+                                        } else {
+                                            searchFor(podcast.title.orEmpty())
+                                        }
                                     },
                                     onSearch = { presenter.showSearch() },
                                     onSeeAll = ::onSectionSeeAll,
@@ -1039,6 +1051,13 @@ internal fun TrosicDesignApp(
                                 // the player meant the previous account's track kept playing,
                                 // and was still selected after signing in as someone else.
                                 actions?.clearQueue()
+                                // The next account must not see the previous account's listening
+                                // history or recent searches. Clear both the in-memory state and
+                                // the persisted entries so a fresh sign-in starts clean.
+                                recentHistory = emptyList()
+                                recentSearches = emptyList()
+                                store.clearHistory()
+                                store.clearRecentSearches()
                                 presenter.signOut()
                             },
                             onOpenUpdates = {
@@ -2223,12 +2242,20 @@ private fun ArtistPopularRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                // The heart reads the same likedIds the Favourites tab writes, so it cannot
-                // disagree with it.
-                if (favourite) {
-                    Box(Modifier.size(16.dp).pressScale(.88f, onFavourite), contentAlignment = Alignment.Center) {
-                        TrosicIcon("heart", size = 13.dp, tint = T.c.brand, filled = true, contentDescription = "Favourite")
-                    }
+                // Always render the heart so the layout never shifts when a track becomes liked,
+                // and so a user can add a new favourite from the artist page. The heart's own
+                // pressScale (clickable) consumes the tap, so it never triggers the row's play.
+                Box(
+                    Modifier.size(16.dp).pressScale(.88f, onFavourite),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TrosicIcon(
+                        "heart",
+                        size = 13.dp,
+                        tint = if (favourite) T.c.brand else T.c.t3,
+                        filled = favourite,
+                        contentDescription = if (favourite) "Remove from favourites" else "Add to favourites",
+                    )
                 }
             }
             Text(
@@ -2984,6 +3011,13 @@ private fun kindLabel(kind: HomePageItemType): String = when (kind) {
 /** The year an item carries, or null when it carries none. No date is invented. */
 private fun releaseYear(item: HomePageItem): Int? =
     ArtistDiscography.yearOf(item.album?.releaseDate)
+
+/** Only https URLs to deezer.com or a subdomain are safe to hand to an external handler. */
+private fun isSafePodcastUri(url: String): Boolean {
+    return Uri.parse(url)?.let { uri ->
+        uri.scheme == "https" && (uri.host == "deezer.com" || uri.host.endsWith(".deezer.com"))
+    } == true
+}
 
 @Composable
 private fun ChannelDesignScreen(

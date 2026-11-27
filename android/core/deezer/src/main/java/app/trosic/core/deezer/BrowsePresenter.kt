@@ -1654,8 +1654,10 @@ class BrowsePresenter(
         // written, by whoever was playing at the time.
         val profileError = restoreFamilyProfile()
         if (profileError != null) {
-            _state.value = BrowseState.SignedOut(profileError)
-            return
+            // A saved family profile that can no longer be restored must not lock a valid ARL
+            // out. Clear it and load home as the owner; the user can re-select a profile from
+            // settings instead of being refused with no in-app recovery.
+            settings.saveFamilyProfile(null)
         }
         loadHome()
     }

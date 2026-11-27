@@ -192,7 +192,10 @@ class MainActivity : ComponentActivity() {
         // working and the *next* launch failing on an ARL that was good yesterday - which reads
         // exactly like an expired login and sends the user to mint another for no reason.
         api.onArlRotated = { rotated ->
-            uiScope.launch { withContext(Dispatchers.IO) { settings.saveArl(rotated) } }
+            // Use the application-scoped persistence scope so an ARL rotation that lands while
+            // the activity is destroyed or recreated still gets saved - uiScope is cancelled in
+            // onDestroy() and would drop the credential.
+            TrosicSession.persistenceScope.launch { settings.saveArl(rotated) }
         }
 
         // Point playback at the same session. Until this existed the resolver was installed by
@@ -433,6 +436,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        // Unregister the ARL rotation callback so it no longer fires against a gone activity.
+        // Persistence itself uses TrosicSession.persistenceScope (application-scoped), so an
+        // in-flight save survives this activity's destruction.
+        api.onArlRotated = null
         // The sleep timer outlives the screen that started it. Cancelling it here stops its
         // callback from calling a released controller or a disposed composition after the
         // activity is gone.
