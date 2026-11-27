@@ -1104,12 +1104,10 @@ internal fun TrosicDesignApp(
                         DesignSheet.SleepTimer -> TrosicSleepTimerContent { minutes ->
                             SleepTimer.schedule(minutes) {
                                 // The timer lives in application scope and can outlive the activity.
-                                // A released controller or a disposed composition must not crash it.
+                                // A released controller or a disposed composition must not crash it:
+                                // runCatching swallows any failure from a stale controller reference.
                                 runCatching {
-                                    val controller = actions?.controller
-                                    if (controller != null && !controller.isReleased) {
-                                        controller.pause()
-                                    }
+                                    actions?.controller?.pause()
                                     toast("Sleep timer ended")
                                 }.onFailure {
                                     android.util.Log.w("TrosicSleepTimer", "sleep timer expiry failed", it)
