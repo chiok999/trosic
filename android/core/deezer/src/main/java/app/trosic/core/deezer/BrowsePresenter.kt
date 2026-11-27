@@ -874,7 +874,7 @@ class BrowsePresenter(
                                 Result.failure(e)
                             }
                             section to answer
-                        }
+                        }.await()
                     }
                 }
                 var running = previous
