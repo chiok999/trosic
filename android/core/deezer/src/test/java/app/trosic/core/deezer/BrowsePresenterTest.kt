@@ -325,7 +325,9 @@ class BrowsePresenterTest {
 
         val page = presenter.state.value as BrowseState.SectionPage
         assertEquals("Albums", page.title)
-        assertEquals("/albums/0", page.pagePath)
+        // The slash is stripped because that is the form `page.get` takes; the value is still
+        // exactly the row's own target.
+        assertEquals("albums/0", page.pagePath)
         val items = page.sections.flatMap { it.items }
         assertEquals("both real items survive, so a tile can open its album", 2, items.size)
         assertEquals(listOf("A", "B"), items.map { it.title })
