@@ -1302,16 +1302,16 @@ private fun HomeDesignScreen(
         // that answer; tapping a card uses the same dispatcher as search and Explore.
         items(sections) { section ->
             Column(Modifier.padding(top = 30.dp)) {
-                RailHeader(
-                    section.title.orEmpty(),
-                    section.subtitle,
-                    // A row's "See all" used to run a text search for the row's own title, which
-                    // could only ever approximate the list the user was looking at. The section
-                    // carries the address of its full list, so that is what gets opened.
-                    onSeeAll = if (!section.title.isNullOrBlank()) {
-                        { onOpenSection(section) }
-                    } else null,
-                )
+                if (section.title.isNotBlank()) {
+                    RailHeader(
+                        section.title,
+                        section.subtitle,
+                        // A row's "See all" used to run a text search for the row's own title, which
+                        // could only ever approximate the list the user was looking at. The section
+                        // carries the address of its full list, so that is what gets opened.
+                        onSeeAll = { onOpenSection(section) },
+                    )
+                }
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1335,7 +1335,7 @@ private fun HomeDesignScreen(
         }
         item {
             Column(Modifier.padding(top = 30.dp, bottom = 8.dp)) {
-                RailHeader("Explore by category", "Browse the full collection in Explore", seeAll = "All categories", onSeeAll = { onSeeAll("explore") })
+                RailHeader("Explore by category", "Browse the full collection in Explore", seeAll = "Explore", onSeeAll = { onSeeAll("explore") })
                 // The prototype's four static tiles ("Charts", "New releases", "Genres", "All
                 // categories") are navigation, not content - but they were hardcoded, so the
                 // fourth always landed on the same sheet. Here the first four real category
@@ -2038,7 +2038,7 @@ private fun ArtistDesignScreen(
                         Modifier.padding(start = 20.dp, end = 20.dp).padding(top = 22.dp),
                     )
                 }
-                itemsIndexed(visibleTracks) { index, track ->
+                itemsIndexed(visibleTracks, key = { index, track -> "${track.id.orEmpty()}:$index" }) { _, track ->
                     ArtistPopularRow(
                         index = index + 1,
                         track = track,
@@ -2965,28 +2965,33 @@ private fun ChannelDesignScreen(
             }
         }
         state.error?.let { item { DesignErrorBanner(it) } }
-        state.error?.let { item { DesignErrorBanner(it) } }
         items(state.sections) { section ->
-            val key = section.title.orEmpty()
-            Column(Modifier.padding(top = 30.dp)) {
-                RailHeader(key, section.subtitle, seeAll = "See all", onSeeAll = if (section.hasMore) ({ section.pagePath?.let { onOpenChannel(it, key) } }) else null)
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(section.items) { item ->
-                        when (item.type) {
-                            HomePageItemType.ARTIST -> ArtistItem(
-                                // The real portrait, fan count and id from the item itself, so the
-                                // tile is the artist rather than a coloured guess at their name.
-                                DesignArtist(
-                                    name = item.title.orEmpty(),
-                                    fans = item.subtitle.orEmpty(),
-                                    photoUrl = item.artist?.picture?.full ?: item.imageUrl,
-                                    id = item.artist?.id,
-                                ),
-                                index = section.items.indexOf(item),
-                                onOpenArtist = onOpenArtist,
-                                onSearch = onSearch,
-                            )
-                            else -> TrosicCard(item.title.orEmpty(), item.subtitle.orEmpty(), 0, 146.dp) { onOpen(item) }
+            if (section.title.isNotBlank()) {
+                Column(Modifier.padding(top = 30.dp)) {
+                    RailHeader(
+                        section.title,
+                        section.subtitle,
+                        seeAll = "See all",
+                        onSeeAll = if (section.hasMore) ({ section.pagePath?.let { onOpenChannel(it, section.title) } }) else null,
+                    )
+                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(section.items) { item ->
+                            when (item.type) {
+                                HomePageItemType.ARTIST -> ArtistItem(
+                                    // The real portrait, fan count and id from the item itself, so the
+                                    // tile is the artist rather than a coloured guess at their name.
+                                    DesignArtist(
+                                        name = item.title.orEmpty(),
+                                        fans = item.subtitle.orEmpty(),
+                                        photoUrl = item.artist?.picture?.full ?: item.imageUrl,
+                                        id = item.artist?.id,
+                                    ),
+                                    index = section.items.indexOf(item),
+                                    onOpenArtist = onOpenArtist,
+                                    onSearch = onSearch,
+                                )
+                                else -> TrosicCard(item.title.orEmpty(), item.subtitle.orEmpty(), 0, 146.dp) { onOpen(item) }
+                            }
                         }
                     }
                 }
