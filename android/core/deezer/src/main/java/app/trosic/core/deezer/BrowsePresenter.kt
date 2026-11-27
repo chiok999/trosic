@@ -856,7 +856,7 @@ class BrowsePresenter(
         searchJob = scope.launch {
             try {
                 delay(SEARCH_DEBOUNCE_MS)
-                var running = SearchResults()
+                var running = previous
                 // Podcasts and episodes are not one of the four kinds the public API searches
                 // separately, but they were searchable before this page existed and losing them
                 // would be a regression dressed up as a redesign. They ride along in parallel on
