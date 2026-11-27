@@ -285,7 +285,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.SearchSectionBlock(
     onSeeAll: () -> Unit,
     preview: Boolean,
     skeleton: @Composable () -> Unit = { SearchSkeletonRows(count = 3) },
-    rows: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+    rows: @Composable androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     val empty = total == 0
     if (empty && !loading && !failed) return
@@ -480,7 +480,7 @@ private fun SearchChips(selected: SearchSection, onSelect: (SearchSection) -> Un
                     .clip(CircleShape)
                     .background(if (active) T.c.t1 else T.c.s1)
                     .border(1.dp, if (active) T.c.t1 else T.c.line2, CircleShape)
-                    .pressNow(.95f) { onSelect(section) }
+                    .pressNow(scale = .95f, onClick = { onSelect(section) })
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
