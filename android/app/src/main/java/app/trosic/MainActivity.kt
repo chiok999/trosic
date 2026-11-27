@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import app.trosic.SleepTimer
 import app.trosic.SettingsPreferences
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
@@ -432,6 +433,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        // The sleep timer outlives the screen that started it. Cancelling it here stops its
+        // callback from calling a released controller or a disposed composition after the
+        // activity is gone.
+        SleepTimer.cancel()
         MediaController.releaseFuture(controllerFuture)
         lyricsScope.cancel()
         uiScope.cancel()

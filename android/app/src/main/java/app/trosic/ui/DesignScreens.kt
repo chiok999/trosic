@@ -431,12 +431,46 @@ internal fun TrosicDesignApp(
             ?: homeModeLabels(home?.sections.orEmpty()).firstOrNull().orEmpty()
         when (mode) {
             FAVOURITES_MODE -> {
-                val tracks = likedIds.mapNotNull(knownTracks::get)
-                if (tracks.isNotEmpty()) playTrackList(tracks) else toast("You have not liked anything yet")
+                val missing = likedIds.filter { it !in knownTracks }
+                if (missing.isNotEmpty()) {
+                    // On a cold start knownTracks is empty: the likes list only stores IDs, not
+                    // full Track objects. Resolve the missing ones the same way queue restore
+                    // does (api.track(id)), cache them, then play. The hero never falls back to
+                    // a different mix - if nothing resolves, say so honestly.
+                    toast("Loading your library…")
+                    modeScope.launch {
+                        val loaded = missing.mapNotNull { id ->
+                            runCatching { TrosicSession.api.track(id) }.getOrNull()
+                        }
+                        loaded.forEach { track ->
+                            track.id?.let { knownTracks[it] = track }
+                        }
+                        val tracks = likedIds.mapNotNull(knownTracks::get)
+                        if (tracks.isNotEmpty()) playTrackList(tracks) else toast("You have not liked anything yet")
+                    }
+                } else {
+                    val tracks = likedIds.mapNotNull(knownTracks::get)
+                    if (tracks.isNotEmpty()) playTrackList(tracks) else toast("You have not liked anything yet")
+                }
             }
             RECENT_MODE -> {
-                val tracks = recentHistory.mapNotNull { knownTracks[it.id] }
-                if (tracks.isNotEmpty()) playTrackList(tracks) else toast("Nothing listened to yet")
+                val missing = recentHistory.filter { it.id != null && it.id !in knownTracks }.map { it.id!! }
+                if (missing.isNotEmpty()) {
+                    toast("Loading your library…")
+                    modeScope.launch {
+                        val loaded = missing.mapNotNull { id ->
+                            runCatching { TrosicSession.api.track(id) }.getOrNull()
+                        }
+                        loaded.forEach { track ->
+                            track.id?.let { knownTracks[it] = track }
+                        }
+                        val tracks = recentHistory.mapNotNull { knownTracks[it.id] }
+                        if (tracks.isNotEmpty()) playTrackList(tracks) else toast("Nothing listened to yet")
+                    }
+                } else {
+                    val tracks = recentHistory.mapNotNull { knownTracks[it.id] }
+                    if (tracks.isNotEmpty()) playTrackList(tracks) else toast("Nothing listened to yet")
+                }
             }
             else -> {
                 // A chip carries the config id of the Flow card it came from. Ask Deezer for that
@@ -1069,8 +1103,17 @@ internal fun TrosicDesignApp(
                         )
                         DesignSheet.SleepTimer -> TrosicSleepTimerContent { minutes ->
                             SleepTimer.schedule(minutes) {
-                                actions?.controller?.pause()
-                                toast("Sleep timer ended")
+                                // The timer lives in application scope and can outlive the activity.
+                                // A released controller or a disposed composition must not crash it.
+                                runCatching {
+                                    val controller = actions?.controller
+                                    if (controller != null && !controller.isReleased) {
+                                        controller.pause()
+                                    }
+                                    toast("Sleep timer ended")
+                                }.onFailure {
+                                    android.util.Log.w("TrosicSleepTimer", "sleep timer expiry failed", it)
+                                }
                             }
                             activeSheet = null
                             toast(if (minutes == 0) "Sleep timer off" else "Sleep timer · $minutes min")
