@@ -469,7 +469,7 @@ public class Deezer {
                 if (urlGen.first != null) return urlGen.first;
                 // get_url refused this format - refresh tokens and retry once before giving up
                 try {
-                    JSONObject refresh = deezer.callGWAPI("song.getListData", "{\"sng_ids\": ["" + trackId + ""]}");
+                    JSONObject refresh = deezer.callGWAPI("song.getListData", "{\"sng_ids\": [" + trackId + "]}");
                     JSONObject trackData = refresh.getJSONObject("results").getJSONArray("data").getJSONObject(0);
                     trackToken = trackData.getString("TRACK_TOKEN");
                     md5origin = trackData.getString("MD5_ORIGIN");
