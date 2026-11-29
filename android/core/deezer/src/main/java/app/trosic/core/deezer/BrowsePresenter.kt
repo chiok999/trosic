@@ -92,6 +92,10 @@ sealed interface BrowseState {
     data class PublicGenrePage(
         val genre: DeezerPublicGenre,
         val artists: List<DeezerPublicArtist> = emptyList(),
+        /** How many artists the preview shows; "See all" reveals the rest. */
+        val shown: Int = 3,
+        val canLoadMore: Boolean = false,
+        val loadingMore: Boolean = false,
         val busy: Boolean = false,
         val error: String? = null,
         val originTab: BrowseTab = BrowseTab.EXPLORE,
