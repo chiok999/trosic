@@ -96,10 +96,20 @@ internal fun BoxScope.TrosicFullPlayer(
     onPrevious: () -> Unit = {},
     onPlayPause: () -> Unit = {},
     onNext: () -> Unit = {},
+    /** Tapped artist name → artist id to open. Null when artist names are not tappable. */
+    onArtistTap: ((String) -> Unit)? = null,
+    /** (artist id, artist name) pairs for the currently playing track, from Deezer data. */
+    artists: List<Pair<String, String>> = emptyList(),
 ) {
     AnimatedVisibility(
         visible = visible,
-        modifier = Modifier.align(Alignment.Center).fillMaxSize().widthIn(max = 430.dp).zIndex(60f),
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(60f)
+            // Consume every touch so nothing leaks through to the page underneath while the
+            // player is open (including during the exit animation). Child controls still handle
+            // their own taps first; only unreached events are swallowed here.
+            .pointerInput(Unit) { forEachPointer { change -> change.consume() } },
         enter = slideInVertically(
             initialOffsetY = { it },
             animationSpec = tween(designMotionDuration(420), easing = CubicBezierEasing(.22f, .9f, .24f, 1f)),
@@ -136,13 +146,16 @@ internal fun BoxScope.TrosicFullPlayer(
         val currentId = snapshot.nowPlaying.trackId
         val active = actions != null && snapshot.hasItem
 
-        Column(
-            Modifier.fillMaxSize()
-                .background(T.c.bg)
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 22.dp),
-        ) {
+        Box(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.align(Alignment.Center)
+                    .widthIn(max = 430.dp)
+                    .fillMaxHeight()
+                    .background(T.c.bg)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 22.dp),
+            ) {
             Row(
                 Modifier.fillMaxWidth().height(40.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -214,7 +227,29 @@ internal fun BoxScope.TrosicFullPlayer(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(snapshot.nowPlaying.title.ifBlank { "Nothing playing" }, style = TrosicType.fullTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(snapshot.nowPlaying.subtitle.orEmpty(), style = TrosicType.fullArtist, color = T.c.t2, modifier = Modifier.padding(top = 3.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (artists.isNotEmpty() && onArtistTap != null) {
+                        Row(
+                            Modifier.padding(top = 3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            artists.forEachIndexed { index, (artistId, artistName) ->
+                                if (index > 0) {
+                                    Text(", ", style = TrosicType.fullArtist, color = T.c.t2, maxLines = 1)
+                                }
+                                Text(
+                                    artistName,
+                                    style = TrosicType.fullArtist,
+                                    color = T.c.t2,
+                                    modifier = Modifier.clickable { onArtistTap(artistId) },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    } else {
+                        Text(snapshot.nowPlaying.subtitle.orEmpty(), style = TrosicType.fullArtist, color = T.c.t2, modifier = Modifier.padding(top = 3.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     StreamInfoLog.get(currentId)?.format?.let { format ->
                         Text(format, style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(top = 4.dp), maxLines = 1)
                     }
@@ -308,14 +343,24 @@ internal fun BoxScope.TrosicFullPlayer(
                     Modifier.size(62.dp).clip(CircleShape).background(T.c.t1).pressScale(.93f, onPlayPause, enabled = active),
                     contentAlignment = Alignment.Center,
                 ) {
-                    TrosicIcon(
-                        if (snapshot.playing) "pause" else "play",
-                        size = 26.dp,
-                        tint = T.c.bg,
-                        filled = true,
-                        modifier = if (snapshot.playing) Modifier else Modifier.offset(x = 3.dp),
-                        contentDescription = if (snapshot.playing) "Pause" else "Play",
-                    )
+                    if (snapshot.buffering) {
+                        // Spinner while waiting for data (offline / slow connection / stalled).
+                        // Same size as the glyph, no layout shift, driven by real player state.
+                        CircularProgressIndicator(
+                            Modifier.size(22.dp),
+                            color = T.c.bg,
+                            strokeWidth = 3.dp,
+                        )
+                    } else {
+                        TrosicIcon(
+                            if (snapshot.playing) "pause" else "play",
+                            size = 26.dp,
+                            tint = T.c.bg,
+                            filled = true,
+                            modifier = if (snapshot.playing) Modifier else Modifier.offset(x = 3.dp),
+                            contentDescription = if (snapshot.playing) "Pause" else "Play",
+                        )
+                    }
                 }
                 PlayerTransportButton("next", 56.dp, enabled = active, filled = true, iconSize = 26.dp, onClick = onNext)
                 // The glyph has to follow the mode. cycleRepeat() walks OFF -> ALL -> ONE, and
@@ -347,7 +392,7 @@ internal fun BoxScope.TrosicFullPlayer(
                 PlayerIconButton("clock", "Sleep timer", onSleep, size = 44.dp)
             }
         }
-    }
+    } // end Box(Modifier.fillMaxSize())
 }
 
 @Composable
