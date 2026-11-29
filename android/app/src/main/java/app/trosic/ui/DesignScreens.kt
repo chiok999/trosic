@@ -1166,6 +1166,8 @@ internal fun TrosicDesignApp(
                     }
                 }
 
+                val currentTrack = knownTracks[snapshot.nowPlaying.trackId]
+                val trackArtists = currentTrack?.artists?.filter { it.id != null }?.map { it.id!! to (it.name ?: "") } ?: emptyList()
                 TrosicFullPlayer(
                         visible = playerOpen && !signedOut && !settingsPage,
                         snapshot = snapshot,
@@ -1180,6 +1182,11 @@ internal fun TrosicDesignApp(
                         onPrevious = { actions?.previous(); runHaptic() },
                         onPlayPause = { actions?.togglePlay(); runHaptic() },
                         onNext = { actions?.next(); runHaptic() },
+                        onArtistTap = { artistId ->
+                            playerOpen = false
+                            presenter.openArtist(artistId)
+                        },
+                        artists = trackArtists,
                     onCast = null,
                 )
 

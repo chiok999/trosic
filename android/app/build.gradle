@@ -89,8 +89,8 @@ android {
         //                  one record repeat. EPs could never appear at all before, because
         //                  `AlbumType` had no EP and only the gateway's single-valued field was
         //                  read - `record_type` is now honoured.
-        versionCode 54
-        versionName "1.10.5"
+        versionCode 55
+        versionName "1.10.6"
     }
 
     signingConfigs {

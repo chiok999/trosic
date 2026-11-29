@@ -52,6 +52,11 @@ object StreamQuality {
 data class PlayerSnapshot(
     val nowPlaying: NowPlaying = NowPlaying(),
     val playing: Boolean = false,
+    /**
+     * True while the player is waiting for data (buffering/stalled) - used to show a spinner
+     * on the play/pause button instead of a pause icon when offline or on a slow connection.
+     */
+    val buffering: Boolean = false,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val currentIndex: Int = 0,
@@ -274,6 +279,7 @@ private fun snapshotOf(player: Player): PlayerSnapshot {
             coverUrl = metadata?.artworkUri?.toString(),
         ),
         playing = player.isPlaying,
+        buffering = player.playbackState == Player.STATE_BUFFERING,
         // `duration` is TIME_UNSET while the item is still being resolved; clamping it to 0
         // keeps the slider and the label from rendering nonsense in that window.
         positionMs = player.currentPosition.coerceAtLeast(0),
