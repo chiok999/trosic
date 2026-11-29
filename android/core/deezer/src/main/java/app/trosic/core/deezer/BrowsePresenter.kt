@@ -142,7 +142,9 @@ sealed interface BrowseState {
         val query: String = "",
         val results: SearchResults = SearchResults(),
         /** Search sections still in flight; empty once every section has answered. */
-        val pending: List<String> = emptyList(),
+        val pending: Set<SearchSection> = emptySet(),
+        /** Sections that failed; shown with a retry button. */
+        val failed: Set<SearchSection> = emptySet(),
         val busy: Boolean = false,
         val error: String? = null,
         /** The browse tab behind the native full-screen search overlay. */
