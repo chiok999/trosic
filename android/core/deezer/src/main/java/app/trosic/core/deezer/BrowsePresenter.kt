@@ -1020,6 +1020,12 @@ class BrowsePresenter(
     /** Retry one failed search section (stub: sections retry with the next search). */
     fun retrySearchSection(section: SearchSection) {}
 
+    /** Load the full library (all four sections at once). */
+    fun loadLibraryAll() {}
+
+    /** Toggle the genre artists view on the Explore page. */
+    fun toggleGenreArtists() {}
+
     /**
      * A track link has no detail page of its own. Resolve it and show the one-track result
      * screen the search sheet already renders, so a shared link lands on a row that can be
