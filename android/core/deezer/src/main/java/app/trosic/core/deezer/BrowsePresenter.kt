@@ -51,7 +51,7 @@ interface AppSettings {
 const val ARTIST_POPULAR_FIRST = 5
 
 /** The sections a search result can be filtered to, or all of them at once. */
-enum class SearchSection { ALL, TRACKS, ARTISTS, ALBUMS, PLAYLISTS }
+enum class SearchSection { ALL, SONGS, ARTISTS, ALBUMS, PLAYLISTS }
 
 /** Everything a screen of the native app can be showing. */
 sealed interface BrowseState {
