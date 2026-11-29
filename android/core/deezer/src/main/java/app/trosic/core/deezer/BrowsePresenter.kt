@@ -148,6 +148,17 @@ sealed interface BrowseState {
         val busy: Boolean = false,
         val error: String? = null,
     ) : BrowseState
+
+    /** An artist's own page: header, top tracks, and a paged release grid with filter chips. */
+    data class ArtistPage(
+        val artist: Artist,
+        val paging: ReleasePaging = ReleasePaging(),
+        val topTracks: List<Track> = emptyList(),
+        val releaseFilter: ReleaseFilter = ReleaseFilter.ALL,
+        val busy: Boolean = false,
+        val error: String? = null,
+        val originTab: BrowseTab = BrowseTab.HOME,
+    ) : BrowseState
 }
 
 enum class DetailKind { ALBUM, PLAYLIST, ARTIST, FLOW, SMARTTRACKLIST }
@@ -835,7 +846,76 @@ class BrowsePresenter(
 
     fun openPlaylist(id: String) = open(DetailKind.PLAYLIST, id)
 
-    fun openArtist(id: String) = open(DetailKind.ARTIST, id)
+    fun openArtist(id: String) {
+        cancelNavigation()
+        val generation = navigationGeneration
+        val originTab = tabFor(_state.value)
+        navigationJob = scope.launch {
+            val parent = _state.value
+            stack.addLast(parent)
+            _state.value = BrowseState.ArtistPage(
+                artist = Artist(id = id, name = ""),
+                busy = true,
+                originTab = originTab,
+            )
+            try {
+                val artist = withContext(io) { api.artist(id) }
+                if (generation != navigationGeneration) return@launch
+                _state.value = BrowseState.ArtistPage(
+                    artist = artist,
+                    topTracks = artist.topTracks,
+                    originTab = originTab,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != navigationGeneration) return@launch
+                _state.value = BrowseState.ArtistPage(
+                    artist = Artist(id = id, name = ""),
+                    error = describe(e),
+                    originTab = originTab,
+                )
+            }
+        }
+    }
+
+    /** Switch the release chip on the artist page. */
+    fun setReleaseFilter(filter: ReleaseFilter) {
+        val current = _state.value
+        if (current is BrowseState.ArtistPage) {
+            _state.value = current.copy(releaseFilter = filter)
+        }
+    }
+
+    /** Load the next page of releases on the artist page. */
+    fun loadMoreReleases() {
+        val current = _state.value
+        if (current !is BrowseState.ArtistPage || !current.paging.canLoadMore) return
+        cancelNavigation()
+        val generation = navigationGeneration
+        val originTab = tabFor(current)
+        navigationJob = scope.launch {
+            try {
+                val page = withContext(io) {
+                    api.discographyPage(current.artist.id ?: return@launch, current.paging.consumed)
+                }
+                if (generation != navigationGeneration) return@launch
+                _state.value = current.copy(
+                    paging = current.paging.withPage(page),
+                    busy = false,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != navigationGeneration) return@launch
+                _state.value = current.copy(
+                    paging = current.paging,
+                    error = describe(e),
+                    busy = false,
+                )
+            }
+        }
+    }
 
     /**
      * A track link has no detail page of its own. Resolve it and show the one-track result
