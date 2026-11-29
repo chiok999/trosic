@@ -476,10 +476,16 @@ class DeezerApi(
             val cutoff = clock() - PUBLIC_BROWSE_TTL_MS
             publicJsonCache.entries.removeAll { (_, entry) -> entry.fetchedAtMs < cutoff }
         }
-        // Public search is read-only and idempotent. Route through fetchPublicApiWithRetry so
-        // every call is paced (110 ms) and retried on 429/5xx - four parallel unpaced calls per
-        // keystroke used to spend the public-api quota in seconds and leave search frozen.
-        return fetchPublicApiWithRetry(path)
+        // Pace public API calls (110 ms), like Sonora's public(), so four parallel searches
+        // from one keystroke do not spend the quota in one burst and leave search frozen.
+        delay(reservePublicSlot())
+        val response = http.execute(
+            HttpRequest("GET", "$PUBLIC_API/$path", headers = headers()),
+        )
+        if (response.status !in 200..299) {
+            throw DeezerApiException("api.deezer.com/$path returned HTTP ${response.status}")
+        }
+        return response.json() as? JsonObject ?: throw DeezerApiException("invalid public response for $path")
     }
 
     private suspend fun fetchPublicApiWithRetry(path: String): JsonObject {
