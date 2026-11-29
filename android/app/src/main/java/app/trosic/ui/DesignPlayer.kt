@@ -3,7 +3,6 @@ package app.trosic.ui
 import app.trosic.StreamInfoLog
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
@@ -442,7 +441,7 @@ private fun PlayerLyricsFace(
     val bgLum = relativeLuminance(art.color)
     val activeTextColor = if (bgLum > 0.1791f) Color.Black else Color.White
     val inactiveTextColor = activeTextColor.copy(alpha = 0.8f)
-    val cardColor by animateColorAsState(art.color)
+    val cardColor = art.color
     Column(
         modifier.clip(RoundedCornerShape(24.dp)).background(cardColor).artCircle(art).padding(horizontal = 22.dp, vertical = 26.dp),
     ) {
