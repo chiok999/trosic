@@ -430,12 +430,6 @@ private fun PlayerTransportButton(
     }
 }
 
-/** Relative luminance of a [Color] (WCAG definition, sRGB). */
-private fun Color.relativeLuminance(): Float {
-    fun lin(c: Float): Float = if (c <= 0.03928f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
-    return 0.2126f * lin(red / 255f) + 0.7152f * lin(green / 255f) + 0.0722f * lin(blue / 255f)
-}
-
 @Composable
 private fun PlayerLyricsFace(
     state: LyricsUi,
@@ -444,7 +438,14 @@ private fun PlayerLyricsFace(
     art: DesignArt,
     modifier: Modifier = Modifier,
 ) {
-    val bgLum = relativeLuminance(art.color)
+    // Relative luminance of the frame colour (WCAG definition, sRGB), used to pick text
+    // colour with sufficient contrast on all 8 DESIGN_PALETTE colours.
+    fun Color.relativeLuminance(): Float {
+        fun lin(c: Float): Float =
+            if (c <= 0.03928f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
+        return 0.2126f * lin(red / 255f) + 0.7152f * lin(green / 255f) + 0.0722f * lin(blue / 255f)
+    }
+    val bgLum = art.color.relativeLuminance()
     val activeTextColor = if (bgLum > 0.1791f) Color.Black else Color.White
     val inactiveTextColor = activeTextColor.copy(alpha = 0.8f)
     val cardColor = art.color
