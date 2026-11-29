@@ -135,6 +135,7 @@ import app.trosic.core.deezer.Track
 import app.trosic.core.lyrics.LyricsLookup
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -600,6 +601,7 @@ internal fun TrosicDesignApp(
                 val item = mediaItemFor(track)
                 if (item == null) toast("This track is not ready to play") else {
                     actions?.enqueue(item, playNext = true)
+                    runHaptic()
                     toast("Added to queue")
                 }
             }
@@ -1170,6 +1172,9 @@ internal fun TrosicDesignApp(
                         onQueue = { playerOpen = false; queueOpen = true },
                         onShare = { shareNowPlaying(context, snapshot, ::toast) },
                         onSleep = { activeSheet = DesignSheet.SleepTimer },
+                        onPrevious = { actions?.previous(); runHaptic() },
+                        onPlayPause = { actions?.togglePlay(); runHaptic() },
+                        onNext = { actions?.next(); runHaptic() },
                     onCast = null,
                 )
 
@@ -2567,7 +2572,10 @@ private fun SearchDesignOverlay(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf(state.query) }
+    /** Cancels the in-flight debounced search so only the latest keystroke runs. */
+    var debounceJob by remember { mutableStateOf<Job?>(null) }
     // The field above is the only copy of what is typed, but [state] can change it from outside:
     // a recent search tapped, a suggestion committed, or the query restored when the overlay is
     // reopened. Without this the field keeps whatever it held when it first composed, so the
@@ -2596,7 +2604,16 @@ private fun SearchDesignOverlay(
                     if (query.isEmpty()) Text("What do you want to hear?", style = TrosicType.searchBody, color = T.c.t3, maxLines = 1)
                     BasicTextField(
                         value = query,
-                        onValueChange = { query = it; onQuery(it) },
+                        onValueChange = { text ->
+                            query = text
+                            // Debounce typing so the search only runs after the user pauses
+                            // (200 ms). Each keystroke cancels the previous pending search.
+                            debounceJob?.cancel()
+                            debounceJob = scope.launch {
+                                delay(200)
+                                if (text == query) onQuery(text)
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                         singleLine = true,
                         textStyle = TrosicType.searchBody.copy(color = T.c.t1),
