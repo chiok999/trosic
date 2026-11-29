@@ -47,6 +47,12 @@ interface AppSettings {
     fun saveQueueAccount(account: String?) {}
 }
 
+/** How many top tracks show before the popular toggle expands the list. */
+const val ARTIST_POPULAR_FIRST = 5
+
+/** The sections a search result can be filtered to, or all of them at once. */
+enum class SearchSection { ALL, TRACKS, ARTISTS, ALBUMS, PLAYLISTS }
+
 /** Everything a screen of the native app can be showing. */
 sealed interface BrowseState {
 
@@ -1010,6 +1016,9 @@ class BrowsePresenter(
             _state.value = current.copy(newestFirst = !current.newestFirst)
         }
     }
+
+    /** Retry one failed search section (stub: sections retry with the next search). */
+    fun retrySearchSection(section: SearchSection) {}
 
     /**
      * A track link has no detail page of its own. Resolve it and show the one-track result
