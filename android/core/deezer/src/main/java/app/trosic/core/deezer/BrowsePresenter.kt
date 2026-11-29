@@ -1636,7 +1636,40 @@ class BrowsePresenter(
             // Persist the fresh home page to disk so the next cold start shows it instantly.
             metadataCache?.let { cache ->
                 val snapshot = MetadataSnapshot(
-                    homeSections = next.sections,
+                    homeSections = next.sections.map { section ->
+                        CachedHomeSection(
+                            title = section.title.orEmpty(),
+                            layout = when (section.layout) {
+                                HomePageSectionLayout.GRID -> "grid"
+                                HomePageSectionLayout.HORIZONTAL_GRID -> "horizontal-grid"
+                                HomePageSectionLayout.LARGE_CARD -> "large-card"
+                                HomePageSectionLayout.HIGHLIGHT -> "item-highlight"
+                                HomePageSectionLayout.ROW -> "row"
+                            },
+                            pagePath = section.pagePath,
+                            items = section.items.map { item ->
+                                val itemId = when (item.type) {
+                                    HomePageItemType.ALBUM -> item.album?.id
+                                    HomePageItemType.ARTIST -> item.artist?.id
+                                    HomePageItemType.PLAYLIST -> item.playlist?.id
+                                    HomePageItemType.TRACK -> item.track?.id
+                                    HomePageItemType.SHOW -> item.show?.id
+                                    HomePageItemType.CHANNEL -> item.channel?.target
+                                    HomePageItemType.FLOW -> item.flow?.id
+                                    else -> null
+                                }
+                                CachedHomeItem(
+                                    type = item.type.toString(),
+                                    id = itemId,
+                                    title = item.title,
+                                    subtitle = item.subtitle,
+                                    imageUrl = item.imageUrl,
+                                    target = item.target,
+                                    isOpenable = item.isOpenable,
+                                )
+                            },
+                        )
+                    },
                     libraryTracks = emptyList(),
                     libraryAlbums = emptyList(),
                     libraryArtists = emptyList(),
