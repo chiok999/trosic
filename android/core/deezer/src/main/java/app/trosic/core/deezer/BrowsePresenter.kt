@@ -154,7 +154,21 @@ sealed interface BrowseState {
         val artist: Artist,
         val paging: ReleasePaging = ReleasePaging(),
         val topTracks: List<Track> = emptyList(),
+        /** How many top tracks to reveal before the "popular" toggle expands the list. */
+        val popularShown: Int = 5,
         val releaseFilter: ReleaseFilter = ReleaseFilter.ALL,
+        val busy: Boolean = false,
+        val error: String? = null,
+        val originTab: BrowseTab = BrowseTab.HOME,
+    ) : BrowseState
+
+    /** A section opened from the home feed: its own page of sections and items. */
+    data class SectionPage(
+        val title: String,
+        val pagePath: String,
+        val sections: List<HomePageSection> = emptyList(),
+        val newestFirst: Boolean = true,
+        val kind: DetailKind? = null,
         val busy: Boolean = false,
         val error: String? = null,
         val originTab: BrowseTab = BrowseTab.HOME,
@@ -918,6 +932,55 @@ class BrowsePresenter(
         }
     }
 
+    /** Toggle the artist page's top-tracks reveal between the default and the design ceiling. */
+    fun togglePopular() {
+        val current = _state.value
+        if (current is BrowseState.ArtistPage) {
+            val shown = current.popularShown
+            val ceiling = minOf(10, current.topTracks.size)
+            _state.value = current.copy(
+                popularShown = if (shown == 5) ceiling else 5,
+            )
+        }
+    }
+
+    /** Open a home-feed section's own page. */
+    fun openSection(title: String, pagePath: String) {
+        cancelNavigation()
+        val generation = navigationGeneration
+        val originTab = tabFor(_state.value)
+        navigationJob = scope.launch {
+            val parent = _state.value
+            stack.addLast(parent)
+            _state.value = BrowseState.SectionPage(
+                title = title,
+                pagePath = pagePath,
+                busy = true,
+                originTab = originTab,
+            )
+            try {
+                val sections = withContext(io) { api.getChannel(pagePath).sections }
+                if (generation != navigationGeneration) return@launch
+                _state.value = BrowseState.SectionPage(
+                    title = title,
+                    pagePath = pagePath,
+                    sections = sections,
+                    originTab = originTab,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != navigationGeneration) return@launch
+                _state.value = BrowseState.SectionPage(
+                    title = title,
+                    pagePath = pagePath,
+                    error = describe(e),
+                    originTab = originTab,
+                )
+            }
+        }
+    }
+
     /**
      * A track link has no detail page of its own. Resolve it and show the one-track result
      * screen the search sheet already renders, so a shared link lands on a row that can be
@@ -1282,6 +1345,7 @@ class BrowsePresenter(
         is BrowseState.Library -> BrowseTab.LIBRARY
         is BrowseState.Favourites -> BrowseTab.FAVOURITES
         is BrowseState.ArtistPage -> state.originTab
+        is BrowseState.SectionPage -> state.originTab
         is BrowseState.Home, is BrowseState.Loading, is BrowseState.SignedOut -> BrowseTab.HOME
     }
 
