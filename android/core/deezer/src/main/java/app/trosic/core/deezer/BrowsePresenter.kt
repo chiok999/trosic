@@ -607,29 +607,33 @@ class BrowsePresenter(
                 LibrarySection.TRACKS -> {
                     val cached = snapshot.libraryTracks.map { it.toTrack() }
                     if (cached.isNotEmpty()) {
-                        _state.value = BrowseState.Library(section = section, tracks = cached)
-                        libraryCache[section] = _state.value
+                        val library = BrowseState.Library(section = section, tracks = cached)
+                        _state.value = library
+                        libraryCache[section] = library
                     }
                 }
                 LibrarySection.ALBUMS -> {
                     val cached = snapshot.libraryAlbums.map { it.toAlbum() }
                     if (cached.isNotEmpty()) {
-                        _state.value = BrowseState.Library(section = section, albums = cached)
-                        libraryCache[section] = _state.value
+                        val library = BrowseState.Library(section = section, albums = cached)
+                        _state.value = library
+                        libraryCache[section] = library
                     }
                 }
                 LibrarySection.ARTISTS -> {
                     val cached = snapshot.libraryArtists.map { it.toArtist() }
                     if (cached.isNotEmpty()) {
-                        _state.value = BrowseState.Library(section = section, artists = cached)
-                        libraryCache[section] = _state.value
+                        val library = BrowseState.Library(section = section, artists = cached)
+                        _state.value = library
+                        libraryCache[section] = library
                     }
                 }
                 LibrarySection.PLAYLISTS -> {
                     val cached = snapshot.libraryPlaylists.map { it.toPlaylist() }
                     if (cached.isNotEmpty()) {
-                        _state.value = BrowseState.Library(section = section, playlists = cached)
-                        libraryCache[section] = _state.value
+                        val library = BrowseState.Library(section = section, playlists = cached)
+                        _state.value = library
+                        libraryCache[section] = library
                     }
                 }
             }
