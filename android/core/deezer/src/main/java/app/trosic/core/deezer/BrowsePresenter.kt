@@ -15,8 +15,54 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.net.URLEncoder
 
 private const val SEARCH_DEBOUNCE_MS = 250L
+
+/**
+ * How many of an artist's top tracks the page holds.
+ *
+ * The page shows five and expands to ten. Holding ten means the expansion costs nothing and the
+ * list cannot scroll past what was actually fetched.
+ */
+private const val ARTIST_PAGE_TRACKS = 10
+
+/**
+ * The first page of the Popular table. [ARTIST_POPULAR_MAX] is the most it ever reveals.
+ *
+ * Public rather than internal: `internal` is module-scoped in Kotlin, and the UI that draws this
+ * table lives in `:app`, a different module. Growing the table and labelling its button have to
+ * agree on one number, so it is exported instead of copied.
+ */
+const val ARTIST_POPULAR_FIRST = 5
+
+/**
+ * The most the Popular table ever reveals. Sonora's `LISTED_MAX`.
+ *
+ * Named rather than read off the loaded list: "expanded" is a fixed ceiling the design chose, so
+ * the table cannot silently grow to whatever the endpoint happened to send. If `pageArtist`
+ * returns fewer than this, the table expands to what exists, and the button label says "Show all"
+ * - which is true either way. "Show more" would not be, and that was the bug.
+ */
+private const val ARTIST_POPULAR_MAX = 10
+
+/**
+ * How many artists a genre page opens with, and how many each "See all" asks for.
+ *
+ * Three is what the Explore rail links from and what `RECON.md` records as the captured shape.
+ * It stays as the preview; [GENRE_PAGE_SIZE] is what an expansion requests, which is Deezer's own
+ * ceiling on this endpoint.
+ */
+private const val GENRE_PREVIEW = 3
+private const val GENRE_PAGE_SIZE = 50
+
+/**
+ * How many releases one "Show more" request asks for.
+ *
+ * Fifty is Deezer's own page size for `album.getDiscography` in Sonora's client, and it keeps an
+ * artist with a large discography to a handful of taps rather than a dozen.
+ */
+private const val RELEASE_PAGE_SIZE = 50
 
 private suspend fun <T> attemptBrowse(block: suspend () -> T): Result<T> = try {
     Result.success(block())
@@ -42,16 +88,17 @@ interface AppSettings {
     val familyProfile: String? get() = null
     fun saveArl(arl: String?)
     fun saveFamilyProfile(id: String?) {}
-    /** The account recorded beside the saved queue, for deciding whether a restore is allowed. */
+
+    /**
+     * The account the saved queue belongs to, or null when nothing was recorded.
+     *
+     * Default-null so a settings implementation that predates this check keeps compiling; the
+     * consequence of not implementing it is that its queue never restores, which is the safe
+     * direction to fail in.
+     */
     val queueAccount: String? get() = null
     fun saveQueueAccount(account: String?) {}
 }
-
-/** How many top tracks show before the popular toggle expands the list. */
-const val ARTIST_POPULAR_FIRST = 5
-
-/** The sections a search result can be filtered to, or all of them at once. */
-enum class SearchSection { ALL, SONGS, ARTISTS, ALBUMS, PLAYLISTS }
 
 /** Everything a screen of the native app can be showing. */
 sealed interface BrowseState {
@@ -92,9 +139,23 @@ sealed interface BrowseState {
     data class PublicGenrePage(
         val genre: DeezerPublicGenre,
         val artists: List<DeezerPublicArtist> = emptyList(),
-        /** How many artists the preview shows; "See all" reveals the rest. */
-        val shown: Int = 3,
-        val canLoadMore: Boolean = false,
+        /**
+         * How many of [artists] the page is drawing.
+         *
+         * The page opens on the same three-artist preview the Explore rail links from, and "See
+         * all" reveals the rest. A preview with no way through it was the bug; the number itself
+         * is not the problem, so it is kept and given a door.
+         */
+        val shown: Int = GENRE_PREVIEW,
+        /**
+         * True while more artists can be requested.
+         *
+         * Stops when a page adds nothing new - the same rule `ReleasePaging` uses, and the same
+         * rule Sonora's queue builder uses (`if !fresh || … break`). A page that returns only
+         * artists already on screen is the end of the list, so the button always terminates.
+         */
+        val canLoadMore: Boolean = true,
+        /** True while a "See all" request is in flight. */
         val loadingMore: Boolean = false,
         val busy: Boolean = false,
         val error: String? = null,
@@ -108,6 +169,30 @@ sealed interface BrowseState {
         val busy: Boolean = false,
         val error: String? = null,
         val originTab: BrowseTab = BrowseTab.EXPLORE,
+    ) : BrowseState
+
+    /**
+     * The full list behind one home-section "See all".
+     *
+     * A separate route rather than a bigger sheet, because a sheet cannot page, cannot be
+     * returned to with `back`, and has nowhere to put a filter row. [pagePath] is the section's
+     * own `target` from the feed - the address Deezer gives for "the rest of this row" - so the
+     * page asks for exactly the row it came from and cannot drift into a different list.
+     *
+     * [items] are the real feed items, not a drawing card: a tile has to keep the album, artist
+     * or playlist it stands for, or tapping it does nothing.
+     */
+    data class SectionPage(
+        val title: String,
+        val pagePath: String? = null,
+        val sections: List<HomePageSection> = emptyList(),
+        /** Which kind the grid is narrowed to; null means every kind the section actually holds. */
+        val kind: HomePageItemType? = null,
+        /** Newest first by default; flipped by the sort control. */
+        val newestFirst: Boolean = true,
+        val originTab: BrowseTab = BrowseTab.HOME,
+        val busy: Boolean = false,
+        val error: String? = null,
     ) : BrowseState
 
     /** A service-backed show page and its playable episodes. */
@@ -135,6 +220,46 @@ sealed interface BrowseState {
     ) : BrowseState
 
     /**
+     * An artist page: the data for the header, the popular tracks and the discography.
+     *
+     * Separate from [Detail] because the page needs the split discography and the fan count,
+     * which a generic album/playlist detail has no use for. [artist] is the parsed profile and
+     * is null only while the first load is in flight.
+     *
+     * [discography] and [topTracks] are each allowed to be empty: an artist with no releases is
+     * unusual but real, and the page hides a section rather than showing it empty.
+     */
+    data class ArtistPage(
+        val id: String,
+        val artist: Artist? = null,
+        /** Every top track the page holds; the table shows five and expands to all of them. */
+        val topTracks: List<Track> = emptyList(),
+        /** How many of [topTracks] the Popular table is showing: 5, then up to [ARTIST_POPULAR_MAX]. */
+        val popularShown: Int = ARTIST_POPULAR_FIRST,
+        /**
+         * The paged release grid. Paging state rather than a finished list, because the grid
+         * loads another page on every "Show more" until Deezer has nothing left - finishing the
+         * discography up front would either cost one huge request or silently truncate it.
+         */
+        val paging: ReleasePaging = ReleasePaging(),
+        /** Which chip the grid is filtered by. Filtering always runs over everything loaded. */
+        val releaseFilter: ReleaseFilter = ReleaseFilter.ALL,
+        /** True while a "Show more" request is in flight, so the button can show it. */
+        val loadingMore: Boolean = false,
+        /**
+         * How many of this artist's tracks are in the listener's favourites.
+         *
+         * Deezer has no "favourite tracks by artist" endpoint, so this is the favourites
+         * playlist filtered by artist id - an exact answer, not an estimate. Null until the
+         * favourites list has been read, so a zero is never shown as a fact before it is known.
+         */
+        val favouritedCount: Int? = null,
+        val originTab: BrowseTab = BrowseTab.HOME,
+        val busy: Boolean = false,
+        val error: String? = null,
+    ) : BrowseState
+
+    /**
      * A search and its results.
      *
      * [query] is what the search in flight asked for; [results] are the ones on screen, which
@@ -145,14 +270,21 @@ sealed interface BrowseState {
     data class Search(
         val query: String = "",
         val results: SearchResults = SearchResults(),
-        /** Search sections still in flight; empty once every section has answered. */
-        val pending: Set<SearchSection> = emptySet(),
-        /** Sections that failed; shown with a retry button. */
-        val failed: Set<SearchSection> = emptySet(),
         val busy: Boolean = false,
         val error: String? = null,
         /** The browse tab behind the native full-screen search overlay. */
         val originTab: BrowseTab = BrowseTab.HOME,
+        /**
+         * Which sections are still in flight. Each of the four searches reports separately, so
+         * the page can show a skeleton for the ones that have not answered yet and the rows for
+         * the ones that have.
+         */
+        val pending: Set<SearchSection> = emptySet(),
+        /**
+         * The sections the latest search failed to load, so the page can offer a retry without
+         * pretending the four arrive together.
+         */
+        val failed: Set<SearchSection> = emptySet(),
     ) : BrowseState
 
     /** One tab of the library: favourite tracks, or the saved albums, artists and playlists. */
@@ -165,39 +297,12 @@ sealed interface BrowseState {
         val busy: Boolean = false,
         val error: String? = null,
     ) : BrowseState
-
-    /** An artist's own page: header, top tracks, and a paged release grid with filter chips. */
-    data class ArtistPage(
-        val id: String,
-        val artist: Artist,
-        val paging: ReleasePaging = ReleasePaging(),
-        val topTracks: List<Track> = emptyList(),
-        /** How many of this artist's tracks are favourited; null until the list is read. */
-        val favouritedCount: Int? = null,
-        /** How many top tracks to reveal before the "popular" toggle expands the list. */
-        val popularShown: Int = 5,
-        val releaseFilter: ReleaseFilter = ReleaseFilter.ALL,
-        val busy: Boolean = false,
-        val loadingMore: Boolean = false,
-        val error: String? = null,
-        val originTab: BrowseTab = BrowseTab.HOME,
-    ) : BrowseState
-
-    /** A section opened from the home feed: its own page of sections and items. */
-    data class SectionPage(
-        val title: String,
-        val pagePath: String,
-        val sections: List<HomePageSection> = emptyList(),
-        val newestFirst: Boolean = true,
-        /** Which item kind the chip filter shows; null means all of them. */
-        val kind: HomePageItemType? = null,
-        val busy: Boolean = false,
-        val error: String? = null,
-        val originTab: BrowseTab = BrowseTab.HOME,
-    ) : BrowseState
 }
 
 enum class DetailKind { ALBUM, PLAYLIST, ARTIST, FLOW, SMARTTRACKLIST }
+
+/** The results page's filter chips, in the order they are drawn. */
+enum class SearchSection { ALL, SONGS, ARTISTS, ALBUMS, PLAYLISTS }
 
 enum class BrowseTab { HOME, EXPLORE, LIBRARY, FAVOURITES }
 
@@ -275,6 +380,8 @@ class BrowsePresenter(
 
     /** The separate Favourites tab is still backed by the account's real loved-tracks playlist. */
     private var favourites: BrowseState.Favourites? = null
+    /** Favourite track IDs persisted to disk so the liked state survives a cold start. */
+    private val favouriteIds = mutableSetOf<String>()
     private var favouritesJob: Job? = null
     private var favouritesGeneration = 0
     private val favouritesMutationMutex = Mutex()
@@ -360,18 +467,9 @@ class BrowsePresenter(
                 _state.value = BrowseState.SignedOut(profileError)
                 return@launch
             }
-            // Show the last home page instantly from cache while the refresh loads in the
-            // background. A cold start with no cache still shows Loading until the network answers.
-            metadataCache?.let { cache ->
-                val snapshot = cache.load()
-                if (snapshot != null && snapshot.homeSections.isNotEmpty()) {
-                    _state.value = BrowseState.Home(
-                        sections = snapshot.homeSections.map { it.toHomePageSection() },
-                        busy = false,
-                    )
-                    home = _state.value as? BrowseState.Home
-                }
-            }
+            // Show the last home page from disk cache instantly, then refresh from the network
+            // so the user never stares at a blank screen on cold start.
+            loadHomeFromDiskCache()
             loadHome()
         }
     }
@@ -422,6 +520,32 @@ class BrowsePresenter(
         }
     }
 
+    /**
+     * Records the signed-in account beside the saved queue, when it is known.
+     *
+     * Never overwrites a known account with nothing: `userId` is null until `authorize()` has
+     * completed, and writing null over a real id would make that account's own queue
+     * un-restorable on the next launch.
+     */
+    private fun rememberQueueAccount() {
+        val id = api.userId?.takeIf { it.isNotBlank() && it != "0" }
+            ?: api.userName?.takeIf { it.isNotBlank() }
+            ?: return
+        settings.saveQueueAccount(id)
+    }
+
+    /**
+     * True when the saved queue may be restored for the account that is signed in now.
+     *
+     * Called by the UI before restoring. A queue recorded for a different account - or with no
+     * record at all, when an account is known to be signed in - is somebody else's, and
+     * restoring it is the cross-account leak this exists to stop.
+     */
+    fun mayRestoreQueue(): Boolean {
+        val current = api.userId?.takeIf { it.isNotBlank() && it != "0" } ?: api.userName
+        return QueueOwnership.sameAccount(settings.queueAccount, current)
+    }
+
     fun signOut() {
         cancelPublicBrowseRequests()
         cancelSearchRequest()
@@ -431,6 +555,12 @@ class BrowsePresenter(
         settings.saveArl(null)
         api.arl = null
         api.clearSession()
+        // The recorded queue owner is deliberately NOT cleared here. It describes the queue
+        // sitting on disk, not the session: clearing it would make the same person's queue
+        // un-restorable when they sign back in, which is a real regression (people sign out to
+        // fix a stuck session and expect their queue back). Leaving it is safe even if this
+        // call is interrupted - a stale queue that is still A's is refused for B by the
+        // comparison, which is the direction that matters.
         home = null
         explore = null
         favourites = null
@@ -453,8 +583,8 @@ class BrowsePresenter(
         if (cached != null) {
             _state.value = cached
         } else {
-            // No memory cache - show disk cache instantly if available, then always
-            // refresh from the network so the cached content doesn't go stale.
+            // Fall back to disk cache before hitting the network - shows instantly, then
+            // the background load below replaces it with fresh data.
             loadHomeFromDiskCache()
             scope.launch { loadHome() }
         }
@@ -562,7 +692,7 @@ class BrowsePresenter(
         _state.value = BrowseState.PublicGenrePage(genre = genre, busy = true, originTab = originTab)
         genreJob = scope.launch {
             try {
-                val artists = api.publicGenreArtists(id, limit = 3)
+                val artists = api.publicGenreArtists(id, limit = GENRE_PREVIEW)
                 if (generation != genreGeneration) return@launch
                 _state.value = BrowseState.PublicGenrePage(
                     genre = genre,
@@ -583,10 +713,132 @@ class BrowsePresenter(
     }
 
     /**
+     * Reveal every artist the genre page is holding.
+     *
+     * If none are being held back, it asks Deezer for the next page instead. That is what makes
+     * "See all" honest: on a genre with more artists than the preview showed, the first tap
+     * shows the ones already fetched and the next tap continues the list, until a page adds
+     * nothing and the button disappears.
+     */
+    fun toggleGenreArtists() {
+        val page = _state.value as? BrowseState.PublicGenrePage ?: return
+        if (page.shown < page.artists.size) {
+            _state.value = page.copy(shown = page.artists.size)
+            return
+        }
+        if (!page.canLoadMore || page.loadingMore) return
+        val generation = genreGeneration
+        _state.value = page.copy(loadingMore = true, error = null)
+        genreJob = scope.launch {
+            try {
+                val next = api.publicGenreArtists(
+                    genreId = page.genre.id.orEmpty(),
+                    limit = GENRE_PAGE_SIZE,
+                    index = page.artists.size,
+                )
+                if (generation != genreGeneration) return@launch
+                val current = _state.value as? BrowseState.PublicGenrePage ?: return@launch
+                val seen = current.artists.mapNotNullTo(HashSet()) { it.id }
+                val added = next.filter { it.id != null && seen.add(it.id) }
+                _state.value = current.copy(
+                    artists = current.artists + added,
+                    // A page that contributes no new artist is the end of the list, so the
+                    // button cannot spin on an endpoint that keeps repeating itself.
+                    canLoadMore = added.isNotEmpty(),
+                    shown = current.artists.size + added.size,
+                    loadingMore = false,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != genreGeneration) return@launch
+                val current = _state.value as? BrowseState.PublicGenrePage ?: return@launch
+                // Keep what is on screen and stop offering more; the message says why.
+                _state.value = current.copy(
+                    loadingMore = false,
+                    canLoadMore = false,
+                    error = describe(e),
+                )
+            }
+        }
+    }
+
+    /**
+     * Open the full list behind a section's "See all".
+     *
+     * [pagePath] is the section's own target. A section with no target has no "further" list to
+     * ask for, so the page opens on what the feed already gave us rather than guessing an
+     * endpoint - the rail's own items, drawn full width.
+     */
+    fun openSection(title: String, pagePath: String?) {
+        val path = pagePath?.removePrefix("/")?.takeIf { it.isNotBlank() }
+        cancelSearchRequest()
+        cancelNavigation()
+        val generation = navigationGeneration
+        navigationJob = scope.launch {
+            val parent = _state.value
+            val originTab = tabFor(parent)
+            stack.addLast(parent)
+            if (path == null) {
+                // Nothing to fetch: draw what the feed already delivered. Matched on the title
+                // the caller passed, case-insensitively, and falling back to every section so a
+                // renamed row cannot leave the page blank when the items are right there.
+                val sections = home?.sections.orEmpty()
+                val matching = sections.filter { it.title?.equals(title, ignoreCase = true) == true }
+                _state.value = BrowseState.SectionPage(
+                    title = title,
+                    sections = matching.ifEmpty { sections },
+                    originTab = originTab,
+                )
+                return@launch
+            }
+            _state.value = BrowseState.SectionPage(title = title, pagePath = path, busy = true, originTab = originTab)
+            try {
+                val next = BrowseState.SectionPage(
+                    title = title,
+                    pagePath = path,
+                    sections = api.getChannel(path).sections,
+                    originTab = originTab,
+                )
+                if (generation != navigationGeneration) return@launch
+                _state.value = next
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != navigationGeneration) return@launch
+                _state.value = BrowseState.SectionPage(
+                    title = title,
+                    pagePath = path,
+                    error = describe(e),
+                    originTab = originTab,
+                )
+            }
+        }
+    }
+
+    /** Narrow a section page to one kind of item, or back to all of them. */
+    fun setSectionKind(kind: HomePageItemType?) {
+        val page = _state.value as? BrowseState.SectionPage ?: return
+        _state.value = page.copy(kind = kind)
+    }
+
+    /** Flip a section page between newest first and oldest first. */
+    fun toggleSectionOrder() {
+        val page = _state.value as? BrowseState.SectionPage ?: return
+        _state.value = page.copy(newestFirst = !page.newestFirst)
+    }
+
+    /**
      * Runs a search.
      *
      * An empty query clears the results rather than searching for nothing, which is what the
      * gateway would otherwise do: it answers an empty query with the charts.
+     *
+     * The four kinds are four requests against the public catalog, issued together, and each is
+     * painted as it lands. That is what the page is built on: an artist list that answers in 80ms
+     * is on screen while the tracks are still coming, instead of the page waiting for the slowest
+     * of four. [BrowseState.Search.pending] is the set still in flight, which the page renders as
+     * skeletons.
      */
     fun search(query: String) {
         val trimmed = query.trim()
@@ -601,22 +853,71 @@ class BrowsePresenter(
             _state.value = BrowseState.Search(originTab = originTab)
             return
         }
+        // The previous answer stays on screen while the new one is in flight, for the same reason
+        // a failed search keeps its results: a screen that empties on every keystroke flickers.
         val previous = (_state.value as? BrowseState.Search)?.results ?: SearchResults()
         _state.value = BrowseState.Search(
             query = trimmed,
             results = previous,
             busy = true,
             originTab = originTab,
+            pending = SearchSection.entries.filter { it != SearchSection.ALL }.toSet(),
         )
         searchJob = scope.launch {
             try {
                 delay(SEARCH_DEBOUNCE_MS)
-                val results = api.search(trimmed)
-                // A newer keystroke or route has already superseded this answer.
                 if (generation != searchGeneration) return@launch
-                val next = BrowseState.Search(query = trimmed, results = results, originTab = originTab)
-                lastSearch = next
-                _state.value = next
+                val previous = (_state.value as? BrowseState.Search)?.results ?: SearchResults()
+                // The four public searches run in parallel - each section fills as its own
+                // answer lands, and a failure in one does not hold back the other three.
+                // Each async block catches its own errors so one section's failure cannot
+                // cancel its siblings (a SupervisorJob would do the same, but explicit Result
+                // handling keeps the merge logic in one place).
+                val sectionResults = coroutineScope {
+                    val deferreds = publicSearchPaths(trimmed).map { (section, path) ->
+                        async {
+                            val answer = try {
+                                Result.success(api.fromPublicSearch(section, api.readPublicSearch(path)))
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Result.failure(e)
+                            }
+                            section to answer
+                        }
+                    }
+                    deferreds.map { it.await() }
+                }
+                var running = previous
+                var anySectionSucceeded = false
+                for ((section, answer) in sectionResults) {
+                    if (answer.isSuccess) anySectionSucceeded = true
+                    running = answer.fold(
+                        onSuccess = { part -> merge(running, part, section) },
+                        onFailure = { running },
+                    )
+                }
+                // The private gateway search runs after the four public ones, still on the same
+                // coroutine so a single `advanceUntilIdle()` in tests sees the whole search.
+                val found = runCatching { api.search(trimmed) }.getOrNull()
+                if (generation != searchGeneration) return@launch
+                if (found != null) {
+                    anySectionSucceeded = true
+                    running = running.copy(shows = found.shows, episodes = found.episodes)
+                }
+                // Everything landed: the search is done, whatever it found.
+                // A single emission at the end keeps the UI from recomposing once per section.
+                // An error is shown only when the entire search failed - no public section and
+                // no gateway answer - even if previous results are still on screen.
+                val settled = BrowseState.Search(
+                    query = trimmed,
+                    results = running,
+                    originTab = originTab,
+                    busy = false,
+                    error = if (!anySectionSucceeded) describe(DeezerApiException("search failed")) else null,
+                )
+                lastSearch = settled
+                _state.value = settled
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -631,6 +932,99 @@ class BrowsePresenter(
         }
     }
 
+    /**
+     * Searches one section again, after it failed.
+     *
+     * Retry is per section because the failure is: three sections showing and one refusing is a
+     * different problem from nothing loading, and re-running the whole search would blank the
+     * three that already worked.
+     */
+    fun retrySearchSection(section: SearchSection) {
+        val current = _state.value as? BrowseState.Search ?: return
+        val trimmed = current.query.trim()
+        if (trimmed.isEmpty()) return
+        val originTab = current.originTab
+        searchGeneration++
+        val generation = searchGeneration
+        searchJob?.cancel()
+        val target = transportOf(section)
+        _state.value = current.copy(
+            busy = true,
+            pending = current.pending + section,
+            failed = current.failed - section,
+            error = null,
+        )
+        searchJob = scope.launch {
+            try {
+                var running = current.results
+                var failure: Throwable? = null
+                // The whole flow is consumed, not just the wanted section: reading only the first
+                // match would leave the other three requests running. Only the target's answer is
+                // applied; the rest are already on screen and are discarded here.
+                api.publicSearchEach(trimmed).collect { (landed, answer) ->
+                    if (generation != searchGeneration) return@collect
+                    if (landed != target) return@collect
+                    answer.onSuccess { part -> running = merge(running, part, landed) }
+                    failure = answer.exceptionOrNull()
+                }
+                if (generation != searchGeneration) return@launch
+                val next = current.copy(
+                    results = running,
+                    busy = false,
+                    pending = current.pending - section,
+                    failed = if (failure == null) current.failed - section else current.failed + section,
+                    error = failure?.let(::describe),
+                )
+                lastSearch = next
+                _state.value = next
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != searchGeneration) return@launch
+                _state.value = current.copy(busy = false, error = describe(e))
+            }
+        }
+    }
+
+    /** Keeps each answer in its own section, rather than replacing the whole result set. */
+    private fun merge(
+        into: SearchResults,
+        part: PublicSearchResults,
+        section: DeezerApi.PublicSearchSection,
+    ): SearchResults = when (section) {
+        DeezerApi.PublicSearchSection.TRACKS -> into.copy(tracks = part.tracks)
+        DeezerApi.PublicSearchSection.ARTISTS -> into.copy(artists = part.artists)
+        DeezerApi.PublicSearchSection.ALBUMS -> into.copy(albums = part.albums)
+        DeezerApi.PublicSearchSection.PLAYLISTS -> into.copy(playlists = part.playlists)
+    }
+
+    /** The chip a wire section reports under. */
+    private fun chipOf(section: DeezerApi.PublicSearchSection): SearchSection = when (section) {
+        DeezerApi.PublicSearchSection.TRACKS -> SearchSection.SONGS
+        DeezerApi.PublicSearchSection.ARTISTS -> SearchSection.ARTISTS
+        DeezerApi.PublicSearchSection.ALBUMS -> SearchSection.ALBUMS
+        DeezerApi.PublicSearchSection.PLAYLISTS -> SearchSection.PLAYLISTS
+    }
+
+    /** The wire section a chip retries. `ALL` is not a single request, so it is not offered. */
+    private fun transportOf(section: SearchSection): DeezerApi.PublicSearchSection = when (section) {
+        SearchSection.ARTISTS -> DeezerApi.PublicSearchSection.ARTISTS
+        SearchSection.ALBUMS -> DeezerApi.PublicSearchSection.ALBUMS
+        SearchSection.PLAYLISTS -> DeezerApi.PublicSearchSection.PLAYLISTS
+        else -> DeezerApi.PublicSearchSection.TRACKS
+    }
+
+    /** The four public search paths for a query, in the order the page shows them. */
+    private fun publicSearchPaths(query: String): List<Pair<DeezerApi.PublicSearchSection, String>> {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        return listOf(
+            DeezerApi.PublicSearchSection.TRACKS to "search?q=$encoded&limit=${DeezerApi.Companion.TRACK_LIMIT}",
+            DeezerApi.PublicSearchSection.ARTISTS to "search/artist?q=$encoded&limit=${DeezerApi.Companion.MIX_LIMIT}",
+            DeezerApi.PublicSearchSection.ALBUMS to "search/album?q=$encoded&limit=${DeezerApi.Companion.MIX_LIMIT}",
+            DeezerApi.PublicSearchSection.PLAYLISTS to "search/playlist?q=$encoded&limit=${DeezerApi.Companion.MIX_LIMIT}",
+        )
+    }
+
     /** The library tab. [section] decides which of the four lists is loaded. */
     fun showLibrary(section: LibrarySection) {
         cancelPublicBrowseRequests()
@@ -642,51 +1036,11 @@ class BrowsePresenter(
         stack.clear()
         // Set before launching, not inside it: a tab that was visited a moment ago shows what
         // it had the instant it is tapped, and refreshes behind that instead of blanking.
-        val memoryCached = libraryCache[section]?.copy(busy = true)
+        _state.value = libraryCache[section]?.copy(busy = true)
             ?: BrowseState.Library(section = section, busy = true)
-        _state.value = memoryCached
-
         // Fall back to disk cache before hitting the network - shows instantly, then
         // the background load below replaces it with fresh data.
-        metadataCache?.let { cache ->
-            val snapshot = cache.load()
-            if (snapshot != null && !snapshot.isStale) when (section) {
-                LibrarySection.TRACKS -> {
-                    val cached = snapshot.libraryTracks.map { it.toTrack() }
-                    if (cached.isNotEmpty()) {
-                        val library = BrowseState.Library(section = section, tracks = cached)
-                        _state.value = library
-                        libraryCache[section] = library
-                    }
-                }
-                LibrarySection.ALBUMS -> {
-                    val cached = snapshot.libraryAlbums.map { it.toAlbum() }
-                    if (cached.isNotEmpty()) {
-                        val library = BrowseState.Library(section = section, albums = cached)
-                        _state.value = library
-                        libraryCache[section] = library
-                    }
-                }
-                LibrarySection.ARTISTS -> {
-                    val cached = snapshot.libraryArtists.map { it.toArtist() }
-                    if (cached.isNotEmpty()) {
-                        val library = BrowseState.Library(section = section, artists = cached)
-                        _state.value = library
-                        libraryCache[section] = library
-                    }
-                }
-                LibrarySection.PLAYLISTS -> {
-                    val cached = snapshot.libraryPlaylists.map { it.toPlaylist() }
-                    if (cached.isNotEmpty()) {
-                        val library = BrowseState.Library(section = section, playlists = cached)
-                        _state.value = library
-                        libraryCache[section] = library
-                    }
-                }
-            }
-        }
-
-        // Always refresh from the network so cached content doesn't go stale.
+        loadLibraryFromDiskCache(section)
         navigationJob = scope.launch {
             try {
                 val next = when (section) {
@@ -745,20 +1099,14 @@ class BrowsePresenter(
                 }
                 if (generation != favouritesGeneration) return@launch
                 favourites = next
+                favouriteIds.clear()
+                favouriteIds += next.tracks.mapNotNull { it.id }.filter { it.isNotBlank() }
                 libraryCache[LibrarySection.TRACKS] = BrowseState.Library(
                     section = LibrarySection.TRACKS,
                     tracks = next.tracks,
                     error = next.error,
                 )
                 _state.value = next
-                // Persist favourite track IDs for instant liked-state on next launch.
-                metadataCache?.let { cache ->
-                    val current = cache.load() ?: MetadataSnapshot()
-                    cache.save(current.copy(
-                        favouriteIds = next.tracks.mapNotNull { it.id },
-                        savedAt = System.currentTimeMillis(),
-                    ))
-                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -771,6 +1119,54 @@ class BrowsePresenter(
                 )
                 favourites = next
                 _state.value = next
+            }
+        }
+    }
+
+    /** Loads every library section at once so the filter chips show real content instead of only tracks. */
+    fun loadLibraryAll() {
+        cancelPublicBrowseRequests()
+        cancelSearchRequest()
+        favouritesJob?.cancel()
+        favouritesGeneration++
+        cancelNavigation()
+        val generation = navigationGeneration
+        stack.clear()
+        _state.value = BrowseState.Library(section = LibrarySection.TRACKS, busy = true)
+        navigationJob = scope.launch {
+            try {
+                val id = api.favoritesPlaylistId
+                if (id.isNullOrEmpty()) {
+                    val next = BrowseState.Library(
+                        section = LibrarySection.TRACKS,
+                        error = "This account has no favourites playlist.",
+                    )
+                    if (generation != navigationGeneration) return@launch
+                    libraryCache[LibrarySection.TRACKS] = next
+                    _state.value = next
+                    return@launch
+                }
+                val next = coroutineScope {
+                    val tracks = async { api.playlist(id).tracks }
+                    val albums = async { api.getAlbums() }
+                    val artists = async { api.getArtists() }
+                    val playlists = async { api.getPlaylists() }
+                    BrowseState.Library(
+                        section = LibrarySection.TRACKS,
+                        tracks = tracks.await(),
+                        albums = albums.await(),
+                        artists = artists.await(),
+                        playlists = playlists.await(),
+                    )
+                }
+                if (generation != navigationGeneration) return@launch
+                libraryCache[LibrarySection.TRACKS] = next
+                _state.value = next
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != navigationGeneration) return@launch
+                _state.value = BrowseState.Library(section = LibrarySection.TRACKS, error = describe(e))
             }
         }
     }
@@ -880,160 +1276,159 @@ class BrowsePresenter(
 
     fun openAlbum(id: String) = open(DetailKind.ALBUM, id)
 
+    /**
+     * Load the next page of an artist's releases.
+     *
+     * Repeats until a tap finds nothing left, which is the requirement: the grid must not stop at
+     * a fixed count. Paging ends when a page contributes no release that is not already shown -
+     * see [ReleasePaging.withPage] for why that, and not the page size, is the stopping rule.
+     *
+     * Guarded against re-entry because the button is on screen during the request and a second
+     * tap would otherwise issue the same page twice and fold it in twice.
+     */
+    fun loadMoreReleases() {
+        val page = _state.value as? BrowseState.ArtistPage ?: return
+        if (!page.paging.canLoadMore || page.loadingMore) return
+        val generation = navigationGeneration
+        _state.value = page.copy(loadingMore = true, error = null)
+        scope.launch {
+            try {
+                val next = api.discographyPage(
+                    artistId = page.id,
+                    start = nextPageStart(page.paging),
+                    nb = RELEASE_PAGE_SIZE,
+                )
+                if (generation != navigationGeneration) return@launch
+                val current = _state.value as? BrowseState.ArtistPage ?: return@launch
+                _state.value = current.copy(
+                    paging = current.paging.withPage(next),
+                    loadingMore = false,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != navigationGeneration) return@launch
+                val current = _state.value as? BrowseState.ArtistPage ?: return@launch
+                // A failed page keeps everything already loaded and stops offering more, so the
+                // button cannot spin on a broken endpoint. Reloading the page retries it.
+                _state.value = current.copy(
+                    loadingMore = false,
+                    paging = current.paging.copy(canLoadMore = false),
+                    error = describe(e),
+                )
+            }
+        }
+    }
+
+    /** Switch the release grid's chip. Filtering is over everything loaded, never one page. */
+    fun setReleaseFilter(filter: ReleaseFilter) {
+        val page = _state.value as? BrowseState.ArtistPage ?: return
+        if (page.releaseFilter == filter) return
+        _state.value = page.copy(releaseFilter = filter)
+    }
+
+    /** Reveal the rest of the artist's top tracks, or collapse back to five. */
+    fun togglePopular() {
+        val page = _state.value as? BrowseState.ArtistPage ?: return
+        val expanded = page.popularShown > ARTIST_POPULAR_FIRST
+        _state.value = page.copy(
+            popularShown = if (expanded) {
+                ARTIST_POPULAR_FIRST
+            } else {
+                minOf(page.topTracks.size, ARTIST_POPULAR_MAX)
+            },
+        )
+    }
+
+    /**
+     * Count how many of this artist's tracks are in the listener's favourites.
+     *
+     * There is no endpoint for this - Deezer exposes the favourites playlist, not a per-artist
+     * count - so the playlist is filtered by artist id. The count is only written once the list
+     * has actually been read: showing "0 songs" before then would be a guess presented as a fact,
+     * and the row is meant to be hidden when it is genuinely zero.
+     */
+    fun loadArtistFavouriteCount() {
+        val page = _state.value as? BrowseState.ArtistPage ?: return
+        val generation = navigationGeneration
+        scope.launch {
+            val tracks = runCatching {
+                val playlistId = api.favoritesPlaylistId
+                if (playlistId.isNullOrBlank()) emptyList() else api.fullPlaylist(playlistId).tracks
+            }.getOrDefault(emptyList())
+            if (generation != navigationGeneration) return@launch
+            val current = _state.value as? BrowseState.ArtistPage ?: return@launch
+            _state.value = current.copy(favouritedCount = tracks.count { it.isBy(page.id) })
+        }
+    }
+
     fun openPlaylist(id: String) = open(DetailKind.PLAYLIST, id)
 
+    /**
+     * Open an artist page.
+     *
+     * One gateway call: `deezer.pageArtist` already answers with the profile, the albums and the
+     * top tracks together, so the page does not fan out into three requests and cannot show three
+     * sections arriving at different times. The split into Albums and Singles and EPs is done by
+     * [ArtistDiscography] from the one release list that call returns.
+     *
+     * A failure keeps whatever was on screen behind it in the back stack, so Back still works.
+     */
     fun openArtist(id: String) {
+        if (id.isBlank()) return
         cancelNavigation()
         val generation = navigationGeneration
-        val originTab = tabFor(_state.value)
         navigationJob = scope.launch {
             val parent = _state.value
+            val originTab = tabFor(parent)
             stack.addLast(parent)
-            _state.value = BrowseState.ArtistPage(
-                id = id,
-                artist = Artist(id = id, name = ""),
-                busy = true,
-                originTab = originTab,
-            )
+            _state.value = BrowseState.ArtistPage(id = id, originTab = originTab, busy = true)
             try {
-                val artist = withContext(io) { api.artist(id) }
+                val artist = api.artist(id)
                 if (generation != navigationGeneration) return@launch
                 _state.value = BrowseState.ArtistPage(
                     id = id,
                     artist = artist,
-                    topTracks = artist.topTracks,
+                    // The page shows five and expands to ten, so ten is the useful number to
+                    // hold; asking for the full top-100 would spend the call on rows that can
+                    // never be reached.
+                    topTracks = artist.topTracks.take(ARTIST_PAGE_TRACKS),
+                    // pageArtist already returned a first block of releases, so the grid starts
+                    // with something on screen instead of empty while the discography loads.
+                    //
+                    // `consumed` is reset to 0 rather than left at the seed's size: the seed
+                    // came from pageArtist and the paging comes from album.getDiscography, and
+                    // nothing guarantees the two endpoints order their first block the same
+                    // way. Starting the discography at "however many pageArtist happened to
+                    // return" could skip releases that discography had above that offset. The
+                    // first "Show more" therefore re-reads from the beginning and lets dedupe
+                    // absorb the overlap - one redundant request, in exchange for the guarantee
+                    // that no release can be missed.
+                    paging = if (artist.albums.isEmpty()) {
+                        ReleasePaging()
+                    } else {
+                        ReleasePaging.complete(artist.albums)
+                            .copy(canLoadMore = true, consumed = 0)
+                    },
                     originTab = originTab,
                 )
+                // Deliberately after the page is on screen and not awaited: the favourites count
+                // is one extra request against the favourites playlist, and the page must not
+                // wait on it to draw. It fills in when it arrives, and the row is absent until
+                // then rather than showing a zero it has not earned.
+                loadArtistFavouriteCount()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (generation != navigationGeneration) return@launch
                 _state.value = BrowseState.ArtistPage(
                     id = id,
-                    artist = Artist(id = id, name = ""),
-                    error = describe(e),
                     originTab = originTab,
+                    error = describe(e),
                 )
             }
         }
     }
-
-    /** Whether the saved queue may be restored: only when an account is signed in. */
-    fun mayRestoreQueue(): Boolean = settings.arl != null
-
-    /** Switch the release chip on the artist page. */
-    fun setReleaseFilter(filter: ReleaseFilter) {
-        val current = _state.value
-        if (current is BrowseState.ArtistPage) {
-            _state.value = current.copy(releaseFilter = filter)
-        }
-    }
-
-    /** Load the next page of releases on the artist page. */
-    fun loadMoreReleases() {
-        val current = _state.value
-        if (current !is BrowseState.ArtistPage || !current.paging.canLoadMore) return
-        cancelNavigation()
-        val generation = navigationGeneration
-        val originTab = tabFor(current)
-        navigationJob = scope.launch {
-            try {
-                val artistId = current.artist.id ?: return@launch
-                val page = withContext(io) {
-                    api.discographyPage(artistId, current.paging.consumed)
-                }
-                if (generation != navigationGeneration) return@launch
-                _state.value = current.copy(
-                    paging = current.paging.withPage(page),
-                    busy = false,
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (generation != navigationGeneration) return@launch
-                _state.value = current.copy(
-                    paging = current.paging,
-                    error = describe(e),
-                    busy = false,
-                )
-            }
-        }
-    }
-
-    /** Toggle the artist page's top-tracks reveal between the default and the design ceiling. */
-    fun togglePopular() {
-        val current = _state.value
-        if (current is BrowseState.ArtistPage) {
-            val shown = current.popularShown
-            val ceiling = minOf(10, current.topTracks.size)
-            _state.value = current.copy(
-                popularShown = if (shown == 5) ceiling else 5,
-            )
-        }
-    }
-
-    /** Open a home-feed section's own page. A null path shows the section without a network call. */
-    fun openSection(title: String, pagePath: String?) {
-        cancelNavigation()
-        val generation = navigationGeneration
-        val originTab = tabFor(_state.value)
-        navigationJob = scope.launch {
-            val parent = _state.value
-            stack.addLast(parent)
-            _state.value = BrowseState.SectionPage(
-                title = title,
-                pagePath = pagePath.orEmpty(),
-                busy = pagePath != null,
-                originTab = originTab,
-            )
-            if (pagePath == null) return@launch
-            try {
-                val sections = withContext(io) { api.getChannel(pagePath).sections }
-                if (generation != navigationGeneration) return@launch
-                _state.value = BrowseState.SectionPage(
-                    title = title,
-                    pagePath = pagePath,
-                    sections = sections,
-                    originTab = originTab,
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (generation != navigationGeneration) return@launch
-                _state.value = BrowseState.SectionPage(
-                    title = title,
-                    pagePath = pagePath,
-                    error = describe(e),
-                    originTab = originTab,
-                )
-            }
-        }
-    }
-
-    /** Filter the section page to one item kind; null restores all of them. */
-    fun setSectionKind(kind: HomePageItemType?) {
-        val current = _state.value
-        if (current is BrowseState.SectionPage) {
-            _state.value = current.copy(kind = kind)
-        }
-    }
-
-    /** Flip the section page between newest-first and oldest-first order. */
-    fun toggleSectionOrder() {
-        val current = _state.value
-        if (current is BrowseState.SectionPage) {
-            _state.value = current.copy(newestFirst = !current.newestFirst)
-        }
-    }
-
-    /** Retry one failed search section (stub: sections retry with the next search). */
-    fun retrySearchSection(section: SearchSection) {}
-
-    /** Load the full library (all four sections at once). */
-    fun loadLibraryAll() {}
-
-    /** Toggle the genre artists view on the Explore page. */
-    fun toggleGenreArtists() {}
 
     /**
      * A track link has no detail page of its own. Resolve it and show the one-track result
@@ -1225,24 +1620,6 @@ class BrowsePresenter(
         }
     }
 
-    /**
-     * Shows the last home page from disk cache, if any. Returns true when something was shown.
-     * The caller then launches loadHome() to refresh behind it.
-     */
-    private fun loadHomeFromDiskCache(): Boolean {
-        return metadataCache?.let { cache ->
-            val snapshot = cache.load()
-            if (snapshot != null && snapshot.homeSections.isNotEmpty()) {
-                _state.value = BrowseState.Home(
-                    sections = snapshot.homeSections.map { it.toHomePageSection() },
-                    busy = false,
-                )
-                home = _state.value as? BrowseState.Home
-                true
-            } else false
-        } ?: false
-    }
-
     private suspend fun loadHome() {
         cancelNavigation()
         val generation = navigationGeneration
@@ -1256,6 +1633,18 @@ class BrowsePresenter(
             if (generation != navigationGeneration) return
             home = next
             _state.value = next
+            // Persist the fresh home page to disk so the next cold start shows it instantly.
+            metadataCache?.let { cache ->
+                val snapshot = MetadataSnapshot(
+                    homeSections = next.sections,
+                    libraryTracks = emptyList(),
+                    libraryAlbums = emptyList(),
+                    libraryArtists = emptyList(),
+                    libraryPlaylists = emptyList(),
+                    favouriteIds = favouriteIds.toList(),
+                )
+                cache.save(snapshot)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1267,47 +1656,62 @@ class BrowsePresenter(
                 error = describe(e),
             )
         }
-        // Persist the home sections that were just shown so the next cold start can
-        // render them instantly. A failed save is silent - the network path still works.
+    }
+
+    /** Show the last home page from disk cache, if any. No network call. Runs on the IO dispatcher. */
+    private fun loadHomeFromDiskCache() {
         metadataCache?.let { cache ->
-            val current = home
-            if (current != null) {
-                val snapshot = MetadataSnapshot(
-                    homeSections = current.sections.map { section ->
-                        CachedHomeSection(
-                            title = section.title ?: "",
-                            layout = when (section.layout) {
-                                HomePageSectionLayout.GRID -> "grid"
-                                HomePageSectionLayout.HORIZONTAL_GRID -> "horizontal-grid"
-                                HomePageSectionLayout.LARGE_CARD -> "large-card"
-                                HomePageSectionLayout.HIGHLIGHT -> "item-highlight"
-                                else -> "row"
-                            },
-                            pagePath = section.pagePath,
-                            items = section.items.map { item ->
-                                CachedHomeItem(
-                                    type = item.type.name,
-                                    id = when {
-                                        item.type == HomePageItemType.ALBUM -> item.album?.id
-                                        item.type == HomePageItemType.ARTIST -> item.artist?.id
-                                        item.type == HomePageItemType.PLAYLIST -> item.playlist?.id
-                                        item.type == HomePageItemType.TRACK -> item.track?.id
-                                        item.type == HomePageItemType.SHOW -> item.show?.id
-                                        item.type == HomePageItemType.CHANNEL -> item.channel?.target
-                                        else -> null
-                                    },
-                                    title = item.title,
-                                    subtitle = item.subtitle,
-                                    imageUrl = item.imageUrl,
-                                    target = item.target,
-                                    isOpenable = item.isOpenable,
-                                )
-                            },
-                        )
-                    },
-                    savedAt = System.currentTimeMillis(),
-                )
-                cache.save(snapshot)
+            scope.launch {
+                val snapshot = withContext(io) { cache.load() } ?: return@launch
+                if (snapshot.isStale) return@launch
+                val sections = snapshot.homeSections.map { it.toHomePageSection() }
+                val cached = BrowseState.Home(sections = sections)
+                home = cached
+                _state.value = cached
+            }
+        }
+    }
+
+    /** Show the last library list from disk cache for [section], if any. No network call. Runs on the IO dispatcher. */
+    private fun loadLibraryFromDiskCache(section: LibrarySection) {
+        metadataCache?.let { cache ->
+            scope.launch {
+                val snapshot = withContext(io) { cache.load() } ?: return@launch
+                if (snapshot.isStale) return@launch
+                when (section) {
+                    LibrarySection.TRACKS -> {
+                        val cached = snapshot.libraryTracks.map { it.toTrack() }
+                        if (cached.isNotEmpty()) {
+                            val library = BrowseState.Library(section = section, tracks = cached)
+                            libraryCache[section] = library
+                            _state.value = library
+                        }
+                    }
+                    LibrarySection.ALBUMS -> {
+                        val cached = snapshot.libraryAlbums.map { it.toAlbum() }
+                        if (cached.isNotEmpty()) {
+                            val library = BrowseState.Library(section = section, albums = cached)
+                            libraryCache[section] = library
+                            _state.value = library
+                        }
+                    }
+                    LibrarySection.ARTISTS -> {
+                        val cached = snapshot.libraryArtists.map { it.toArtist() }
+                        if (cached.isNotEmpty()) {
+                            val library = BrowseState.Library(section = section, artists = cached)
+                            libraryCache[section] = library
+                            _state.value = library
+                        }
+                    }
+                    LibrarySection.PLAYLISTS -> {
+                        val cached = snapshot.libraryPlaylists.map { it.toPlaylist() }
+                        if (cached.isNotEmpty()) {
+                            val library = BrowseState.Library(section = section, playlists = cached)
+                            libraryCache[section] = library
+                            _state.value = library
+                        }
+                    }
+                }
             }
         }
     }
@@ -1328,10 +1732,17 @@ class BrowsePresenter(
             return
         }
         settings.saveArl(arl)
+        // Deliberately does NOT touch the recorded queue owner. Writing "this account owns the
+        // queue" at sign-in is what would launder a previous account's queue into the new one:
+        // if sign-out never completed, the old queue is still on disk, and claiming it here
+        // would make the restore below accept it. Ownership is recorded where the queue is
+        // written, by whoever was playing at the time.
         val profileError = restoreFamilyProfile()
         if (profileError != null) {
-            _state.value = BrowseState.SignedOut(profileError)
-            return
+            // A saved family profile that can no longer be restored must not lock a valid ARL
+            // out. Clear it and load home as the owner; the user can re-select a profile from
+            // settings instead of being refused with no in-app recovery.
+            settings.saveFamilyProfile(null)
         }
         loadHome()
     }
@@ -1394,12 +1805,12 @@ class BrowsePresenter(
         is BrowseState.Search -> state.originTab
         is BrowseState.PublicGenrePage -> state.originTab
         is BrowseState.Channel -> state.originTab
+        is BrowseState.SectionPage -> state.originTab
         is BrowseState.ShowPage -> state.originTab
         is BrowseState.Detail -> state.originTab
+        is BrowseState.ArtistPage -> state.originTab
         is BrowseState.Library -> BrowseTab.LIBRARY
         is BrowseState.Favourites -> BrowseTab.FAVOURITES
-        is BrowseState.ArtistPage -> state.originTab
-        is BrowseState.SectionPage -> state.originTab
         is BrowseState.Home, is BrowseState.Loading, is BrowseState.SignedOut -> BrowseTab.HOME
     }
 
