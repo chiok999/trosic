@@ -42,6 +42,9 @@ interface AppSettings {
     val familyProfile: String? get() = null
     fun saveArl(arl: String?)
     fun saveFamilyProfile(id: String?) {}
+    /** The account recorded beside the saved queue, for deciding whether a restore is allowed. */
+    val queueAccount: String? get() = null
+    fun saveQueueAccount(account: String?) {}
 }
 
 /** Everything a screen of the native app can be showing. */
