@@ -3,6 +3,7 @@ package app.trosic.ui
 import app.trosic.StreamInfoLog
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
@@ -182,17 +183,7 @@ internal fun BoxScope.TrosicFullPlayer(
                 ) {
                     Box(
                         Modifier.fillMaxSize().graphicsLayer { alpha = if (flipDegrees <= 90f) 1f else 0f }
-                            .clip(RoundedCornerShape(24.dp)).background(art.color)
-                            .drawBehind {
-                                val diameter = size.width * .78f
-                                val circleX = size.width + size.width * .22f - diameter / 2f
-                                val circleY = -size.height * .18f + diameter / 2f
-                                drawCircle(
-                                    if (art.light) Color.Black.copy(alpha = .09f) else Color.White.copy(alpha = .14f),
-                                    diameter / 2f,
-                                    Offset(circleX, circleY),
-                                )
-                            }
+                            .clip(RoundedCornerShape(24.dp)).background(art.color).artCircle(art)
                             .padding(20.dp),
                         contentAlignment = Alignment.BottomStart,
                     ) {
@@ -214,6 +205,7 @@ internal fun BoxScope.TrosicFullPlayer(
                         state = lyricState,
                         positionMs = positionMs,
                         onSeek = { actions?.seekTo(it) },
+                        art = art,
                         modifier = Modifier.fillMaxSize().graphicsLayer {
                             rotationY = 180f
                             alpha = if (flipDegrees > 90f) 1f else 0f
@@ -443,28 +435,33 @@ private fun PlayerLyricsFace(
     state: LyricsUi,
     positionMs: Long,
     onSeek: (Long) -> Unit,
+    art: DesignArt,
     modifier: Modifier = Modifier,
 ) {
+    val bgLum = relativeLuminance(art.color)
+    val activeTextColor = if (bgLum > 0.1791f) Color.Black else Color.White
+    val inactiveTextColor = activeTextColor.copy(alpha = 0.8f)
+    val cardColor by animateColorAsState(art.color)
     Column(
-        modifier.clip(RoundedCornerShape(24.dp)).background(T.c.s1).padding(horizontal = 22.dp, vertical = 26.dp),
+        modifier.clip(RoundedCornerShape(24.dp)).background(cardColor).artCircle(art).padding(horizontal = 22.dp, vertical = 26.dp),
     ) {
         when (state) {
             LyricsUi.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(22.dp), color = T.c.brand, strokeWidth = 2.dp)
             }
             LyricsUi.None -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No lyrics found for this track", style = TrosicType.settingSub, color = T.c.t3, textAlign = TextAlign.Center)
+                Text("No lyrics found for this track", style = TrosicType.settingSub, color = activeTextColor, textAlign = TextAlign.Center)
             }
             is LyricsUi.Ready -> {
                 val hit = state.hit
                 when {
                     hit.instrumental -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("This track is instrumental", style = TrosicType.settingSub, color = T.c.t3, textAlign = TextAlign.Center)
+                        Text("This track is instrumental", style = TrosicType.settingSub, color = activeTextColor, textAlign = TextAlign.Center)
                     }
-                    hit.synced -> SyncedPlayerLyrics(hit, positionMs, onSeek)
+                    hit.synced -> SyncedPlayerLyrics(hit, positionMs, onSeek, activeTextColor, inactiveTextColor, cardColor)
                     else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         hit.plain.lines().forEach { line ->
-                            Text(line, style = TrosicType.lyricLine, color = T.c.t3)
+                            Text(line, style = TrosicType.lyricLine, color = inactiveTextColor)
                         }
                     }
                 }
@@ -474,7 +471,14 @@ private fun PlayerLyricsFace(
 }
 
 @Composable
-private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) -> Unit) {
+private fun SyncedPlayerLyrics(
+    hit: LyricsHit,
+    positionMs: Long,
+    onSeek: (Long) -> Unit,
+    activeTextColor: Color,
+    inactiveTextColor: Color,
+    fadeColor: Color,
+) {
     val active = hit.activeLineAt(positionMs)
     val listState = rememberLazyListState()
     // Reduced motion means no animation anywhere, lyrics included. Every other animation in the
@@ -527,11 +531,11 @@ private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) 
         val fade = maxHeight * .12f
         Box(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().height(fade).pointerInput(Unit) {}
-                .background(Brush.verticalGradient(listOf(T.c.s1, T.c.s1.copy(alpha = 0f)))),
+                .background(Brush.verticalGradient(listOf(fadeColor, fadeColor.copy(alpha = 0f)))),
         )
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(fade).pointerInput(Unit) {}
-                .background(Brush.verticalGradient(listOf(T.c.s1.copy(alpha = 0f), T.c.s1))),
+                .background(Brush.verticalGradient(listOf(fadeColor.copy(alpha = 0f), fadeColor))),
         )
         LazyColumn(
             state = listState,
@@ -549,8 +553,8 @@ private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) 
                     // Active: dark, and word-highlighted. Inactive: grey, whether the line has been
                     // sung or is still to come - a lyric sheet highlights what is being sung now,
                     // not what has already gone past.
-                    isActive -> T.c.t1
-                    else -> T.c.t3
+                    isActive -> activeTextColor
+                    else -> inactiveTextColor
                 }
                 Text(
                     // One Text per line, with words coloured individually when the provider gave
@@ -563,7 +567,7 @@ private fun SyncedPlayerLyrics(hit: LyricsHit, positionMs: Long, onSeek: (Long) 
                     // would be showing where the playback head has already passed, which is
                     // precisely the noise that made every line look active.
                     text = if (isActive) {
-                        line.highlighted(positionMs, T.c.t1)
+                        line.highlighted(positionMs, activeTextColor)
                     } else {
                         AnnotatedString(line.text)
                     },
@@ -702,4 +706,23 @@ private suspend fun centerActiveLine(
     val settled = (insetPx - (viewport - measured.size) / 2f).roundToInt()
     if (settled == offset) return
     if (animated) state.animateScrollToItem(index, settled) else state.scrollToItem(index, settled)
+}
+
+/** Relative luminance of a [Color] (WCAG definition, sRGB). */
+private fun Color.relativeLuminance(): Float {
+    fun lin(c: Float): Float = if (c <= 0.03928f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
+    return 0.2126f * lin(red / 255f) + 0.7152f * lin(green / 255f) + 0.0722f * lin(blue / 255f)
+}
+
+/** Draws the top-right shine circle on any surface that uses [art] as its frame colour. Used by
+ * both the artwork box and the lyrics card so both frames match exactly. */
+internal fun Modifier.artCircle(art: DesignArt): Modifier = this.drawBehind {
+    val diameter = size.width * .78f
+    val circleX = size.width + size.width * .22f - diameter / 2f
+    val circleY = -size.height * .18f + diameter / 2f
+    drawCircle(
+        if (art.light) Color.Black.copy(alpha = .09f) else Color.White.copy(alpha = .14f),
+        diameter / 2f,
+        Offset(circleX, circleY),
+    )
 }
