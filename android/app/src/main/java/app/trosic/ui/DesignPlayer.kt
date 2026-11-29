@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -101,15 +103,13 @@ internal fun BoxScope.TrosicFullPlayer(
     /** (artist id, artist name) pairs for the currently playing track, from Deezer data. */
     artists: List<Pair<String, String>> = emptyList(),
 ) {
-    AnimatedVisibility(
+        AnimatedVisibility(
         visible = visible,
         modifier = Modifier
+            .align(Alignment.Center)
             .fillMaxSize()
-            .zIndex(60f)
-            // Consume every touch so nothing leaks through to the page underneath while the
-            // player is open (including during the exit animation). Child controls still handle
-            // their own taps first; only unreached events are swallowed here.
-            .pointerInput(Unit) { forEachPointer { change -> change.consume() } },
+            .widthIn(max = 430.dp)
+            .zIndex(60f),
         enter = slideInVertically(
             initialOffsetY = { it },
             animationSpec = tween(designMotionDuration(420), easing = CubicBezierEasing(.22f, .9f, .24f, 1f)),
@@ -146,16 +146,18 @@ internal fun BoxScope.TrosicFullPlayer(
         val currentId = snapshot.nowPlaying.trackId
         val active = actions != null && snapshot.hasItem
 
-        Box(Modifier.fillMaxSize()) {
-            Column(
-                Modifier.align(Alignment.Center)
-                    .widthIn(max = 430.dp)
-                    .fillMaxHeight()
-                    .background(T.c.bg)
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 22.dp),
-            ) {
+        Column(
+            Modifier
+                // Consume every touch so nothing leaks through to the page underneath while the
+                // player is open. Child controls still handle their own taps first; only
+                // unreached events (side gaps, safe areas, artwork, empty space) are blocked here.
+                .clickable { }
+                .fillMaxSize()
+                .background(T.c.bg)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 22.dp),
+        ) {
             Row(
                 Modifier.fillMaxWidth().height(40.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -392,7 +394,7 @@ internal fun BoxScope.TrosicFullPlayer(
                 PlayerIconButton("clock", "Sleep timer", onSleep, size = 44.dp)
             }
         }
-    } // end Box(Modifier.fillMaxSize())
+    }
 }
 
 @Composable
