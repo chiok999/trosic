@@ -896,8 +896,9 @@ class BrowsePresenter(
         val originTab = tabFor(current)
         navigationJob = scope.launch {
             try {
+                val artistId = current.artist.id ?: return@launch
                 val page = withContext(io) {
-                    api.discographyPage(current.artist.id ?: return@launch, current.paging.consumed)
+                    api.discographyPage(artistId, current.paging.consumed)
                 }
                 if (generation != navigationGeneration) return@launch
                 _state.value = current.copy(
@@ -1280,6 +1281,7 @@ class BrowsePresenter(
         is BrowseState.Detail -> state.originTab
         is BrowseState.Library -> BrowseTab.LIBRARY
         is BrowseState.Favourites -> BrowseTab.FAVOURITES
+        is BrowseState.ArtistPage -> state.originTab
         is BrowseState.Home, is BrowseState.Loading, is BrowseState.SignedOut -> BrowseTab.HOME
     }
 
