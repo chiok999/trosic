@@ -34,6 +34,7 @@ import app.trosic.core.deezer.BrowseState
 import app.trosic.core.deezer.DeezerLinkType
 import app.trosic.core.deezer.DeezerApi
 import app.trosic.core.deezer.LOW_STORAGE_THRESHOLD_BYTES
+import app.trosic.core.deezer.METADATA_CACHE_FILE_NAME
 import app.trosic.core.deezer.MetadataCache
 import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
@@ -178,7 +179,7 @@ class MainActivity : ComponentActivity() {
             login = null,
             // Metadata cache for instant-on-launch: home, library and favourites render from
             // disk while the network refreshes in the background.
-            metadataCache = MetadataCache(File(cacheDir, MetadataCache.METADATA_CACHE_FILE_NAME)),
+            metadataCache = MetadataCache(File(cacheDir, METADATA_CACHE_FILE_NAME)),
         )
     }
 
