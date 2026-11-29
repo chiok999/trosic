@@ -97,13 +97,13 @@ internal fun BoxScope.TrosicBottomSheet(
                 .fillMaxSize()
                 .background(T.c.scrim.copy(alpha = T.c.scrim.alpha * scrimAlpha))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
-                .zIndex(49f),
+                .zIndex(61f),
         )
     }
     val maxHeight = (LocalConfiguration.current.screenHeightDp.dp * .86f)
     AnimatedVisibility(
         visible = visible,
-        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().widthIn(max = 430.dp).zIndex(50f),
+        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().widthIn(max = 430.dp).zIndex(62f),
         enter = slideInVertically(
             initialOffsetY = { it },
             animationSpec = tween(motion, easing = CubicBezierEasing(.22f, .9f, .24f, 1f)),
@@ -159,7 +159,13 @@ internal fun TrosicSettingsContent(
     onWifiQuality: (Int) -> Unit,
     onMobileQuality: (Int) -> Unit,
     onTheme: (SettingsTheme) -> Unit,
+    /** Current metadata cache size tier in MB (50 Low / 200 Normal). */
+    cacheSizeMb: Long,
+    /** Called when the user picks a different cache size tier. */
+    onCacheSizeMb: (Long) -> Unit,
     onClearCache: () -> Unit,
+    /** Current cache-size refresh key; incremented externally to recompute the displayed size. */
+    cacheSizeRefreshKey: Int = 0,
     onSignOut: () -> Unit,
     onOpenUpdates: () -> Unit,
     onToast: (String) -> Unit,
@@ -167,7 +173,7 @@ internal fun TrosicSettingsContent(
     var selectedTheme by remember(theme) { mutableStateOf(theme) }
     val context = LocalContext.current
     var cacheSize by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(cacheSizeRefreshKey) {
         cacheSize = withContext(Dispatchers.IO) {
             val bytes = context.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
             "%.0f MB".format(bytes / (1024f * 1024f))
@@ -192,11 +198,8 @@ internal fun TrosicSettingsContent(
     // literally said they were for a mock - plus a "Gapless" switch media3 already guarantees.
     // Those three are gone rather than left looking broken. Autoplay and Normalise are wired to
     // the player; Explicit already filtered content in nine places and moves to its own group.
-    // Reported from the live controller, not from the stored preference: the player's own repeat
-    // button is the same piece of state, so a stored copy would drift out of sync on first tap.
-    val repeatIsAll: Boolean? = repeatMode?.let { it == Player.REPEAT_MODE_ALL }
     SettingsGroup("Playback") {
-        SettingToggle("Autoplay", "Keep playing after the queue ends", repeatIsAll ?: preview.autoplay) { onPreview(preview.copy(autoplay = it)) }
+        SettingToggle("Autoplay", "Keep playing after the queue ends", preview.autoplay) { onPreview(preview.copy(autoplay = it)) }
         SettingToggle("Normalise volume", "Even out loudness between tracks", preview.normalize) { onPreview(preview.copy(normalize = it)) }
     }
 
@@ -251,6 +254,35 @@ internal fun TrosicSettingsContent(
         SettingToggle("Haptic feedback", "Vibrate on tap when supported by your device", preview.haptics, divider = false) { onPreview(preview.copy(haptics = it)) }
     }
 
+    SettingsGroup("Cache") {
+        val cacheSizeLabel = when (cacheSizeMb) {
+            SettingsFile.CACHE_SIZE_LOW_MB -> "Low (50 MB)"
+            SettingsFile.CACHE_SIZE_NORMAL_MB -> "Normal (200 MB)"
+            else -> "${cacheSizeMb} MB"
+        }
+        TrosicSegmentedControl(
+            options = listOf("Low (50 MB)", "Normal (200 MB)"),
+            selected = cacheSizeLabel,
+            modifier = Modifier.fillMaxWidth(),
+            onSelected = { label ->
+                val mb = when (label) {
+                    "Low (50 MB)" -> SettingsFile.CACHE_SIZE_LOW_MB
+                    else -> SettingsFile.CACHE_SIZE_NORMAL_MB
+                }
+                onCacheSizeMb(mb)
+                onToast("Cache limit set to \$label")
+            },
+        )
+        Text(
+            "Cached home, library and favourites load instantly on launch. " +
+            "Older than 3 days is refreshed in the background. " +
+            "Under 1 GB free storage switches to Low automatically.",
+            style = TrosicType.settingSub,
+            color = T.c.t3,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+
     // NOTICE requires the upstream attribution to be visible in the app itself; it used to
     // live in a settings screen that no longer ships, which left the obligation unmet.
     SettingsGroup("About", bottomPadding = 16.dp) {
@@ -283,12 +315,12 @@ internal fun TrosicSettingsContent(
                         crashLog,
                     )
                     val share = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
+                        type = "application/octet-stream"
                         putExtra(Intent.EXTRA_STREAM, uri)
-                        // Also send the text itself: apps that ignore EXTRA_STREAM still get the
-                        // report, and this was the row that reported "length=37; index=38" before
-                        // the FileProvider root was changed from the file to its directory.
-                        putExtra(Intent.EXTRA_TEXT, runCatching { crashLog.readText() }.getOrDefault(""))
+                        // Share only the URI, not the full log text as EXTRA_TEXT: the text would
+                        // be visible to any app the user picks, and the crash log can contain
+                        // internal URLs and stack traces. The URI is protected by a temporary
+                        // read permission granted to the chosen target.
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     context.startActivity(

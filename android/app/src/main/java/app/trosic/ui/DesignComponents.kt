@@ -15,6 +15,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -39,6 +43,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -58,6 +65,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 
@@ -118,6 +130,56 @@ internal fun Modifier.pressScale(
             enabled = enabled,
             onClick = onClick,
         )
+}
+
+/**
+ * Press feedback on touch-down, and the action on touch-down too.
+ *
+ * [pressScale] waits for the finger to lift. In a list that is rebuilt by every keystroke - the
+ * search suggestions under a text field - the row the finger landed on can be replaced before the
+ * lift, and the tap is lost: the list is re-keyed, the pressed row is a different node, and the
+ * release lands on nothing. Acting on the press removes the window entirely, which is what the
+ * search history needs. The press is still cancelled if the finger slides away, so a row cannot
+ * fire because a scroll started on it.
+ *
+ * The up is consumed even when the pointer never comes back, so the cancelled press cannot fall
+ * through to whatever ends up underneath.
+ */
+@Composable
+internal fun Modifier.pressNow(
+    scale: Float,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val currentScale by animateFloatAsState(
+        targetValue = if (pressed && enabled) scale else 1f,
+        animationSpec = tween(
+            durationMillis = designMotionDuration(120),
+            easing = CubicBezierEasing(.2f, .8f, .2f, 1f),
+        ),
+        label = "trosicPressNow",
+    )
+    val run = rememberUpdatedState(onClick)
+    val isEnabled = rememberUpdatedState(enabled)
+    return this
+        .graphicsLayer { scaleX = currentScale; scaleY = currentScale }
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (!isEnabled.value) return@awaitEachGesture
+                down.consume()
+                // Drag detection, not a tap detector: a scroll that starts on the row cancels it.
+                val moved = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                if (moved == null) {
+                    run.value()
+                    // Swallow the matching up so it cannot activate anything underneath.
+                    val up = waitForUpOrCancellation()
+                    up?.consume()
+                }
+            }
+        }
 }
 
 @Composable
@@ -507,6 +569,8 @@ internal fun TrosicTrackRow(
     numbered: Int? = null,
     removeAction: Boolean = false,
     coverUrl: String? = null,
+    /** When set, the artist line is its own target and opens that artist. */
+    onArtist: (() -> Unit)? = null,
     onClick: () -> Unit,
     onMore: (() -> Unit)? = null,
 ) {
@@ -536,17 +600,29 @@ internal fun TrosicTrackRow(
                     MiniEqualizer()
                 }
             }
-            Text(artist, style = TrosicType.rowSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
+            // An artist name is a door to that artist. It is its own press target - and it
+            // only swallows the press when it really is one - so tapping the name opens the
+            // artist while tapping anywhere else on the row still plays the track.
+            val artistLine = @Composable {
+                Text(
+                    artist,
+                    style = TrosicType.rowSub,
+                    color = if (onArtist != null) T.c.t2 else T.c.t3,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 1.dp),
+                )
+            }
+            if (onArtist != null) {
+                Box(Modifier.pressNow(.98f, onArtist).padding(end = 6.dp, top = 1.dp, bottom = 1.dp)) { artistLine() }
+            } else {
+                artistLine()
+            }
         }
         Text(duration, style = TrosicType.duration, color = T.c.t3, maxLines = 1)
         if (onMore != null || removeAction) {
             Box(
                 Modifier
-                    // The old -8.dp end padding threw "Padding must be non-negative" the
-                    // moment a track row with an overflow button was drawn - which was every
-                    // first tap on a song. Offset shifts the button the same way without asking
-                    // Compose for a negative inset.
-                    .offset(x = 8.dp)
                     .size(38.dp)
                     .clip(CircleShape)
                     .pressScale(.92f, onMore ?: onClick),
@@ -647,7 +723,14 @@ internal fun TrosicToggle(checked: Boolean, onChange: (Boolean) -> Unit) {
             .clip(RoundedCornerShape(13.dp))
             .background(background)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!checked) }
-            .padding(3.dp),
+            // The toggle is only 26 dp tall - below the 48 dp recommended touch target.
+            // Extra padding enlarges the hit box without changing the visual size.
+            .padding(horizontal = 4.dp, vertical = 12.dp)
+            .semantics {
+                role = Role.Switch
+                stateDescription = if (checked) "On" else "Off"
+                contentDescription = if (checked) "On" else "Off"
+            },
     ) {
         Box(Modifier.offsetX(x).size(20.dp).clip(CircleShape).background(Color.White))
     }

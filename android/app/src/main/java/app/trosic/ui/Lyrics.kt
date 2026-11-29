@@ -23,6 +23,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.text.font.FontWeight
@@ -75,14 +77,14 @@ fun rememberLyrics(
             value = LyricsUi.None
             return@produceState
         }
-        value = when (val outcome = lookup.lookup(
+        value = when (val outcome = withContext(Dispatchers.IO) { lookup.lookup(
             LyricsQuery(
                 title = title,
                 artist = artist,
                 durationMs = durationMs.takeIf { it > 0 },
                 trackId = trackId.takeIf { it.isNotEmpty() },
             ),
-        )) {
+        ) }) {
             is LyricsOutcome.Found -> LyricsUi.Ready(outcome.hit)
             LyricsOutcome.NotFound -> LyricsUi.None
         }

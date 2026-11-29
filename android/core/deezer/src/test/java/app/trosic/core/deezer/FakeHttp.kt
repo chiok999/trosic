@@ -45,6 +45,15 @@ class FakeHttp : Http {
     val publicBodies = mutableMapOf<String, String>()
 
     /**
+     * Makes every public call fail, for the tests about a search that could fetch nothing.
+     *
+     * A 200 with no rows is "the catalog has nothing"; a 503 is "the catalog did not answer",
+     * and the page treats those two differently - one is an empty result, the other is an error
+     * with a retry. Only the second can be arranged with a registered body, so it is a flag.
+     */
+    var failingPublic: Boolean = false
+
+    /**
      * Requests that are not the session bootstrap.
      *
      * What most tests actually want to know is "did anything else go out", and counting raw
@@ -90,6 +99,7 @@ class FakeHttp : Http {
         // should not consume the queued gateway responses a presenter test arranged.
         if (request.url.startsWith(DeezerApi.PUBLIC_API)) {
             val path = request.url.removePrefix(DeezerApi.PUBLIC_API).removePrefix("/")
+            if (failingPublic) return HttpResponse(503, """{"error":{"type":"ServiceUnavailable"}}""", emptyMap())
             val body = publicBodies[path] ?: """{"data":[],"total":0}"""
             return HttpResponse(200, body, emptyMap())
         }

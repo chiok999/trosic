@@ -101,7 +101,7 @@ private fun trosicIconResource(name: String, filled: Boolean): Int {
         "radio" -> R.drawable.ic_trosic_radio
         "help" -> R.drawable.ic_trosic_help
         "user" -> R.drawable.ic_trosic_user
-        else -> error("Unknown Trosic source icon: $name")
+        else -> R.drawable.ic_trosic_help
     }
 }
 private val black = SolidColor(Color.Black)

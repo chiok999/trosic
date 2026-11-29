@@ -162,7 +162,9 @@ class PlayerActions(val controller: MediaController) {
     fun enqueue(item: MediaItem, playNext: Boolean = false) {
         val count = controller.mediaItemCount
         if (count == 0) {
-            playQueue(listOf(item), 0)
+            // Queue is empty: add the item without starting playback. The user asked to add to
+            // queue, not to play immediately. Starting playback here would surprise them.
+            controller.addMediaItem(0, item)
             return
         }
         val insertAt = if (playNext) (controller.currentMediaItemIndex + 1).coerceIn(0, count) else count

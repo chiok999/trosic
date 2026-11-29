@@ -1,6 +1,7 @@
 package app.trosic
 
 import android.os.SystemClock
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -15,9 +16,18 @@ import kotlinx.coroutines.withContext
  * The prototype's timer was a `LaunchedEffect` inside the player: leaving the screen cancelled
  * it, and it always paused after 30 minutes even if the user had stopped playback. It belongs
  * to the session, so it lives here, in an application-scoped coroutine, with an explicit Off.
+ *
+ * The expiry callback is captured from a Compose screen and can hold a released MediaController
+ * or a disposed composition. [runCatching] around [onExpire] keeps a bad callback from taking
+ * down the whole process, and [CoroutineExceptionHandler] catches anything that escapes.
  */
 object SleepTimer {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val handler = CoroutineExceptionHandler { _, exception ->
+        // The timer fired but its callback failed. Log and swallow: a sleep timer must never
+        // crash the app, even if the screen that started it is long gone.
+        android.util.Log.e("TrosicSleepTimer", "sleep timer callback failed", exception)
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + handler)
     private var job: Job? = null
 
     /** Uptime at which the timer fires, or 0 when it is off. */
@@ -36,7 +46,11 @@ object SleepTimer {
         job = scope.launch {
             delay(durationMs)
             endsAtMs = 0L
-            withContext(Dispatchers.Main) { onExpire() }
+            withContext(Dispatchers.Main) {
+                runCatching { onExpire() }.onFailure {
+                    android.util.Log.w("TrosicSleepTimer", "sleep timer expiry threw", it)
+                }
+            }
         }
     }
 

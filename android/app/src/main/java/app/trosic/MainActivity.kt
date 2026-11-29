@@ -27,11 +27,16 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import app.trosic.SleepTimer
 import app.trosic.SettingsPreferences
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
 import app.trosic.core.deezer.DeezerLinkType
 import app.trosic.core.deezer.DeezerApi
+import app.trosic.core.deezer.LOW_STORAGE_THRESHOLD_BYTES
+import app.trosic.core.deezer.METADATA_CACHE_FILE_NAME
+import app.trosic.core.deezer.MetadataCache
+import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.UrlConnectionHttp
 import app.trosic.core.lyrics.LyricsCache
@@ -52,11 +57,14 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The app. One activity, one Compose tree, talking to [PlaybackService] through a media3
@@ -169,6 +177,9 @@ class MainActivity : ComponentActivity() {
             // would be the fix, and would put a secret in a public repo's binary, so it waits
             // for a decision rather than happening by accident here.
             login = null,
+            // Metadata cache for instant-on-launch: home, library and favourites render from
+            // disk while the network refreshes in the background.
+            metadataCache = MetadataCache(File(cacheDir, METADATA_CACHE_FILE_NAME)),
         )
     }
 
@@ -188,7 +199,10 @@ class MainActivity : ComponentActivity() {
         // working and the *next* launch failing on an ARL that was good yesterday - which reads
         // exactly like an expired login and sends the user to mint another for no reason.
         api.onArlRotated = { rotated ->
-            uiScope.launch { withContext(Dispatchers.IO) { settings.saveArl(rotated) } }
+            // Use the application-scoped persistence scope so an ARL rotation that lands while
+            // the activity is destroyed or recreated still gets saved - uiScope is cancelled in
+            // onDestroy() and would drop the credential.
+            TrosicSession.persistenceScope.launch { settings.saveArl(rotated) }
         }
 
         // Point playback at the same session. Until this existed the resolver was installed by
@@ -251,6 +265,7 @@ class MainActivity : ComponentActivity() {
                         onWifiQuality = ::saveWifiQuality,
                         onMobileQuality = ::saveMobileQuality,
                         onTheme = ::saveTheme,
+                        onCacheSizeMb = ::saveCacheSizeMb,
                     )
                 }
             }
@@ -291,7 +306,9 @@ class MainActivity : ComponentActivity() {
                 runCatching { api.parseLink(url) }.getOrNull()
             } ?: return@launch
             val id = link.id?.takeIf { it.isNotBlank() } ?: return@launch
-            presenter.state.first { it !is BrowseState.Loading }
+            withTimeoutOrNull(5_000L) {
+                presenter.state.first { it !is BrowseState.Loading }
+            } ?: return@launch
             when (link.type) {
                 DeezerLinkType.TRACK -> presenter.openTrack(id)
                 DeezerLinkType.ALBUM -> presenter.openAlbum(id)
@@ -348,11 +365,20 @@ class MainActivity : ComponentActivity() {
                 api.authorize()
             }
 
+            val resolved = coroutineScope {
+                saved.queue.mapIndexed { position, entry ->
+                    async {
+                        val track = runCatching { api.track(entry.id) }.getOrNull() ?: return@async position to null
+                        val item = mediaItemFor(track) ?: return@async position to null
+                        position to item
+                    }
+                }.map { it.await() }
+            }
+
             val items = mutableListOf<MediaItem>()
             var at = 0
-            saved.queue.forEachIndexed { position, entry ->
-                val track = runCatching { api.track(entry.id) }.getOrNull() ?: return@forEachIndexed
-                val item = mediaItemFor(track) ?: return@forEachIndexed
+            for ((position, item) in resolved) {
+                if (item == null) continue
                 // The index follows the track, not the slot: a track that no longer resolves
                 // must not shift what the user was listening to onto its neighbour.
                 if (position == saved.index) at = items.size
@@ -387,7 +413,14 @@ class MainActivity : ComponentActivity() {
         val (preferences, streamQuality) = withContext(Dispatchers.IO) {
             settings.readPreferences() to settings.streamQuality
         }
-        userSettings = preferences
+        // When free storage is under 1 GB, force Low cache tier regardless of the user's
+        // saved choice - a near-full device can't afford a 200 MB metadata cache.
+        val cacheMb = if (cacheDir.freeSpace < LOW_STORAGE_THRESHOLD_BYTES) {
+            SettingsFile.CACHE_SIZE_LOW_MB
+        } else {
+            preferences.cacheSizeMb
+        }
+        userSettings = preferences.copy(cacheSizeMb = cacheMb)
         StreamQuality.value = streamQuality
     }
 
@@ -412,12 +445,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun saveCacheSizeMb(mb: Long) {
+        uiScope.launch {
+            val saved = withContext(Dispatchers.IO) { settings.saveCacheSizeMb(mb) }
+            if (saved) refreshUserSettings()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         uiScope.launch { refreshUserSettings() }
     }
 
     override fun onDestroy() {
+        // Unregister the ARL rotation callback so it no longer fires against a gone activity.
+        // Persistence itself uses TrosicSession.persistenceScope (application-scoped), so an
+        // in-flight save survives this activity's destruction.
+        api.onArlRotated = null
+        // The sleep timer outlives the screen that started it. Cancelling it here stops its
+        // callback from calling a released controller or a disposed composition after the
+        // activity is gone.
+        SleepTimer.cancel()
         MediaController.releaseFuture(controllerFuture)
         lyricsScope.cancel()
         uiScope.cancel()

@@ -5,6 +5,7 @@ import app.trosic.core.crypto.StreamSecret
 import app.trosic.core.deezer.DeezerApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -22,6 +23,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object TrosicSession {
     val api: DeezerApi = DeezerApi()
+
+    /**
+     * Application-scoped coroutine for persistence that must outlive any single activity:
+     * credential rotation can fire while the activity is destroyed or being recreated, and the
+     * save must not be cancelled with the activity's `uiScope`.
+     */
+    val persistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val secretPrimed = AtomicBoolean(false)
 

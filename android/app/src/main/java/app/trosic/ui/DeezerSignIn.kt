@@ -57,9 +57,9 @@ internal fun DeezerBrowserSignIn(onArl: (String) -> Unit, onCancel: () -> Unit) 
 
     LaunchedEffect(Unit) {
         cookieManager.setAcceptCookie(true)
-        // The WebView cookie jar is shared across the whole process, so wiping it first is what
-        // makes this a throwaway session. Without it a stale `arl` left over from an earlier
-        // attempt would be captured instantly and signed in as whoever that belonged to.
+        // Clear Deezer's own cookies before login so a stale `arl` from an earlier attempt is
+        // not captured instead. This jar is process-wide, so we clear once at the start of a
+        // sign-in flow rather than keeping a persistent Deezer session behind the user's back.
         cookieManager.removeAllCookies(null)
     }
 
@@ -125,7 +125,7 @@ internal fun DeezerBrowserSignIn(onArl: (String) -> Unit, onCancel: () -> Unit) 
 
                         override fun onPageFinished(view: WebView, url: String?) {
                             val host = url?.let { Uri.parse(it).host } ?: return
-                            if (!host.endsWith("deezer.com")) return
+                            if (!isDeezerHost(host)) return
                             val hasArl = cookieManager.getCookie(SIGN_IN_URL)
                                 ?.let { arlFromInput(it) } != null
                             if (!hasArl && !reloaded.value) {
@@ -140,9 +140,14 @@ internal fun DeezerBrowserSignIn(onArl: (String) -> Unit, onCancel: () -> Unit) 
                             view: WebView,
                             request: WebResourceRequest,
                         ): Boolean {
-                            // Keep everything inside this view. Letting Deezer bounce to the
-                            // system browser would finish the login somewhere this app cannot
-                            // read the cookie from.
+                            val url = request.url
+                            val host = url.host
+                            // Only allow navigation within Deezer's own domains. A gateway or a
+                            // compromised page must not be able to drive this WebView to an
+                            // arbitrary URL while a session cookie is present.
+                            if (!isDeezerHost(host) || url.scheme != "https") {
+                                return true // block navigation outside Deezer
+                            }
                             return false
                         }
                     }
@@ -157,3 +162,8 @@ internal fun DeezerBrowserSignIn(onArl: (String) -> Unit, onCancel: () -> Unit) 
 private const val POLL_INTERVAL_MS = 300L
 
 private const val SIGN_IN_URL = "https://www.deezer.com/login"
+
+/** `deezer.com` and its subdomains, but not `evil-deezer.com`. */
+private fun isDeezerHost(host: String?): Boolean {
+    return host == "deezer.com" || host?.endsWith(".deezer.com") == true
+}

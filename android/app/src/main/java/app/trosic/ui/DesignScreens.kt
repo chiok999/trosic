@@ -126,16 +126,20 @@ import app.trosic.core.deezer.HomePageSectionLayout
 import app.trosic.core.deezer.LibrarySection
 import app.trosic.core.deezer.Playlist
 import app.trosic.core.deezer.SearchResults
+import app.trosic.core.deezer.SearchSection
 import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Show
 import app.trosic.core.deezer.ShowEpisode
 import app.trosic.core.deezer.Track
 import app.trosic.core.lyrics.LyricsLookup
+import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 
 /**
@@ -198,6 +202,7 @@ internal fun TrosicDesignApp(
     onWifiQuality: (Int) -> Unit,
     onMobileQuality: (Int) -> Unit,
     onTheme: (SettingsTheme) -> Unit,
+    onCacheSizeMb: (Long) -> Unit,
 ) {
     val state by presenter.state.collectAsStateWithLifecycle()
     val clearCacheScope = rememberCoroutineScope()
@@ -225,6 +230,8 @@ internal fun TrosicDesignApp(
     var activeSheet by remember { mutableStateOf<DesignSheet?>(null) }
     var toastText by remember { mutableStateOf("") }
     var toastSerial by remember { mutableIntStateOf(0) }
+    /** Bumped when the cache is cleared, so TrosicSettingsContent recomputes the displayed size. */
+    var cacheSizeRefreshKey by remember { mutableIntStateOf(0) }
     var resolvingPublicTrack by remember { mutableStateOf<String?>(null) }
     var publicTrackError by remember { mutableStateOf<String?>(null) }
     var playlistSaved by remember { mutableStateOf(false) }
@@ -253,6 +260,12 @@ internal fun TrosicDesignApp(
         if (playerAutoplay != next.autoplay) actions?.setAutoplay(next.autoplay)
         previewSettings = next
         store.writeSettings(next)
+        // Switching "Save listening history" off must not leave the previous account's entries
+        // on screen for the next account to see.
+        if (!next.saveHistory) {
+            recentHistory = emptyList()
+            store.clearHistory()
+        }
     }
 
     fun noteKnownTracks(items: List<Track>) {
@@ -368,7 +381,7 @@ internal fun TrosicDesignApp(
         when (index) {
             0 -> presenter.showHome()
             1 -> presenter.showExplore()
-            2 -> presenter.showLibrary(LibrarySection.TRACKS)
+            2 -> presenter.loadLibraryAll()
             3 -> presenter.showFavourites()
         }
     }
@@ -430,12 +443,46 @@ internal fun TrosicDesignApp(
             ?: homeModeLabels(home?.sections.orEmpty()).firstOrNull().orEmpty()
         when (mode) {
             FAVOURITES_MODE -> {
-                val tracks = likedIds.mapNotNull(knownTracks::get)
-                if (tracks.isNotEmpty()) playTrackList(tracks) else toast("You have not liked anything yet")
+                val missing = likedIds.filter { it !in knownTracks }
+                if (missing.isNotEmpty()) {
+                    // On a cold start knownTracks is empty: the likes list only stores IDs, not
+                    // full Track objects. Resolve the missing ones the same way queue restore
+                    // does (api.track(id)), cache them, then play. The hero never falls back to
+                    // a different mix - if nothing resolves, say so honestly.
+                    toast("Loading your library…")
+                    modeScope.launch {
+                        val loaded = missing.mapNotNull { id ->
+                            runCatching { TrosicSession.api.track(id) }.getOrNull()
+                        }
+                        loaded.forEach { track ->
+                            track.id?.let { knownTracks[it] = track }
+                        }
+                        val tracks = likedIds.mapNotNull(knownTracks::get)
+                        if (tracks.isNotEmpty()) playTrackList(tracks) else toast("You have not liked anything yet")
+                    }
+                } else {
+                    val tracks = likedIds.mapNotNull(knownTracks::get)
+                    if (tracks.isNotEmpty()) playTrackList(tracks) else toast("You have not liked anything yet")
+                }
             }
             RECENT_MODE -> {
-                val tracks = recentHistory.mapNotNull { knownTracks[it.id] }
-                if (tracks.isNotEmpty()) playTrackList(tracks) else toast("Nothing listened to yet")
+                val missing = recentHistory.filter { it.id != null && it.id !in knownTracks }.map { it.id!! }
+                if (missing.isNotEmpty()) {
+                    toast("Loading your library…")
+                    modeScope.launch {
+                        val loaded = missing.mapNotNull { id ->
+                            runCatching { TrosicSession.api.track(id) }.getOrNull()
+                        }
+                        loaded.forEach { track ->
+                            track.id?.let { knownTracks[it] = track }
+                        }
+                        val tracks = recentHistory.mapNotNull { knownTracks[it.id] }
+                        if (tracks.isNotEmpty()) playTrackList(tracks) else toast("Nothing listened to yet")
+                    }
+                } else {
+                    val tracks = recentHistory.mapNotNull { knownTracks[it.id] }
+                    if (tracks.isNotEmpty()) playTrackList(tracks) else toast("Nothing listened to yet")
+                }
             }
             else -> {
                 // A chip carries the config id of the Flow card it came from. Ask Deezer for that
@@ -488,7 +535,7 @@ internal fun TrosicDesignApp(
     fun rememberSearchQuery(query: String) {
         val trimmed = query.trim()
         if (trimmed.isBlank()) return
-        store.rememberSearch(trimmed)
+        store.rememberSearch(RecentSearch(RecentSearchType.QUERY, null, trimmed, null))
         recentSearches = store.readRecentSearches()
     }
 
@@ -496,9 +543,27 @@ internal fun TrosicDesignApp(
     fun commitSearch(query: String) {
         val trimmed = query.trim()
         if (trimmed.isBlank()) return
-        store.rememberSearch(trimmed)
+        store.rememberSearch(RecentSearch(RecentSearchType.QUERY, null, trimmed, null))
         recentSearches = store.readRecentSearches()
         searchFor(trimmed)
+    }
+
+    /**
+     * Records the artist or album a search led to.
+     *
+     * Opening an artist out of a search *is* the result of that search, and the next visit should
+     * be able to go straight back to it - which a row of text cannot do. The query is recorded
+     * too, unless it was the artist's own name, in which case the artist entry already covers it
+     * and two rows saying the same thing would spend half the five-entry list on one search.
+     */
+    fun rememberSearchOpen(type: RecentSearchType, id: String?, name: String?, image: String?, query: String) {
+        if (id.isNullOrBlank() || name.isNullOrBlank()) {
+            rememberSearchQuery(query)
+            return
+        }
+        store.rememberSearch(RecentSearch(type, id, name, image))
+        if (!query.trim().equals(name.trim(), ignoreCase = true)) rememberSearchQuery(query)
+        recentSearches = store.readRecentSearches()
     }
 
     fun openPublicTrack(track: DeezerPublicTrack) {
@@ -537,6 +602,7 @@ internal fun TrosicDesignApp(
                 val item = mediaItemFor(track)
                 if (item == null) toast("This track is not ready to play") else {
                     actions?.enqueue(item, playNext = true)
+                    runHaptic()
                     toast("Added to queue")
                 }
             }
@@ -714,8 +780,14 @@ internal fun TrosicDesignApp(
                                     },
                                     onOpenPodcast = { podcast ->
                                         val actual = current.publicBrowse?.podcasts?.firstOrNull { it.title.equals(podcast.title, true) }
-                                        if (actual?.available != false && !actual?.link.isNullOrBlank()) runCatching { uriHandler.openUri(actual!!.link!!) }
-                                        else searchFor(podcast.title.orEmpty())
+                                        val link = actual?.link?.takeIf { it.isNotBlank() }
+                                        // Only open https URLs to a Deezer host - a gateway-supplied URL
+                                        // must not launch an arbitrary handler outside the app.
+                                        if (actual?.available != false && link != null && isSafePodcastUri(link)) {
+                                            runCatching { uriHandler.openUri(link) }
+                                        } else {
+                                            searchFor(podcast.title.orEmpty())
+                                        }
                                     },
                                     onSearch = { presenter.showSearch() },
                                     onSeeAll = ::onSectionSeeAll,
@@ -728,6 +800,7 @@ internal fun TrosicDesignApp(
                                     onRemove = { track -> activeSheet = DesignSheet.TrackActions(track) },
                                     explicitAllowed = previewSettings.explicit,
                                     onExplore = { presenter.showExplore() },
+                                    onArtist = presenter::openArtist,
                                 )
                                 is BrowseState.Library -> LibraryDesignScreen(
                                     // Every other screen renders `state.error`; this one used to
@@ -747,7 +820,7 @@ internal fun TrosicDesignApp(
                                             else -> "A–Z"
                                         }
                                     },
-                                    onCreate = null,
+                                    onCreate = { toast("New playlist coming soon") },
                                     onItem = ::openLibraryItem,
                                     likedCount = likedIds.size,
                                 )
@@ -774,6 +847,7 @@ internal fun TrosicDesignApp(
                                     onTrackActions = ::openTrackAction,
                                     explicitAllowed = previewSettings.explicit,
                                     onOpenAlbum = presenter::openAlbum,
+                                    onArtist = presenter::openArtist,
                                 )
                                 is BrowseState.PublicGenrePage -> PublicGenreDesignScreen(
                                     state = current,
@@ -790,6 +864,7 @@ internal fun TrosicDesignApp(
                                 )
                                 is BrowseState.Channel -> ChannelDesignScreen(
                                     state = current,
+                                    onBack = presenter::back,
                                     onOpen = ::openHomeItem,
                                     onOpenChannel = presenter::openChannel,
                                     onSearch = ::searchFor,
@@ -867,8 +942,9 @@ internal fun TrosicDesignApp(
                         onQuery = presenter::search,
                         onDismiss = presenter::back,
                         onClearHistory = { store.clearHistory(); recentHistory = emptyList(); toast("Recently played cleared") },
-                        // Kept for the Browse-all tiles, which are searches rather than replays.
-                        onRecent = { commitSearch(it) },
+                        // The overlay now opens typed entries itself; this is kept for the
+                        // Browse-all tiles, which are searches rather than replays.
+                        onRecent = {},
                         searches = recentSearches,
                         onCommit = ::commitSearch,
                         onClearSearches = {
@@ -892,12 +968,38 @@ internal fun TrosicDesignApp(
                             playTrack(track, searchState.results.tracks)
                         },
                         onTrackActions = ::openTrackAction,
-                        onAlbum = { id -> rememberSearchQuery(searchState.query); presenter.openAlbum(id) },
-                        onArtist = { id -> rememberSearchQuery(searchState.query); presenter.openArtist(id) },
-                        onPlaylist = { id -> rememberSearchQuery(searchState.query); presenter.openPlaylist(id) },
+                        // Opening one of these is the result of the search, so it is remembered as
+                        // what it is - an artist row reopens the artist, a query row re-runs the
+                        // search - instead of only as the text that led here.
+                        onAlbum = { id ->
+                            val album = searchState.results.albums.firstOrNull { it.id == id }
+                            rememberSearchOpen(RecentSearchType.ALBUM, id, album?.title, album?.art?.full, searchState.query)
+                            presenter.openAlbum(id)
+                        },
+                        onArtist = { id ->
+                            val artist = searchState.results.artists.firstOrNull { it.id == id }
+                            rememberSearchOpen(RecentSearchType.ARTIST, id, artist?.name, artist?.picture?.full, searchState.query)
+                            presenter.openArtist(id)
+                        },
+                        onPlaylist = { id ->
+                            val playlist = searchState.results.playlists.firstOrNull { it.id == id }
+                            rememberSearchOpen(RecentSearchType.PLAYLIST, id, playlist?.title, playlist?.image?.full, searchState.query)
+                            presenter.openPlaylist(id)
+                        },
                         onShow = presenter::openShow,
                         onEpisode = { episode -> playEpisode(episode, searchState.results.episodes, snapshot, actions, ::toast) },
                         onCategory = ::searchFor,
+                        onRetry = presenter::retrySearchSection,
+                        // Deleting one row deletes one row. The lists are read back rather than
+                        // filtered in place so the screen shows exactly what was stored.
+                        onRemoveSearch = { entry ->
+                            store.removeRecentSearch(entry.key)
+                            recentSearches = store.readRecentSearches()
+                        },
+                        onRemoveHistory = { listen ->
+                            store.forget(listen)
+                            recentHistory = store.readHistory()
+                        },
                         genres = (state as? BrowseState.Explore)?.publicBrowse?.genres.orEmpty(),
                     )
                 }
@@ -924,6 +1026,7 @@ internal fun TrosicDesignApp(
                             repeatMode = if (actions != null) snapshot.repeatMode else null,
                             familyProfiles = familyProfiles,
                             activeProfileId = activeProfileId,
+                            cacheSizeRefreshKey = cacheSizeRefreshKey,
                             onSelectProfile = { id ->
                                 scope.launch {
                                     val error = presenter.selectFamilyProfile(id)
@@ -940,12 +1043,31 @@ internal fun TrosicDesignApp(
                             onWifiQuality = onWifiQuality,
                             onMobileQuality = onMobileQuality,
                             onTheme = onTheme,
+                            cacheSizeMb = settings.cacheSizeMb,
+                            onCacheSizeMb = onCacheSizeMb,
                             onClearCache = {
                                 // Deleting a grid of Coil images on Main would jank the sheet.
                                 clearCacheScope.launch(Dispatchers.IO) {
-                                    runCatching { context.cacheDir.deleteRecursively() }
+                                    // Only delete app-owned caches, never the update download
+                                    // stored in cacheDir/updates/ - that would break "Install
+                                    // update" after the user has already downloaded the APK.
+                                    val coilDir = File(context.cacheDir, "coil")
+                                    val streamVaultDir = File(context.cacheDir, "stream-vault")
+                                    val metadataFile = File(context.cacheDir, "metadata.json")
+                                    var deleted = false
+                                    try {
+                                        listOf(coilDir, streamVaultDir, metadataFile).forEach { file ->
+                                            if (file.isDirectory && file.deleteRecursively()) deleted = true
+                                            else if (file.isFile && file.delete()) deleted = true
+                                        }
+                                    } catch (e: Exception) {
+                                        android.util.Log.w("TrosicCache", "cache clear failed", e)
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        toast(if (deleted) "Cache cleared" else "Nothing to clear")
+                                        cacheSizeRefreshKey++
+                                    }
                                 }
-                                toast("Cache cleared")
                             },
                             onSignOut = {
                                 activeSheet = null
@@ -956,6 +1078,13 @@ internal fun TrosicDesignApp(
                                 // the player meant the previous account's track kept playing,
                                 // and was still selected after signing in as someone else.
                                 actions?.clearQueue()
+                                // The next account must not see the previous account's listening
+                                // history or recent searches. Clear both the in-memory state and
+                                // the persisted entries so a fresh sign-in starts clean.
+                                recentHistory = emptyList()
+                                recentSearches = emptyList()
+                                store.clearHistory()
+                                store.clearRecentSearches()
                                 presenter.signOut()
                             },
                             onOpenUpdates = {
@@ -1020,8 +1149,15 @@ internal fun TrosicDesignApp(
                         )
                         DesignSheet.SleepTimer -> TrosicSleepTimerContent { minutes ->
                             SleepTimer.schedule(minutes) {
-                                actions?.controller?.pause()
-                                toast("Sleep timer ended")
+                                // The timer lives in application scope and can outlive the activity.
+                                // A released controller or a disposed composition must not crash it:
+                                // runCatching swallows any failure from a stale controller reference.
+                                runCatching {
+                                    actions?.controller?.pause()
+                                    toast("Sleep timer ended")
+                                }.onFailure {
+                                    android.util.Log.w("TrosicSleepTimer", "sleep timer expiry failed", it)
+                                }
                             }
                             activeSheet = null
                             toast(if (minutes == 0) "Sleep timer off" else "Sleep timer · $minutes min")
@@ -1041,6 +1177,9 @@ internal fun TrosicDesignApp(
                         onQueue = { playerOpen = false; queueOpen = true },
                         onShare = { shareNowPlaying(context, snapshot, ::toast) },
                         onSleep = { activeSheet = DesignSheet.SleepTimer },
+                        onPrevious = { actions?.previous(); runHaptic() },
+                        onPlayPause = { actions?.togglePlay(); runHaptic() },
+                        onNext = { actions?.next(); runHaptic() },
                     onCast = null,
                 )
 
@@ -1253,21 +1392,21 @@ private fun HomeDesignScreen(
         // that answer; tapping a card uses the same dispatcher as search and Explore.
         items(sections) { section ->
             Column(Modifier.padding(top = 30.dp)) {
-                RailHeader(
-                    section.title.orEmpty(),
-                    section.subtitle,
-                    // A row's "See all" used to run a text search for the row's own title, which
-                    // could only ever approximate the list the user was looking at. The section
-                    // carries the address of its full list, so that is what gets opened.
-                    onSeeAll = if (!section.title.isNullOrBlank()) {
-                        { onOpenSection(section) }
-                    } else null,
-                )
+                if (section.title?.isNotBlank() == true) {
+                    RailHeader(
+                        section.title ?: "",
+                        section.subtitle,
+                        // A row's "See all" used to run a text search for the row's own title, which
+                        // could only ever approximate the list the user was looking at. The section
+                        // carries the address of its full list, so that is what gets opened.
+                        onSeeAll = { onOpenSection(section) },
+                    )
+                }
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(section.items) { item ->
+                    items(section.items.filter { it.title?.isNotBlank() == true }) { item ->
                         val title = item.title.orEmpty()
                         TrosicCard(
                             title = title,
@@ -1286,7 +1425,7 @@ private fun HomeDesignScreen(
         }
         item {
             Column(Modifier.padding(top = 30.dp, bottom = 8.dp)) {
-                RailHeader("Explore by category", "Browse the full collection in Explore", seeAll = "All categories", onSeeAll = { onSeeAll("explore") })
+                RailHeader("Explore by category", "Browse the full collection in Explore", seeAll = "Explore", onSeeAll = { onSeeAll("explore") })
                 // The prototype's four static tiles ("Charts", "New releases", "Genres", "All
                 // categories") are navigation, not content - but they were hardcoded, so the
                 // fourth always landed on the same sheet. Here the first four real category
@@ -1604,9 +1743,6 @@ private fun LibraryDesignScreen(
         }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
-        // An error and a genuinely empty library look identical in the card list, so say which
-        // one this is. Loading gets the same treatment as every other screen.
-        error?.let { message -> item { DesignErrorBanner(message) } }
         if (busy && items.isEmpty()) item { LoadingInline() }
         item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1623,6 +1759,7 @@ private fun LibraryDesignScreen(
                 }
             }
         }
+        error?.let { message -> item { DesignErrorBanner(message) } }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -1630,7 +1767,7 @@ private fun LibraryDesignScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    TrosicIcon("arrow-up", size = 13.dp, tint = T.c.t2)
+                    TrosicIcon(if (sort == "Z–A") "down" else "arrow-up", size = 13.dp, tint = T.c.t2)
                     Text(sort, style = TrosicType.sortButton, color = T.c.t2, maxLines = 1)
                 }
                 LibrarySearchField(query, onQuery, Modifier.weight(1f))
@@ -1653,7 +1790,7 @@ private fun LibraryDesignScreen(
         } else {
             items(visible.chunked(2)) { row ->
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEach { item -> LibraryCard(item, items.indexOf(item), likedCount, Modifier.weight(1f)) { onItem(item) } }
+                    row.forEach { item -> LibraryCard(item, items.indexOf(item), visible.size, Modifier.weight(1f)) { onItem(item) } }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(16.dp))
@@ -1672,7 +1809,7 @@ private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifie
     ) {
         TrosicIcon("search", size = 16.dp, tint = T.c.t3)
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text("Search for a playlist", style = TrosicType.searchHint, color = T.c.t3, maxLines = 1)
+            if (value.isEmpty()) Text("Search your library", style = TrosicType.searchHint, color = T.c.t3, maxLines = 1)
             BasicTextField(value, onValue, singleLine = true, textStyle = TrosicType.searchHint.copy(color = T.c.t1), modifier = Modifier.fillMaxWidth())
         }
     }
@@ -1682,20 +1819,23 @@ private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifie
 private fun LibraryCard(item: DesignLibraryItem, seed: Int, likedCount: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
     BoxWithConstraints(modifier) {
         val cardWidth = maxWidth
-        val outerClick = if (item.kind == DesignLibraryItem.Kind.EDITORIAL) Modifier else {
-            Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
-        }
-        Column(Modifier.fillMaxWidth().then(outerClick)) {
+        // A single click owner per card: the whole Column gets pressScale for non-editorial
+        // cards. EDITORIAL cards are handled by TrosicCard's own onClick. No outer clickable
+        // plus inner pressScale - that made tapping the artwork fire onItem twice.
+        Column(
+            Modifier.fillMaxWidth()
+                .then(if (item.kind == DesignLibraryItem.Kind.EDITORIAL) Modifier else Modifier.pressScale(.97f, onClick))
+        ) {
             when (item.kind) {
                 DesignLibraryItem.Kind.PEACH -> {
-                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(T.c.systemPeach).pressScale(.97f, onClick), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(T.c.systemPeach), contentAlignment = Alignment.Center) {
                         Box(Modifier.size(62.dp).clip(CircleShape).border(4.dp, T.c.systemAccent, CircleShape), contentAlignment = Alignment.Center) {
                             TrosicIcon(item.icon, size = 27.dp, tint = T.c.systemAccent)
                         }
                     }
                 }
                 DesignLibraryItem.Kind.FAVOURITE -> {
-                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(lerp(T.c.brand, T.c.s2, .85f)).pressScale(.97f, onClick), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(lerp(T.c.brand, T.c.s2, .85f)), contentAlignment = Alignment.Center) {
                         Box(Modifier.size(70.dp), contentAlignment = Alignment.Center) { TrosicIcon("heart", size = 43.dp, tint = T.c.brand, filled = true) }
                     }
                 }
@@ -1734,6 +1874,7 @@ private fun FavouritesDesignScreen(
     onRemove: (Track) -> Unit,
     explicitAllowed: Boolean,
     onExplore: () -> Unit,
+    onArtist: (String) -> Unit,
 ) {
     val tracks = state.tracks.filter { explicitAllowed || it.explicit != true }
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -1760,8 +1901,8 @@ private fun FavouritesDesignScreen(
         }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TrosicButton("Play", icon = "play", solid = true) { if (tracks.isEmpty()) onExplore() else onPlay(false) }
-                TrosicButton("Shuffle", icon = "shuffle", solid = false) { if (tracks.isEmpty()) onExplore() else onPlay(true) }
+                TrosicButton("Play", icon = "play", solid = true) { if (tracks.isNotEmpty()) onPlay(false) }
+                TrosicButton("Shuffle", icon = "shuffle", solid = false) { if (tracks.isNotEmpty()) onPlay(true) }
             }
         }
         state.error?.let { error -> item { DesignErrorBanner(error) } }
@@ -1778,7 +1919,7 @@ private fun FavouritesDesignScreen(
                 }
             }
         } else {
-            items(tracks, key = { it.id.orEmpty() }) { track ->
+            itemsIndexed(tracks, key = { index, track -> "${track.id.orEmpty()}:$index" }) { _, track ->
                 TrosicTrackRow(
                     title = track.title.orEmpty(),
                     artist = track.artistString.orEmpty(),
@@ -1787,6 +1928,7 @@ private fun FavouritesDesignScreen(
                     active = track.id == activeId,
                     removeAction = true,
                     coverUrl = track.albumArt?.full,
+                    onArtist = track.artists.firstOrNull()?.id?.let { id -> { onArtist(id) } },
                     onClick = { onToggle(track) },
                     onMore = { onRemove(track) },
                 )
@@ -1811,6 +1953,7 @@ private fun DetailDesignScreen(
     onTrackActions: (Track) -> Unit,
     explicitAllowed: Boolean,
     onOpenAlbum: (String) -> Unit,
+    onArtist: (String) -> Unit,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val tracks = state.tracks.filter { explicitAllowed || it.explicit != true }
@@ -1823,7 +1966,7 @@ private fun DetailDesignScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 CircleIconButton("back", "Back", onBack)
-                Text("PLAYLIST", style = TrosicType.fullLabel, color = T.c.t3, maxLines = 1)
+                Text(state.kind.displayTitle.uppercase(), style = TrosicType.fullLabel, color = T.c.t3, maxLines = 1)
                 if (onMore != null) CircleIconButton("more", "More options", onMore) else Spacer(Modifier.size(40.dp))
             }
         }
@@ -1833,14 +1976,14 @@ private fun DetailDesignScreen(
                 Column(Modifier.weight(1f).padding(bottom = 4.dp)) {
                     Text(state.kind.displayTitle.uppercase(), style = TrosicType.detailKicker, color = T.c.t3, maxLines = 1)
                     Text(state.title, style = TrosicType.detailTitle, color = T.c.t1, modifier = Modifier.padding(top = 5.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(state.subtitle.orEmpty().ifBlank { "${tracks.size} tracks" }, style = TrosicType.detailMeta, color = T.c.t3, modifier = Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(state.subtitle.orEmpty().ifBlank { "${state.tracks.size} tracks" }, style = TrosicType.detailMeta, color = T.c.t3, modifier = Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 18.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 TrosicButton("Play", icon = "play", solid = true, modifier = Modifier.weight(1f)) { onPlay(false) }
-                TrosicButton("Shuffle", icon = "shuffle", solid = false, modifier = Modifier.weight(1.08f)) { onPlay(true) }
+                TrosicButton("Shuffle", icon = "shuffle", solid = false, modifier = Modifier.weight(1f)) { onPlay(true) }
                 TrosicButton("Save", icon = if (saved) "check" else "plus", solid = false, selected = saved, modifier = Modifier.weight(1f), onClick = onSave)
             }
         }
@@ -1852,7 +1995,7 @@ private fun DetailDesignScreen(
         }
         state.error?.let { error -> item { DesignErrorBanner(error) } }
         if (state.busy && tracks.isEmpty()) item { LoadingInline() }
-        items(tracks, key = { it.id.orEmpty() }) { track ->
+        itemsIndexed(tracks, key = { index, track -> "${track.id.orEmpty()}:$index" }) { _, track ->
             TrosicTrackRow(
                 title = track.title.orEmpty(),
                 artist = track.artistString.orEmpty(),
@@ -1860,6 +2003,7 @@ private fun DetailDesignScreen(
                 explicit = track.explicit == true,
                 active = track.id == activeId,
                 coverUrl = track.albumArt?.full,
+                onArtist = track.artists.firstOrNull()?.id?.let { id -> { onArtist(id) } },
                 onClick = { onTrack(track) },
                 onMore = { onTrackActions(track) },
             )
@@ -1898,7 +2042,7 @@ private fun ArtistDesignScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 CircleIconButton("back", "Back", onBack)
-                Text("ARTIST", style = TrosicType.fullLabel, color = T.c.t3, maxLines = 1)
+                Text(state.artist?.name?.uppercase() ?: "ARTIST", style = TrosicType.fullLabel, color = T.c.t3, maxLines = 1)
                 Spacer(Modifier.size(40.dp))
             }
         }
@@ -1968,7 +2112,7 @@ private fun ArtistDesignScreen(
                     ) {
                         TrosicIcon("heart", size = 16.dp, tint = T.c.brand, filled = true)
                         Text(
-                            "$favourited ${if (favourited == 1) "song" else "songs"} in your Favorites",
+                            "$favourited ${if (favourited == 1) "song" else "songs"} in your Favourites",
                             style = TrosicType.rowTitle,
                             color = T.c.t1,
                             modifier = Modifier.weight(1f),
@@ -2131,12 +2275,20 @@ private fun ArtistPopularRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                // The heart reads the same likedIds the Favourites tab writes, so it cannot
-                // disagree with it.
-                if (favourite) {
-                    Box(Modifier.size(16.dp).pressScale(.88f, onFavourite), contentAlignment = Alignment.Center) {
-                        TrosicIcon("heart", size = 13.dp, tint = T.c.brand, filled = true, contentDescription = "Favourite")
-                    }
+                // Always render the heart so the layout never shifts when a track becomes liked,
+                // and so a user can add a new favourite from the artist page. The heart's own
+                // pressScale (clickable) consumes the tap, so it never triggers the row's play.
+                Box(
+                    Modifier.size(16.dp).pressScale(.88f, onFavourite),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TrosicIcon(
+                        "heart",
+                        size = 13.dp,
+                        tint = if (favourite) T.c.brand else T.c.t3,
+                        filled = favourite,
+                        contentDescription = if (favourite) "Remove from favourites" else "Add to favourites",
+                    )
                 }
             }
             Text(
@@ -2188,7 +2340,7 @@ private fun ArtistReleaseTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    Column(modifier.pressScale(.97f, onClick)) {
+    Column(modifier.pressScale(.97f, onClick = onClick, enabled = release.id.isNotBlank())) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))) {
             DesignCoverImage(release.album.art?.full, Modifier.fillMaxSize()) {
                 val art = designArt(release.title)
@@ -2401,7 +2553,7 @@ private fun SearchDesignOverlay(
     onClearHistory: () -> Unit,
     onRecent: (String) -> Unit,
     /** Queries this listener actually searched, newest first. */
-    searches: List<String> = emptyList(),
+    searches: List<RecentSearch> = emptyList(),
     /** A committed search: the suggestion was tapped or the keyboard's Search key was pressed. */
     onCommit: (String) -> Unit = {},
     onClearSearches: () -> Unit = {},
@@ -2417,10 +2569,28 @@ private fun SearchDesignOverlay(
     onCategory: (String) -> Unit,
     /** The live genre list, so "Browse all" is real. */
     genres: List<DeezerPublicGenre> = emptyList(),
+    /** Retries one failed section, or all of them when the search itself failed. */
+    onRetry: (SearchSection) -> Unit = {},
+    /** A saved search or a played track was removed: exactly one row, not the whole list. */
+    onRemoveSearch: (RecentSearch) -> Unit = {},
+    onRemoveHistory: (RecentListen) -> Unit = {},
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf(state.query) }
+    /** Cancels the in-flight debounced search so only the latest keystroke runs. */
+    var debounceJob by remember { mutableStateOf<Job?>(null) }
+    // The field above is the only copy of what is typed, but [state] can change it from outside:
+    // a recent search tapped, a suggestion committed, or the query restored when the overlay is
+    // reopened. Without this the field keeps whatever it held when it first composed, so the
+    // history list under it never disappears after a tap - the bug that made taps look dead.
+    LaunchedEffect(state.query) {
+        if (state.query != query) query = state.query
+    }
+    // Which chip is selected. Reset to All whenever the query itself changes, because a filter
+    // chosen for one search is not a filter for the next one.
+    var chip by remember(state.query) { mutableStateOf(SearchSection.ALL) }
     val results = state.results
     LaunchedEffect(Unit) { delay(150); runCatching { focusRequester.requestFocus() } }
     Column(
@@ -2439,7 +2609,16 @@ private fun SearchDesignOverlay(
                     if (query.isEmpty()) Text("What do you want to hear?", style = TrosicType.searchBody, color = T.c.t3, maxLines = 1)
                     BasicTextField(
                         value = query,
-                        onValueChange = { query = it; onQuery(it) },
+                        onValueChange = { text ->
+                            query = text
+                            // Debounce typing so the search only runs after the user pauses
+                            // (200 ms). Each keystroke cancels the previous pending search.
+                            debounceJob?.cancel()
+                            debounceJob = scope.launch {
+                                delay(200)
+                                if (text == query) onQuery(text)
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                         singleLine = true,
                         textStyle = TrosicType.searchBody.copy(color = T.c.t1),
@@ -2464,26 +2643,82 @@ private fun SearchDesignOverlay(
                     item {
                         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Recent searches", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.weight(1f))
-                            Box(Modifier.pressScale(.96f, onClearSearches).padding(horizontal = 2.dp, vertical = 4.dp)) {
+                            // Clears these five and nothing else: "Recently played" below has its
+                            // own Clear, and one button emptying both was a surprise.
+                            Box(Modifier.pressNow(.96f, onClearSearches).padding(horizontal = 2.dp, vertical = 4.dp)) {
                                 Text("Clear", style = TrosicType.seeAll, color = T.c.t3)
                             }
                         }
                     }
-                    items(searches) { query ->
+                    items(searches, key = { "search:${it.key}" }) { entry ->
+                        // The whole row is the target and it fires on the press, not the release:
+                        // see `pressNow`. The X on the right is its own target, and it stops the
+                        // press there, so deleting one entry cannot also run the search.
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                                .pressScale(.97f, { onCommit(query) }).padding(vertical = 11.dp),
+                                .pressNow(.97f, {
+                                    when (entry.type) {
+                                        // A name that can be reopened is reopened, not re-typed:
+                                        // tapping "Juice WRLD" opens the artist, which is what the
+                                        // row shows.
+                                        RecentSearchType.ARTIST -> entry.id?.let(onArtist)
+                                        RecentSearchType.ALBUM -> entry.id?.let(onAlbum)
+                                        RecentSearchType.PLAYLIST -> entry.id?.let(onPlaylist)
+                                        RecentSearchType.QUERY -> onCommit(entry.name)
+                                    }
+                                })
+                                .padding(vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            TrosicIcon("search", size = 18.dp, tint = T.c.t2)
-                            Text(
-                                query,
-                                style = TrosicType.rowTitle,
-                                color = T.c.t1,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            val isArtist = entry.type == RecentSearchType.ARTIST
+                            if (entry.image != null) {
+                                val art = designArt(entry.name)
+                                Box(
+                                    Modifier.size(36.dp)
+                                        .clip(if (isArtist) CircleShape else RoundedCornerShape(6.dp))
+                                        .background(art.color),
+                                ) {
+                                    DesignCoverImage(url = entry.image, modifier = Modifier.fillMaxSize()) {
+                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            Text(entry.name.take(1).uppercase(), style = TrosicType.rowArtInitial, color = art.onColor())
+                                        }
+                                    }
+                                }
+                            } else {
+                                TrosicIcon(if (entry.type == RecentSearchType.QUERY) "search" else "clock", size = 18.dp, tint = T.c.t2)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    entry.name,
+                                    style = TrosicType.rowTitle,
+                                    color = T.c.t1,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                // Saying what kind it is, because a name alone is ambiguous:
+                                // "Juice WRLD" is an artist, and tapping it opens one.
+                                if (entry.type != RecentSearchType.QUERY) {
+                                    Text(
+                                        when (entry.type) {
+                                            RecentSearchType.ARTIST -> "Artist"
+                                            RecentSearchType.ALBUM -> "Album"
+                                            else -> "Playlist"
+                                        },
+                                        style = TrosicType.rowSub,
+                                        color = T.c.t3,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            // Its own press target. `pressNow` consumes the press, so the row's
+                            // gesture underneath never sees it and the search is not run.
+                            Box(
+                                Modifier.size(30.dp).clip(CircleShape).pressNow(.9f, { onRemoveSearch(entry) }),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                TrosicIcon("x", size = 14.dp, tint = T.c.t3, contentDescription = "Remove ${entry.name}")
+                            }
                         }
                     }
                 }
@@ -2498,15 +2733,15 @@ private fun SearchDesignOverlay(
                             color = T.c.t1,
                             modifier = Modifier.weight(1f),
                         )
-                        if (history.isNotEmpty()) Box(Modifier.pressScale(.96f, onClearHistory).padding(horizontal = 2.dp, vertical = 4.dp)) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
+                        if (history.isNotEmpty()) Box(Modifier.pressNow(.96f, onClearHistory).padding(horizontal = 2.dp, vertical = 4.dp)) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
                     }
                 }
                 if (history.isEmpty()) item { Text("Your recent listening will show here.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(vertical = 12.dp)) }
                 // Tapping one of these plays that track. It used to run a search for the track's
                 // title, which finds songs *named* that - not the one the user tapped.
-                items(history) { listen ->
+                items(history, key = { "listen:${it.id}" }) { listen ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).pressScale(.97f, { onRecentTrack(listen) }).padding(vertical = 11.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).pressNow(.97f, { onRecentTrack(listen) }).padding(vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
@@ -2534,7 +2769,13 @@ private fun SearchDesignOverlay(
                 query = query,
                 results = results,
                 busy = state.busy,
+                pending = state.pending,
+                failed = state.failed,
+                error = state.error,
+                chip = chip,
                 explicitAllowed = explicitAllowed,
+                onChip = { chip = it },
+                onRetry = onRetry,
                 onTrack = onTrack,
                 onTrackActions = onTrackActions,
                 onAlbum = onAlbum,
@@ -2543,70 +2784,6 @@ private fun SearchDesignOverlay(
                 onShow = onShow,
                 onEpisode = onEpisode,
             )
-        }
-    }
-}
-
-@Composable
-private fun SearchResultsContent(
-    query: String,
-    results: SearchResults,
-    busy: Boolean,
-    explicitAllowed: Boolean,
-    onTrack: (Track) -> Unit,
-    onTrackActions: (Track) -> Unit,
-    onAlbum: (String) -> Unit,
-    onArtist: (String) -> Unit,
-    onPlaylist: (String) -> Unit,
-    onShow: (Show) -> Unit,
-    onEpisode: (ShowEpisode) -> Unit,
-) {
-    val tracks = results.tracks.filter { explicitAllowed || it.explicit != true }
-    val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 40.dp + safeBottom)) {
-        if (busy && results.isEmpty) item { LoadingInline() }
-        if (tracks.isNotEmpty()) {
-            item {
-                Column(Modifier.padding(top = 4.dp)) {
-                    Text("Top result", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.padding(bottom = 8.dp))
-                    TrosicTrackRow(tracks.first().title.orEmpty(), tracks.first().artistString.orEmpty(), tracks.first().durationString.orEmpty(), tracks.first().explicit == true, coverUrl = tracks.first().albumArt?.full, onClick = { onTrack(tracks.first()) }, onMore = { onTrackActions(tracks.first()) })
-                }
-            }
-            item {
-                Text("Tracks", style = TrosicType.searchSubhead, color = T.c.t1, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp))
-            }
-            items(tracks.drop(1), key = { "track:${it.id}" }) {
-                TrosicTrackRow(it.title.orEmpty(), it.artistString.orEmpty(), it.durationString.orEmpty(), it.explicit == true, coverUrl = it.albumArt?.full, onClick = { onTrack(it) }, onMore = { onTrackActions(it) })
-            }
-        }
-        if (results.artists.isNotEmpty()) {
-            item { Text("Artists", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp)) }
-            items(results.artists, key = { "artist:${it.id}" }) { artist -> SearchResultRow(artist.name.orEmpty(), "Artist", artist.picture?.full, circle = true, onClick = { artist.id?.let(onArtist) }) }
-        }
-        if (results.playlists.isNotEmpty()) {
-            item { Text("Playlists", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp)) }
-            item {
-                LazyRow(contentPadding = PaddingValues(0.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(results.playlists) { playlist ->
-                        TrosicCard(playlist.title.orEmpty(), playlist.user?.name.orEmpty(), 0, 132.dp, small = true) { playlist.id?.let(onPlaylist) }
-                    }
-                }
-            }
-        }
-        if (results.albums.isNotEmpty()) {
-            item { Text("Albums", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp)) }
-            items(results.albums) { album -> SearchResultRow(album.title.orEmpty(), album.artistString.orEmpty(), album.art?.full, onClick = { album.id?.let(onAlbum) }) }
-        }
-        if (results.shows.isNotEmpty()) {
-            item { Text("Podcasts", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp)) }
-            items(results.shows) { show -> SearchResultRow(show.name.orEmpty(), show.description.orEmpty(), show.art?.full, onClick = { onShow(show) }) }
-        }
-        if (results.episodes.isNotEmpty()) {
-            item { Text("Episodes", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp)) }
-            items(results.episodes) { episode -> SearchResultRow(episode.title.orEmpty(), episode.show?.name.orEmpty(), episode.show?.art?.full, onClick = { onEpisode(episode) }) }
-        }
-        if (!busy && results.isEmpty) item {
-            Text("No results for \"$query\".", style = TrosicType.emptyText, color = T.c.t3, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp))
         }
     }
 }
@@ -2654,7 +2831,7 @@ private fun PublicGenreDesignScreen(
         state.error?.let { item { DesignErrorBanner(it) } }
         item { Text("Artists", style = TrosicType.railTitle, color = T.c.t1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) }
         if (state.busy && state.artists.isEmpty()) item { LoadingInline() }
-        items(visible, key = { it.id.orEmpty() }) { artist ->
+        itemsIndexed(visible, key = { index, artist -> "${artist.id.orEmpty()}:$index" }) { _, artist ->
             SearchResultRow(artist.name.orEmpty(), "Artist", artist.pictureMedium, circle = true) { artist.id?.let(onArtist) }
         }
         // Shown when rows are held back, and when more rows can be asked for. It disappears only
@@ -2880,9 +3057,17 @@ private fun kindLabel(kind: HomePageItemType): String = when (kind) {
 private fun releaseYear(item: HomePageItem): Int? =
     ArtistDiscography.yearOf(item.album?.releaseDate)
 
+/** Only https URLs to deezer.com or a subdomain are safe to hand to an external handler. */
+private fun isSafePodcastUri(url: String): Boolean {
+    return Uri.parse(url)?.let { uri ->
+        uri.scheme == "https" && (uri.host == "deezer.com" || uri.host?.endsWith(".deezer.com") == true)
+    } == true
+}
+
 @Composable
 private fun ChannelDesignScreen(
     state: BrowseState.Channel,
+    onBack: () -> Unit,
     onOpen: (HomePageItem) -> Unit,
     onOpenChannel: (String, String) -> Unit,
     onSearch: (String) -> Unit,
@@ -2890,29 +3075,43 @@ private fun ChannelDesignScreen(
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
-        item { Text(state.title, style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) }
+        item {
+            Row(
+                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircleIconButton("back", "Back", onBack)
+                Text(state.title ?: "Channel", style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f).padding(start = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
         state.error?.let { item { DesignErrorBanner(it) } }
         items(state.sections) { section ->
-            val key = section.title.orEmpty()
-            Column(Modifier.padding(top = 30.dp)) {
-                RailHeader(key, section.subtitle, seeAll = "See all", onSeeAll = if (section.hasMore) ({ section.pagePath?.let { onOpenChannel(it, key) } }) else null)
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(section.items) { item ->
-                        when (item.type) {
-                            HomePageItemType.ARTIST -> ArtistItem(
-                                // The real portrait, fan count and id from the item itself, so the
-                                // tile is the artist rather than a coloured guess at their name.
-                                DesignArtist(
-                                    name = item.title.orEmpty(),
-                                    fans = item.subtitle.orEmpty(),
-                                    photoUrl = item.artist?.picture?.full ?: item.imageUrl,
-                                    id = item.artist?.id,
-                                ),
-                                index = section.items.indexOf(item),
-                                onOpenArtist = onOpenArtist,
-                                onSearch = onSearch,
-                            )
-                            else -> TrosicCard(item.title.orEmpty(), item.subtitle.orEmpty(), 0, 146.dp) { onOpen(item) }
+            if (section.title?.isNotBlank() == true) {
+                Column(Modifier.padding(top = 30.dp)) {
+                    RailHeader(
+                        section.title ?: "",
+                        section.subtitle,
+                        seeAll = "See all",
+                        onSeeAll = if (section.hasMore) ({ section.pagePath?.let { onOpenChannel(it, section.title ?: "") } }) else null,
+                    )
+                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(section.items.filter { it.title?.isNotBlank() == true }) { item ->
+                            when (item.type) {
+                                HomePageItemType.ARTIST -> ArtistItem(
+                                    // The real portrait, fan count and id from the item itself, so the
+                                    // tile is the artist rather than a coloured guess at their name.
+                                    DesignArtist(
+                                        name = item.title.orEmpty(),
+                                        fans = item.subtitle.orEmpty(),
+                                        photoUrl = item.artist?.picture?.full ?: item.imageUrl,
+                                        id = item.artist?.id,
+                                    ),
+                                    index = section.items.indexOf(item),
+                                    onOpenArtist = onOpenArtist,
+                                    onSearch = onSearch,
+                                )
+                                else -> TrosicCard(item.title.orEmpty(), item.subtitle.orEmpty(), 0, 146.dp) { onOpen(item) }
+                            }
                         }
                     }
                 }
@@ -2953,7 +3152,7 @@ private fun ShowDesignScreen(
         }
         item { Text("Episodes", style = TrosicType.railTitle, color = T.c.t1, modifier = Modifier.padding(horizontal = 20.dp).padding(top = 24.dp, bottom = 8.dp)) }
         if (state.busy && state.episodes.isEmpty()) item { LoadingInline() }
-        items(state.episodes, key = { it.id.orEmpty() }) { episode ->
+        itemsIndexed(state.episodes, key = { index, episode -> "${episode.id.orEmpty()}:$index" }) { _, episode ->
             TrosicTrackRow(
                 episode.title.orEmpty(),
                 episode.show?.name.orEmpty(),

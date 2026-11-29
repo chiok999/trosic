@@ -93,6 +93,9 @@ internal fun BoxScope.TrosicFullPlayer(
     onShare: () -> Unit,
     onSleep: () -> Unit,
     onCast: (() -> Unit)?,
+    onPrevious: () -> Unit = {},
+    onPlayPause: () -> Unit = {},
+    onNext: () -> Unit = {},
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -300,9 +303,9 @@ internal fun BoxScope.TrosicFullPlayer(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PlayerTransportButton("shuffle", 46.dp, active = snapshot.shuffle, enabled = active, onClick = { actions?.toggleShuffle() })
-                PlayerTransportButton("prev", 56.dp, enabled = active, filled = true, iconSize = 26.dp, onClick = { actions?.previous() })
+                PlayerTransportButton("prev", 56.dp, enabled = active, filled = true, iconSize = 26.dp, onClick = onPrevious)
                 Box(
-                    Modifier.size(62.dp).clip(CircleShape).background(T.c.t1).pressScale(.93f, { actions?.togglePlay() }, enabled = active),
+                    Modifier.size(62.dp).clip(CircleShape).background(T.c.t1).pressScale(.93f, onPlayPause, enabled = active),
                     contentAlignment = Alignment.Center,
                 ) {
                     TrosicIcon(
@@ -314,7 +317,7 @@ internal fun BoxScope.TrosicFullPlayer(
                         contentDescription = if (snapshot.playing) "Pause" else "Play",
                     )
                 }
-                PlayerTransportButton("next", 56.dp, enabled = active, filled = true, iconSize = 26.dp, onClick = { actions?.next() })
+                PlayerTransportButton("next", 56.dp, enabled = active, filled = true, iconSize = 26.dp, onClick = onNext)
                 // The glyph has to follow the mode. cycleRepeat() walks OFF -> ALL -> ONE, and
                 // this button drew the plain "repeat" glyph in all three, so "repeat all" and
                 // "repeat one" looked identical and the mode could not be read off the control.
