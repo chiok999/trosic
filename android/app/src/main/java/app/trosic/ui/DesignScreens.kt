@@ -54,8 +54,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.TextFieldValue
-import androidx.compose.ui.text.TextRange
+import androidx.compose.runtime.key
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -2588,9 +2587,9 @@ private fun SearchDesignOverlay(
     val focusRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf(state.query) }
-    /** The editable value, with the selection always at the end so the caret never snaps to 0
-     *  when the query is restored from outside (reopened search, recent-search tap). */
-    var textFieldValue by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
+    /** Bumps when the query is restored from outside (reopened search, recent-search tap) so the
+     *  field is recreated and the caret lands at the end of the text instead of snapping to 0. */
+    var externalQueryKey by remember { mutableStateOf(0) }
     /** Cancels the in-flight debounced search so only the latest keystroke runs. */
     var debounceJob by remember { mutableStateOf<Job?>(null) }
     // The field above is the only copy of what is typed, but [state] can change it from outside:
@@ -2600,7 +2599,7 @@ private fun SearchDesignOverlay(
     LaunchedEffect(state.query) {
         if (state.query != query) {
             query = state.query
-            textFieldValue = TextFieldValue(query, TextRange(query.length))
+            externalQueryKey += 1
         }
     }
     // Which chip is selected. Reset to All whenever the query itself changes, because a filter
@@ -2622,28 +2621,29 @@ private fun SearchDesignOverlay(
                 TrosicIcon("search", size = 16.dp, tint = T.c.t3)
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty()) Text("What do you want to hear?", style = TrosicType.searchBody, color = T.c.t3, maxLines = 1)
-                    BasicTextField(
-                        value = textFieldValue,
-                        onValueChange = { value ->
-                            query = value.text
-                            textFieldValue = TextFieldValue(value.text, TextRange(value.text.length))
-                            // Debounce typing so the search only runs after the user pauses
-                            // (200 ms). Each keystroke cancels the previous pending search.
-                            debounceJob?.cancel()
-                            debounceJob = scope.launch {
-                                delay(200)
-                                if (value.text == query) onQuery(value.text)
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                        singleLine = true,
-                        textStyle = TrosicType.searchBody.copy(color = T.c.t1),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        // The Search key commits: this is the moment the user decided what to
-                        // look for, so it is the honest point to remember the query. Typing does
-                        // not commit, which is why the box above calls `onQuery` instead.
-                        keyboardActions = KeyboardActions(onSearch = { onCommit(query); keyboard?.hide() }),
-                    )
+                    key(externalQueryKey) {
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { text ->
+                                query = text
+                                // Debounce typing so the search only runs after the user pauses
+                                // (200 ms). Each keystroke cancels the previous pending search.
+                                debounceJob?.cancel()
+                                debounceJob = scope.launch {
+                                    delay(200)
+                                    if (text == query) onQuery(text)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                            singleLine = true,
+                            textStyle = TrosicType.searchBody.copy(color = T.c.t1),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            // The Search key commits: this is the moment the user decided what to
+                            // look for, so it is the honest point to remember the query. Typing does
+                            // not commit, which is why the box above calls `onQuery` instead.
+                            keyboardActions = KeyboardActions(onSearch = { onCommit(query); keyboard?.hide() }),
+                        )
+                    }
                 }
             }
             Box(Modifier.size(32.dp).clip(CircleShape).pressScale(.92f, { keyboard?.hide(); onDismiss() }), contentAlignment = Alignment.Center) {
