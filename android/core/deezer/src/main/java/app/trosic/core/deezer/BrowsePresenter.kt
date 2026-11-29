@@ -944,8 +944,8 @@ class BrowsePresenter(
         }
     }
 
-    /** Open a home-feed section's own page. */
-    fun openSection(title: String, pagePath: String) {
+    /** Open a home-feed section's own page. A null path shows the section without a network call. */
+    fun openSection(title: String, pagePath: String?) {
         cancelNavigation()
         val generation = navigationGeneration
         val originTab = tabFor(_state.value)
@@ -954,10 +954,11 @@ class BrowsePresenter(
             stack.addLast(parent)
             _state.value = BrowseState.SectionPage(
                 title = title,
-                pagePath = pagePath,
-                busy = true,
+                pagePath = pagePath.orEmpty(),
+                busy = pagePath != null,
                 originTab = originTab,
             )
+            if (pagePath == null) return@launch
             try {
                 val sections = withContext(io) { api.getChannel(pagePath).sections }
                 if (generation != navigationGeneration) return@launch
