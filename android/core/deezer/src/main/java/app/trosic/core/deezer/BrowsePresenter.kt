@@ -168,7 +168,8 @@ sealed interface BrowseState {
         val pagePath: String,
         val sections: List<HomePageSection> = emptyList(),
         val newestFirst: Boolean = true,
-        val kind: DetailKind? = null,
+        /** Which item kind the chip filter shows; null means all of them. */
+        val kind: HomePageItemType? = null,
         val busy: Boolean = false,
         val error: String? = null,
         val originTab: BrowseTab = BrowseTab.HOME,
@@ -979,6 +980,22 @@ class BrowsePresenter(
                     originTab = originTab,
                 )
             }
+        }
+    }
+
+    /** Filter the section page to one item kind; null restores all of them. */
+    fun setSectionKind(kind: HomePageItemType?) {
+        val current = _state.value
+        if (current is BrowseState.SectionPage) {
+            _state.value = current.copy(kind = kind)
+        }
+    }
+
+    /** Flip the section page between newest-first and oldest-first order. */
+    fun toggleSectionOrder() {
+        val current = _state.value
+        if (current is BrowseState.SectionPage) {
+            _state.value = current.copy(newestFirst = !current.newestFirst)
         }
     }
 
