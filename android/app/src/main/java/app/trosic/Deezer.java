@@ -420,36 +420,34 @@ public class Deezer {
         }
 
         String fallback(Deezer deezer) {
-            //Quality fallback
+            //Quality fallback - try every licensed format from best to worst, like Sonora's
+            //open_stream which walks FORMATS (FLAC_24, FLAC, MP3_320, MP3_128). No HEAD probe:
+            //signed CDN URLs can answer 403 to HEAD and 200 to GET, so a HEAD check would wrongly
+            //kill a working stream. Sonora GETs the url and lets the stream read itself handle
+            //refusals; this does the same.
             try {
                 String url = qualityFallback(deezer);
-                //No quality
-                if (quality == -1)
-                    throw new Exception("No quality to fallback to!");
-
-                //Success
-                return url;
+                if (url != null) return url;
             } catch (Exception e) {
                 logger.warn("Quality fallback failed! ID: " + trackId + " " + e);
                 quality = initialQuality;
             }
 
-            //Track ID Fallback
-            JSONObject privateJson = null;
+            //Track ID Fallback - Deezer serves a FALLBACK record for region-restricted tracks;
+            //the fallback's own id and tokens are what play.
             try {
-                //Fetch meta
                 JSONObject privateRaw = deezer.callGWAPI("deezer.pageTrack", "{\"sng_id\": \"" + trackId + "\"}");
-                privateJson = privateRaw.getJSONObject("results").getJSONObject("DATA");
+                JSONObject privateJson = privateRaw.getJSONObject("results").getJSONObject("DATA");
                 if (privateJson.has("FALLBACK")) {
-                    //Fetch new track
                     String fallbackId = privateJson.getJSONObject("FALLBACK").getString("SNG_ID");
                     if (!fallbackId.equals(trackId)) {
-                        JSONObject newPrivate = deezer.callGWAPI("song.getListData", "{\"sng_ids\": [" + fallbackId + "]}");
+                        JSONObject newPrivate = deezer.callGWAPI("song.getListData", "{\"sng_ids\": ["" + fallbackId + ""]}");
                         JSONObject trackData = newPrivate.getJSONObject("results").getJSONArray("data").getJSONObject(0);
                         trackId = trackData.getString("SNG_ID");
                         trackToken = trackData.getString("TRACK_TOKEN");
                         md5origin = trackData.getString("MD5_ORIGIN");
                         mediaVersion = trackData.getString("MEDIA_VERSION");
+                        quality = initialQuality;
                         return fallback(deezer);
                     }
                 }
@@ -461,35 +459,29 @@ public class Deezer {
         }
 
         private String qualityFallback(Deezer deezer) throws Exception {
-            Pair<String,Boolean> urlGen = deezer.getTrackUrl(trackId, trackToken, md5origin, mediaVersion, quality, 0);
-            this.encrypted = urlGen.second;
-
-            // initialise as "404 Not Found"
-            int urlResponseCode = 404;
-
-            if (urlGen.first != null) {
-                //Create HEAD requests to check if exists
-                URL url = new URL(urlGen.first);
-                HttpsURLConnection connection = (HttpsURLConnection) url.openConnection();
-                connection.setRequestMethod("HEAD");
-                connection.setRequestProperty("User-Agent", USER_AGENT);
-                connection.setRequestProperty("Accept-Language", "*");
-                connection.setRequestProperty("Accept", "*/*");
-                urlResponseCode = connection.getResponseCode();
-            }
-            //Track not available
-            if (urlResponseCode > 400) {
-                logger.warn("Quality fallback, response code: " + urlResponseCode + ", current: " + quality);
-                //-1 if no quality available
-                if (quality == 1) {
-                    quality = -1;
-                    return null;
+            int[] qualities = { quality == 9 ? 9 : (quality == 3 ? 3 : 1),
+                              quality == 9 ? 3 : (quality == 3 ? 1 : -1),
+                              quality == 9 ? 1 : -1 };
+            for (int q : qualities) {
+                if (q < 1) continue;
+                Pair<String,Boolean> urlGen = deezer.getTrackUrl(trackId, trackToken, md5origin, mediaVersion, q, 0);
+                this.encrypted = urlGen.second;
+                if (urlGen.first != null) return urlGen.first;
+                // get_url refused this format - refresh tokens and retry once before giving up
+                try {
+                    JSONObject refresh = deezer.callGWAPI("song.getListData", "{\"sng_ids\": ["" + trackId + ""]}");
+                    JSONObject trackData = refresh.getJSONObject("results").getJSONArray("data").getJSONObject(0);
+                    trackToken = trackData.getString("TRACK_TOKEN");
+                    md5origin = trackData.getString("MD5_ORIGIN");
+                    mediaVersion = trackData.getString("MEDIA_VERSION");
+                    urlGen = deezer.getTrackUrl(trackId, trackToken, md5origin, mediaVersion, q, 0);
+                    this.encrypted = urlGen.second;
+                    if (urlGen.first != null) return urlGen.first;
+                } catch (Exception e) {
+                    logger.warn("Token refresh failed for quality " + q + " ID: " + trackId + " " + e);
                 }
-                if (quality == 3) quality = 1;
-                if (quality == 9) quality = 3;
-                return qualityFallback(deezer);
             }
-            return urlGen.first;
+            return null;
         }
 
     }

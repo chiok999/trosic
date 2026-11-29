@@ -54,6 +54,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -2586,6 +2588,9 @@ private fun SearchDesignOverlay(
     val focusRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf(state.query) }
+    /** The editable value, with the selection always at the end so the caret never snaps to 0
+     *  when the query is restored from outside (reopened search, recent-search tap). */
+    var textFieldValue by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
     /** Cancels the in-flight debounced search so only the latest keystroke runs. */
     var debounceJob by remember { mutableStateOf<Job?>(null) }
     // The field above is the only copy of what is typed, but [state] can change it from outside:
@@ -2593,7 +2598,10 @@ private fun SearchDesignOverlay(
     // reopened. Without this the field keeps whatever it held when it first composed, so the
     // history list under it never disappears after a tap - the bug that made taps look dead.
     LaunchedEffect(state.query) {
-        if (state.query != query) query = state.query
+        if (state.query != query) {
+            query = state.query
+            textFieldValue = TextFieldValue(query, TextRange(query.length))
+        }
     }
     // Which chip is selected. Reset to All whenever the query itself changes, because a filter
     // chosen for one search is not a filter for the next one.
@@ -2615,15 +2623,16 @@ private fun SearchDesignOverlay(
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty()) Text("What do you want to hear?", style = TrosicType.searchBody, color = T.c.t3, maxLines = 1)
                     BasicTextField(
-                        value = query,
-                        onValueChange = { text ->
-                            query = text
+                        value = textFieldValue,
+                        onValueChange = { value ->
+                            query = value.text
+                            textFieldValue = TextFieldValue(value.text, TextRange(value.text.length))
                             // Debounce typing so the search only runs after the user pauses
                             // (200 ms). Each keystroke cancels the previous pending search.
                             debounceJob?.cancel()
                             debounceJob = scope.launch {
                                 delay(200)
-                                if (text == query) onQuery(text)
+                                if (value.text == query) onQuery(value.text)
                             }
                         },
                         modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
