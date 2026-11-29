@@ -78,6 +78,7 @@ import app.trosic.core.lyrics.LyricsHit
 import app.trosic.core.lyrics.LyricsLine
 import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.core.lyrics.activeLineAt
+import kotlin.math.pow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
