@@ -599,13 +599,13 @@ internal fun TrosicDesignApp(
         activeSheet = null
         when (action) {
             TrackAction.ToggleFavourite -> toggleFavourite(track)
-            TrackAction.AddToQueue -> {
-                val item = mediaItemFor(track)
-                if (item == null) toast("This track is not ready to play") else {
-                    actions?.enqueue(item, playNext = true)
-                    runHaptic()
-                    toast("Added to queue")
-                }
+            TrackAction.AddToQueue -> scope.launch {
+                val id = track.id ?: return@launch
+                val resolved = if (track.playbackDetails == null) presenter.resolvePublicTrack(id) else track
+                val item = mediaItemFor(resolved) ?: return@launch toast("This track is not ready to play")
+                actions?.enqueue(item, playNext = true)
+                runHaptic()
+                toast("Added to queue")
             }
             TrackAction.Share -> shareTrack(context, track, ::toast)
             TrackAction.GoToArtist -> {
@@ -964,9 +964,20 @@ internal fun TrosicDesignApp(
                         // Opening anything out of the results is the clearest sign the search was
                         // real, and it is also the last moment the query exists: the route changes
                         // and the overlay closes. Remembered here as well as on the Search key.
+                        //
+                        // Public search results carry no stream tokens (playbackDetails == null),
+                        // so resolve the track through the private gateway before it can play -
+                        // the same path openPublicTrack uses for public chart rows.
                         onTrack = { track ->
                             rememberSearchQuery(searchState.query)
-                            playTrack(track, searchState.results.tracks)
+                            scope.launch {
+                                val id = track.id ?: return@launch
+                                val resolved = if (track.playbackDetails == null) presenter.resolvePublicTrack(id) else track
+                                val collection = searchState.results.tracks.map { t ->
+                                    if (t.id == id) resolved else t
+                                }
+                                playTrack(resolved, collection)
+                            }
                         },
                         onTrackActions = ::openTrackAction,
                         // Opening one of these is the result of the search, so it is remembered as
