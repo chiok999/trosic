@@ -79,6 +79,16 @@ object SettingsFile {
     const val QUALITY_FLAC = 9
 
     /**
+     * The metadata cache size tier the user chose: 50 MB Low or 200 MB Normal.
+     */
+    const val CACHE_SIZE_NORMAL_MB: Long = 200L
+    const val CACHE_SIZE_LOW_MB: Long = 50L
+
+    /** The metadata cache size in MB, or the Normal default when unset. */
+    fun cacheSizeMb(json: String?): Long =
+        json.parseJson()?.optLong("cacheSizeMb")?.takeIf { it > 0 } ?: CACHE_SIZE_NORMAL_MB
+
+    /**
      * A quality setting as Deezer's number.
      *
      * The Dart stores `AudioQuality` by name - `"MP3_320"`, not `3` - so this reads the name and
@@ -147,6 +157,13 @@ object SettingsFile {
         }
         val root = json.parseJson() as? JsonObject ?: JsonObject()
         root.addProperty(key, name)
+        return root.toString()
+    }
+
+    /** Stores [mb] beside the other settings; unknown to the Dart build, which ignores it. */
+    fun withCacheSizeMb(json: String?, mb: Long): String {
+        val root = json.parseJson() as? JsonObject ?: JsonObject()
+        root.addProperty("cacheSizeMb", mb)
         return root.toString()
     }
 

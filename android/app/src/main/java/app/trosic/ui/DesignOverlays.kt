@@ -159,6 +159,10 @@ internal fun TrosicSettingsContent(
     onWifiQuality: (Int) -> Unit,
     onMobileQuality: (Int) -> Unit,
     onTheme: (SettingsTheme) -> Unit,
+    /** Current metadata cache size tier in MB (50 Low / 200 Normal). */
+    cacheSizeMb: Long,
+    /** Called when the user picks a different cache size tier. */
+    onCacheSizeMb: (Long) -> Unit,
     onClearCache: () -> Unit,
     /** Current cache-size refresh key; incremented externally to recompute the displayed size. */
     cacheSizeRefreshKey: Int = 0,
@@ -248,6 +252,35 @@ internal fun TrosicSettingsContent(
         }
         SettingToggle("Reduce motion", "Disable interface animations", preview.reduceMotion) { onPreview(preview.copy(reduceMotion = it)) }
         SettingToggle("Haptic feedback", "Vibrate on tap when supported by your device", preview.haptics, divider = false) { onPreview(preview.copy(haptics = it)) }
+    }
+
+    SettingsGroup("Cache") {
+        val cacheSizeLabel = when (cacheSizeMb) {
+            SettingsFile.CACHE_SIZE_LOW_MB -> "Low (50 MB)"
+            SettingsFile.CACHE_SIZE_NORMAL_MB -> "Normal (200 MB)"
+            else -> "${cacheSizeMb} MB"
+        }
+        TrosicSegmentedControl(
+            options = listOf("Low (50 MB)", "Normal (200 MB)"),
+            selected = cacheSizeLabel,
+            modifier = Modifier.fillMaxWidth(),
+            onSelected = { label ->
+                val mb = when (label) {
+                    "Low (50 MB)" -> SettingsFile.CACHE_SIZE_LOW_MB
+                    else -> SettingsFile.CACHE_SIZE_NORMAL_MB
+                }
+                onCacheSizeMb(mb)
+                onToast("Cache limit set to \$label")
+            },
+        )
+        Text(
+            "Cached home, library and favourites load instantly on launch. " +
+            "Older than 3 days is refreshed in the background. " +
+            "Under 1 GB free storage switches to Low automatically.",
+            style = TrosicType.settingSub,
+            color = T.c.t3,
+            modifier = Modifier.padding(top = 6.dp),
+        )
     }
 
     // NOTICE requires the upstream attribution to be visible in the app itself; it used to

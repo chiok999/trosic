@@ -327,6 +327,8 @@ class BrowsePresenter(
     private val settings: AppSettings,
     private val login: DeezerLogin? = null,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** Optional on-disk metadata cache for instant-on-launch. Null in tests and when unused. */
+    private val metadataCache: MetadataCache? = null,
 ) {
 
     /**
@@ -463,6 +465,18 @@ class BrowsePresenter(
                 _state.value = BrowseState.SignedOut(profileError)
                 return@launch
             }
+            // Show the last home page instantly from cache while the refresh loads in the
+            // background. A cold start with no cache still shows Loading until the network answers.
+            metadataCache?.let { cache ->
+                val snapshot = cache.load()
+                if (snapshot != null && snapshot.homeSections.isNotEmpty()) {
+                    _state.value = BrowseState.Home(
+                        sections = snapshot.homeSections.map { it.toHomePageSection() },
+                        busy = false,
+                    )
+                    home = _state.value as? BrowseState.Home
+                }
+            }
             loadHome()
         }
     }
@@ -575,6 +589,8 @@ class BrowsePresenter(
         val cached = home
         if (cached != null) {
             _state.value = cached
+        } else if (loadHomeFromDiskCache()) {
+            // shown from disk cache, refreshed in the background by loadHome() below
         } else {
             scope.launch { loadHome() }
         }
@@ -1026,9 +1042,32 @@ class BrowsePresenter(
         stack.clear()
         // Set before launching, not inside it: a tab that was visited a moment ago shows what
         // it had the instant it is tapped, and refreshes behind that instead of blanking.
-        _state.value = libraryCache[section]?.copy(busy = true)
+        val memoryCached = libraryCache[section]?.copy(busy = true)
             ?: BrowseState.Library(section = section, busy = true)
-        navigationJob = scope.launch {
+        _state.value = memoryCached
+
+        // Fall back to disk cache before hitting the network.
+        val diskCached = metadataCache?.let { cache ->
+            val snapshot = cache.load()
+            if (snapshot == null || snapshot.isStale) null else when (section) {
+                LibrarySection.TRACKS -> snapshot.libraryTracks.map { it.toTrack() }
+                LibrarySection.ALBUMS -> snapshot.libraryAlbums.map { it.toAlbum() }
+                LibrarySection.ARTISTS -> snapshot.libraryArtists.map { it.toArtist() }
+                LibrarySection.PLAYLISTS -> snapshot.libraryPlaylists.map { it.toPlaylist() }
+            }
+        }?.takeIf { it.isNotEmpty() }
+
+        if (diskCached != null) {
+            val library = when (section) {
+                LibrarySection.TRACKS -> BrowseState.Library(section = section, tracks = diskCached)
+                LibrarySection.ALBUMS -> BrowseState.Library(section = section, albums = diskCached)
+                LibrarySection.ARTISTS -> BrowseState.Library(section = section, artists = diskCached)
+                LibrarySection.PLAYLISTS -> BrowseState.Library(section = section, playlists = diskCached)
+            }
+            _state.value = library
+            libraryCache[section] = library
+        } else {
+            navigationJob = scope.launch {
             try {
                 val next = when (section) {
                     LibrarySection.TRACKS -> {
@@ -1063,6 +1102,7 @@ class BrowsePresenter(
             }
         }
     }
+    }
 
     /** The standalone Favourites tab; it reads Deezer's loved-tracks playlist, never local mock data. */
     fun showFavourites() {
@@ -1092,6 +1132,14 @@ class BrowsePresenter(
                     error = next.error,
                 )
                 _state.value = next
+                // Persist favourite track IDs for instant liked-state on next launch.
+                metadataCache?.let { cache ->
+                    val current = cache.load() ?: MetadataSnapshot()
+                    cache.save(current.copy(
+                        favouriteIds = next.tracks.mapNotNull { it.id },
+                        savedAt = System.currentTimeMillis(),
+                    ))
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1147,6 +1195,47 @@ class BrowsePresenter(
                 if (generation != navigationGeneration) return@launch
                 libraryCache[LibrarySection.TRACKS] = next
                 _state.value = next
+                // Persist the library snapshot for instant-on-next-launch.
+                metadataCache?.let { cache ->
+                    val snapshot = MetadataSnapshot(
+                        libraryTracks = next.tracks.map { t ->
+                            CachedTrack(
+                                id = t.id,
+                                title = t.title,
+                                artist = t.artistString,
+                                imageUrl = t.albumArt?.full,
+                                durationSeconds = t.durationSeconds,
+                            )
+                        },
+                        libraryAlbums = next.albums.map { a ->
+                            CachedAlbum(
+                                id = a.id,
+                                title = a.title,
+                                artist = a.artistString,
+                                imageUrl = a.art?.full,
+                                fans = a.fans,
+                            )
+                        },
+                        libraryArtists = next.artists.map { a ->
+                            CachedArtist(
+                                id = a.id,
+                                name = a.name,
+                                imageUrl = a.picture?.full,
+                                fans = a.fans,
+                            )
+                        },
+                        libraryPlaylists = next.playlists.map { p ->
+                            CachedPlaylist(
+                                id = p.id,
+                                title = p.title,
+                                imageUrl = p.image?.full,
+                                trackCount = p.trackCount,
+                            )
+                        },
+                        savedAt = System.currentTimeMillis(),
+                    )
+                    cache.save(snapshot)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1605,6 +1694,24 @@ class BrowsePresenter(
         }
     }
 
+    /**
+     * Shows the last home page from disk cache, if any. Returns true when something was shown.
+     * The caller then launches loadHome() to refresh behind it.
+     */
+    private fun loadHomeFromDiskCache(): Boolean {
+        return metadataCache?.let { cache ->
+            val snapshot = cache.load()
+            if (snapshot != null && snapshot.homeSections.isNotEmpty()) {
+                _state.value = BrowseState.Home(
+                    sections = snapshot.homeSections.map { it.toHomePageSection() },
+                    busy = false,
+                )
+                home = _state.value as? BrowseState.Home
+                true
+            } else false
+        } ?: false
+    }
+
     private suspend fun loadHome() {
         cancelNavigation()
         val generation = navigationGeneration
@@ -1628,6 +1735,49 @@ class BrowsePresenter(
                 sections = previous?.sections ?: emptyList(),
                 error = describe(e),
             )
+        }
+        // Persist the home sections that were just shown so the next cold start can
+        // render them instantly. A failed save is silent - the network path still works.
+        metadataCache?.let { cache ->
+            val current = home
+            if (current != null) {
+                val snapshot = MetadataSnapshot(
+                    homeSections = current.sections.map { section ->
+                        CachedHomeSection(
+                            title = section.title ?: "",
+                            layout = when (section.layout) {
+                                HomePageSectionLayout.GRID -> "grid"
+                                HomePageSectionLayout.HORIZONTAL_GRID -> "horizontal-grid"
+                                HomePageSectionLayout.LARGE_CARD -> "large-card"
+                                HomePageSectionLayout.HIGHLIGHT -> "item-highlight"
+                                else -> "row"
+                            },
+                            pagePath = section.pagePath,
+                            items = section.items.map { item ->
+                                CachedHomeItem(
+                                    type = item.type.name,
+                                    id = when {
+                                        item.type == HomePageItemType.ALBUM -> item.album?.id
+                                        item.type == HomePageItemType.ARTIST -> item.artist?.id
+                                        item.type == HomePageItemType.PLAYLIST -> item.playlist?.id
+                                        item.type == HomePageItemType.TRACK -> item.track?.id
+                                        item.type == HomePageItemType.SHOW -> item.show?.id
+                                        item.type == HomePageItemType.CHANNEL -> item.channel?.target
+                                        else -> null
+                                    },
+                                    title = item.title,
+                                    subtitle = item.subtitle,
+                                    imageUrl = item.imageUrl,
+                                    target = item.target,
+                                    isOpenable = item.isOpenable,
+                                )
+                            },
+                        )
+                    },
+                    savedAt = System.currentTimeMillis(),
+                )
+                cache.save(snapshot)
+            }
         }
     }
 

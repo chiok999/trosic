@@ -202,6 +202,7 @@ internal fun TrosicDesignApp(
     onWifiQuality: (Int) -> Unit,
     onMobileQuality: (Int) -> Unit,
     onTheme: (SettingsTheme) -> Unit,
+    onCacheSizeMb: (Long) -> Unit,
 ) {
     val state by presenter.state.collectAsStateWithLifecycle()
     val clearCacheScope = rememberCoroutineScope()
@@ -1042,6 +1043,8 @@ internal fun TrosicDesignApp(
                             onWifiQuality = onWifiQuality,
                             onMobileQuality = onMobileQuality,
                             onTheme = onTheme,
+                            cacheSizeMb = settings.cacheSizeMb,
+                            onCacheSizeMb = onCacheSizeMb,
                             onClearCache = {
                                 // Deleting a grid of Coil images on Main would jank the sheet.
                                 clearCacheScope.launch(Dispatchers.IO) {
@@ -1050,10 +1053,12 @@ internal fun TrosicDesignApp(
                                     // update" after the user has already downloaded the APK.
                                     val coilDir = File(context.cacheDir, "coil")
                                     val streamVaultDir = File(context.cacheDir, "stream-vault")
+                                    val metadataFile = File(context.cacheDir, "metadata.json")
                                     var deleted = false
                                     try {
-                                        listOf(coilDir, streamVaultDir).forEach { dir ->
-                                            if (dir.exists() && dir.deleteRecursively()) deleted = true
+                                        listOf(coilDir, streamVaultDir, metadataFile).forEach { file ->
+                                            if (file.isDirectory && file.deleteRecursively()) deleted = true
+                                            else if (file.isFile && file.delete()) deleted = true
                                         }
                                     } catch (e: Exception) {
                                         android.util.Log.w("TrosicCache", "cache clear failed", e)

@@ -16,6 +16,8 @@ data class SettingsPreferences(
     val wifiQuality: Int = SettingsFile.QUALITY_MP3_320,
     val mobileQuality: Int = SettingsFile.QUALITY_MP3_128,
     val theme: SettingsTheme = SettingsTheme.DARK,
+    /** The metadata cache size tier: 50 MB Low or 200 MB Normal. */
+    val cacheSizeMb: Long = SettingsFile.CACHE_SIZE_NORMAL_MB,
 )
 
 /**
@@ -48,6 +50,7 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
             wifiQuality = SettingsFile.wifiQuality(json),
             mobileQuality = SettingsFile.mobileQuality(json),
             theme = SettingsFile.themeMode(json),
+            cacheSizeMb = SettingsFile.cacheSizeMb(json),
         )
     }.getOrDefault(SettingsPreferences())
 
@@ -61,6 +64,10 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
     fun saveTheme(theme: SettingsTheme): Boolean =
         updateDocument { SettingsFile.withThemeMode(it, theme) }
 
+    /** Change only the cache-size tier, preserving the rest of the shared document. */
+    fun saveCacheSizeMb(mb: Long): Boolean =
+        updateDocument { SettingsFile.withCacheSizeMb(it, mb) }
+
     private fun updateDocument(update: (String?) -> String): Boolean = synchronized(writeLock) {
         try {
             val current = if (file.exists()) file.readText() else null
@@ -73,17 +80,7 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
         }
     }
 
-    /**
-     * The quality to stream at, chosen by the connection the user is on.
-     *
-     * The Dart has two settings for this - `wifiQuality` and `mobileQuality` - and picks between
-     * them per track, because FLAC on a phone network is a bill. Reading only one of them would
-     * silently ignore a choice the user made in a settings screen that is still on screen.
-     *
-     * Falls back to the wifi quality when there is no `Context` or no connectivity service, which
-     * is the wrong answer on mobile data and the right one everywhere else; the alternative -
-     * refusing to pick - would stream nothing.
-     */
+    /** The quality to stream at, chosen by the connection the user is on. */
     val streamQuality: Int
         get() = runCatching {
             val json = readJson()
@@ -95,10 +92,6 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
             ?: return false
         val network = service.activeNetwork ?: return false
         val capabilities = service.getNetworkCapabilities(network) ?: return false
-        // The absence of NOT_METERED rather than the presence of a cellular transport, because
-        // a hotspot and a metered wifi network are metered too and neither is cellular.
-        // `isValidated` is deliberately not part of this: a captive portal is still wifi, and
-        // treating it as mobile data would stream 128 kbps to someone on their home network.
         return !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 

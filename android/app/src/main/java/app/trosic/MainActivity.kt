@@ -33,6 +33,9 @@ import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
 import app.trosic.core.deezer.DeezerLinkType
 import app.trosic.core.deezer.DeezerApi
+import app.trosic.core.deezer.LOW_STORAGE_THRESHOLD_BYTES
+import app.trosic.core.deezer.MetadataCache
+import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.UrlConnectionHttp
 import app.trosic.core.lyrics.LyricsCache
@@ -173,6 +176,9 @@ class MainActivity : ComponentActivity() {
             // would be the fix, and would put a secret in a public repo's binary, so it waits
             // for a decision rather than happening by accident here.
             login = null,
+            // Metadata cache for instant-on-launch: home, library and favourites render from
+            // disk while the network refreshes in the background.
+            metadataCache = MetadataCache(File(cacheDir, MetadataCache.METADATA_CACHE_FILE_NAME)),
         )
     }
 
@@ -258,6 +264,7 @@ class MainActivity : ComponentActivity() {
                         onWifiQuality = ::saveWifiQuality,
                         onMobileQuality = ::saveMobileQuality,
                         onTheme = ::saveTheme,
+                        onCacheSizeMb = ::saveCacheSizeMb,
                     )
                 }
             }
@@ -405,7 +412,14 @@ class MainActivity : ComponentActivity() {
         val (preferences, streamQuality) = withContext(Dispatchers.IO) {
             settings.readPreferences() to settings.streamQuality
         }
-        userSettings = preferences
+        // When free storage is under 1 GB, force Low cache tier regardless of the user's
+        // saved choice - a near-full device can't afford a 200 MB metadata cache.
+        val cacheMb = if (cacheDir.freeSpace < LOW_STORAGE_THRESHOLD_BYTES) {
+            SettingsFile.CACHE_SIZE_LOW_MB
+        } else {
+            preferences.cacheSizeMb
+        }
+        userSettings = preferences.copy(cacheSizeMb = cacheMb)
         StreamQuality.value = streamQuality
     }
 
@@ -426,6 +440,13 @@ class MainActivity : ComponentActivity() {
     private fun saveTheme(theme: SettingsTheme) {
         uiScope.launch {
             val saved = withContext(Dispatchers.IO) { settings.saveTheme(theme) }
+            if (saved) refreshUserSettings()
+        }
+    }
+
+    private fun saveCacheSizeMb(mb: Long) {
+        uiScope.launch {
+            val saved = withContext(Dispatchers.IO) { settings.saveCacheSizeMb(mb) }
             if (saved) refreshUserSettings()
         }
     }
