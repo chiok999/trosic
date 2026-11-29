@@ -166,6 +166,8 @@ sealed interface BrowseState {
         val artist: Artist,
         val paging: ReleasePaging = ReleasePaging(),
         val topTracks: List<Track> = emptyList(),
+        /** How many of this artist's tracks are favourited; null until the list is read. */
+        val favouritedCount: Int? = null,
         /** How many top tracks to reveal before the "popular" toggle expands the list. */
         val popularShown: Int = 5,
         val releaseFilter: ReleaseFilter = ReleaseFilter.ALL,
