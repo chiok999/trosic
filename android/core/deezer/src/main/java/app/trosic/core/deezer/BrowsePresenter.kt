@@ -132,6 +132,8 @@ sealed interface BrowseState {
     data class Search(
         val query: String = "",
         val results: SearchResults = SearchResults(),
+        /** Search sections still in flight; empty once every section has answered. */
+        val pending: List<String> = emptyList(),
         val busy: Boolean = false,
         val error: String? = null,
         /** The browse tab behind the native full-screen search overlay. */
@@ -897,6 +899,9 @@ class BrowsePresenter(
             }
         }
     }
+
+    /** Whether the saved queue may be restored: only when an account is signed in. */
+    fun mayRestoreQueue(): Boolean = settings.arl != null
 
     /** Switch the release chip on the artist page. */
     fun setReleaseFilter(filter: ReleaseFilter) {
