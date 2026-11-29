@@ -101,15 +101,11 @@ internal fun BoxScope.TrosicFullPlayer(
     /** (artist id, artist name) pairs for the currently playing track, from Deezer data. */
     artists: List<Pair<String, String>> = emptyList(),
 ) {
-    AnimatedVisibility(
+        AnimatedVisibility(
         visible = visible,
         modifier = Modifier
             .fillMaxSize()
-            .zIndex(60f)
-            // Consume every touch so nothing leaks through to the page underneath while the
-            // player is open (including during the exit animation). Child controls still handle
-            // their own taps first; only unreached events are swallowed here.
-            .pointerInput(Unit) { forEachPointer { change -> change.consume() } },
+            .zIndex(60f),
         enter = slideInVertically(
             initialOffsetY = { it },
             animationSpec = tween(designMotionDuration(420), easing = CubicBezierEasing(.22f, .9f, .24f, 1f)),
@@ -146,9 +142,17 @@ internal fun BoxScope.TrosicFullPlayer(
         val currentId = snapshot.nowPlaying.trackId
         val active = actions != null && snapshot.hasItem
 
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                // Consume every touch so nothing leaks through to the page underneath while the
+                // player is open. Child controls still handle their own taps first; only
+                // unreached events (side gaps, safe areas, artwork, empty space) are blocked here.
+                .clickable { },
+            contentAlignment = Alignment.Center,
+        ) {
             Column(
-                Modifier.align(Alignment.Center)
+                Modifier
                     .widthIn(max = 430.dp)
                     .fillMaxHeight()
                     .background(T.c.bg)
