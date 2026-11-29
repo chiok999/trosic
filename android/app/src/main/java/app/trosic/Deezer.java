@@ -441,7 +441,7 @@ public class Deezer {
                 if (privateJson.has("FALLBACK")) {
                     String fallbackId = privateJson.getJSONObject("FALLBACK").getString("SNG_ID");
                     if (!fallbackId.equals(trackId)) {
-                        JSONObject newPrivate = deezer.callGWAPI("song.getListData", "{\"sng_ids\": ["" + fallbackId + ""]}");
+                        JSONObject newPrivate = deezer.callGWAPI("song.getListData", "{\"sng_ids\": [" + fallbackId + "]}");
                         JSONObject trackData = newPrivate.getJSONObject("results").getJSONArray("data").getJSONObject(0);
                         trackId = trackData.getString("SNG_ID");
                         trackToken = trackData.getString("TRACK_TOKEN");
