@@ -430,6 +430,12 @@ private fun PlayerTransportButton(
     }
 }
 
+/** Relative luminance of a [Color] (WCAG definition, sRGB). */
+private fun Color.relativeLuminance(): Float {
+    fun lin(c: Float): Float = if (c <= 0.03928f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
+    return 0.2126f * lin(red / 255f) + 0.7152f * lin(green / 255f) + 0.0722f * lin(blue / 255f)
+}
+
 @Composable
 private fun PlayerLyricsFace(
     state: LyricsUi,
@@ -706,12 +712,6 @@ private suspend fun centerActiveLine(
     val settled = (insetPx - (viewport - measured.size) / 2f).roundToInt()
     if (settled == offset) return
     if (animated) state.animateScrollToItem(index, settled) else state.scrollToItem(index, settled)
-}
-
-/** Relative luminance of a [Color] (WCAG definition, sRGB). */
-private fun Color.relativeLuminance(): Float {
-    fun lin(c: Float): Float = if (c <= 0.03928f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
-    return 0.2126f * lin(red / 255f) + 0.7152f * lin(green / 255f) + 0.0722f * lin(blue / 255f)
 }
 
 /** Draws the top-right shine circle on any surface that uses [art] as its frame colour. Used by
