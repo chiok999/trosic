@@ -151,6 +151,7 @@ sealed interface BrowseState {
 
     /** An artist's own page: header, top tracks, and a paged release grid with filter chips. */
     data class ArtistPage(
+        val id: String,
         val artist: Artist,
         val paging: ReleasePaging = ReleasePaging(),
         val topTracks: List<Track> = emptyList(),
@@ -869,6 +870,7 @@ class BrowsePresenter(
             val parent = _state.value
             stack.addLast(parent)
             _state.value = BrowseState.ArtistPage(
+                id = id,
                 artist = Artist(id = id, name = ""),
                 busy = true,
                 originTab = originTab,
@@ -877,6 +879,7 @@ class BrowsePresenter(
                 val artist = withContext(io) { api.artist(id) }
                 if (generation != navigationGeneration) return@launch
                 _state.value = BrowseState.ArtistPage(
+                    id = id,
                     artist = artist,
                     topTracks = artist.topTracks,
                     originTab = originTab,
@@ -886,6 +889,7 @@ class BrowsePresenter(
             } catch (e: Exception) {
                 if (generation != navigationGeneration) return@launch
                 _state.value = BrowseState.ArtistPage(
+                    id = id,
                     artist = Artist(id = id, name = ""),
                     error = describe(e),
                     originTab = originTab,
