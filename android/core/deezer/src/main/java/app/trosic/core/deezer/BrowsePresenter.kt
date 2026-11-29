@@ -601,25 +601,38 @@ class BrowsePresenter(
 
         // Fall back to disk cache before hitting the network - shows instantly, then
         // the background load below replaces it with fresh data.
-        val diskCached = metadataCache?.let { cache ->
+        metadataCache?.let { cache ->
             val snapshot = cache.load()
-            if (snapshot == null || snapshot.isStale) null else when (section) {
-                LibrarySection.TRACKS -> snapshot.libraryTracks.map { it.toTrack() }
-                LibrarySection.ALBUMS -> snapshot.libraryAlbums.map { it.toAlbum() }
-                LibrarySection.ARTISTS -> snapshot.libraryArtists.map { it.toArtist() }
-                LibrarySection.PLAYLISTS -> snapshot.libraryPlaylists.map { it.toPlaylist() }
+            if (snapshot != null && !snapshot.isStale) when (section) {
+                LibrarySection.TRACKS -> {
+                    val cached = snapshot.libraryTracks.map { it.toTrack() }
+                    if (cached.isNotEmpty()) {
+                        _state.value = BrowseState.Library(section = section, tracks = cached)
+                        libraryCache[section] = _state.value
+                    }
+                }
+                LibrarySection.ALBUMS -> {
+                    val cached = snapshot.libraryAlbums.map { it.toAlbum() }
+                    if (cached.isNotEmpty()) {
+                        _state.value = BrowseState.Library(section = section, albums = cached)
+                        libraryCache[section] = _state.value
+                    }
+                }
+                LibrarySection.ARTISTS -> {
+                    val cached = snapshot.libraryArtists.map { it.toArtist() }
+                    if (cached.isNotEmpty()) {
+                        _state.value = BrowseState.Library(section = section, artists = cached)
+                        libraryCache[section] = _state.value
+                    }
+                }
+                LibrarySection.PLAYLISTS -> {
+                    val cached = snapshot.libraryPlaylists.map { it.toPlaylist() }
+                    if (cached.isNotEmpty()) {
+                        _state.value = BrowseState.Library(section = section, playlists = cached)
+                        libraryCache[section] = _state.value
+                    }
+                }
             }
-        }?.takeIf { it.isNotEmpty() }
-
-        if (diskCached != null) {
-            val library = when (section) {
-                LibrarySection.TRACKS -> BrowseState.Library(section = section, tracks = diskCached)
-                LibrarySection.ALBUMS -> BrowseState.Library(section = section, albums = diskCached)
-                LibrarySection.ARTISTS -> BrowseState.Library(section = section, artists = diskCached)
-                LibrarySection.PLAYLISTS -> BrowseState.Library(section = section, playlists = diskCached)
-            }
-            _state.value = library
-            libraryCache[section] = library
         }
 
         // Always refresh from the network so cached content doesn't go stale.

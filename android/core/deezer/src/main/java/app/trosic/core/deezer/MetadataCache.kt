@@ -337,11 +337,11 @@ public class MetadataCache(private val file: File) {
             for (item in section.items) {
                 val it = JsonObject()
                 it.addProperty("t", item.type)
-                item.id?.let { it.addProperty("i", it) }
-                item.title?.let { it.addProperty("ti", it) }
-                item.subtitle?.let { it.addProperty("su", it) }
-                item.imageUrl?.let { it.addProperty("im", it) }
-                item.target?.let { it.addProperty("ta", it) }
+                item.id?.let { id -> it.addProperty("i", id) }
+                item.title?.let { title -> it.addProperty("ti", title) }
+                item.subtitle?.let { subtitle -> it.addProperty("su", subtitle) }
+                item.imageUrl?.let { imageUrl -> it.addProperty("im", imageUrl) }
+                item.target?.let { target -> it.addProperty("ta", target) }
                 it.addProperty("o", item.isOpenable)
                 items.add(it)
             }
