@@ -172,6 +172,7 @@ sealed interface BrowseState {
         val popularShown: Int = 5,
         val releaseFilter: ReleaseFilter = ReleaseFilter.ALL,
         val busy: Boolean = false,
+        val loadingMore: Boolean = false,
         val error: String? = null,
         val originTab: BrowseTab = BrowseTab.HOME,
     ) : BrowseState
