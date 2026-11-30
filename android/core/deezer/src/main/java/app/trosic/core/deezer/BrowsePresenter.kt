@@ -673,6 +673,9 @@ class BrowsePresenter(
         }
     }
 
+    /** Resolve a track by Deezer ID, for cold-start lookups when knownTracks is empty. */
+    suspend fun track(id: String): Track = api.track(id)
+
     /** Resolve public metadata through the existing authenticated gateway before playback. */
     suspend fun resolvePublicTrack(trackId: String): Track {
         val id = trackId.toLongOrNull()?.toString()

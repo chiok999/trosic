@@ -325,6 +325,20 @@ internal fun TrosicDesignApp(
         }
     }
 
+    // Cold start / notification open / queue restore: knownTracks is empty until a screen
+    // loads it. When the player's trackId changes and we don't have the Track object, resolve
+    // it from Deezer so artist links on the player page are tappable.
+    LaunchedEffect(snapshot.nowPlaying.trackId) {
+        val id = snapshot.nowPlaying.trackId
+        if (id.isBlank() || id in knownTracks) return@LaunchedEffect
+        try {
+            val track = presenter.track(id)
+            noteKnownTracks(listOf(track))
+        } catch (e: Exception) {
+            // Track not resolvable (network, deleted, etc.): artist name stays plain text.
+        }
+    }
+
     LaunchedEffect(
         snapshot.nowPlaying.trackId,
         snapshot.playing,
@@ -397,6 +411,7 @@ internal fun TrosicDesignApp(
         player.playQueue(items, 0)
         playerOpen = true
         runHaptic()
+        noteKnownTracks(tracks)
     }
 
     fun playTrack(track: Track, collection: List<Track> = listOf(track)) {
@@ -414,6 +429,8 @@ internal fun TrosicDesignApp(
         player.playQueue(items, index)
         playerOpen = true
         runHaptic()
+        noteKnownTracks(listOf(track))
+        noteKnownTracks(collection)
     }
 
     fun setFavourite(trackId: String, favourite: Boolean) {
@@ -576,6 +593,7 @@ internal fun TrosicDesignApp(
             publicTrackError = null
             try {
                 val resolved = presenter.resolvePublicTrack(id)
+                noteKnownTracks(listOf(resolved))
                 val item = mediaItemFor(resolved) ?: throw DeezerApiException("Deezer did not provide playback credentials for this track.")
                 player.playQueue(listOf(item), 0)
                 playerOpen = true

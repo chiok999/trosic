@@ -229,13 +229,22 @@ internal fun BoxScope.TrosicFullPlayer(
                         ) {
                             artists.forEachIndexed { index, (artistId, artistName) ->
                                 if (index > 0) {
-                                    Text(", ", style = TrosicType.fullArtist, color = T.c.t2, maxLines = 1)
+                                    Text(
+                                        ",",
+                                        style = TrosicType.fullArtist,
+                                        color = T.c.t2,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.width(4.dp))
                                 }
                                 Text(
                                     artistName,
                                     style = TrosicType.fullArtist,
                                     color = T.c.t2,
-                                    modifier = Modifier.clickable { onArtistTap(artistId) },
+                                    modifier = Modifier
+                                        .pressScale(.97f, { onArtistTap(artistId) })
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
