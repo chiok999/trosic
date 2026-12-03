@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -69,6 +70,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -103,6 +106,8 @@ internal fun BoxScope.TrosicFullPlayer(
     onArtistTap: ((String) -> Unit)? = null,
     /** (artist id, artist name) pairs for the currently playing track, from Deezer data. */
     artists: List<Pair<String, String>> = emptyList(),
+    /** Album title, shown next to the artist as "Artist • Album". */
+    albumTitle: String = "",
 ) {
         AnimatedVisibility(
         visible = visible,
@@ -142,33 +147,91 @@ internal fun BoxScope.TrosicFullPlayer(
             label = "playerFlip",
         )
         val density = LocalDensity.current
-        val colors = T.c
         val art = designArt(snapshot.nowPlaying.title)
         val currentId = snapshot.nowPlaying.trackId
         val active = actions != null && snapshot.hasItem
 
         Column(
             Modifier
-                // Consume every touch so nothing leaks through to the page underneath while the
-                // player is open. Child controls still handle their own taps first; only
-                // unreached events (side gaps, safe areas, artwork, empty space) are blocked here.
-                .clickable { }
                 .fillMaxSize()
-                .background(T.c.bg)
+                .background(Color(0xFFF3F3F5))
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 22.dp),
+                .padding(start = 36.dp, end = 36.dp, top = 18.dp, bottom = 20.dp),
         ) {
+            // Top row: title left, heart right
             Row(
-                Modifier.fillMaxWidth().height(40.dp),
+                Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                PlayerIconButton("down", "Minimise player", onClose)
-                Text("NOW PLAYING", style = TrosicType.fullLabel, color = T.c.t3, maxLines = 1)
-                PlayerIconButton("share", "Share track", onShare)
+                Text(
+                    snapshot.nowPlaying.title.ifBlank { "Nothing playing" }.uppercase(),
+                    style = TextStyle(
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF1D1B2B),
+                        lineHeight = 38.sp,
+                    ),
+                    maxLines = 1,
+                )
+                PlayerIconButton(
+                    icon = "heart",
+                    description = if (liked) "Remove from favourites" else "Add to favourites",
+                    onClick = onLike,
+                    size = 30.dp,
+                    tint = Color(0xFF2D2269),
+                    filled = liked,
+                )
             }
 
+            // Artist line below title: "Artist • Album"
+            val artistParts = mutableListOf<String>()
+            if (artists.isNotEmpty()) {
+                artistParts.add(artists.joinToString(", ") { it.second })
+            } else {
+                val subtitle = snapshot.nowPlaying.subtitle.orEmpty()
+                if (subtitle.isNotBlank()) artistParts.add(subtitle)
+            }
+            if (albumTitle.isNotBlank()) artistParts.add(albumTitle)
+            val artistLine = artistParts.joinToString(" • ")
+            if (artistLine.isNotBlank()) {
+                Text(
+                    artistLine,
+                    style = TextStyle(
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = Color(0xFF1D1B2B),
+                        lineHeight = 23.sp,
+                    ),
+                    modifier = Modifier.padding(top = 44.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            // Format badge pill
+            Box(
+                Modifier
+                    .size(115.dp, 28.dp)
+                    .background(Color(0xFFDDDAEF))
+                    .clip(RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "MP3 128 kbps",
+                    style = TextStyle(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = Color(0xFF1D1B2B),
+                    ),
+                )
+            }
+
+            // Spacer before artwork
+            Spacer(Modifier.height(24.dp))
+
+            // Artwork (unchanged from original)
             BoxWithConstraints(
                 Modifier.fillMaxWidth().weight(1f).padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center,
@@ -190,7 +253,7 @@ internal fun BoxScope.TrosicFullPlayer(
                         DesignCoverImage(
                             snapshot.nowPlaying.coverUrl,
                             Modifier.fillMaxSize(),
-                            fallback = {},
+                            fallback = { },
                         )
                         Text(
                             snapshot.nowPlaying.title.uppercase(),
@@ -214,53 +277,15 @@ internal fun BoxScope.TrosicFullPlayer(
                 }
             }
 
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(snapshot.nowPlaying.title.ifBlank { "Nothing playing" }, style = TrosicType.fullTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (artists.isNotEmpty() && onArtistTap != null) {
-                        Row(
-                            Modifier.padding(top = 3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            artists.forEachIndexed { index, (artistId, artistName) ->
-                                if (index > 0) {
-                                    Text(", ", style = TrosicType.fullArtist, color = T.c.t2, maxLines = 1)
-                                }
-                                Text(
-                                    artistName,
-                                    style = TrosicType.fullArtist,
-                                    color = T.c.t2,
-                                    modifier = Modifier.clickable { onArtistTap(artistId) },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    } else {
-                        Text(snapshot.nowPlaying.subtitle.orEmpty(), style = TrosicType.fullArtist, color = T.c.t2, modifier = Modifier.padding(top = 3.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    StreamInfoLog.get(currentId)?.format?.let { format ->
-                        Text(format, style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(top = 4.dp), maxLines = 1)
-                    }
-                }
-                PlayerIconButton(
-                    icon = "heart",
-                    description = if (liked) "Remove from favourites" else "Add to favourites",
-                    onClick = onLike,
-                    size = 42.dp,
-                    tint = if (liked) T.c.brand else T.c.t2,
-                    filled = liked,
-                )
-            }
+            // Spacer before progress bar
+            Spacer(Modifier.height(24.dp))
 
-            Spacer(Modifier.height(16.dp))
+            // Progress bar
             Box(
-                Modifier.fillMaxWidth().height(24.dp).onSizeChanged { seekSize = it }
+                Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .onSizeChanged { seekSize = it }
                     .pointerInput(currentId, snapshot.durationMs, seekSize) {
                         detectTapGestures { point ->
                             val duration = snapshot.durationMs
@@ -290,105 +315,171 @@ internal fun BoxScope.TrosicFullPlayer(
                     },
                 contentAlignment = Alignment.CenterStart,
             ) {
-                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                    val trackHeight = 4.dp.toPx()
+                Canvas(Modifier.fillMaxSize()) {
+                    val trackHeight = 4.5f
                     val y = size.height / 2f
+                    val fullWidth = size.width
+                    val fillWidth = fullWidth * actualFraction
+                    // Unplayed track
                     drawRoundRect(
-                        color = colors.s3,
+                        color = Color(0xFFE5E3EC),
                         topLeft = Offset(0f, y - trackHeight / 2f),
-                        size = Size(size.width, trackHeight),
+                        size = Size(fullWidth, trackHeight),
                         cornerRadius = CornerRadius(trackHeight / 2f),
                     )
+                    // Completed track
                     drawRoundRect(
-                        color = colors.brand,
+                        color = Color(0xFF312668),
                         topLeft = Offset(0f, y - trackHeight / 2f),
-                        size = Size(size.width * actualFraction, trackHeight),
+                        size = Size(fillWidth.coerceAtLeast(0f), trackHeight),
                         cornerRadius = CornerRadius(trackHeight / 2f),
                     )
+                    // Thumb
                     if (snapshot.durationMs > 0L) {
-                        val radius = 7.dp.toPx()
-                        val x = (size.width * actualFraction).coerceIn(radius, (size.width - radius).coerceAtLeast(radius))
-                        drawCircle(colors.shadow, radius, Offset(x, y + 1.dp.toPx()))
-                        drawCircle(colors.rangeThumb, radius, Offset(x, y))
+                        val thumbX = fillWidth.coerceIn(0f, fullWidth)
+                        drawCircle(
+                            color = Color(0xFF2D2269),
+                            radius = 8f,
+                            center = Offset(thumbX, y),
+                        )
                     }
                 }
             }
+
+            // Times
             Row(
-                Modifier.fillMaxWidth().padding(top = 9.dp),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(formatClock(positionMs / 1000L), style = TrosicType.fullTime, color = T.c.t3, maxLines = 1)
+                Text(
+                    formatClock(positionMs / 1000L),
+                    style = TextStyle(fontSize = 14.sp, color = Color(0xFF555555)),
+                )
                 Text(
                     if (snapshot.durationMs > 0L) formatClock(snapshot.durationMs / 1000L) else "0:00",
-                    style = TrosicType.fullTime,
-                    color = T.c.t3,
-                    maxLines = 1,
+                    style = TextStyle(fontSize = 14.sp, color = Color(0xFF555555)),
                 )
             }
 
+            // Controls row: shuffle, prev, pause, next, repeat
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 2.dp).padding(top = 8.dp).height(62.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
             ) {
-                PlayerTransportButton("shuffle", 46.dp, active = snapshot.shuffle, enabled = active, onClick = { actions?.toggleShuffle() })
-                PlayerTransportButton("prev", 56.dp, enabled = active, filled = true, iconSize = 26.dp, onClick = onPrevious)
+                PlayerIconButton(
+                    icon = "shuffle",
+                    description = "Shuffle",
+                    onClick = { actions?.toggleShuffle() ?: Unit },
+                    size = 32.dp,
+                    tint = Color(0xFF2D2269),
+                )
+                PlayerIconButton(
+                    icon = "prev",
+                    description = "Previous track",
+                    onClick = onPrevious,
+                    size = 26.dp,
+                    tint = Color(0xFF1D1B2B),
+                )
                 Box(
-                    Modifier.size(62.dp).clip(CircleShape).background(T.c.t1).pressScale(.93f, onPlayPause, enabled = active),
+                    Modifier
+                        .size(84.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF2D2269))
+                        .pressScale(.92f, { onPlayPause() }),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (snapshot.buffering) {
-                        // Spinner while waiting for data (offline / slow connection / stalled).
-                        // Same size as the glyph, no layout shift, driven by real player state.
-                        CircularProgressIndicator(
-                            Modifier.size(22.dp),
-                            color = T.c.bg,
-                            strokeWidth = 3.dp,
-                        )
-                    } else {
-                        TrosicIcon(
-                            if (snapshot.playing) "pause" else "play",
-                            size = 26.dp,
-                            tint = T.c.bg,
-                            filled = true,
-                            modifier = if (snapshot.playing) Modifier else Modifier.offset(x = 3.dp),
-                            contentDescription = if (snapshot.playing) "Pause" else "Play",
-                        )
-                    }
+                    TrosicIcon(
+                        icon = "pause",
+                        size = 26.dp,
+                        tint = Color.White,
+                        filled = true,
+                    )
                 }
-                PlayerTransportButton("next", 56.dp, enabled = active, filled = true, iconSize = 26.dp, onClick = onNext)
-                // The glyph has to follow the mode. cycleRepeat() walks OFF -> ALL -> ONE, and
-                // this button drew the plain "repeat" glyph in all three, so "repeat all" and
-                // "repeat one" looked identical and the mode could not be read off the control.
-                PlayerTransportButton(
-                    if (snapshot.repeatMode == Player.REPEAT_MODE_ONE) "repeat_one" else "repeat",
-                    46.dp,
-                    active = snapshot.repeatMode != Player.REPEAT_MODE_OFF,
-                    enabled = active,
-                    onClick = { actions?.cycleRepeat() },
+                PlayerIconButton(
+                    icon = "next",
+                    description = "Next track",
+                    onClick = onNext,
+                    size = 26.dp,
+                    tint = Color(0xFF1D1B2B),
+                )
+                PlayerIconButton(
+                    icon = "repeat",
+                    description = "Repeat",
+                    onClick = { actions?.cycleRepeat() ?: Unit },
+                    size = 28.dp,
+                    tint = Color(0xFF1D1B2B),
                 )
             }
 
+            // Bottom tool row: Lyrics, Queue, Timer, Devices
             Row(
-                Modifier.fillMaxWidth().padding(top = 12.dp).drawBehind {
-                    drawLine(colors.line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
-                }.padding(top = 10.dp),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Active is the brand accent; inactive is the same tint as the queue and clock
-                // beside it. It used to be t2 while they took the t1 default, so with lyrics off
-                // the mic was visibly lighter than the two icons next to it - which reads as
-                // "disabled" rather than "off".
-                PlayerIconButton("lyrics", "Lyrics", onClick = { showLyrics = !showLyrics }, size = 44.dp, tint = if (showLyrics) T.c.brand else T.c.t1)
-                PlayerIconButton("list", "Open queue", onQueue, size = 44.dp)
-                if (onCast != null) PlayerIconButton("cast", "Output device", onCast, size = 44.dp)
-                PlayerIconButton("clock", "Sleep timer", onSleep, size = 44.dp)
+                Column(Modifier.align(Alignment.CenterHorizontally)) {
+                    PlayerIconButton(
+                        icon = "lyrics",
+                        description = "Lyrics",
+                        onClick = { showLyrics = !showLyrics },
+                        size = 26.dp,
+                        tint = Color(0xFF2D2269),
+                    )
+                    Text(
+                        "Lyrics",
+                        style = TextStyle(fontSize = 14.sp, color = Color(0xFF555555)),
+                    )
+                }
+                Column(Modifier.align(Alignment.CenterHorizontally)) {
+                    PlayerIconButton(
+                        icon = "list",
+                        description = "Open queue",
+                        onClick = onQueue,
+                        size = 26.dp,
+                        tint = Color(0xFF1D1B2B),
+                    )
+                    Text(
+                        "Queue",
+                        style = TextStyle(fontSize = 14.sp, color = Color(0xFF555555)),
+                    )
+                }
+                Column(Modifier.align(Alignment.CenterHorizontally)) {
+                    PlayerIconButton(
+                        icon = "clock",
+                        description = "Timer",
+                        onClick = onSleep,
+                        size = 26.dp,
+                        tint = Color(0xFF1D1B2B),
+                    )
+                    Text(
+                        "Timer",
+                        style = TextStyle(fontSize = 14.sp, color = Color(0xFF555555)),
+                    )
+                }
+                Column(Modifier.align(Alignment.CenterHorizontally)) {
+                    PlayerIconButton(
+                        icon = "cast",
+                        description = "Devices",
+                        onClick = { onCast?.invoke() ?: Unit },
+                        size = 26.dp,
+                        tint = Color(0xFF2D2269),
+                    )
+                    Text(
+                        "Devices",
+                        style = TextStyle(fontSize = 14.sp, color = Color(0xFF555555)),
+                    )
+                }
             }
+
+            // Home indicator
+            Box(
+                Modifier
+                    .size(175.dp, 7.dp)
+                    .background(Color.Black)
+                    .clip(RoundedCornerShape(3.5.dp)),
+                contentAlignment = Alignment.Center,
+            )
         }
     }
-}
-
 @Composable
 private fun PlayerIconButton(
     icon: String,
