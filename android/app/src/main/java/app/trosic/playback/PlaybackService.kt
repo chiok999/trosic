@@ -1,6 +1,7 @@
 package app.trosic.playback
 
 import androidx.core.net.toUri
+import android.app.SearchManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -9,6 +10,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.MediaStore
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -103,6 +105,7 @@ class PlaybackService : MediaLibraryService() {
 
     /** The write in flight, so ten track skips in a row cost one trip to flash storage. */
     private var saveJob: Job? = null
+    private var voiceSearchJob: Job? = null
 
     /**
      * Saves the queue the way the Dart does, into the file the Dart reads.
@@ -585,7 +588,63 @@ class PlaybackService : MediaLibraryService() {
         authorized
     }
 
+    /** Resolve real playable tracks, not catalogue previews that lack Deezer stream tokens. */
+    private suspend fun searchPlayableTracks(query: String): List<MediaItem> {
+        val term = query.trim().take(256)
+        if (term.isEmpty() || !signedIn()) return emptyList()
+        val candidates = api.search(term).tracks.take(10)
+        return candidates.mapNotNull { candidate ->
+            val id = candidate.id ?: return@mapNotNull null
+            val track = try {
+                api.track(id)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@mapNotNull null
+            }
+            AutoLibrary.trackRows(listOf(track)).firstOrNull()?.let(::mediaItemFor)
+        }
+    }
+
     private inner class LibraryCallback : MediaLibrarySession.Callback {
+
+        // Legacy Auto/Assistant playFromSearch is delivered here by Media3 as requestMetadata.
+        // Preserve already-playable items exactly; only resolve search requests and browser ids.
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+        ): ListenableFuture<List<MediaItem>> {
+            if (mediaItems.all { it.localConfiguration != null }) {
+                return Futures.immediateFuture(mediaItems)
+            }
+            val result = SettableFuture.create<List<MediaItem>>()
+            libraryScope.launch {
+                try {
+                    val resolved = mediaItems.flatMap { item ->
+                        when {
+                            item.localConfiguration != null -> listOf(item)
+                            item.requestMetadata.searchQuery != null ->
+                                searchPlayableTracks(item.requestMetadata.searchQuery.orEmpty())
+                            else -> {
+                                val id = (AutoLibrary.parse(item.mediaId) as? AutoTarget.Track)?.id
+                                if (id == null || !signedIn()) emptyList() else
+                                    AutoLibrary.trackRows(listOf(api.track(id))).mapNotNull(::mediaItemFor)
+                            }
+                        }
+                    }
+                    if (resolved.isEmpty()) throw IllegalArgumentException("No playable search results")
+                    result.set(resolved)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    result.cancel(false)
+                    throw e
+                } catch (e: Exception) {
+                    result.setException(e)
+                }
+            }
+            return result
+        }
+
 
         /**
          * Answers the one question a `MediaController` cannot ask its own player: which Android
@@ -849,6 +908,32 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
         session
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val result = super.onStartCommand(intent, flags, startId)
+        if (intent?.action != MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return result
+        val query = intent.getStringExtra(SearchManager.QUERY).orEmpty()
+        voiceSearchJob?.cancel()
+        voiceSearchJob = libraryScope.launch {
+            try {
+                val tracks = searchPlayableTracks(query)
+                if (tracks.isNotEmpty()) withContext(Dispatchers.Main) {
+                    session?.player?.apply {
+                        setMediaItems(tracks)
+                        prepare()
+                        play()
+                    }
+                } else {
+                    android.util.Log.w("TrosicPlayback", "Voice search returned no playable tracks")
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("TrosicPlayback", "Voice search failed", e)
+            }
+        }
+        return result
+    }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Keep playing when the user swipes the app away only if something is actually
