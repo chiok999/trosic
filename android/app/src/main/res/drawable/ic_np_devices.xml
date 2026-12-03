@@ -1,0 +1,35 @@
+<!-- Now Playing lower section: output devices (vertical speaker + one wave). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="19dp"
+    android:height="19dp"
+    android:viewportWidth="30"
+    android:viewportHeight="29">
+    <path
+        android:pathData="M5 2H18Q20 2 20 4V25Q20 27 18 27H5Q3 27 3 25V4Q3 2 5 2Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M11.5 6.5A2.5 2.5 0 1 0 11.5 11.5A2.5 2.5 0 1 0 11.5 6.5Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M11.5 15A4 4 0 1 0 11.5 23A4 4 0 1 0 11.5 15Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M25 8Q29 15 25 22"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

@@ -1,5 +1,6 @@
 package app.trosic.ui
 
+import app.trosic.R
 import app.trosic.StreamInfoLog
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -42,6 +44,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,15 +57,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -71,16 +82,64 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.media3.common.Player
 import app.trosic.core.lyrics.LyricsHit
 import app.trosic.core.lyrics.LyricsLine
 import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.core.lyrics.activeLineAt
+import java.util.Locale
 import kotlin.math.pow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
+
+/**
+ * The lower section's accent colours.
+ *
+ * The target is a light design, but the player is dual-theme, so the colours that have no
+ * theme token are chosen per theme: exact target values in light mode, and lifted equivalents
+ * in dark mode so the navy marks stay visible on the dark background. Text and background keep
+ * using the app's own tokens.
+ */
+private data class LowerPalette(
+    val navy: Color,
+    val pauseDisc: Color,
+    val accent: Color,
+    val badge: Color,
+    val badgeText: Color,
+    val railRest: Color,
+    val inactive: Color,
+    val heartOn: Color,
+    val halo: Color,
+    val shadow: Color,
+)
+
+@Composable
+private fun lowerPalette(): LowerPalette {
+    val dark = T.c.bg.luminance() < 0.5f
+    val accent = if (dark) T.c.brand else Color(0xFF6B3FC4)
+    return remember(dark, accent) {
+        LowerPalette(
+            navy = if (dark) Color(0xFFCFC3F5) else Color(0xFF2A2260),
+            pauseDisc = if (dark) Color(0xFF6B3FC4) else Color(0xFF25205A),
+            accent = accent,
+            badge = if (dark) T.c.s2 else Color(0xFFDDDAEF),
+            badgeText = if (dark) T.c.t1 else Color(0xFF2A2260),
+            railRest = if (dark) T.c.s3 else Color(0xFFE5E3EC),
+            inactive = if (dark) T.c.t3 else Color(0xFF6B6B7B),
+            heartOn = if (dark) accent else Color(0xFF2D2269),
+            halo = accent.copy(alpha = if (dark) 0.28f else 0.20f),
+            shadow = Color.Black.copy(alpha = if (dark) 0.45f else 0.20f),
+        )
+    }
+}
+
+private val LowerTitle = TrosicType.fullTitle.copy(fontSize = 23.sp)
+private val LowerArtist = TrosicType.fullArtist.copy(fontSize = 14.sp)
+private val LowerPill = TrosicType.fullTime.copy(fontSize = 10.sp)
+private val LowerToolLabel = TrosicType.settingSub.copy(fontSize = 10.sp)
 
 /** Full-screen overlay matching the prototype's constrained, shrinking artwork player. */
 @Composable
@@ -120,7 +179,17 @@ internal fun BoxScope.TrosicFullPlayer(
             animationSpec = tween(designMotionDuration(420), easing = CubicBezierEasing(.22f, .9f, .24f, 1f)),
         ),
     ) {
-        val positionMs = rememberTickingPosition(actions?.controller, snapshot.playing)
+        val tickingPositionMs = rememberTickingPosition(actions?.controller, snapshot.playing)
+        // While paused the 500 ms ticker is stopped, so the ticking value would go stale after a
+        // seek and the thumb would snap back. The snapshot is rebuilt on player events, so it is
+        // the live value when the engine is not advancing the position.
+        val livePositionMs = if (snapshot.playing) tickingPositionMs else snapshot.positionMs
+        val safeDurationMs = if (snapshot.durationMs > 0L) snapshot.durationMs else 0L
+        val elapsedMs = if (safeDurationMs > 0L) {
+            livePositionMs.coerceIn(0L, safeDurationMs)
+        } else {
+            livePositionMs.coerceAtLeast(0L)
+        }
         val lyricState = rememberLyrics(
             lookup = lyrics,
             trackId = snapshot.nowPlaying.trackId,
@@ -131,10 +200,16 @@ internal fun BoxScope.TrosicFullPlayer(
         var showLyrics by remember(snapshot.nowPlaying.trackId) { mutableStateOf(false) }
         var seekFraction by remember(snapshot.nowPlaying.trackId) { mutableStateOf<Float?>(null) }
         var seekSize by remember { mutableStateOf(IntSize.Zero) }
-        val actualFraction = if (snapshot.durationMs > 0L) {
-            (seekFraction ?: positionMs.toFloat() / snapshot.durationMs.toFloat()).coerceIn(0f, 1f)
+        val dragFraction = seekFraction?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+        val displayedFraction = if (safeDurationMs > 0L) {
+            (dragFraction ?: elapsedMs.toFloat() / safeDurationMs.toFloat()).coerceIn(0f, 1f)
         } else {
             0f
+        }
+        val displayedPositionMs = if (dragFraction != null && safeDurationMs > 0L) {
+            (dragFraction * safeDurationMs).toLong()
+        } else {
+            elapsedMs
         }
         val flipDegrees by animateFloatAsState(
             targetValue = if (showLyrics) 180f else 0f,
@@ -142,7 +217,12 @@ internal fun BoxScope.TrosicFullPlayer(
             label = "playerFlip",
         )
         val density = LocalDensity.current
-        val colors = T.c
+        val palette = lowerPalette()
+        val timeStyle = if (LocalConfiguration.current.fontScale > 1.01f) {
+            TrosicType.fullTime.copy(fontSize = 12.sp)
+        } else {
+            TrosicType.fullTime.copy(fontSize = 10.sp)
+        }
         val art = designArt(snapshot.nowPlaying.title)
         val currentId = snapshot.nowPlaying.trackId
         val active = actions != null && snapshot.hasItem
@@ -203,7 +283,7 @@ internal fun BoxScope.TrosicFullPlayer(
                     }
                     PlayerLyricsFace(
                         state = lyricState,
-                        positionMs = positionMs,
+                        positionMs = elapsedMs,
                         onSeek = { actions?.seekTo(it) },
                         art = art,
                         modifier = Modifier.fillMaxSize().graphicsLayer {
@@ -217,13 +297,20 @@ internal fun BoxScope.TrosicFullPlayer(
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.Bottom,
+                verticalAlignment = Alignment.Top,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(snapshot.nowPlaying.title.ifBlank { "Nothing playing" }, style = TrosicType.fullTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val title = snapshot.nowPlaying.title
+                    Text(
+                        if (title.isBlank()) "Nothing playing" else title.uppercase(Locale.ROOT),
+                        style = LowerTitle,
+                        color = T.c.t1,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     if (artists.isNotEmpty() && onArtistTap != null) {
                         Row(
-                            Modifier.padding(top = 3.dp),
+                            Modifier.padding(top = 2.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -231,7 +318,7 @@ internal fun BoxScope.TrosicFullPlayer(
                                 if (index > 0) {
                                     Text(
                                         ",",
-                                        style = TrosicType.fullArtist,
+                                        style = LowerArtist,
                                         color = T.c.t2,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -240,85 +327,124 @@ internal fun BoxScope.TrosicFullPlayer(
                                 }
                                 Text(
                                     artistName,
-                                    style = TrosicType.fullArtist,
+                                    style = LowerArtist,
                                     color = T.c.t2,
-                                    modifier = Modifier
-                                        .pressScale(.97f, { onArtistTap(artistId) })
-                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                    modifier = Modifier.pressScale(.97f, { onArtistTap(artistId) }),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
                     } else {
-                        Text(snapshot.nowPlaying.subtitle.orEmpty(), style = TrosicType.fullArtist, color = T.c.t2, modifier = Modifier.padding(top = 3.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val artist = snapshot.nowPlaying.subtitle?.trim().orEmpty()
+                        if (artist.isNotEmpty()) {
+                            Text(
+                                artist,
+                                style = LowerArtist,
+                                color = T.c.t2,
+                                modifier = Modifier.padding(top = 2.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    StreamInfoLog.get(currentId)?.format?.let { format ->
-                        Text(format, style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(top = 4.dp), maxLines = 1)
+                    StreamInfoLog.get(currentId)?.format?.trim()?.takeIf { it.isNotEmpty() }?.let { format ->
+                        Box(
+                            Modifier
+                                .padding(top = 8.dp)
+                                .widthIn(max = 220.dp)
+                                .heightIn(min = 20.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(palette.badge)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Text(
+                                format,
+                                style = LowerPill,
+                                color = palette.badgeText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
-                PlayerIconButton(
-                    icon = "heart",
+                LowerIconButton(
                     description = if (liked) "Remove from favourites" else "Add to favourites",
                     onClick = onLike,
-                    size = 42.dp,
-                    tint = if (liked) T.c.brand else T.c.t2,
-                    filled = liked,
-                )
+                    enabled = snapshot.hasItem,
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            if (liked) R.drawable.ic_np_heart else R.drawable.ic_np_heart_outline,
+                        ),
+                        contentDescription = null,
+                        modifier = Modifier.size(width = 22.dp, height = 20.dp),
+                        tint = if (liked) palette.heartOn else palette.navy,
+                    )
+                }
             }
 
             Spacer(Modifier.height(16.dp))
+            // Seek is visual-only while dragging: the thumb and the elapsed label follow the
+            // finger, and the engine is asked once, on release. Committing on every move would
+            // fight the 500 ms position ticker and make the thumb jump.
             Box(
                 Modifier.fillMaxWidth().height(24.dp).onSizeChanged { seekSize = it }
-                    .pointerInput(currentId, snapshot.durationMs, seekSize) {
+                    .semantics { contentDescription = "Seek" }
+                    .pointerInput(currentId, safeDurationMs, seekSize) {
                         detectTapGestures { point ->
-                            val duration = snapshot.durationMs
-                            if (duration > 0 && seekSize.width > 0) {
+                            if (safeDurationMs > 0L && seekSize.width > 0) {
                                 val fraction = (point.x / seekSize.width).coerceIn(0f, 1f)
-                                actions?.seekTo((fraction * duration).toLong())
+                                actions?.seekTo((fraction * safeDurationMs).toLong())
                             }
                         }
                     }
-                    .pointerInput(currentId, snapshot.durationMs, seekSize) {
+                    .pointerInput(currentId, safeDurationMs, seekSize) {
                         detectHorizontalDragGestures(
                             onDragStart = { point ->
-                                if (snapshot.durationMs > 0L && seekSize.width > 0) {
+                                if (safeDurationMs > 0L && seekSize.width > 0) {
                                     seekFraction = (point.x / seekSize.width).coerceIn(0f, 1f)
-                                    actions?.seekTo((seekFraction!! * snapshot.durationMs).toLong())
                                 }
                             },
-                            onDragEnd = { seekFraction = null },
+                            onDragEnd = {
+                                val fraction = seekFraction
+                                if (fraction != null && safeDurationMs > 0L) {
+                                    actions?.seekTo((fraction * safeDurationMs).toLong())
+                                }
+                                seekFraction = null
+                            },
                             onDragCancel = { seekFraction = null },
                         ) { change, _ ->
-                            if (snapshot.durationMs > 0L && seekSize.width > 0) {
-                                val fraction = (change.position.x / seekSize.width).coerceIn(0f, 1f)
-                                seekFraction = fraction
-                                actions?.seekTo((fraction * snapshot.durationMs).toLong())
+                            if (safeDurationMs > 0L && seekSize.width > 0) {
+                                seekFraction = (change.position.x / seekSize.width).coerceIn(0f, 1f)
                             }
                         }
                     },
                 contentAlignment = Alignment.CenterStart,
             ) {
                 androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                    val trackHeight = 4.dp.toPx()
+                    val trackHeight = 3.dp.toPx()
                     val y = size.height / 2f
                     drawRoundRect(
-                        color = colors.s3,
+                        color = palette.railRest,
                         topLeft = Offset(0f, y - trackHeight / 2f),
                         size = Size(size.width, trackHeight),
                         cornerRadius = CornerRadius(trackHeight / 2f),
                     )
                     drawRoundRect(
-                        color = colors.brand,
+                        color = palette.navy,
                         topLeft = Offset(0f, y - trackHeight / 2f),
-                        size = Size(size.width * actualFraction, trackHeight),
+                        size = Size(size.width * displayedFraction, trackHeight),
                         cornerRadius = CornerRadius(trackHeight / 2f),
                     )
-                    if (snapshot.durationMs > 0L) {
-                        val radius = 7.dp.toPx()
-                        val x = (size.width * actualFraction).coerceIn(radius, (size.width - radius).coerceAtLeast(radius))
-                        drawCircle(colors.shadow, radius, Offset(x, y + 1.dp.toPx()))
-                        drawCircle(colors.rangeThumb, radius, Offset(x, y))
+                    if (safeDurationMs > 0L) {
+                        val haloRadius = 10.dp.toPx()
+                        val thumbRadius = 6.dp.toPx()
+                        val x = (size.width * displayedFraction)
+                            .coerceIn(haloRadius, (size.width - haloRadius).coerceAtLeast(haloRadius))
+                        drawCircle(palette.halo, haloRadius, Offset(x, y))
+                        drawCircle(palette.accent, thumbRadius, Offset(x, y))
                     }
                 }
             }
@@ -326,73 +452,168 @@ internal fun BoxScope.TrosicFullPlayer(
                 Modifier.fillMaxWidth().padding(top = 9.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(formatClock(positionMs / 1000L), style = TrosicType.fullTime, color = T.c.t3, maxLines = 1)
+                Text(formatClock(displayedPositionMs / 1000L), style = timeStyle, color = T.c.t3, maxLines = 1)
                 Text(
-                    if (snapshot.durationMs > 0L) formatClock(snapshot.durationMs / 1000L) else "0:00",
-                    style = TrosicType.fullTime,
+                    if (safeDurationMs > 0L) formatClock(safeDurationMs / 1000L) else "0:00",
+                    style = timeStyle,
                     color = T.c.t3,
                     maxLines = 1,
                 )
             }
 
+            // Five equal columns, so the controls cannot overlap and every target stays at
+            // least 48dp. Previous/next stay enabled whenever a track is loaded; there is no
+            // queue-edge state in the snapshot to disable them from.
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 2.dp).padding(top = 8.dp).height(62.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                Modifier.fillMaxWidth().padding(top = 8.dp).height(61.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PlayerTransportButton("shuffle", 46.dp, active = snapshot.shuffle, enabled = active, onClick = { actions?.toggleShuffle() })
-                PlayerTransportButton("prev", 56.dp, enabled = active, filled = true, iconSize = 26.dp, onClick = onPrevious)
-                Box(
-                    Modifier.size(62.dp).clip(CircleShape).background(T.c.t1).pressScale(.93f, onPlayPause, enabled = active),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (snapshot.buffering) {
-                        // Spinner while waiting for data (offline / slow connection / stalled).
-                        // Same size as the glyph, no layout shift, driven by real player state.
-                        CircularProgressIndicator(
-                            Modifier.size(22.dp),
-                            color = T.c.bg,
-                            strokeWidth = 3.dp,
-                        )
-                    } else {
-                        TrosicIcon(
-                            if (snapshot.playing) "pause" else "play",
-                            size = 26.dp,
-                            tint = T.c.bg,
-                            filled = true,
-                            modifier = if (snapshot.playing) Modifier else Modifier.offset(x = 3.dp),
-                            contentDescription = if (snapshot.playing) "Pause" else "Play",
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(48.dp).pressScale(.92f, { actions?.toggleShuffle() }, enabled = active),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_np_shuffle),
+                                contentDescription = if (snapshot.shuffle) "Shuffle on" else "Shuffle off",
+                                modifier = Modifier.size(width = 24.dp, height = 23.dp),
+                                tint = if (snapshot.shuffle) palette.accent else palette.inactive,
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Box(
+                                Modifier.size(5.dp).clip(CircleShape)
+                                    .background(if (snapshot.shuffle) palette.accent else Color.Transparent),
+                            )
+                        }
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(48.dp).pressScale(.92f, onPrevious, enabled = active),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_np_previous),
+                            contentDescription = "Previous",
+                            modifier = Modifier.size(24.dp),
+                            tint = if (active) palette.navy else palette.inactive,
                         )
                     }
                 }
-                PlayerTransportButton("next", 56.dp, enabled = active, filled = true, iconSize = 26.dp, onClick = onNext)
-                // The glyph has to follow the mode. cycleRepeat() walks OFF -> ALL -> ONE, and
-                // this button drew the plain "repeat" glyph in all three, so "repeat all" and
-                // "repeat one" looked identical and the mode could not be read off the control.
-                PlayerTransportButton(
-                    if (snapshot.repeatMode == Player.REPEAT_MODE_ONE) "repeat_one" else "repeat",
-                    46.dp,
-                    active = snapshot.repeatMode != Player.REPEAT_MODE_OFF,
-                    enabled = active,
-                    onClick = { actions?.cycleRepeat() },
-                )
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(61.dp)
+                            .shadow(10.dp, CircleShape, spotColor = palette.shadow, ambientColor = palette.shadow)
+                            .clip(CircleShape)
+                            .background(palette.pauseDisc)
+                            .pressScale(.93f, onPlayPause, enabled = active),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (snapshot.buffering) {
+                            // Spinner while waiting for data (offline / slow connection / stalled).
+                            // Same size as the glyph, no layout shift, driven by real player state.
+                            CircularProgressIndicator(
+                                Modifier.size(22.dp),
+                                color = Color.White,
+                                strokeWidth = 3.dp,
+                            )
+                        } else if (snapshot.playing) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_np_pause),
+                                contentDescription = "Pause",
+                                modifier = Modifier.size(width = 17.dp, height = 25.dp),
+                                tint = Color.White,
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_np_play),
+                                contentDescription = "Play",
+                                modifier = Modifier.size(width = 20.dp, height = 25.dp).offset(x = 2.dp),
+                                tint = Color.White,
+                            )
+                        }
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(48.dp).pressScale(.92f, onNext, enabled = active),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_np_next),
+                            contentDescription = "Next",
+                            modifier = Modifier.size(24.dp),
+                            tint = if (active) palette.navy else palette.inactive,
+                        )
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    // cycleRepeat() walks OFF -> ONE -> ALL. The glyph and tint follow the real
+                    // mode: grey when off, purple for all, purple with a "1" for one.
+                    val repeatDrawable = if (snapshot.repeatMode == Player.REPEAT_MODE_ONE) {
+                        R.drawable.ic_np_repeat_one
+                    } else {
+                        R.drawable.ic_np_repeat
+                    }
+                    val repeatTint = if (snapshot.repeatMode == Player.REPEAT_MODE_OFF) {
+                        palette.inactive
+                    } else {
+                        palette.accent
+                    }
+                    val repeatDescription = when (snapshot.repeatMode) {
+                        Player.REPEAT_MODE_ONE -> "Repeat one"
+                        Player.REPEAT_MODE_ALL -> "Repeat all"
+                        else -> "Repeat off"
+                    }
+                    Box(
+                        Modifier.size(48.dp).pressScale(.92f, { actions?.cycleRepeat() }, enabled = active),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(repeatDrawable),
+                            contentDescription = repeatDescription,
+                            modifier = Modifier.size(width = 21.dp, height = 24.dp),
+                            tint = repeatTint,
+                        )
+                    }
+                }
             }
 
+            // Four equal columns, icon above label, no divider or cards. Devices is a visible
+            // no-op stub: the app has no output/device-selection implementation to call.
             Row(
-                Modifier.fillMaxWidth().padding(top = 12.dp).drawBehind {
-                    drawLine(colors.line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
-                }.padding(top = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                Modifier.fillMaxWidth().padding(top = 18.dp),
+                verticalAlignment = Alignment.Top,
             ) {
-                // Active is the brand accent; inactive is the same tint as the queue and clock
-                // beside it. It used to be t2 while they took the t1 default, so with lyrics off
-                // the mic was visibly lighter than the two icons next to it - which reads as
-                // "disabled" rather than "off".
-                PlayerIconButton("lyrics", "Lyrics", onClick = { showLyrics = !showLyrics }, size = 44.dp, tint = if (showLyrics) T.c.brand else T.c.t1)
-                PlayerIconButton("list", "Open queue", onQueue, size = 44.dp)
-                if (onCast != null) PlayerIconButton("cast", "Output device", onCast, size = 44.dp)
-                PlayerIconButton("clock", "Sleep timer", onSleep, size = 44.dp)
+                LowerToolButton(
+                    label = "Lyrics",
+                    drawable = R.drawable.ic_np_lyrics,
+                    tint = if (showLyrics) palette.accent else palette.navy,
+                    modifier = Modifier.weight(1f),
+                    onClick = { showLyrics = !showLyrics },
+                )
+                LowerToolButton(
+                    label = "Queue",
+                    drawable = R.drawable.ic_np_queue,
+                    tint = palette.navy,
+                    modifier = Modifier.weight(1f),
+                    onClick = onQueue,
+                )
+                LowerToolButton(
+                    label = "Timer",
+                    drawable = R.drawable.ic_np_timer,
+                    tint = palette.navy,
+                    modifier = Modifier.weight(1f),
+                    onClick = onSleep,
+                )
+                LowerToolButton(
+                    label = "Devices",
+                    drawable = R.drawable.ic_np_devices,
+                    tint = palette.navy,
+                    modifier = Modifier.weight(1f),
+                    onClick = {},
+                )
             }
         }
     }
@@ -413,29 +634,51 @@ private fun PlayerIconButton(
 }
 
 @Composable
-private fun PlayerTransportButton(
-    icon: String,
-    width: androidx.compose.ui.unit.Dp,
-    active: Boolean = false,
-    enabled: Boolean,
-    filled: Boolean = false,
-    iconSize: androidx.compose.ui.unit.Dp = 23.dp,
+private fun LowerIconButton(
+    description: String,
     onClick: () -> Unit,
+    enabled: Boolean,
+    content: @Composable () -> Unit,
 ) {
     Box(
-        Modifier.size(width, 56.dp).clip(CircleShape)
+        Modifier.size(48.dp)
+            .semantics { contentDescription = description; role = Role.Button }
             .pressScale(.92f, onClick, enabled = enabled),
         contentAlignment = Alignment.Center,
     ) {
-        TrosicIcon(icon, size = iconSize, tint = when {
-            active -> T.c.brand
-            // "Disabled" is the third-grey tint and means "you cannot use this". Shuffle and
-            // repeat are always usable; when they are simply switched off they belong in the
-            // normal secondary tone. Listing "repeat" alone here also missed "repeat_one", so
-            // repeat-one in its off state would have been tinted as if it were inert.
-            !enabled -> T.c.t3
-            else -> T.c.t1
-        }, filled = filled, contentDescription = icon.replace('_', ' '))
+        content()
+    }
+}
+
+@Composable
+private fun LowerToolButton(
+    label: String,
+    drawable: Int,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier
+            .semantics(mergeDescendants = true) { contentDescription = label; role = Role.Button }
+            .pressScale(.96f, onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            painter = painterResource(drawable),
+            contentDescription = null,
+            modifier = Modifier.size(19.dp),
+            tint = tint,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            label,
+            style = LowerToolLabel,
+            color = T.c.t3,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

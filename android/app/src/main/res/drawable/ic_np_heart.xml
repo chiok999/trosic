@@ -1,0 +1,11 @@
+<!-- Now Playing lower section: filled favourite heart. Silhouette mask; the theme tint is
+     applied by Icon(tint = ...), which is this app's currentColor. viewBox 30x28. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp"
+    android:height="20dp"
+    android:viewportWidth="30"
+    android:viewportHeight="28">
+    <path
+        android:pathData="M 14.950 26.110 C 12.160 23.320 1.000 14.950 1.000 8.905 C 1.000 1.000 10.300 -1.790 14.950 4.720 C 19.600 -1.790 28.900 1.000 28.900 8.905 C 28.900 14.950 17.740 23.320 14.950 26.110Z"
+        android:fillColor="#FF000000" />
+</vector>

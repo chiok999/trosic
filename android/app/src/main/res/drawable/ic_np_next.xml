@@ -1,0 +1,12 @@
+<!-- Now Playing lower section: next, solid triangle + bar. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="19dp"
+    android:height="19dp" android:viewportWidth="28"
+    android:viewportHeight="28">
+    <path
+        android:pathData="M3 2Q1 1 1 3V25Q1 27 3 26L22 15Q24 14 22 13Z"
+        android:fillColor="#FF000000" />
+    <path
+        android:pathData="M24.5 1H25.5Q27 1 27 2.5V25.5Q27 27 25.5 27H24.5Q23 27 23 25.5V2.5Q23 1 24.5 1Z"
+        android:fillColor="#FF000000" />
+</vector>
