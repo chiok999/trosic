@@ -1,5 +1,6 @@
 package app.trosic.updates
 
+import androidx.core.content.edit
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -22,7 +23,7 @@ class AppUpdateNotifier(private val context: Context) {
 
         // Record before the request, as the Dart app did: a network outage should not cause a
         // GitHub API request on every app launch.
-        preferences.edit().putLong(LAST_CHECK_KEY, nowMillis).apply()
+        preferences.edit { putLong(LAST_CHECK_KEY, nowMillis) }
 
         val release = runCatching { GitHubUpdateChecker(UrlConnectionHttp()).latest() }
             .getOrNull() ?: return
@@ -40,16 +41,14 @@ class AppUpdateNotifier(private val context: Context) {
         val notifications = NotificationManagerCompat.from(context)
         if (!notifications.areNotificationsEnabled()) return
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID,
-                    "App updates",
-                    NotificationManager.IMPORTANCE_DEFAULT,
-                ).apply { description = "New Trosic versions" },
-            )
-        }
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                "App updates",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply { description = "New Trosic versions" },
+        )
 
         val openApp = Intent(context, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -73,7 +72,11 @@ class AppUpdateNotifier(private val context: Context) {
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .build()
 
-        runCatching { notifications.notify(NOTIFICATION_ID, notification) }
+        try {
+            notifications.notify(NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // The user can revoke notification permission after the check.
+        }
     }
 
     private companion object {

@@ -6,9 +6,9 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.view.WindowCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -186,13 +186,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         TrosicSession.primeStreamSecret(uiScope)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.statusBarColor = android.graphics.Color.TRANSPARENT
-        window.navigationBarColor = android.graphics.Color.TRANSPARENT
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            window.isStatusBarContrastEnforced = false
-            window.isNavigationBarContrastEnforced = false
-        }
+        enableEdgeToEdge()
 
         // Deezer can hand back a fresh ARL mid-session, at which point the one on disk is no
         // longer the credential. Storing the new one is the difference between this session
@@ -300,7 +294,24 @@ class MainActivity : ComponentActivity() {
      * otherwise replace the detail screen the link just opened.
      */
     private fun openDeepLink(intent: Intent?) {
-        val url = intent?.data?.toString() ?: return
+        val data = intent?.data ?: return
+        val url = data.toString()
+        // Search links carry a query, not a numeric media id. Handle only Deezer's own HTTPS
+        // host (including an optional language prefix), never an arbitrary external URL.
+        val segments = data.pathSegments
+        if (data.scheme.equals("https", ignoreCase = true) &&
+            data.host?.lowercase() in setOf("deezer.com", "www.deezer.com") &&
+            segments.size >= 2 && segments[segments.size - 2] == "search"
+        ) {
+            val query = segments.last().trim()
+            if (query.isNotEmpty()) uiScope.launch {
+                withTimeoutOrNull(5_000L) { presenter.state.first { it !is BrowseState.Loading } }
+                    ?: return@launch
+                presenter.showSearch()
+                presenter.search(query)
+            }
+            return
+        }
         uiScope.launch {
             val link = withContext(Dispatchers.IO) {
                 runCatching { api.parseLink(url) }.getOrNull()

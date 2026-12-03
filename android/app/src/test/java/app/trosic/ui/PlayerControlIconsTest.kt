@@ -7,10 +7,14 @@ import java.io.File
 /**
  * The transport buttons have to show what they are set to.
  *
- * `cycleRepeat()` walks OFF -> ALL -> ONE, but the player drew the plain "repeat" glyph in all
+ * `cycleRepeat()` walks OFF -> ONE -> ALL, but the player drew the plain "repeat" glyph in all
  * three states, so "repeat all" and "repeat one" were indistinguishable: the third value of
  * repeatMode existed in the model and had no visual at all. Nothing failed - a button that lies
  * about its state compiles, renders and is tappable.
+ *
+ * The lower Now Playing section now draws its own theme-tinted vectors (`ic_np_*`), so the
+ * repeat-one glyph is `ic_np_repeat_one` rather than the shared `ic_trosic_repeat_one`. The
+ * invariant is the same: the mode selects a distinct glyph, and that glyph is a real asset.
  *
  * A source scan because the fix is a `when` on the player snapshot, which needs a device to
  * exercise; the repo already guards non-compilable invariants this way (see the catalogue gate).
@@ -38,43 +42,46 @@ class PlayerControlIconsTest {
             "the player must select a glyph from repeatMode, or repeat-one is unreadable",
             code.contains("snapshot.repeatMode == Player.REPEAT_MODE_ONE"),
         )
-        // ...and the glyph it selects has to be a real mapping, not an unknown name that would
-        // throw at render time from trosicIconResource's `else -> error(...)`.
+        // ...and the glyph it selects has to be the lower-section repeat-one asset.
         assertTrue(
-            "repeat_one must be mapped to a drawable",
-            code("Icons.kt").contains("\"repeat_one\" -> R.drawable.ic_trosic_repeat_one"),
+            "repeat-one must select ic_np_repeat_one",
+            code.contains("R.drawable.ic_np_repeat_one"),
+        )
+        assertTrue(
+            "repeat-all/off must select ic_np_repeat",
+            code.contains("R.drawable.ic_np_repeat"),
         )
     }
 
     @Test
     fun `the repeat-one drawable exists and keeps the repeat geometry`() {
-        val drawable = File("src/main/res/drawable/ic_trosic_repeat_one.xml")
+        val drawable = File("src/main/res/drawable/ic_np_repeat_one.xml")
         assertTrue("missing ${drawable.absolutePath}", drawable.isFile)
         val xml = drawable.readText()
-        // Same arrow path as ic_trosic_repeat, so the three states line up pixel for pixel.
-        val arrows = File("src/main/res/drawable/ic_trosic_repeat.xml").readText()
+        // Same arrows as ic_np_repeat, so the three states line up pixel for pixel.
+        val arrows = File("src/main/res/drawable/ic_np_repeat.xml").readText()
             .substringAfter("android:pathData=\"").substringBefore("\"")
         assertTrue(
             "the repeat-one arrows must match the repeat glyph exactly",
             xml.contains(arrows),
         )
-        // A stroked numeral collapses into the arrows at the 23dp the transport draws it.
+        // The numeral is what makes repeat-one readable at 21dp.
         assertTrue(
-            "the numeral must be filled, not stroked",
-            xml.contains("android:fillColor=\"#FF000000\""),
+            "the repeat-one glyph must carry its own numeral path",
+            xml.contains("M15 14L18 11V23"),
         )
     }
 
     @Test
-    fun `the lyrics toggle draws a microphone`() {
-        // Three bare lines was nearly the queue glyph next to it, and said nothing about lyrics.
+    fun `the lyrics tool draws a speech bubble, not a microphone`() {
+        val code = code("DesignPlayer.kt")
         assertTrue(
-            "the lyrics button must map to the mic drawable",
-            code("Icons.kt").contains("\"lyrics\" -> R.drawable.ic_trosic_mic"),
+            "the lyrics tool must use the lower-section bubble asset",
+            code.contains("R.drawable.ic_np_lyrics"),
         )
         assertTrue(
-            "the mic drawable must exist",
-            File("src/main/res/drawable/ic_trosic_mic.xml").isFile,
+            "the bubble drawable must exist",
+            File("src/main/res/drawable/ic_np_lyrics.xml").isFile,
         )
     }
 }

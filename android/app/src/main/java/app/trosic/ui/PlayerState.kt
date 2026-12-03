@@ -1,6 +1,6 @@
 package app.trosic.ui
 
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -101,7 +101,7 @@ fun mediaItemFor(track: Track, quality: Int = StreamQuality.value): MediaItem? {
                 .setTitle(track.title)
                 .setArtist(track.artistString)
                 .setAlbumTitle(track.album?.title)
-                .setArtworkUri(track.albumArt?.full?.let { Uri.parse(it) })
+                .setArtworkUri(track.albumArt?.full?.let { it.toUri() })
                 .build(),
         )
         .build()

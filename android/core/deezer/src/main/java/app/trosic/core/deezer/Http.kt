@@ -7,6 +7,9 @@ import java.net.URL
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * The whole of this module's view of the network.
@@ -18,6 +21,22 @@ import java.util.concurrent.atomic.AtomicReference
  */
 interface Http {
     fun execute(request: HttpRequest): HttpResponse
+
+    /** Run blocking requests off the caller and disconnect if the caller is cancelled. */
+    suspend fun executeCancellable(request: HttpRequest): HttpResponse = suspendCancellableCoroutine { continuation ->
+        val cancellation = HttpCancellation()
+        val worker = Thread({
+            try {
+                val response = execute(request.copy(cancellation = cancellation))
+                if (continuation.isActive) continuation.resume(response)
+            } catch (e: Throwable) {
+                if (continuation.isActive) continuation.resumeWithException(e)
+            }
+        }, "Trosic-Deezer-public")
+        worker.isDaemon = true
+        continuation.invokeOnCancellation { cancellation.cancel(); worker.interrupt() }
+        worker.start()
+    }
 }
 
 /** A cancellation handle for public requests whose caller has become stale. */

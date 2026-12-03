@@ -1070,6 +1070,59 @@ class BrowsePresenterTest {
         assertEquals("discovery", search(presenter.state.value).query)
     }
 
+    @Test
+    fun `search preserves typed spaces but requests trimmed query`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        http.answerSearch("One", query = "juice")
+        http.enqueueResults("{}")
+        presenter.search("juice ")
+        assertEquals("juice ", search(presenter.state.value).query)
+        advanceUntilIdle()
+        assertEquals("juice ", search(presenter.state.value).query)
+        assertTrue(http.requests.any { it.url.contains("search?q=juice&") })
+    }
+
+    @Test
+    fun `partial failure is visible and retry requests only the failed section`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        http.answerSearch("One", query = "daft")
+        val path = "search/artist?q=daft&limit=30"
+        http.failingPublicPaths.add(path)
+        http.enqueueResults("{}")
+        presenter.search("daft")
+        advanceUntilIdle()
+        assertTrue(SearchSection.ARTISTS in search(presenter.state.value).failed)
+        assertEquals("One", search(presenter.state.value).results.tracks.single().title)
+        http.failingPublicPaths.clear()
+        val before = http.requests.size
+        presenter.retrySearchSection(SearchSection.ARTISTS)
+        advanceUntilIdle()
+        assertTrue(search(presenter.state.value).failed.isEmpty())
+        val requests = http.requests.drop(before).filter { it.url.contains("/search") }
+        assertEquals(1, requests.size)
+        assertTrue(requests.single().url.contains("search/artist"))
+    }
+
+    @Test
+    fun `repeated search reuses cached public responses`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        http.answerSearch("One", query = "daft")
+        http.enqueueResults("{}")
+        presenter.search("daft")
+        advanceUntilIdle()
+        val before = http.requests.count { it.url.startsWith(DeezerApi.PUBLIC_API + "/search") }
+        http.enqueueResults("{}")
+        presenter.search("daft")
+        advanceUntilIdle()
+        assertEquals(before, http.requests.count { it.url.startsWith(DeezerApi.PUBLIC_API + "/search") })
+    }
+
     // ------------------------------------------------------------------ library
 
     @Test

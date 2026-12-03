@@ -17,11 +17,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,9 +81,12 @@ internal fun SearchResultsContent(
     val tracks = results.tracks.filter { explicitAllowed || it.explicit != true }
     val safeBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val top = SearchRanking.topResult(results, query)
+    val listState = rememberLazyListState()
+    LaunchedEffect(query, chip) { listState.scrollToItem(0) }
 
     LazyColumn(
         Modifier.fillMaxSize(),
+        state = listState,
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 40.dp + safeBottom),
     ) {
         item {
@@ -130,7 +135,7 @@ internal fun SearchResultsContent(
         // Songs. The row that is already the top result is not repeated underneath it.
         if (showSongs) {
             val topSongId = (top as? SearchRanking.Hit.Song)?.track?.id
-            val songRows = if (chip == SearchSection.ALL) tracks.filterNot { it.id == topSongId }.take(PREVIEW_SONGS) else tracks.filterNot { it.id == topSongId }
+            val songRows = if (chip == SearchSection.ALL) tracks.filterNot { it.id == topSongId }.take(PREVIEW_SONGS) else tracks
             val songEmpty = songRows.isEmpty()
             if (!songEmpty || SearchSection.SONGS in pending || SearchSection.SONGS in failed) {
                 item(key = "head:Songs") {

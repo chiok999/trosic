@@ -1,7 +1,7 @@
 package app.trosic.ui
 
+import androidx.core.net.toUri
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -187,7 +187,7 @@ internal fun AppUpdatesScreen(onBack: () -> Unit) {
                     if (releasePage != null) {
                         runCatching {
                             context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(releasePage))
+                                Intent(Intent.ACTION_VIEW, releasePage.toUri())
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                             )
                         }.onFailure { error ->

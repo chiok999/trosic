@@ -1,0 +1,11 @@
+<!-- Now Playing lower section: play triangle for the paused state. Wide, rounded triangle
+     sized to carry the same visual weight as the two pause bars. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="25dp"
+    android:viewportWidth="28"
+    android:viewportHeight="34">
+    <path
+        android:pathData="M4 1H2Q0 1 0 3V31Q0 33 2 33H4L26 19Q28 17 26 15Z"
+        android:fillColor="#FF000000" />
+</vector>

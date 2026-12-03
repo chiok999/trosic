@@ -243,7 +243,7 @@ public class Deezer {
             MessageDigest md5 = MessageDigest.getInstance("MD5");
             md5.update(step1.toByteArray());
             byte[] digest = md5.digest();
-            String md5hex = DeezerDecryptor.bytesToHex(digest).toLowerCase();
+            String md5hex = DeezerDecryptor.bytesToHex(digest).toLowerCase(java.util.Locale.ROOT);
 
             //Step 2
             ByteArrayOutputStream step2 = new ByteArrayOutputStream();
@@ -263,7 +263,7 @@ public class Deezer {
             StringBuilder step3 = new StringBuilder();
             for (int i=0; i<step2.size()/16; i++) {
                 byte[] b = Arrays.copyOfRange(step2.toByteArray(), i*16, (i+1)*16);
-                step3.append(DeezerDecryptor.bytesToHex(cipher.doFinal(b)).toLowerCase());
+                step3.append(DeezerDecryptor.bytesToHex(cipher.doFinal(b)).toLowerCase(java.util.Locale.ROOT));
             }
             //Return joined to URL
             return "https://e-cdns-proxy-" + md5origin.charAt(0) + ".dzcdn.net/mobile/1/" + step3;
@@ -372,7 +372,7 @@ public class Deezer {
         //Track number
         int trackNumber = publicTrack.getInt("track_position");
         original = original.replaceAll("%trackNumber%", Integer.toString(trackNumber));
-        original = original.replaceAll("%0trackNumber%", String.format("%02d", trackNumber));
+        original = original.replaceAll("%0trackNumber%", String.format(java.util.Locale.ROOT, "%02d", trackNumber));
         //Year
         original = original.replaceAll("%year%", publicTrack.getString("release_date").substring(0, 4));
         original = original.replaceAll("%date%", publicTrack.getString("release_date"));

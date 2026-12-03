@@ -16,18 +16,18 @@ jobs:
     name: Test & build APKs
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           # Full history and tags: the version gate below compares this build's versionCode to the
           # versionCode of every shipped v* tag, so a shallow default clone would make it vacuous.
           fetch-depth: 0
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
 
       # The design preview used to ship a static catalogue of invented shelves: fake charts, fake
       # new releases, ten "favourite" artists and "60 tracks - 3h 12m" on every account. It is
@@ -82,10 +82,8 @@ jobs:
           count_deezer=$(cat $(find build -name 'TEST-*.xml' -path '*/deezer/*') 2>/dev/null | grep -c '<testcase')
           count_lyrics=$(cat $(find build -name 'TEST-*.xml' -path '*/lyrics/*') 2>/dev/null | grep -c '<testcase')
           count_app=$(cat $(find build -name 'TEST-*.xml' -path '*/app/*') 2>/dev/null | grep -c '<testcase')
-          for pair in "core:crypto:${count_crypto:-0}:17" "core:stream:${count_stream:-0}:36" "core:deezer:${count_deezer:-0}:171" "core:lyrics:${count_lyrics:-0}:104" "app:${count_app:-0}:64"; do
-            module=$(echo "$pair" | cut -d: -f1-2)
-            found=$(echo "$pair" | cut -d: -f3)
-            least=$(echo "$pair" | cut -d: -f4)
+          for pair in "core:crypto|${count_crypto:-0}|17" "core:stream|${count_stream:-0}|36" "core:deezer|${count_deezer:-0}|171" "core:lyrics|${count_lyrics:-0}|104" "app|${count_app:-0}|64"; do
+            IFS='|' read -r module found least <<< "$pair"
             if [ "$found" -lt "$least" ]; then
               echo "::error title=kotlin tests::expected at least $least $module tests, found $found"
               exit 1
@@ -100,14 +98,29 @@ jobs:
       # The count is always reported, because a number that only appears on a red build is a
       # number nobody tracks.
       - name: Lint (informational)
+        id: lint
         continue-on-error: true
         run: |
           set +e
           ( cd android && ./gradlew :app:lintDebug --console=plain ) 2>&1 | tee /tmp/lint.log | tail -n 40
           summary=$(grep -oE 'Lint found [0-9]+ errors?, [0-9]+ warnings?' /tmp/lint.log | head -1)
-          [ -n "$summary" ] || summary="lint clean, or the task did not run"
-          first=$(grep -m1 -oE '[A-Za-z]+\.xml:[0-9]+: Error: .*\[[A-Za-z]+\]' /tmp/lint.log | head -1)
+          [ -n "$summary" ] || summary="no error summary; see lint category counts and report"
+          first=$(grep -m1 -oE '[^[:space:]]+\.(xml|kt|java):[0-9]+: Error: .*\[[A-Za-z]+\]' /tmp/lint.log | head -1)
           echo "::notice title=lint::$summary | first: ${first:-none}"
+          if [ -f build/app/reports/lint-results-debug.xml ]; then
+            python3 -c 'import collections, xml.etree.ElementTree as ET; r=ET.parse("build/app/reports/lint-results-debug.xml"); c=collections.Counter((i.get("severity"), i.get("id")) for i in r.findall("issue")); print("::notice title=lint categories::" + "; ".join(f"{severity} {name}: {count}" for (severity, name), count in sorted(c.items())))'
+          fi
+
+      - name: Upload lint reports
+        if: always() && steps.lint.outcome != 'skipped'
+        uses: actions/upload-artifact@v6
+        with:
+          name: lint-reports
+          path: |
+            build/app/reports/lint-results-debug.html
+            build/app/reports/lint-results-debug.xml
+            build/app/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt
+          if-no-files-found: warn
 
       - name: Build debug APK
         run: set -o pipefail; ( cd android && ./gradlew :app:assembleDebug --console=plain ) 2>&1 | tee /tmp/build-apk.log
@@ -118,7 +131,15 @@ jobs:
       # Unsigned in CI: android/key.properties is absent, so build.gradle falls back to the
       # debug key. The `release` job does the signed one.
       - name: Build release APK (R8)
-        run: set -o pipefail; ( cd android && ./gradlew :app:assembleRelease --console=plain ) 2>&1 | tee /tmp/build-release.log
+        run: set -o pipefail; ( cd android && ./gradlew :app:assembleRelease --console=plain --warning-mode all ) 2>&1 | tee /tmp/build-release.log
+
+      - name: Summarize build warnings
+        if: always()
+        run: |
+          if [ -f /tmp/build-release.log ]; then
+            warnings=$(grep -E '^w: |^The .* has been deprecated|^The .* is deprecated|^.* is deprecated and is scheduled to be removed' /tmp/build-release.log | head -n 30 | tr '\n' '|' | cut -c1-16000 || true)
+            echo "::notice title=build warnings::${warnings:-none captured}"
+          fi
 
       - name: Report APK sizes
         run: |
@@ -146,14 +167,14 @@ jobs:
           exit $rc
 
       - name: Upload debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: trosic-debug-apk
           path: build/app/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
       - name: Upload release APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: trosic-release-apk-unsigned
           path: build/app/outputs/apk/release/app-release.apk
@@ -190,7 +211,7 @@ jobs:
 
       - name: Upload workflow logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ci-logs
           path: /tmp/*.log
@@ -204,7 +225,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Ensure the tag matches the APK version
         run: |
@@ -217,7 +238,7 @@ jobs:
           fi
           echo "Release tag and APK version both name $version. Bump versionCode too before tagging."
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -320,7 +341,7 @@ jobs:
           } > android/key.properties
           echo "android/key.properties written"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
 
       # Release signing. The keystore lives in repository secrets, never in git:
       #   KEYSTORE_BASE64   base64 of the .p12/.jks

@@ -1,5 +1,6 @@
 package app.trosic
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.net.Uri
 import androidx.media3.common.C
@@ -172,6 +173,7 @@ private data class OpenedSource(
     val resolved: ResolvedStream,
 )
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class DeezerDataSource(
     private val httpFactory: HttpDataSource.Factory,
     private val resolver: StreamUrlResolver,
@@ -331,7 +333,7 @@ class DeezerDataSource(
                     }
                     responseRemaining = next.open(
                         DataSpec.Builder()
-                            .setUri(Uri.parse(current.url))
+                            .setUri(current.url.toUri())
                             .setPosition(at)
                             .setLength(ask)
                             .build(),
@@ -557,6 +559,7 @@ class DeezerDataSource(
  * installed as the base of media3's DefaultDataSource, because that base sees every unknown URI -
  * including ordinary http URLs - and used to reject them with "is not a trosic-stream:// URI".
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 private class SchemeDispatchDataSource(
     ordinaryFactory: DataSource.Factory,
     deezerFactory: DataSource.Factory,

@@ -43,6 +43,21 @@ class DeezerApiTest {
         return api
     }
 
+    @Test
+    fun `batch track resolution makes one gateway request and preserves rows`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults, headers = sidCookie)
+        assertTrue(api.authorize())
+        http.enqueueResults("""{"data":[{"SNG_ID":"1","SNG_TITLE":"One"},{"SNG_ID":"2","SNG_TITLE":"Two"}]}""")
+        val tracks = api.tracks(listOf("1", "2", "1"))
+        assertEquals(listOf("1", "2"), tracks.map { it.id })
+        val call = http.callsTo("song.getListData").single()
+        assertTrue(call.body.orEmpty().contains("\"sng_ids\""))
+        assertTrue(call.body.orEmpty().contains("\"1\""))
+        assertTrue(call.body.orEmpty().contains("\"2\""))
+    }
+
     // ------------------------------------------------------------------ authorization
 
     @Test

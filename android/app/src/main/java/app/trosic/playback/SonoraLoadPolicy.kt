@@ -26,6 +26,7 @@ import app.trosic.core.stream.StreamTrouble
  *  * **A final refusal is final.** A 404 or an undecodable stream is the track's own problem, and
  *    re-asking with growing delays only delays the honest answer.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class SonoraLoadPolicy : DefaultLoadErrorHandlingPolicy(MIN_RETRIES) {
 
     override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {

@@ -209,7 +209,7 @@ public class MetadataCache(private val file: File) {
     /** Replaces the on-disk snapshot with [snapshot]. */
     public fun save(snapshot: MetadataSnapshot) = synchronized(lock) {
         runCatching {
-            file.parentFile.mkdirs()
+            file.parentFile?.mkdirs()
             AtomicFile.write(file, writeSnapshot(snapshot).toString())
         }
     }

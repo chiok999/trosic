@@ -1,6 +1,6 @@
 package app.trosic
 
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import app.trosic.core.deezer.AtomicFile
@@ -120,7 +120,7 @@ class QueueStore(private val dir: File) {
                     .setAlbumTitle(entry.album)
                     .setArtist(entry.artist)
                     .setDurationMs(entry.durationMs)
-                    .setArtworkUri(entry.artUri?.let { Uri.parse(it) })
+                    .setArtworkUri(entry.artUri?.let { it.toUri() })
                     .build(),
             )
             .build()

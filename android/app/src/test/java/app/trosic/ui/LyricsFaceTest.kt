@@ -195,15 +195,13 @@ class LyricsFaceTest {
     @Test
     fun `the inactive lyrics toggle matches the icons beside it`() {
         val player = code("DesignPlayer.kt")
-        // The queue and clock take PlayerIconButton's t1 default; the lyrics button used t2, so
-        // with lyrics off the mic was lighter than both neighbours and read as disabled.
-        assertFalse(
-            "the inactive lyrics tint must not differ from the queue and clock beside it",
-            player.contains("if (showLyrics) T.c.brand else T.c.t2"),
-        )
+        // The redesigned tools use the same navy tint when inactive and the accent when active.
+        val tools = player.substringAfter("drawable = R.drawable.ic_np_lyrics,")
+            .substringBefore("private fun LowerToolButton")
         assertTrue(
-            "active is the brand accent, inactive is the same tint as its neighbours",
-            player.contains("if (showLyrics) T.c.brand else T.c.t1"),
+            "active is the accent, inactive is the same tint as its neighbours",
+            tools.contains("if (showLyrics) palette.accent else palette.navy"),
         )
+        assertTrue("queue and timer use the inactive tint", tools.split("tint = palette.navy").size >= 3)
     }
 }
