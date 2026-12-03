@@ -52,6 +52,7 @@ class FakeHttp : Http {
      * with a retry. Only the second can be arranged with a registered body, so it is a flag.
      */
     var failingPublic: Boolean = false
+    val failingPublicPaths = mutableSetOf<String>()
 
     /**
      * Requests that are not the session bootstrap.
@@ -101,7 +102,7 @@ class FakeHttp : Http {
         // should not consume the queued gateway responses a presenter test arranged.
         if (request.url.startsWith(DeezerApi.PUBLIC_API)) {
             val path = request.url.removePrefix(DeezerApi.PUBLIC_API).removePrefix("/")
-            if (failingPublic) return HttpResponse(503, """{"error":{"type":"ServiceUnavailable"}}""", emptyMap())
+            if (failingPublic || path in failingPublicPaths) return HttpResponse(503, """{"error":{"type":"ServiceUnavailable"}}""", emptyMap())
             val body = publicBodies[path] ?: """{"data":[],"total":0}"""
             return HttpResponse(200, body, emptyMap())
         }

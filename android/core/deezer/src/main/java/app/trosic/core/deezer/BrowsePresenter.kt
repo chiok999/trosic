@@ -942,17 +942,10 @@ class BrowsePresenter(
         )
         searchJob = scope.launch {
             try {
-                var running = current.results
-                var failure: Throwable? = null
-                // The whole flow is consumed, not just the wanted section: reading only the first
-                // match would leave the other three requests running. Only the target's answer is
-                // applied; the rest are already on screen and are discarded here.
-                api.publicSearchEach(trimmed).collect { (landed, answer) ->
-                    if (generation != searchGeneration) return@collect
-                    if (landed != target) return@collect
-                    answer.onSuccess { part -> running = merge(running, part, landed) }
-                    failure = answer.exceptionOrNull()
-                }
+                val path = publicSearchPaths(trimmed).first { it.first == target }.second
+                val answer = attemptBrowse { api.fromPublicSearch(target, api.readPublicSearch(path)) }
+                val running = answer.getOrNull()?.let { merge(current.results, it, target) } ?: current.results
+                val failure = answer.exceptionOrNull()
                 if (generation != searchGeneration) return@launch
                 val next = current.copy(
                     results = running,

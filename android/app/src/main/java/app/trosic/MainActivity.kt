@@ -294,7 +294,24 @@ class MainActivity : ComponentActivity() {
      * otherwise replace the detail screen the link just opened.
      */
     private fun openDeepLink(intent: Intent?) {
-        val url = intent?.data?.toString() ?: return
+        val data = intent?.data ?: return
+        val url = data.toString()
+        // Search links carry a query, not a numeric media id. Handle only Deezer's own HTTPS
+        // host (including an optional language prefix), never an arbitrary external URL.
+        val segments = data.pathSegments
+        if (data.scheme.equals("https", ignoreCase = true) &&
+            data.host?.lowercase() in setOf("deezer.com", "www.deezer.com") &&
+            segments.size >= 2 && segments[segments.size - 2] == "search"
+        ) {
+            val query = segments.last().trim()
+            if (query.isNotEmpty()) uiScope.launch {
+                withTimeoutOrNull(5_000L) { presenter.state.first { it !is BrowseState.Loading } }
+                    ?: return@launch
+                presenter.showSearch()
+                presenter.search(query)
+            }
+            return
+        }
         uiScope.launch {
             val link = withContext(Dispatchers.IO) {
                 runCatching { api.parseLink(url) }.getOrNull()

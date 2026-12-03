@@ -1167,9 +1167,19 @@ internal fun TrosicDesignApp(
                             HistorySheetContent(
                                 history = recentHistory,
                                 onTrack = { id ->
-                                    val item = knownTracks[id]
-                                    if (item != null) playTrack(item) else searchFor(recentHistory.firstOrNull { it.id == id }?.title.orEmpty())
                                     activeSheet = null
+                                    scope.launch {
+                                        try {
+                                            val item = knownTracks[id]?.takeIf { mediaItemFor(it) != null }
+                                                ?: presenter.resolvePublicTrack(id)
+                                            noteKnownTracks(listOf(item))
+                                            playTrack(item)
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            toast(e.message ?: "Couldn't play that track")
+                                        }
+                                    }
                                 },
                             )
                         } else TrosicSectionSheetContent(
