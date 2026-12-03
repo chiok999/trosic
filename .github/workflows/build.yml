@@ -146,14 +146,14 @@ jobs:
           exit $rc
 
       - name: Upload debug APK
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: trosic-debug-apk
           path: build/app/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
       - name: Upload release APK
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: trosic-release-apk-unsigned
           path: build/app/outputs/apk/release/app-release.apk
@@ -190,7 +190,7 @@ jobs:
 
       - name: Upload workflow logs
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: ci-logs
           path: /tmp/*.log
