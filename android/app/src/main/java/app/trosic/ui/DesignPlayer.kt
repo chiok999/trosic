@@ -120,20 +120,18 @@ private data class LowerPalette(
 private fun lowerPalette(): LowerPalette {
     val dark = T.c.bg.luminance() < 0.5f
     val accent = if (dark) T.c.brand else Color(0xFF6B3FC4)
-    return remember(dark, accent) {
-        LowerPalette(
-            navy = if (dark) Color(0xFFCFC3F5) else Color(0xFF2A2260),
-            pauseDisc = if (dark) Color(0xFF6B3FC4) else Color(0xFF25205A),
-            accent = accent,
-            badge = if (dark) T.c.s2 else Color(0xFFDDDAEF),
-            badgeText = if (dark) T.c.t1 else Color(0xFF2A2260),
-            railRest = if (dark) T.c.s3 else Color(0xFFE5E3EC),
-            inactive = if (dark) T.c.t3 else Color(0xFF6B6B7B),
-            heartOn = if (dark) accent else Color(0xFF2D2269),
-            halo = accent.copy(alpha = if (dark) 0.28f else 0.20f),
-            shadow = Color.Black.copy(alpha = if (dark) 0.45f else 0.20f),
-        )
-    }
+    return LowerPalette(
+        navy = if (dark) Color(0xFFCFC3F5) else Color(0xFF2A2260),
+        pauseDisc = if (dark) Color(0xFF6B3FC4) else Color(0xFF25205A),
+        accent = accent,
+        badge = if (dark) T.c.s2 else Color(0xFFDDDAEF),
+        badgeText = if (dark) T.c.t1 else Color(0xFF2A2260),
+        railRest = if (dark) T.c.s3 else Color(0xFFE5E3EC),
+        inactive = if (dark) T.c.t3 else Color(0xFF6B6B7B),
+        heartOn = if (dark) accent else Color(0xFF2D2269),
+        halo = accent.copy(alpha = if (dark) 0.28f else 0.20f),
+        shadow = Color.Black.copy(alpha = if (dark) 0.45f else 0.20f),
+    )
 }
 
 private val LowerTitle = TrosicType.fullTitle.copy(fontSize = 23.sp)
