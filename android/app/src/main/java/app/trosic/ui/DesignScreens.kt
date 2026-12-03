@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -55,7 +56,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.runtime.key
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -82,10 +82,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -217,6 +221,14 @@ internal fun TrosicDesignApp(
     var recentHistory by remember(store) { mutableStateOf(store.readHistory()) }
     var recentSearches by remember(store) { mutableStateOf(store.readRecentSearches()) }
     val knownTracks = remember { mutableStateMapOf<String, Track>() }
+    var searchGenres by remember { mutableStateOf<List<DeezerPublicGenre>>(emptyList()) }
+    LaunchedEffect(state is BrowseState.Search) {
+        if (state is BrowseState.Search && searchGenres.isEmpty()) {
+            try { searchGenres = presenter.searchGenres() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* The overlay displays the empty state on network failure. */ }
+        }
+    }
     var loadedLikedIds by remember { mutableStateOf(false) }
     // Empty until the feed names a real mode. The old default was the literal "Flow", so an
     // account whose Flow card is titled otherwise opened on a chip that did not exist in its own
@@ -271,7 +283,13 @@ internal fun TrosicDesignApp(
     }
 
     fun noteKnownTracks(items: List<Track>) {
-        items.forEach { track -> track.id?.takeIf(String::isNotBlank)?.let { knownTracks[it] = track } }
+        items.forEach { track ->
+            track.id?.takeIf(String::isNotBlank)?.let { id ->
+                if (mediaItemFor(track) != null || knownTracks[id]?.let(::mediaItemFor) == null) {
+                    knownTracks[id] = track
+                }
+            }
+        }
     }
 
     LaunchedEffect(state) {
@@ -962,9 +980,6 @@ internal fun TrosicDesignApp(
                         onQuery = presenter::search,
                         onDismiss = presenter::back,
                         onClearHistory = { store.clearHistory(); recentHistory = emptyList(); toast("Recently played cleared") },
-                        // The overlay now opens typed entries itself; this is kept for the
-                        // Browse-all tiles, which are searches rather than replays.
-                        onRecent = {},
                         searches = recentSearches,
                         onCommit = ::commitSearch,
                         onClearSearches = {
@@ -976,9 +991,18 @@ internal fun TrosicDesignApp(
                         // title. Known tracks go straight to the player; anything else is
                         // resolved through the same public-track path the charts use.
                         onRecentTrack = { listen ->
-                            val known = knownTracks[listen.id]
-                            if (known != null) playTrack(known, recentHistory.mapNotNull { knownTracks[it.id] })
-                            else searchFor(listen.title)
+                            scope.launch {
+                                try {
+                                    val cached = knownTracks[listen.id]?.takeIf { mediaItemFor(it) != null }
+                                    val track = cached ?: presenter.resolvePublicTrack(listen.id)
+                                    noteKnownTracks(listOf(track))
+                                    playTrack(track, listOf(track))
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    toast(e.message ?: "Couldn't play that track")
+                                }
+                            }
                         },
                         // Opening anything out of the results is the clearest sign the search was
                         // real, and it is also the last moment the query exists: the route changes
@@ -990,12 +1014,27 @@ internal fun TrosicDesignApp(
                         onTrack = { track ->
                             rememberSearchQuery(searchState.query)
                             scope.launch {
-                                val id = track.id ?: return@launch
-                                val resolved = if (track.playbackDetails == null) presenter.resolvePublicTrack(id) else track
-                                val collection = searchState.results.tracks.map { t ->
-                                    if (t.id == id) resolved else t
+                                try {
+                                    val id = track.id ?: return@launch
+                                    val visible = searchState.results.tracks.filter { previewSettings.explicit || it.explicit != true }
+                                    val resolved = try {
+                                        presenter.resolvePublicTracks(visible.mapNotNull { it.id })
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        emptyList()
+                                    }
+                                    val byId = resolved.associateBy { it.id }
+                                    val selected = byId[id] ?: if (mediaItemFor(track) != null) track else presenter.resolvePublicTrack(id)
+                                    val collection = visible.mapNotNull { row ->
+                                        if (row.id == id) selected else byId[row.id] ?: row.takeIf { mediaItemFor(it) != null }
+                                    }
+                                    playTrack(selected, collection.ifEmpty { listOf(selected) })
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    toast(e.message ?: "Couldn't play that track")
                                 }
-                                playTrack(resolved, collection)
                             }
                         },
                         onTrackActions = ::openTrackAction,
@@ -1019,7 +1058,7 @@ internal fun TrosicDesignApp(
                         },
                         onShow = presenter::openShow,
                         onEpisode = { episode -> playEpisode(episode, searchState.results.episodes, snapshot, actions, ::toast) },
-                        onCategory = ::searchFor,
+                        onCategory = { name -> searchGenres.firstOrNull { it.name == name }?.let(presenter::openPublicGenre) },
                         onRetry = presenter::retrySearchSection,
                         // Deleting one row deletes one row. The lists are read back rather than
                         // filtered in place so the screen shows exactly what was stored.
@@ -1031,7 +1070,7 @@ internal fun TrosicDesignApp(
                             store.forget(listen)
                             recentHistory = store.readHistory()
                         },
-                        genres = (state as? BrowseState.Explore)?.publicBrowse?.genres.orEmpty(),
+                        genres = searchGenres,
                     )
                 }
 
@@ -2589,7 +2628,6 @@ private fun SearchDesignOverlay(
     onQuery: (String) -> Unit,
     onDismiss: () -> Unit,
     onClearHistory: () -> Unit,
-    onRecent: (String) -> Unit,
     /** Queries this listener actually searched, newest first. */
     searches: List<RecentSearch> = emptyList(),
     /** A committed search: the suggestion was tapped or the keyboard's Search key was pressed. */
@@ -2615,31 +2653,19 @@ private fun SearchDesignOverlay(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
-    val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf(state.query) }
-    /** Bumps when the query is restored from outside (reopened search, recent-search tap) so the
-     *  field is recreated and the caret lands at the end of the text instead of snapping to 0. */
-    var externalQueryKey by remember { mutableIntStateOf(0) }
-    /** Cancels the in-flight debounced search so only the latest keystroke runs. */
-    var debounceJob by remember { mutableStateOf<Job?>(null) }
-    // The field above is the only copy of what is typed, but [state] can change it from outside:
-    // a recent search tapped, a suggestion committed, or the query restored when the overlay is
-    // reopened. Without this the field keeps whatever it held when it first composed, so the
-    // history list under it never disappears after a tap - the bug that made taps look dead.
+    var field by remember { mutableStateOf(TextFieldValue(state.query, TextRange(state.query.length))) }
+    val query = field.text
     LaunchedEffect(state.query) {
-        if (state.query != query) {
-            query = state.query
-            externalQueryKey += 1
+        if (state.query != field.text) {
+            field = TextFieldValue(state.query, TextRange(state.query.length))
         }
     }
-    // Which chip is selected. Reset to All whenever the query itself changes, because a filter
-    // chosen for one search is not a filter for the next one.
-    var chip by remember(state.query) { mutableStateOf(SearchSection.ALL) }
+    var chip by remember { mutableStateOf(SearchSection.ALL) }
     val results = state.results
     LaunchedEffect(Unit) { delay(150); runCatching { focusRequester.requestFocus() } }
     Column(
         Modifier.fillMaxSize().widthIn(max = 430.dp).background(T.c.bg).zIndex(55f)
-            .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
+            .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)).imePadding(),
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -2651,28 +2677,27 @@ private fun SearchDesignOverlay(
                 TrosicIcon("search", size = 16.dp, tint = T.c.t3)
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty()) Text("What do you want to hear?", style = TrosicType.searchBody, color = T.c.t3, maxLines = 1)
-                    key(externalQueryKey) {
-                        BasicTextField(
-                            value = query,
-                            onValueChange = { text ->
-                                query = text
-                                // Debounce typing so the search only runs after the user pauses
-                                // (200 ms). Each keystroke cancels the previous pending search.
-                                debounceJob?.cancel()
-                                debounceJob = scope.launch {
-                                    delay(200)
-                                    if (text == query) onQuery(text)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                            singleLine = true,
-                            textStyle = TrosicType.searchBody.copy(color = T.c.t1),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            // The Search key commits: this is the moment the user decided what to
-                            // look for, so it is the honest point to remember the query. Typing does
-                            // not commit, which is why the box above calls `onQuery` instead.
-                            keyboardActions = KeyboardActions(onSearch = { onCommit(query); keyboard?.hide() }),
-                        )
+                    BasicTextField(
+                        value = field,
+                        onValueChange = { next ->
+                            val changed = next.text != field.text
+                            field = next
+                            if (changed) onQuery(next.text)
+                        },
+                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
+                            .semantics { contentDescription = "Search music" },
+                        singleLine = true,
+                        textStyle = TrosicType.searchBody.copy(color = T.c.t1),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { onCommit(query); keyboard?.hide() }),
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    Box(Modifier.size(32.dp).pressScale(.92f, {
+                        field = TextFieldValue("")
+                        onQuery("")
+                    }), contentAlignment = Alignment.Center) {
+                        TrosicIcon("x", size = 16.dp, tint = T.c.t2, contentDescription = "Clear search")
                     }
                 }
             }
@@ -2791,7 +2816,13 @@ private fun SearchDesignOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        TrosicIcon("clock", size = 20.dp, tint = T.c.t2)
+                        if (listen.artworkUrl != null) {
+                            DesignCoverImage(listen.artworkUrl, Modifier.size(36.dp).clip(RoundedCornerShape(6.dp))) {
+                                TrosicIcon("clock", size = 20.dp, tint = T.c.t2)
+                            }
+                        } else {
+                            TrosicIcon("clock", size = 20.dp, tint = T.c.t2)
+                        }
                         Column(Modifier.weight(1f)) {
                             Text(listen.title, style = TrosicType.rowTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(listen.artist, style = TrosicType.rowSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -683,6 +683,12 @@ class BrowsePresenter(
         return withContext(io) { api.track(id) }
     }
 
+    suspend fun resolvePublicTracks(ids: List<String>): List<Track> = withContext(io) {
+        api.tracks(ids.filter { it.toLongOrNull() != null })
+    }
+
+    suspend fun searchGenres(): List<DeezerPublicGenre> = withContext(io) { api.searchGenres() }
+
     /** Open one public genre's artist list using the captured `/genre/{id}/artists` shape. */
     fun openPublicGenre(genre: DeezerPublicGenre) {
         val id = genre.id?.takeIf { it.isNotBlank() && it != "0" } ?: return
@@ -853,84 +859,61 @@ class BrowsePresenter(
         searchJob = null
         if (trimmed.isEmpty()) {
             lastSearch = null
-            _state.value = BrowseState.Search(originTab = originTab)
+            _state.value = BrowseState.Search(query = query, originTab = originTab)
             return
         }
-        // The previous answer stays on screen while the new one is in flight, for the same reason
-        // a failed search keeps its results: a screen that empties on every keystroke flickers.
         val previous = (_state.value as? BrowseState.Search)?.results ?: SearchResults()
         _state.value = BrowseState.Search(
-            query = trimmed,
-            results = previous,
-            busy = true,
-            originTab = originTab,
+            query = query, results = previous, busy = true, originTab = originTab,
             pending = SearchSection.entries.filter { it != SearchSection.ALL }.toSet(),
         )
         searchJob = scope.launch {
             try {
                 delay(SEARCH_DEBOUNCE_MS)
                 if (generation != searchGeneration) return@launch
-                val previous = (_state.value as? BrowseState.Search)?.results ?: SearchResults()
-                // The four public searches run in parallel - each section fills as its own
-                // answer lands, and a failure in one does not hold back the other three.
-                // Each async block catches its own errors so one section's failure cannot
-                // cancel its siblings (a SupervisorJob would do the same, but explicit Result
-                // handling keeps the merge logic in one place).
-                val sectionResults = coroutineScope {
-                    val deferreds = publicSearchPaths(trimmed).map { (section, path) ->
-                        async {
-                            val answer = try {
-                                Result.success(api.fromPublicSearch(section, api.readPublicSearch(path)))
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                Result.failure(e)
-                            }
-                            section to answer
-                        }
+                coroutineScope {
+                    val gateway = async { attemptBrowse { api.search(trimmed) } }
+                    var anySuccess = false
+                    var firstFailure: Throwable? = null
+                    api.publicSearchEach(trimmed).collect { (section, answer) ->
+                        if (generation != searchGeneration) return@collect
+                        val current = _state.value as? BrowseState.Search ?: return@collect
+                        val chip = chipOf(section)
+                        val next = answer.fold(
+                            onSuccess = { part ->
+                                anySuccess = true
+                                current.copy(results = merge(current.results, part, section),
+                                    pending = current.pending - chip, failed = current.failed - chip)
+                            },
+                            onFailure = { error ->
+                                if (firstFailure == null) firstFailure = error
+                                current.copy(pending = current.pending - chip, failed = current.failed + chip)
+                            },
+                        )
+                        _state.value = next
                     }
-                    deferreds.map { it.await() }
-                }
-                var running = previous
-                var anySectionSucceeded = false
-                for ((section, answer) in sectionResults) {
-                    if (answer.isSuccess) anySectionSucceeded = true
-                    running = answer.fold(
-                        onSuccess = { part -> merge(running, part, section) },
-                        onFailure = { running },
+                    val found = gateway.await()
+                    if (generation != searchGeneration) return@coroutineScope
+                    val current = _state.value as? BrowseState.Search ?: return@coroutineScope
+                    found.exceptionOrNull()?.let { if (firstFailure == null) firstFailure = it }
+                    val gatewayResults = found.getOrNull()
+                    if (gatewayResults != null) anySuccess = true
+                    val settled = current.copy(
+                        results = if (gatewayResults != null) current.results.copy(
+                            shows = gatewayResults.shows, episodes = gatewayResults.episodes,
+                        ) else current.results,
+                        pending = emptySet(), busy = false,
+                        error = if (!anySuccess) describe(firstFailure ?: DeezerApiException("search failed")) else null,
                     )
+                    lastSearch = settled
+                    _state.value = settled
                 }
-                // The private gateway search runs after the four public ones, still on the same
-                // coroutine so a single `advanceUntilIdle()` in tests sees the whole search.
-                val found = runCatching { api.search(trimmed) }.getOrNull()
-                if (generation != searchGeneration) return@launch
-                if (found != null) {
-                    anySectionSucceeded = true
-                    running = running.copy(shows = found.shows, episodes = found.episodes)
-                }
-                // Everything landed: the search is done, whatever it found.
-                // A single emission at the end keeps the UI from recomposing once per section.
-                // An error is shown only when the entire search failed - no public section and
-                // no gateway answer - even if previous results are still on screen.
-                val settled = BrowseState.Search(
-                    query = trimmed,
-                    results = running,
-                    originTab = originTab,
-                    busy = false,
-                    error = if (!anySectionSucceeded) describe(DeezerApiException("search failed")) else null,
-                )
-                lastSearch = settled
-                _state.value = settled
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (generation != searchGeneration) return@launch
-                _state.value = BrowseState.Search(
-                    query = trimmed,
-                    results = previous,
-                    error = describe(e),
-                    originTab = originTab,
-                )
+                _state.value = BrowseState.Search(query = query, results = previous,
+                    error = describe(e), originTab = originTab)
             }
         }
     }

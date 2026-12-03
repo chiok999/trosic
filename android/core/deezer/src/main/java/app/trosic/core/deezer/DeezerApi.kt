@@ -476,16 +476,7 @@ class DeezerApi(
             val cutoff = clock() - PUBLIC_BROWSE_TTL_MS
             publicJsonCache.entries.removeAll { (_, entry) -> entry.fetchedAtMs < cutoff }
         }
-        // Pace public API calls (110 ms), like Sonora's public(), so four parallel searches
-        // from one keystroke do not spend the quota in one burst and leave search frozen.
-        delay(reservePublicSlot())
-        val response = http.execute(
-            HttpRequest("GET", "$PUBLIC_API/$path", headers = headers()),
-        )
-        if (response.status !in 200..299) {
-            throw DeezerApiException("api.deezer.com/$path returned HTTP ${response.status}")
-        }
-        return response.json() as? JsonObject ?: throw DeezerApiException("invalid public response for $path")
+        return callPublicApiCached(path)
     }
 
     private suspend fun fetchPublicApiWithRetry(path: String): JsonObject {
@@ -844,6 +835,17 @@ class DeezerApi(
         SearchResults.fromPrivateJson(
             callGwApi("deezer.pageSearch", json("nb" to 128, "query" to query, "start" to 0)).optObject("results"),
         )
+
+    /** Resolve a batch of public search rows to authenticated, playable metadata. */
+    suspend fun tracks(ids: List<String>): List<Track> {
+        if (ids.isEmpty()) return emptyList()
+        return callGwApi("song.getListData", json("sng_ids" to ids.distinct()))
+            .objects("results", "data").map { Track.fromPrivateJson(it) }
+    }
+
+    /** Genres for the search overlay, including when Explore has not been opened yet. */
+    suspend fun searchGenres(): List<DeezerPublicGenre> =
+        callPublicApiCached("genre?limit=20").objects("data").mapNotNull { DeezerPublicGenre.fromJson(it) }
 
     suspend fun track(id: String): Track {
         val data = callGwApi("song.getListData", json("sng_ids" to listOf(id)))
