@@ -4,9 +4,6 @@ import com.google.gson.JsonObject
 import java.net.URI
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
@@ -21,7 +18,6 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.random.Random
@@ -534,31 +530,8 @@ class DeezerApi(
         throw DeezerApiException("api.deezer.com/$path failed after retries")
     }
 
-    /** Run a blocking URLConnection on a worker that disconnects when its caller is cancelled. */
     private suspend fun executePublicGetCancellable(path: String): HttpResponse =
-        suspendCancellableCoroutine { continuation: CancellableContinuation<HttpResponse> ->
-            val cancellation = HttpCancellation()
-            val worker = Thread({
-                try {
-                    val response = http.execute(
-                        HttpRequest(
-                            method = "GET",
-                            url = "$PUBLIC_API/$path",
-                            cancellation = cancellation,
-                        ),
-                    )
-                    if (continuation.isActive) continuation.resume(response)
-                } catch (e: Throwable) {
-                    if (continuation.isActive) continuation.resumeWithException(e)
-                }
-            }, "Trosic-Deezer-public")
-            worker.isDaemon = true
-            continuation.invokeOnCancellation {
-                cancellation.cancel()
-                worker.interrupt()
-            }
-            worker.start()
-        }
+        http.executeCancellable(HttpRequest("GET", "$PUBLIC_API/$path"))
 
     /** The JWT the pipe endpoint wants. Short-lived; fetched per pipe call, as in Dart. */
     suspend fun getJsonWebToken(): String {

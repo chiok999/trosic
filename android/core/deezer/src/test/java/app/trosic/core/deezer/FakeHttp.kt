@@ -84,6 +84,8 @@ class FakeHttp : Http {
 
     val pending: Int get() = queue.size
 
+    override suspend fun executeCancellable(request: HttpRequest): HttpResponse = execute(request)
+
     override fun execute(request: HttpRequest): HttpResponse {
         requests.add(request)
         // Matched on the method, not on whether a session is configured: a ping is answered by
