@@ -247,7 +247,7 @@ internal fun BoxScope.TrosicFullPlayer(
                 PlayerIconButton("share", "Share track", onShare)
             }
 
-            BoxWithConstraints(
+            Box(
                 Modifier.fillMaxWidth().weight(1f).padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {

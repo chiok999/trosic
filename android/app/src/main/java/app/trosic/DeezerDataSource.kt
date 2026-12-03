@@ -172,6 +172,7 @@ private data class OpenedSource(
     val resolved: ResolvedStream,
 )
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class DeezerDataSource(
     private val httpFactory: HttpDataSource.Factory,
     private val resolver: StreamUrlResolver,
@@ -557,6 +558,7 @@ class DeezerDataSource(
  * installed as the base of media3's DefaultDataSource, because that base sees every unknown URI -
  * including ordinary http URLs - and used to reject them with "is not a trosic-stream:// URI".
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 private class SchemeDispatchDataSource(
     ordinaryFactory: DataSource.Factory,
     deezerFactory: DataSource.Factory,

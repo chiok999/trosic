@@ -73,7 +73,11 @@ class AppUpdateNotifier(private val context: Context) {
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .build()
 
-        runCatching { notifications.notify(NOTIFICATION_ID, notification) }
+        try {
+            notifications.notify(NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // The user can revoke notification permission after the check.
+        }
     }
 
     private companion object {

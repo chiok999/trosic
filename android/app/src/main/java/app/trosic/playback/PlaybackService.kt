@@ -22,6 +22,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import app.trosic.ui.mediaItemFor
@@ -71,6 +72,7 @@ import kotlinx.coroutines.sync.withLock
  * It is bound when [app.trosic.MainActivity] connects a MediaController, or when a media browser
  * connects - whichever happens first.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlaybackService : MediaLibraryService() {
 
     private var session: MediaLibrarySession? = null
@@ -511,7 +513,11 @@ class PlaybackService : MediaLibraryService() {
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_ERROR)
             .build()
-        runCatching { notifications.notify(ERROR_NOTIFICATION_ID, notification) }
+        try {
+            notifications.notify(ERROR_NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // Notification permission can be revoked while playback is running.
+        }
     }
 
     private val authMutex = Mutex()
@@ -651,7 +657,7 @@ class PlaybackService : MediaLibraryService() {
             args: Bundle,
         ): ListenableFuture<SessionResult> {
             if (customCommand.customAction != ACTION_AUDIO_SESSION_ID) {
-                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+                return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
             }
             // 0 is AudioTrack.SESSION_ID_GENERATE: the id is allocated on first output, so a
             // player that has not played yet legitimately answers 0, and the caller asks again.
@@ -695,7 +701,7 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
             val target = AutoLibrary.parse(parentId)
                 ?: return Futures.immediateFuture(
-                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
+                    LibraryResult.ofError(SessionError.ERROR_BAD_VALUE),
                 )
             val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
             libraryScope.launch {
@@ -703,7 +709,7 @@ class PlaybackService : MediaLibraryService() {
                     try {
                         if (!signedIn()) {
                             LibraryResult.ofError(
-                                LibraryResult.RESULT_ERROR_SESSION_AUTHENTICATION_EXPIRED,
+                                SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED,
                             )
                         } else {
                             LibraryResult.ofItemList(
@@ -717,7 +723,7 @@ class PlaybackService : MediaLibraryService() {
                     } catch (e: Exception) {
                         // A browser shows "cannot play right now" for this. The alternative -
                         // letting it escape - would kill the service that is also playing audio.
-                        LibraryResult.ofError(LibraryResult.RESULT_ERROR_IO)
+                        LibraryResult.ofError(SessionError.ERROR_IO)
                     },
                 )
             }
@@ -731,7 +737,7 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<LibraryResult<MediaItem>> {
             val trackId = (AutoLibrary.parse(mediaId) as? AutoTarget.Track)?.id
                 ?: return Futures.immediateFuture(
-                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
+                    LibraryResult.ofError(SessionError.ERROR_BAD_VALUE),
                 )
             val future = SettableFuture.create<LibraryResult<MediaItem>>()
             libraryScope.launch {
@@ -739,7 +745,7 @@ class PlaybackService : MediaLibraryService() {
                     try {
                         when {
                             !signedIn() -> LibraryResult.ofError(
-                                LibraryResult.RESULT_ERROR_SESSION_AUTHENTICATION_EXPIRED,
+                                SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED,
                             )
 
                             else -> {
@@ -747,14 +753,14 @@ class PlaybackService : MediaLibraryService() {
                                     .firstOrNull()
                                     ?.let { row -> mediaItemFor(row) }
                                 if (item == null) {
-                                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+                                    LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
                                 } else {
                                     LibraryResult.ofItem(item, null)
                                 }
                             }
                         }
                     } catch (e: Exception) {
-                        LibraryResult.ofError(LibraryResult.RESULT_ERROR_IO)
+                        LibraryResult.ofError(SessionError.ERROR_IO)
                     },
                 )
             }

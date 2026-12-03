@@ -79,7 +79,7 @@ public class DeezerDecryptor {
             MessageDigest md5 = MessageDigest.getInstance("MD5");
             md5.update(id.getBytes());
             byte[] md5id = md5.digest();
-            String idmd5 = bytesToHex(md5id).toLowerCase();
+            String idmd5 = bytesToHex(md5id).toLowerCase(java.util.Locale.ROOT);
             String key = "";
             for (int i = 0; i < 16; i++) {
                 int s0 = idmd5.charAt(i);

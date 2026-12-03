@@ -484,7 +484,7 @@ internal fun TrosicDesignApp(
                 }
             }
             RECENT_MODE -> {
-                val missing = recentHistory.filter { it.id != null && it.id !in knownTracks }.map { it.id!! }
+                val missing = recentHistory.filter { it.id !in knownTracks }.map { it.id }
                 if (missing.isNotEmpty()) {
                     toast("Loading your library…")
                     modeScope.launch {
