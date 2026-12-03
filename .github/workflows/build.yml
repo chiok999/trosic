@@ -106,6 +106,9 @@ jobs:
           [ -n "$summary" ] || summary="lint clean, or the task did not run"
           first=$(grep -m1 -oE '[^[:space:]]+\.(xml|kt|java):[0-9]+: Error: .*\[[A-Za-z]+\]' /tmp/lint.log | head -1)
           echo "::notice title=lint::$summary | first: ${first:-none}"
+          if [ -f build/app/reports/lint-results-debug.xml ]; then
+            python3 -c 'import collections, xml.etree.ElementTree as ET; r=ET.parse("build/app/reports/lint-results-debug.xml"); c=collections.Counter((i.get("severity"), i.get("id")) for i in r.findall("issue")); print("::notice title=lint categories::" + "; ".join(f"{severity} {name}: {count}" for (severity, name), count in sorted(c.items())))'
+          fi
 
       - name: Upload lint reports
         if: always()

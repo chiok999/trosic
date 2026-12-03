@@ -672,10 +672,10 @@ private fun MiniEqualizer() {
 @Composable
 internal fun TrosicButton(
     label: String,
-    icon: String? = null,
     solid: Boolean,
-    selected: Boolean = false,
     modifier: Modifier = Modifier,
+    icon: String? = null,
+    selected: Boolean = false,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(23.dp)

@@ -2618,7 +2618,7 @@ private fun SearchDesignOverlay(
     var query by remember { mutableStateOf(state.query) }
     /** Bumps when the query is restored from outside (reopened search, recent-search tap) so the
      *  field is recreated and the caret lands at the end of the text instead of snapping to 0. */
-    var externalQueryKey by remember { mutableStateOf(0) }
+    var externalQueryKey by remember { mutableIntStateOf(0) }
     /** Cancels the in-flight debounced search so only the latest keystroke runs. */
     var debounceJob by remember { mutableStateOf<Job?>(null) }
     // The field above is the only copy of what is typed, but [state] can change it from outside:
