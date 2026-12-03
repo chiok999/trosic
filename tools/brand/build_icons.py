@@ -151,25 +151,21 @@ if __name__ == "__main__":
     # Launcher icons + adaptive layers, per density
     for density, (legacy, fg) in DENSITIES.items():
         mip = RES / f"mipmap-{density}"
-        drawable = RES / f"drawable-{density}"
 
         # Default: gradient mark on deep indigo
         write(app_icon(legacy, INDIGO, gradient((legacy, legacy))), mip / "ic_launcher.png")
         write(app_icon(legacy, INDIGO, gradient((legacy, legacy)), round_=True), mip / "ic_launcher_round.png")
         write(adaptive_foreground(fg, gradient((fg, fg))), mip / "ic_launcher_foreground.png")
-        write(mono_layer(fg), drawable / "ic_launcher_mono_foreground.png")
 
         # Aurora: white mark on coral -> violet gradient
         write(app_icon(legacy, "gradient", (255, 255, 255, 255)), mip / "ic_launcher_aurora.png")
         write(app_icon(legacy, "gradient", (255, 255, 255, 255), round_=True), mip / "ic_launcher_aurora_round.png")
         write(adaptive_foreground(fg, (255, 255, 255, 255)), mip / "ic_launcher_aurora_foreground.png")
-        write(mono_layer(fg), drawable / "ic_launcher_aurora_mono_foreground.png")
 
         # Ink: dark mark on paper
         write(app_icon(legacy, PAPER, INDIGO + (255,)), mip / "ic_launcher_ink.png")
         write(app_icon(legacy, PAPER, INDIGO + (255,), round_=True), mip / "ic_launcher_ink_round.png")
         write(adaptive_foreground(fg, INDIGO + (255,)), mip / "ic_launcher_ink_foreground.png")
-        write(mono_layer(fg), drawable / "ic_launcher_ink_mono_foreground.png")
 
     # In-app logo (home screen title, settings header): transparent gradient mark
     logo = Image.new("RGBA", (512, 512), (0, 0, 0, 0))

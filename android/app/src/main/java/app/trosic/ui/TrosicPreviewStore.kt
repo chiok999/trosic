@@ -1,5 +1,6 @@
 package app.trosic.ui
 
+import androidx.core.content.edit
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
@@ -100,7 +101,7 @@ internal class TrosicPreviewStore(context: Context) {
             .put("motion", value.reduceMotion)
             .put("haptics", value.haptics)
             .put("history", value.saveHistory)
-        preferences.edit().putString(SETTINGS_KEY, json.toString()).apply()
+        preferences.edit { putString(SETTINGS_KEY, json.toString()) }
     }
 
     fun readFavourites(): Set<String> = runCatching {
@@ -110,7 +111,7 @@ internal class TrosicPreviewStore(context: Context) {
 
     fun writeFavourites(ids: Set<String>) {
         val json = JSONArray().also { array -> ids.forEach(array::put) }
-        preferences.edit().putString(FAVOURITES_KEY, json.toString()).apply()
+        preferences.edit { putString(FAVOURITES_KEY, json.toString()) }
     }
 
     fun readHistory(): List<RecentListen> = runCatching {
@@ -149,7 +150,7 @@ internal class TrosicPreviewStore(context: Context) {
                 )
             }
         }
-        preferences.edit().putString(HISTORY_KEY, array.toString()).apply()
+        preferences.edit { putString(HISTORY_KEY, array.toString()) }
     }
 
     /**
@@ -236,7 +237,7 @@ internal class TrosicPreviewStore(context: Context) {
                 )
             }
         }
-        preferences.edit().putString(SEARCHES_KEY, array.toString()).apply()
+        preferences.edit { putString(SEARCHES_KEY, array.toString()) }
     }
 
     /** Drops one played track from the list. The rest keep their order. */
@@ -254,11 +255,11 @@ internal class TrosicPreviewStore(context: Context) {
                 )
             }
         }
-        preferences.edit().putString(HISTORY_KEY, array.toString()).apply()
+        preferences.edit { putString(HISTORY_KEY, array.toString()) }
     }
 
     fun clearHistory() {
-        preferences.edit().putString(HISTORY_KEY, "[]").apply()
+        preferences.edit { putString(HISTORY_KEY, "[]") }
     }
 
     private companion object {

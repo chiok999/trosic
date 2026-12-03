@@ -1,5 +1,6 @@
 package app.trosic
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.net.Uri
 import androidx.media3.common.C
@@ -332,7 +333,7 @@ class DeezerDataSource(
                     }
                     responseRemaining = next.open(
                         DataSpec.Builder()
-                            .setUri(Uri.parse(current.url))
+                            .setUri(current.url.toUri())
                             .setPosition(at)
                             .setLength(ask)
                             .build(),

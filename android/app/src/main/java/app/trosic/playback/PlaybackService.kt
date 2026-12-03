@@ -1,12 +1,12 @@
 package app.trosic.playback
 
+import androidx.core.net.toUri
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
-import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
@@ -801,7 +801,7 @@ class PlaybackService : MediaLibraryService() {
                 MediaMetadata.Builder()
                     .setTitle(row.title)
                     .setSubtitle(row.subtitle)
-                    .setArtworkUri(row.imageUrl?.let { Uri.parse(it) })
+                    .setArtworkUri(row.imageUrl?.let { it.toUri() })
                     .setIsBrowsable(row.browsable)
                     .setIsPlayable(row.playable)
                     .setMediaType(row.kind.mediaType())

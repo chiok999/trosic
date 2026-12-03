@@ -1,7 +1,7 @@
 package app.trosic.ui
 
+import androidx.core.net.toUri
 import android.annotation.SuppressLint
-import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
@@ -124,7 +124,7 @@ internal fun DeezerBrowserSignIn(onArl: (String) -> Unit, onCancel: () -> Unit) 
                         }
 
                         override fun onPageFinished(view: WebView, url: String?) {
-                            val host = url?.let { Uri.parse(it).host } ?: return
+                            val host = url?.let { it.toUri().host } ?: return
                             if (!isDeezerHost(host)) return
                             val hasArl = cookieManager.getCookie(SIGN_IN_URL)
                                 ?.let { arlFromInput(it) } != null

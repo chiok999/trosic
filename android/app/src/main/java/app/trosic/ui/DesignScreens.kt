@@ -1,5 +1,6 @@
 package app.trosic.ui
 
+import androidx.core.net.toUri
 import android.animation.ValueAnimator
 import android.content.Intent
 import android.net.Uri
@@ -3104,7 +3105,7 @@ private fun releaseYear(item: HomePageItem): Int? =
 
 /** Only https URLs to deezer.com or a subdomain are safe to hand to an external handler. */
 private fun isSafePodcastUri(url: String): Boolean {
-    return Uri.parse(url)?.let { uri ->
+    return url.toUri().let { uri ->
         uri.scheme == "https" && (uri.host == "deezer.com" || uri.host?.endsWith(".deezer.com") == true)
     } == true
 }

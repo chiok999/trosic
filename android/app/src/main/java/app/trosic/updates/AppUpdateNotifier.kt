@@ -1,5 +1,6 @@
 package app.trosic.updates
 
+import androidx.core.content.edit
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -22,7 +23,7 @@ class AppUpdateNotifier(private val context: Context) {
 
         // Record before the request, as the Dart app did: a network outage should not cause a
         // GitHub API request on every app launch.
-        preferences.edit().putLong(LAST_CHECK_KEY, nowMillis).apply()
+        preferences.edit { putLong(LAST_CHECK_KEY, nowMillis) }
 
         val release = runCatching { GitHubUpdateChecker(UrlConnectionHttp()).latest() }
             .getOrNull() ?: return
