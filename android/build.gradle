@@ -12,7 +12,7 @@ subprojects {
 
     // This will make sure all the sub projects have an android namespace,
     // if not it will read it from AndroidManifest.xml
-    // Also sets the compileSdk to 36 (media3 1.11 requires it) while leaving targetSdk at 35,
+    // Also sets the compileSdk to 36 (media3 1.11 requires it) while targeting Android 36,
     // and the target javaVersion to 17
     // (needs to be changed manually to the latest in the future)
     afterEvaluate {
@@ -34,7 +34,7 @@ subprojects {
             def javaVersion = JavaVersion.VERSION_17
             android {
                 def androidCompileApiVersion = 36
-                def androidTargetApiVersion = 35
+                def androidTargetApiVersion = 36
                 compileSdk androidCompileApiVersion
                 // targetSdk is an application concern; library modules (core:*) only need a
                 // compileSdk and would otherwise log a deprecation warning on every build.

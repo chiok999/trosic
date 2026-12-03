@@ -103,7 +103,7 @@ jobs:
           set +e
           ( cd android && ./gradlew :app:lintDebug --console=plain ) 2>&1 | tee /tmp/lint.log | tail -n 40
           summary=$(grep -oE 'Lint found [0-9]+ errors?, [0-9]+ warnings?' /tmp/lint.log | head -1)
-          [ -n "$summary" ] || summary="lint clean, or the task did not run"
+          [ -n "$summary" ] || summary="no error summary; see lint category counts and report"
           first=$(grep -m1 -oE '[^[:space:]]+\.(xml|kt|java):[0-9]+: Error: .*\[[A-Za-z]+\]' /tmp/lint.log | head -1)
           echo "::notice title=lint::$summary | first: ${first:-none}"
           if [ -f build/app/reports/lint-results-debug.xml ]; then
@@ -130,7 +130,15 @@ jobs:
       # Unsigned in CI: android/key.properties is absent, so build.gradle falls back to the
       # debug key. The `release` job does the signed one.
       - name: Build release APK (R8)
-        run: set -o pipefail; ( cd android && ./gradlew :app:assembleRelease --console=plain ) 2>&1 | tee /tmp/build-release.log
+        run: set -o pipefail; ( cd android && ./gradlew :app:assembleRelease --console=plain --warning-mode all ) 2>&1 | tee /tmp/build-release.log
+
+      - name: Summarize build warnings
+        if: always()
+        run: |
+          if [ -f /tmp/build-release.log ]; then
+            warnings=$(grep -E '^w: |^The .* has been deprecated|^The .* is deprecated|^.* is deprecated and is scheduled to be removed' /tmp/build-release.log | head -n 30 | tr '\n' '|' | cut -c1-16000 || true)
+            echo "::notice title=build warnings::${warnings:-none captured}"
+          fi
 
       - name: Report APK sizes
         run: |

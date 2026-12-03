@@ -34,7 +34,7 @@ android {
         // Android 8.0. Every target we care about is 26+, and it removes the pre-O
         // notification and foreground-service branches from the support matrix.
         minSdk 26
-        targetSdk 35
+        targetSdk 36
         // These used to be injected into local.properties by `flutter build`; pubspec is gone,
         // so the Android app version lives here now.
         // Bump versionCode for every release; it has to be strictly increasing.
@@ -145,8 +145,8 @@ android {
 }
 
 dependencies {
-    implementation("androidx.activity:activity-ktx:1.10.1")
-    implementation 'androidx.core:core-ktx:1.15.0'
+    implementation("androidx.activity:activity-ktx:1.13.0")
+    implementation 'androidx.core:core-ktx:1.19.1'
     // Playback: ExoPlayer behind a MediaSessionService.
     implementation "androidx.media3:media3-exoplayer:1.11.1"
     implementation "androidx.media3:media3-session:1.11.1"
@@ -156,20 +156,20 @@ dependencies {
     implementation project(':core:deezer')
     implementation project(':core:lyrics')
     // The UI.
-    implementation platform('androidx.compose:compose-bom:2024.09.03')
+    implementation platform('androidx.compose:compose-bom:2026.12.00')
     implementation 'androidx.compose.material3:material3'
     implementation 'androidx.compose.animation:animation'
     implementation 'androidx.compose.ui:ui'
     implementation 'androidx.compose.ui:ui-tooling-preview'
-    implementation 'androidx.activity:activity-compose:1.10.1'
-    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.7'
+    implementation 'androidx.activity:activity-compose:1.13.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.11.1'
     // Cover art. Coil rather than a hand-rolled loader: it is a few hundred KB, does the disk
     // cache and the request coalescing a grid of 150dp tiles needs, and unlike Glide it has no
     // annotation processor to run - which matters here, because this project cannot run codegen.
     implementation 'io.coil-kt:coil-compose:2.7.0'
     // Dispatchers.Main for the presenter's scope. media3 and lifecycle both pull coroutines in
     // already; this only pins the Android dispatcher to the same version :core:deezer uses.
-    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
     // Tag reading for the library scanner. 2.2.5 rather than 3.0.1: the newer one needs Java 8
     // class files, which rules out the Android versions this app still supports.
     implementation group: 'net.jthink', name: 'jaudiotagger', version: '2.2.5'
