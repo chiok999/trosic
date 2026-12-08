@@ -254,7 +254,7 @@ public class Deezer {
             // it will not licence with an empty `media`/non-empty `errors`, which moves the
             // walk down a rung; when the rungs run out the track genuinely has no stream.
             for (app.trosic.core.deezer.DeezerFormat offer :
-                    app.trosic.core.deezer.DeezerFormatKt.formatsFor(planIndex, quality)) {
+                    app.trosic.core.deezer.DeezerFormatKt.offerFormats(trackId, planIndex, quality)) {
                 String format = offer.getWire();
                 try {
                     //arl cookie
