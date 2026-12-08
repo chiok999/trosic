@@ -20,7 +20,7 @@ enum class NotPlayableReason(val message: String) {
      * The account holds no licence token, so the broker was never asked. Re-authorizing is
      * the fix, and it is the only reason here where that is true.
      */
-    NOT_LICENSED_ACCOUNT("Sign in again: this session has no stream licence"),
+    NOT_LICENSED_ACCOUNT("Sign in again: this session has no stream licence."),
 
     /** The track record carries no token, so Deezer will not serve it to this account. */
     NOT_LICENSED_TRACK("Deezer does not licence this track to your account"),
