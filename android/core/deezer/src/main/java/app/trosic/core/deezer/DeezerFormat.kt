@@ -88,6 +88,14 @@ fun formatsFor(planIndex: Int, requestedQuality: Int): List<DeezerFormat> {
 /** The formats to offer an upload: one, because the broker refuses the rest. */
 val UPLOAD_FORMATS: List<DeezerFormat> = listOf(DeezerFormat.MP3_MISC)
 
-/** Whether a track id names one of the listener's own uploads, which Deezer signs negative. */
+/**
+ * Whether a track id names one of the listener's own uploads, which Deezer signs negative.
+ *
+ * A bare "-" is not an id: `all {}` is true of an empty sequence, so the digits have to be
+ * required explicitly rather than merely unchecked.
+ */
 fun isUploadTrackId(trackId: String?): Boolean =
-    !trackId.isNullOrEmpty() && trackId[0] == '-' && trackId.drop(1).all(Char::isDigit)
+    trackId != null &&
+        trackId.length > 1 &&
+        trackId[0] == '-' &&
+        trackId.drop(1).all(Char::isDigit)
