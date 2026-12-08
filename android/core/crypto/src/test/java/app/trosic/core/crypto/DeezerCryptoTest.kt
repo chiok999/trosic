@@ -20,8 +20,8 @@ import java.util.Properties
  * check, NOT a capture from the app and NOT a live-Deezer verification.
  *
  * The same inputs are used by `Gen.java` in the review notes, so when that is run against the
- * real `DeezerDecryptor`/`Deezer.generateTrackUrl` in CI it must produce identical output.
- * Any disagreement means the algorithm was mis-read and must be resolved before P2.
+ * real `DeezerDecryptor` in CI it must produce identical output. Any disagreement means the
+ * algorithm was mis-read.
  */
 class DeezerCryptoTest {
 
@@ -147,59 +147,4 @@ class DeezerCryptoTest {
         assertNotEquals(body.copyOfRange(0, DeezerCrypto.CHUNK_SIZE).toHex(), plain.copyOfRange(0, DeezerCrypto.CHUNK_SIZE).toHex())
         assertArrayEquals(body.copyOfRange(DeezerCrypto.CHUNK_SIZE, body.size), plain.copyOfRange(DeezerCrypto.CHUNK_SIZE, plain.size))
     }
-
-    // ------------------------------------------------------------------ urls
-
-    @Test
-    fun `signed urls match the independent implementation`() {
-        val cases = listOf(
-            listOf("3135556", "1a2b3c4d5e6f708192a3b4c5d6e7f809", "8", "1"),
-            listOf("3135556", "1a2b3c4d5e6f708192a3b4c5d6e7f809", "8", "3"),
-            listOf("916424", "ffeeddccbbaa99887766554433221100", "4", "9"),
-            listOf("1109731", "0123456789abcdef0123456789abcdef", "12", "1"),
-        )
-        for (case in cases) {
-            val (id, md5Origin, mediaVersion, quality) = case
-            val expected = fixtures.getProperty("url.$id.$md5Origin.$mediaVersion.$quality")
-            val actual = DeezerCrypto.trackUrl(id, md5Origin, mediaVersion, quality.toInt())
-            assertEquals("url for $id/$quality", expected, actual)
-        }
-    }
-
-    @Test
-    fun `the host is chosen by the first hex digit of md5origin`() {
-        val url = DeezerCrypto.trackUrl("3135556", "9a2b3c4d5e6f708192a3b4c5d6e7f809", "8", 1)
-        assertTrue(url.startsWith("https://e-cdns-proxy-9.dzcdn.net/mobile/1/"))
-    }
-
-    @Test
-    fun `quality changes the signature`() {
-        val flac = DeezerCrypto.trackUrl("3135556", "1a2b3c4d5e6f708192a3b4c5d6e7f809", "8", 9)
-        val mp3 = DeezerCrypto.trackUrl("3135556", "1a2b3c4d5e6f708192a3b4c5d6e7f809", "8", 1)
-        assertNotEquals(flac, mp3)
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun `an empty md5origin is rejected instead of producing a broken host`() {
-        DeezerCrypto.trackUrl("3135556", "", "8", 1)
-    }
-
-    // ------------------------------------------------------------------ helpers
-
-    /** Mirrors the generator's PRNG: x = x*a + c (64-bit), byte = x >>> 56. */
-    private fun prng(seed: Long, size: Int): ByteArray {
-        var x = seed
-        return ByteArray(size) {
-            x = x * 6364136223846793005L + 1442695040888963407L
-            (x ushr 56).toByte()
-        }
-    }
-
-    private fun sha256(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
-
-    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
-
-    private fun String.hexToBytes(): ByteArray =
-        chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 }

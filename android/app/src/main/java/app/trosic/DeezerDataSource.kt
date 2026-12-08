@@ -15,7 +15,7 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.trosic.core.crypto.DeezerCrypto
 import app.trosic.core.deezer.DeezerApi
-import app.trosic.core.deezer.planQualityCap
+import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.stream.ByteSource
 import app.trosic.core.stream.ChunkAlignment
 import app.trosic.core.stream.ChunkedDecryptingStream
@@ -39,6 +39,13 @@ data class ResolvedStream(
     val quality: Int = 0,
     /** The id the CDN actually serves. Deezer's FALLBACK can differ from the requested id. */
     val effectiveTrackId: String,
+    /**
+     * The format the broker licensed, e.g. `MP3_320`, or null when the resolver did not say.
+     *
+     * This, not the requested setting, is what the stream vault keys on: a listener who
+     * lowers their quality mid-library must not be served a cached copy at the old one.
+     */
+    val format: String? = null,
 )
 
 /** Turns a `trosic-stream://` URI into a CDN URL. Exists so tests and P4 can replace [Deezer]. */
@@ -56,10 +63,11 @@ interface StreamUrlResolver {
 /**
  * The [StreamUrlResolver] backed by the existing Java [Deezer] client.
  *
- * `QualityInfo` walks the quality ladder
- * (9 -> 3 -> 1), then falls back to Deezer's own suggested track id, and records whether the
- * answer is encrypted. Keeping it here means the fallback logic is not duplicated while the
- * API client is still Java; P4 moves it to `:core:api` with the rest of the network layer.
+ * `QualityInfo` walks the format ladder (FLAC_24, FLAC, MP3_320, MP3_128, capped by the
+ * account's plan), then falls back to Deezer's own suggested track id, and records both which
+ * format won and whether the answer is encrypted. Keeping it here means the fallback logic is
+ * not duplicated while the API client is still Java; a later move takes it to `:core:api`
+ * with the rest of the network layer.
  */
 class DeezerUrlResolver(private val api: DeezerApi) : StreamUrlResolver {
 
@@ -100,21 +108,23 @@ class DeezerUrlResolver(private val api: DeezerApi) : StreamUrlResolver {
         // the browse client, and a stale copy here surfaces as a CSRF error rather than
         // anything that names the real cause.
         deezer.adoptSession(api.arl, api.sid, api.token, api.licenseToken)
-        // The account decides the ceiling, the user only decides where on the ladder to start.
-        // Asking above the plan just wastes a get_url round trip on a format Deezer will refuse.
-        val requested = if (uri.quality > 0) uri.quality else 1
-        val capped = minOf(requested, planQualityCap(api.planIndex)).coerceAtLeast(1)
+        // The account decides the ceiling, the listener only decides where on the ladder to
+        // start. The plan index is passed straight through as the FORMATS index rather than
+        // being folded into a 9/3/1 number first: that translation is what made FLAC_24
+        // unreachable, so a lossless account never asked for it.
+        val requested = if (uri.quality > 0) uri.quality else SettingsFile.QUALITY_ASK
         val info = Deezer.QualityInfo(
-            capped,
+            requested,
             uri.streamTrackId,
             uri.trackToken,
             uri.md5Origin,
             uri.mediaVersion,
+            api.planIndex,
             logger,
         )
         val url = info.fallback(deezer)
             ?: throw IOException("no playable quality for track ${uri.trackId}")
-        return ResolvedStream(url, info.encrypted, info.quality, info.trackId)
+        return ResolvedStream(url, info.encrypted, info.quality, info.trackId, info.format)
     }
 }
 
@@ -225,7 +235,7 @@ class DeezerDataSource(
         val vault = this.vault
         val cached = if (served.encrypted && vault != null) {
             runCatching {
-                vault.read(vault.fileFor(parsed.trackId, StreamInfoLog.formatFor(served.quality)))
+                vault.read(vault.fileFor(parsed.trackId, served.format ?: StreamInfoLog.formatFor(served.quality)))
             }.getOrNull()
         } else null
 
@@ -244,7 +254,7 @@ class DeezerDataSource(
         // and must never become a "complete" entry that later plays short.
         val cacheEntry = if (cached == null && vault != null && served.encrypted) {
             runCatching {
-                vault.fileFor(parsed.trackId, StreamInfoLog.formatFor(served.quality))
+                vault.fileFor(parsed.trackId, served.format ?: StreamInfoLog.formatFor(served.quality))
             }.getOrNull()
         } else null
         val partial = cacheEntry?.let { File(it.parentFile, "${it.name}.${System.nanoTime()}.part") }

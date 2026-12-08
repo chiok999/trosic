@@ -17,10 +17,14 @@ fun normalizationGain(lufs: Float?): Float {
 }
 
 /**
- * The account's format ceiling from `USER.OPTIONS` in `deezer.getUserData`.
+ * The account's format ceiling from `USER.OPTIONS` in `deezer.getUserData`, as an index into
+ * `DeezerFormat.LICENSED`: 0 is the top of the ladder (FLAC_24, and FLAC below it), 2 stops at
+ * MP3 320, 3 at MP3 128.
  *
  * An absent flag counts as covered: the gateway omits those keys for some otherwise perfectly
- * good accounts. Lossless (0) includes FLAC_24; HQ (2) stops at MP3 320; otherwise (3) MP3 128.
+ * good accounts, and an account that says nothing about its plan is asked for every format.
+ * Deezer has no separate hi-res flag - a lossless plan is licensed for FLAC_24 too - which is
+ * why 0 is "the top of the ladder" rather than a named format.
  */
 fun planIndexFromOptions(options: JsonObject?): Int {
     fun covers(first: String, second: String): Boolean {
@@ -35,11 +39,4 @@ fun planIndexFromOptions(options: JsonObject?): Int {
         covers("web_hq", "mobile_hq") -> 2
         else -> 3
     }
-}
-
-/** The quality number the legacy ladder understands, for a plan ceiling index. */
-fun planQualityCap(planIndex: Int): Int = when (planIndex) {
-    0 -> 9 // FLAC
-    2 -> 3 // MP3 320
-    else -> 1 // MP3 128
 }
