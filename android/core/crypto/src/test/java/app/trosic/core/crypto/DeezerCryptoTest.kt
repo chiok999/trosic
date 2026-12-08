@@ -147,4 +147,23 @@ class DeezerCryptoTest {
         assertNotEquals(body.copyOfRange(0, DeezerCrypto.CHUNK_SIZE).toHex(), plain.copyOfRange(0, DeezerCrypto.CHUNK_SIZE).toHex())
         assertArrayEquals(body.copyOfRange(DeezerCrypto.CHUNK_SIZE, body.size), plain.copyOfRange(DeezerCrypto.CHUNK_SIZE, plain.size))
     }
+
+    // ------------------------------------------------------------------ helpers
+
+    /** Mirrors the generator's PRNG: x = x*a + c (64-bit), byte = x >>> 56. */
+    private fun prng(seed: Long, size: Int): ByteArray {
+        var x = seed
+        return ByteArray(size) {
+            x = x * 6364136223846793005L + 1442695040888963407L
+            (x ushr 56).toByte()
+        }
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
+
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+    private fun String.hexToBytes(): ByteArray =
+        chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 }
