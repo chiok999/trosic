@@ -23,16 +23,16 @@ enum class NotPlayableReason(val message: String) {
     NOT_LICENSED_ACCOUNT("Sign in again: this session has no stream licence."),
 
     /** The track record carries no token, so Deezer will not serve it to this account. */
-    NOT_LICENSED_TRACK("Deezer does not licence this track to your account"),
+    NOT_LICENSED_TRACK("Deezer does not licence this track to your account."),
 
     /** `readable` is 0: the track is withheld where the listener is. */
-    REGION_BLOCKED("Deezer withholds this track in your region"),
+    REGION_BLOCKED("Deezer withholds this track in your region."),
 
     /** The listener's own upload, with no stream the broker will sign. */
-    UPLOAD_UNAVAILABLE("This upload cannot be streamed"),
+    UPLOAD_UNAVAILABLE("This upload cannot be streamed."),
 
     /** Every licensed format was refused, and the track has no fallback record. */
-    NO_FORMAT_AVAILABLE("Deezer refused every quality for this track"),
+    NO_FORMAT_AVAILABLE("Deezer refused every quality for this track."),
 }
 
 /**
