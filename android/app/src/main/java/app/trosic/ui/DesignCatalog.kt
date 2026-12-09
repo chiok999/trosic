@@ -75,8 +75,24 @@ internal fun designHash(value: String): Long {
     return abs(hash.toLong())
 }
 
-internal fun designArt(title: String, seed: Int = 0): DesignArt =
-    DESIGN_PALETTE[((designHash(title) + seed.toLong()) % DESIGN_PALETTE.size).toInt()]
+/**
+ * A palette offset for [designArt] derived from a value the row already has.
+ *
+ * Non-negative by construction, so it reads as a colour choice rather than a number that has to
+ * be reasoned about at each call site.
+ */
+internal fun designSeed(value: String?): Int =
+    designHash(value.orEmpty()).mod(Int.MAX_VALUE.toLong()).toInt()
+
+internal fun designArt(title: String, seed: Int = 0): DesignArt {
+    // Kotlin's `%` keeps the sign of the dividend, so any negative seed indexed backwards out of
+    // the palette and threw. [designSeed] never returns one, but the floor belongs here because
+    // every palette lookup goes through this function, not at the call sites that have to
+    // remember it.
+    val size = DESIGN_PALETTE.size.toLong()
+    val slot = (designHash(title) + seed.toLong()).mod(size)
+    return DESIGN_PALETTE[slot.toInt()]
+}
 
 private val DESIGN_PALETTE = listOf(
     DesignArt(Color(0xFFA238FF), light = false),
