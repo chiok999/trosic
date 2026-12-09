@@ -675,11 +675,10 @@ internal fun TrosicDesignApp(
                 val page = state as? BrowseState.Detail
                 val from = page?.tracks?.indexOfFirst { it.id == track.id } ?: -1
                 if (page == null || from < 0) return
-                val to = if (it == TrackAction.MoveUp) from - 1 else from + 1
+                val to = if (action == TrackAction.MoveUp) from - 1 else from + 1
                 if (to !in page.tracks.indices) return
-                // Close first: the page reorders optimistically, and a sheet left open over a
-                // list that just moved would be pointing at a row that is no longer there.
-                activeSheet = null
+                // The sheet was closed at the top of this function, before the list moves: a
+                // sheet left open over a reordered list would point at a row no longer there.
                 scope.launch {
                     if (!presenter.moveTrack(from, to)) {
                         toast("Could not save the new order")
