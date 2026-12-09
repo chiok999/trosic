@@ -482,3 +482,37 @@ version bump, it ships as v2 entries beside v1 rather than invalidating everyone
 1. A `.part` is not counted and not evicted. 2. A 25 h partial is swept, a fresh one is not.
 3. The entry just written survives a budget smaller than itself. 4. `used()` matches the bytes of
 whole entries only. 5. Damage is deleted exactly once (exists today, keep it passing).
+
+### G26 — session-less playback, planned (rev 4)
+
+Read again before deciding: `DeezerCrypto.trackKey()` (`core/crypto/.../DeezerCrypto.kt:63`)
+derives the decryption key from the track id and the fallback secret alone. It needs no
+session, no `TRACK_TOKEN`, no network. And `Facts.effectiveId` — written by `TeeByteSource` at
+`DeezerDataSource.kt:696` — already holds the id the CDN served.
+
+So a vault hit does **not** need `song.getData` at all. What it needs is the two values
+`resolve()` was supplying: `effectiveTrackId` and whether the bytes are encrypted. Both are
+knowable offline. The one thing that genuinely blocks it is *finding the file*: the entry name
+is `HMAC(trackId, format)` and the format comes from the resolve.
+
+**Design, following the reference's own convention.** Sonora marks entries by name — a leading
+`.` is not music (`vault.rs:1431`). Trosic gets the same rule plus one small file:
+
+- `.vault-index.json` in the vault directory: `{"<trackId>": {"name": "<hash>",
+  "effectiveId": "…", "encrypted": true}}`, rewritten after every `write()`.
+- A name starting with `.` is **metadata**: never counted toward the budget, never evicted,
+  never swept as an abandoned partial.
+- `lookup(trackId)`: the index entry, or null.
+- `DeezerDataSource.open()`: before calling `resolve()`, ask the vault. A hit builds
+  `ResolvedStream("", encrypted = true, quality = …, effectiveTrackId, format = …)` from the
+  index and reads the entry, with no network. A miss is exactly today's path.
+
+**Compatibility.** Entries on disk now have no index line, so they are not found offline until
+they are written again — they still play through today's resolve-and-read. Nothing is
+invalidated and no format changes. That is the v1/v2 rule the plan asked for, met without a
+version bump at all.
+
+**Verification.** The data source can only be driven with a real Android `DataSpec`, which a
+JVM test cannot build. So the offline decision goes in a pure function that a test can drive:
+`OfflineLookup.hit(indexLine, uri)` → the `ResolvedStream` or null. Its tests are the proof;
+the wiring is one `if` that the CI compile checks.
