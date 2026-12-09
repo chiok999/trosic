@@ -1,6 +1,6 @@
 plugins {
     id "com.android.application"
-    id "kotlin-android"
+    id "com.android.built-in-kotlin"
     id "org.jetbrains.kotlin.plugin.compose"
 }
 
@@ -12,7 +12,7 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace 'app.trosic'
-    compileSdk 36
+    compileSdk 37
     ndkVersion "27.0.12077973"
     buildFeatures {
         buildConfig = true
@@ -23,10 +23,6 @@ android {
         coreLibraryDesugaringEnabled true
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        jvmTarget = "17"
     }
 
     defaultConfig {
@@ -156,11 +152,10 @@ dependencies {
     implementation project(':core:deezer')
     implementation project(':core:lyrics')
     // The UI.
-    // The newest BOM this toolchain can consume. 2026.12.00 (Compose 1.13, Material3 1.5) is
-    // published against compileSdk 37 and requires AGP 9.1, so it needs the AGP migration to land
-    // first; this one is Compose 1.10 / Material3 1.4 on compileSdk 36, which AGP 8.10 supports.
-    // Everything below is unversioned because the BOM decides it.
-    implementation platform('androidx.compose:compose-bom:2025.12.01')
+    // The newest stable BOM: Compose 1.13, Material3 1.5. It is published against compileSdk 37
+    // and needs AGP 9.1+, which is why the toolchain moved with it. Everything below is
+    // unversioned because the BOM decides it.
+    implementation platform('androidx.compose:compose-bom:2026.12.00')
     implementation 'androidx.compose.material3:material3'
     implementation 'androidx.compose.animation:animation'
     implementation 'androidx.compose.ui:ui'

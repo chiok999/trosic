@@ -12,7 +12,7 @@ subprojects {
 
     // This will make sure all the sub projects have an android namespace,
     // if not it will read it from AndroidManifest.xml
-    // Also sets the compileSdk to 36 (media3 1.11 requires it) while leaving targetSdk at 35,
+    // Also sets the compileSdk to 37 (the 2026 AndroidX line requires it) leaving targetSdk at 35,
     // and the target javaVersion to 17
     // (needs to be changed manually to the latest in the future)
     afterEvaluate {
@@ -33,7 +33,11 @@ subprojects {
 
             def javaVersion = JavaVersion.VERSION_17
             android {
-                def androidCompileApiVersion = 36
+                // 37 because the 2026 AndroidX line is published against it; AGP 9.3 is the
+                // plugin that supports it. targetSdk stays at 35 deliberately - that is the
+                // Android behaviour this app opts into, and it is a separate decision from which
+                // APIs are available to compile against.
+                def androidCompileApiVersion = 37
                 def androidTargetApiVersion = 35
                 compileSdk androidCompileApiVersion
                 // targetSdk is an application concern; library modules (core:*) only need a
