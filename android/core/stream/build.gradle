@@ -12,11 +12,6 @@ android {
     defaultConfig {
         minSdk 26
     }
-    // AGP 9 requires that a consumer's compileSdk is at least the library's. These modules are
-    // built by the same plugin at 37, but they ship as AARs to :app, so they state it.
-    aarMetadata {
-        minCompileSdk 37
-    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
