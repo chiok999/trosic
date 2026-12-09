@@ -328,8 +328,24 @@ fun TrosicTheme(
     }
     CompositionLocalProvider(
         LocalTrosicColors provides if (dark) DarkTokens else LightTokens,
+        // Left at 0 dp on purpose. The design is compact and every control that needs a bigger
+        // target now grows its own press area (negative padding, so the growth costs no layout).
+        // Raising this global floor would instead inflate the painted size of every Material
+        // component at once - a visual redesign, not a fix, and it would fight the explicit
+        // sizing the rest of this file does.
         LocalMinimumInteractiveComponentSize provides 0.dp,
-        LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.15f)),
+        // The user's font scale is passed through untouched.
+        //
+        // It used to be coerced to 1.15f. Anyone who had set 1.3x or 2.0x in Android settings -
+        // which is the whole point of that setting, and often the only way someone with low
+        // vision can read the app at all - silently got 1.15x and had no way to tell why their
+        // phone setting was being ignored.
+        //
+        // This is safe to lift now only because the fixed .height(N.dp) rows that held text
+        // became .heightIn(min = N.dp) in the same change. A hard height clips at large scales;
+        // a minimum grows. Bounded rows that contain no text (bare Spacers, 1-2 dp dividers) are
+        // deliberately left fixed.
+        LocalDensity provides Density(density.density, density.fontScale),
     ) {
         MaterialTheme(
             colorScheme = if (dark) MaterialDark else MaterialLight,
