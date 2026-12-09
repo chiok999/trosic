@@ -34,7 +34,7 @@ class ReorderTest {
     fun `Deezer's read-only mark refuses the move with a reason`() {
         val verdict = Reorder.of(owned = true, collaborative = false, readOnly = true, whole = true)
         assertEquals(Reorder.RULED, verdict)
-        assertFalse(verdict.draggable)
+        assertFalse(verdict.movable)
         // A refusal is only useful if it says something; an empty message is the same as none.
         assertTrue(verdict.refusal.orEmpty().isNotEmpty())
     }
@@ -61,7 +61,7 @@ class ReorderTest {
     fun `an owned fully loaded playlist can be reordered and refuses nothing`() {
         val verdict = Reorder.of(owned = true, collaborative = false, readOnly = null, whole = true)
         assertEquals(Reorder.ON, verdict)
-        assertTrue(verdict.draggable)
+        assertTrue(verdict.movable)
         assertNull(verdict.refusal)
     }
 
