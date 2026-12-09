@@ -926,8 +926,29 @@ class DeezerApi(
         )
     }
 
-    /** The whole playlist. Deezer caps a page at 100, so this asks for more than any playlist has. */
-    suspend fun fullPlaylist(id: String): Playlist = playlist(id, nb = 100_000)
+    /**
+     * The whole playlist, page by page.
+     *
+     * Asking for `nb = 100_000` in one call is what this used to do, and it relies on the gateway
+     * honouring a page size it does not publish - a clamp would have shown up as a favourite list
+     * that stops early, with nothing to say so. Sonora walks the same listing in pages
+     * (`favorite_songs`, `client.rs:837`) and uses the rows actually returned to advance, so a
+     * short page costs an extra request rather than lost tracks.
+     *
+     * The first answer carries the playlist's own metadata; the rest are appended to its tracks.
+     */
+    suspend fun fullPlaylist(id: String): Playlist {
+        val first = playlist(id, nb = LIBRARY_PAGE)
+        val tracks = first.tracks.toMutableList()
+        var offset = first.tracks.size
+        while (true) {
+            val page = playlistTracksPage(id, start = offset, nb = LIBRARY_PAGE)
+            tracks += page
+            offset = AlbumRights.nextOffset(offset, page.size, first.trackCount ?: 0) ?: break
+            if (tracks.size > MAX_PLAYLIST_TRACKS) break
+        }
+        return if (tracks.size == first.tracks.size) first else first.copy(tracks = tracks)
+    }
 
     suspend fun playlistTracksPage(id: String, start: Int, nb: Int = 50): List<Track> =
         callGwApi(
@@ -1285,6 +1306,12 @@ class DeezerApi(
 
         /** The listing's page size; Sonora's `RELEASE_SONGS` (`client.rs:100`). */
         private const val RELEASE_SONGS = 1000
+
+        /** The page size for a library listing; Sonora's `LIBRARY_PAGE` (`client.rs:91`). */
+        private const val LIBRARY_PAGE = 2000
+
+        /** A ceiling on a paged playlist, so a gateway that ignores the offset cannot loop. */
+        private const val MAX_PLAYLIST_TRACKS = 100_000
 
         /**
          * A stop for a listing that answers inconsistently. No album is longer than this, and a

@@ -37,6 +37,9 @@ object AlbumRights {
     /**
      * The next page offset, or null when the listing is complete.
      *
+     * Shared by every paged listing - an album's tracklist and a playlist's songs alike - because
+     * they are the same loop over the same `{data, total}` shape.
+     *
      * Sonora's loop advances by the number of rows actually listed rather than by the requested
      * limit, and stops when a page is empty or the offset reaches the reported total. Advancing
      * by the limit instead loses rows whenever Deezer returns a short page - which it does for

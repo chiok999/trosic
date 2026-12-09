@@ -423,6 +423,64 @@ class DeezerApiTest {
     }
 
     /** A gateway answer that keeps rejecting the token, whatever is asked of it. */
+    // ------------------------------------------------------------ paged playlists (P6a)
+
+    /** A `deezer.pagePlaylist` answer carrying [count] tracks numbered from [from]. */
+    private fun playlistPage(from: Int, count: Int, total: Int): String {
+        val rows = (from until from + count).joinToString(",") { index ->
+            """{"SNG_ID":"${index + 1}","SNG_TITLE":"Track $index"}"""
+        }
+        return """{"DATA":{"PLAYLIST_ID":"900","TITLE":"Loved","NB_SONG":$total},"SONGS":{"data":[$rows],"total":$total}}"""
+    }
+
+    @Test
+    fun theFavouriteListIsWalkedPageByPage() = runTest {
+        // A clamp at the page size is invisible in a single request: the list just stops early.
+        // Paging is what makes a library larger than one page arrive whole.
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueBody(userResults, headers = sidCookie)
+        http.enqueueResults(playlistPage(0, 2000, 2500))
+        http.enqueueResults(playlistPage(2000, 500, 2500))
+
+        val playlist = api.fullPlaylist("900")
+
+        assertEquals(2500, playlist.tracks.size)
+        assertEquals(2, http.callsTo("deezer.pagePlaylist").size)
+        // Advanced by the rows listed, not by the page size.
+        assertTrue(http.callsTo("deezer.pagePlaylist")[1].url.contains("start=2000"))
+    }
+
+    @Test
+    fun aPlaylistThatFitsInOnePageCostsOneRequest() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueBody(userResults, headers = sidCookie)
+        http.enqueueResults(playlistPage(0, 120, 120))
+
+        val playlist = api.fullPlaylist("900")
+
+        assertEquals(120, playlist.tracks.size)
+        assertEquals(1, http.callsTo("deezer.pagePlaylist").size)
+    }
+
+    @Test
+    fun aShortPageAdvancesByWhatItListedRatherThanByTheRequestedSize() = runTest {
+        // The failure this guards: stepping by 2000 after a 10-row page skips 1990 tracks.
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueBody(userResults, headers = sidCookie)
+        http.enqueueResults(playlistPage(0, 10, 2100))
+        http.enqueueResults(playlistPage(10, 2000, 2100))
+        http.enqueueResults(playlistPage(2010, 90, 2100))
+
+        val playlist = api.fullPlaylist("900")
+
+        assertEquals(2100, playlist.tracks.size)
+        val starts = http.callsTo("deezer.pagePlaylist").map { it.url.substringAfter("start=").substringBefore('&') }
+        assertEquals(listOf("0", "10", "2010"), starts)
+    }
+
     private fun rejectedResponse() =
         HttpResponse(200, """{"results":{},"error":{"VALID_TOKEN_REQUIRED":{}}}""", emptyMap())
 
