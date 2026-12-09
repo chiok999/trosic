@@ -626,9 +626,7 @@ class DeezerApiTest {
         val http = FakeHttp()
         val api = api(http)
         http.enqueueResults("""{"data":[{"SNG_ID":"1"}]}""")
-        http.enqueueResults("""{"error":{"type":"Exception"}}""")
-        http.enqueueResults("""{"error":{"type":"Exception"}}""")
-        http.enqueueResults("""{"error":{"type":"Exception"}}""")
+        repeat(FlowDepth.ROUNDS - 1) { http.enqueueResults("{}", error = """{"Exception":{}}""") }
 
         val tracks = api.flow()
 
@@ -641,7 +639,9 @@ class DeezerApiTest {
         val api = api(http)
         // Gw-light reports a refusal under HTTP 200, so nothing is thrown unless flow() makes
         // the error block into one. This is the case that caught exactly that.
-        repeat(FlowDepth.ROUNDS) { http.enqueueResults("""{"error":{"Exception":{}}}""") }
+        // enqueueResults nests its argument under "results"; a refusal belongs in the envelope's
+        // own error block, which is what the error= parameter writes.
+        repeat(FlowDepth.ROUNDS) { http.enqueueResults("{}", error = """{"Exception":{}}""") }
 
         var message: String? = null
         try {
