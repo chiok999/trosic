@@ -655,6 +655,23 @@ internal fun TrosicDesignApp(
         }
     }
 
+    /**
+     * Opens a podcast by its Deezer id, through the same guard the Explore rail uses.
+     *
+     * The rail and this sheet now open podcasts the same way, which is the point of the fix: the
+     * sheet is showing the same podcasts the rail is. A podcast whose link is missing, unsafe or
+     * marked unavailable still falls back to a search rather than opening nothing.
+     */
+    fun openPodcastById(id: String, title: String) {
+        val actual = (state as? BrowseState.Explore)?.publicBrowse?.podcasts?.firstOrNull { it.id == id }
+        val link = actual?.link?.takeIf { it.isNotBlank() }
+        if (actual?.available != false && link != null && isSafePodcastUri(link)) {
+            runCatching { uriHandler.openUri(link) }
+        } else {
+            searchFor(title)
+        }
+    }
+
     fun openTrackAction(track: Track) {
         activeSheet = DesignSheet.TrackActions(track)
         runHaptic()
@@ -1252,11 +1269,15 @@ internal fun TrosicDesignApp(
                             categories = (state as? BrowseState.Explore)
                                 ?.let { liveCategories(it.sections) }
                                 .orEmpty(),
+                            // The id travels with the card. It was dropped here, which is why
+                            // tapping an album in this sheet ran a text search for its title
+                            // while the same album opened properly from the rail behind it.
                             releases = (state as? BrowseState.Explore)?.publicBrowse?.albums.orEmpty().mapIndexed { index, album ->
                                 DesignCard(
                                     title = album.title.orEmpty(),
                                     subtitle = album.artist?.name.orEmpty(),
                                     seed = seedFor(album.title.orEmpty(), index),
+                                    id = album.id,
                                 )
                             }.filter { it.title.isNotBlank() },
                             podcasts = (state as? BrowseState.Explore)?.publicBrowse?.podcasts.orEmpty().mapIndexed { index, podcast ->
@@ -1264,9 +1285,17 @@ internal fun TrosicDesignApp(
                                     title = podcast.title.orEmpty(),
                                     subtitle = podcast.fans?.let(::formatFans).orEmpty(),
                                     seed = seedFor(podcast.title.orEmpty(), index),
+                                    id = podcast.id,
                                 )
                             }.filter { it.title.isNotBlank() },
                             onSearch = ::searchFor,
+                            // The same routes the rails behind this sheet use, so a tap means
+                            // the same thing in both places.
+                            onOpenAlbum = { id -> activeSheet = null; presenter.openAlbum(id) },
+                            onOpenPodcast = { card ->
+                                activeSheet = null
+                                card.id?.let { openPodcastById(it, card.title) } ?: searchFor(card.title)
+                            },
                             // Reuses the same route the home category grid uses, so a channel is
                             // always opened by its real page target.
                             onOpenCategory = { target -> onSectionSeeAll("explore:$target") },
