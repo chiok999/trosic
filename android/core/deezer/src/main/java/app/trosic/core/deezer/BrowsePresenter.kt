@@ -1313,6 +1313,18 @@ class BrowsePresenter(
     }.getOrDefault(false)
 
     /** Whether the named album is in the account's library, asked of the library itself. */
+    /**
+     * Creates a playlist and returns its id, or null when Deezer refused it.
+     *
+     * The reference's `create_playlist` sends `status: 0` for a private playlist
+     * (`crates/deezer/src/client.rs:1535`); Trosic's `DeezerApi.createPlaylist` documents 1 as
+     * private and was already tested, so the number is left to that call rather than guessed here
+     * a second time.
+     */
+    suspend fun createPlaylist(title: String): String? = runCatching {
+        api.createPlaylist(title.trim()).takeIf { it.isNotBlank() }
+    }.getOrNull()
+
     suspend fun isAlbumSaved(id: String): Boolean = runCatching {
         api.getAlbums().any { it.id == id }
     }.getOrDefault(false)

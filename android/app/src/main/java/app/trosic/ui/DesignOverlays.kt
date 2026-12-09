@@ -250,7 +250,7 @@ internal fun TrosicSettingsContent(
                 onSelected = { onMobileQuality(qualityValue(it)) },
             )
             Text(
-                "Saved to settings.json. HiFi uses up to 4× more data; Deezer may serve a lower " +
+                "Saved on this device. HiFi uses up to 4× more data; Deezer may serve a lower " +
                     "format if your plan does not include it.",
                 style = TrosicType.settingSub,
                 color = T.c.t3,
@@ -292,7 +292,7 @@ internal fun TrosicSettingsContent(
                     else -> SettingsFile.CACHE_SIZE_NORMAL_MB
                 }
                 onCacheSizeMb(mb)
-                onToast("Cache limit set to \$label")
+                onToast("Cache limit set to $label")
             },
         )
         // The vault's real numbers, instead of a tier name standing in for them. "keeps" is
@@ -908,8 +908,3 @@ private fun String.toSettingsTheme(): SettingsTheme = when (this) {
     else -> SettingsTheme.DARK
 }
 
-internal fun Int.asClock(): String {
-    val minutes = this / 60
-    val seconds = this % 60
-    return "$minutes:${seconds.toString().padStart(2, '0')}"
-}

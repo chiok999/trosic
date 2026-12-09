@@ -90,7 +90,11 @@ internal fun DesignCoverImage(
         fallback()
         return
     }
-    Box(modifier) {
+    // CenterStart was the default and it showed: the fallback letter is the only child, and the
+    // tiles that call this with a Text fallback (the mini player's art and TrosicArtTile) have no
+    // alignment of their own, so the initial sat jammed into the tile's top-left corner rather
+    // than in the middle where every other initial in the app is drawn.
+    Box(modifier, contentAlignment = Alignment.Center) {
         fallback()
         // A failed or still-loading image draws nothing, so the tile stays visible behind it.
         AsyncImage(

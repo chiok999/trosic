@@ -762,7 +762,7 @@ internal fun TrosicDesignApp(
                 "history" -> onSectionSeeAll("history")
                 "favourite-tracks" -> presenter.showFavourites()
                 "top-tracks" -> onSectionSeeAll("charts")
-                "my-mp3s" -> toast("MP3 imports are not available in this design preview")
+                "my-mp3s" -> toast("Local MP3 imports are not supported yet")
                 else -> searchFor(item.title)
             }
         }
@@ -918,7 +918,22 @@ internal fun TrosicDesignApp(
                                             else -> "A–Z"
                                         }
                                     },
-                                    onCreate = { toast("New playlist coming soon") },
+                                    // The gateway call existed and was tested; only the door was
+                                    // missing, and it said "coming soon". Creating one reopens the
+                                    // Playlists section, which is the app's own reload: the library
+                                    // state is rebuilt from the gateway, so the new playlist is
+                                    // there when the sheet closes.
+                                    onCreate = {
+                                        scope.launch {
+                                            val created = presenter.createPlaylist("New playlist")
+                                            if (created != null) {
+                                                toast("Playlist created")
+                                                presenter.showLibrary(LibrarySection.PLAYLISTS)
+                                            } else {
+                                                toast("Could not create the playlist")
+                                            }
+                                        }
+                                    },
                                     onItem = ::openLibraryItem,
                                     likedCount = likedIds.size,
                                 )
@@ -1763,7 +1778,18 @@ private fun ExploreDesignScreen(
                 if (live.isNotEmpty()) {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(live) { album ->
-                            TrosicCard(album.title.orEmpty(), album.artist?.name.orEmpty(), album.position ?: 0, 146.dp, explicit = album.explicitLyrics == true) {
+                            // coverXl first: these tiles are 146 dp wide, and coverMedium is a
+                            // 250 px square, which softens on a 3x display. The artwork was here
+                            // all along - the rail simply never passed it, so every tile drew a
+                            // generated colour instead of the album the gateway had described.
+                            TrosicCard(
+                                album.title.orEmpty(),
+                                album.artist?.name.orEmpty(),
+                                album.position ?: 0,
+                                146.dp,
+                                explicit = album.explicitLyrics == true,
+                                coverUrl = album.coverXl ?: album.coverMedium,
+                            ) {
                                 album.id?.let(onOpenAlbum)
                             }
                         }
@@ -1796,7 +1822,15 @@ private fun ExploreDesignScreen(
                 if (live.isNotEmpty()) {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(live) { podcast ->
-                            TrosicCard(podcast.title.orEmpty(), "${podcast.fans?.let(::formatFans) ?: ""}", 2 + live.indexOf(podcast), 132.dp) { onOpenPodcast(podcast) }
+                            // Same omission as the releases rail, and the same consequence: the
+                            // pictureMedium the gateway sent was never drawn.
+                            TrosicCard(
+                                podcast.title.orEmpty(),
+                                podcast.fans?.let(::formatFans).orEmpty(),
+                                2 + live.indexOf(podcast),
+                                132.dp,
+                                coverUrl = podcast.pictureXl ?: podcast.pictureMedium,
+                            ) { onOpenPodcast(podcast) }
                         }
                     }
                 } else if (state.busy && public == null) {
@@ -1863,7 +1897,7 @@ private fun PublicChartRow(track: DeezerPublicTrack, rank: Int, loading: Boolean
             TrosicTrackRow(
                 title = track.title.orEmpty(),
                 artist = track.artist?.name.orEmpty(),
-                duration = track.durationValue?.takeIf { it > 0 }?.asClock().orEmpty(),
+                duration = track.durationValue?.takeIf { it > 0 }?.toLong()?.let(::formatClock).orEmpty(),
                 explicit = track.explicitLyrics == true,
                 numbered = rank,
                 coverUrl = track.album?.coverXl ?: track.album?.coverMedium,
@@ -2709,7 +2743,7 @@ private fun QueueScreen(
                     TrosicTrackRow(
                         snapshot.nowPlaying.title,
                         snapshot.nowPlaying.subtitle.orEmpty(),
-                        if (snapshot.durationMs > 0) (snapshot.durationMs / 1000L).toInt().asClock() else "",
+                        if (snapshot.durationMs > 0) formatClock(snapshot.durationMs / 1000L) else "",
                         active = true,
                         coverUrl = snapshot.nowPlaying.coverUrl,
                         onClick = { actions?.togglePlay() },
@@ -3027,9 +3061,17 @@ private fun SearchResultRow(title: String, subtitle: String, image: String?, cir
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // The caller has been passing the artist's picture since this row was written, and it was
+        // never drawn - the genre page's artist rows showed generated initials while the gateway
+        // had sent a photo. DesignCoverImage keeps the initial as its fallback, so a missing or
+        // failed URL still looks the same as before.
         val art = designArt(title)
-        Box(Modifier.size(46.dp).clip(if (circle) CircleShape else RoundedCornerShape(8.dp)).background(art.color), contentAlignment = Alignment.Center) {
-            Text(title.take(1).uppercase(), style = TrosicType.rowArtInitial, color = art.onColor())
+        Box(Modifier.size(46.dp).clip(if (circle) CircleShape else RoundedCornerShape(8.dp)).background(art.color)) {
+            DesignCoverImage(image, Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(title.take(1).uppercase(), style = TrosicType.rowArtInitial, color = art.onColor())
+                }
+            }
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = TrosicType.rowTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -3388,7 +3430,7 @@ private fun ShowDesignScreen(
             TrosicTrackRow(
                 episode.title.orEmpty(),
                 episode.show?.name.orEmpty(),
-                episode.durationSeconds?.asClock().orEmpty(),
+                episode.durationSeconds?.toLong()?.let(::formatClock).orEmpty(),
                 active = episodeMediaId(episode) == activeId,
                 onClick = { playEpisode(episode, state.episodes, snapshot, actions, onError) },
             )
