@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import app.trosic.SealedStreamCache
 import app.trosic.TrosicApp
 import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.SettingsFile
@@ -179,6 +180,18 @@ internal fun TrosicSettingsContent(
             "%.0f MB".format(bytes / (1024f * 1024f))
         }
     }
+    // The stream vault's own figures. Opened here only to read them, which is safe: the vault
+    // creates its directory and sweeps on first open, and returns null rather than throwing when
+    // the KeyStore refuses - the same reason DeezerDataSource treats it as optional.
+    var vaultUsed by remember { mutableStateOf<Long?>(null) }
+    var vaultLimit by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(cacheSizeRefreshKey) {
+        val vault = withContext(Dispatchers.IO) {
+            runCatching { SealedStreamCache.get(context, cacheSizeMb * 1024L * 1024L) }.getOrNull()
+        }
+        vaultUsed = vault?.let { withContext(Dispatchers.IO) { runCatching { it.used() }.getOrNull() } }
+        vaultLimit = vault?.let { withContext(Dispatchers.IO) { runCatching { it.limit() }.getOrNull() } }
+    }
 
     if (familyProfiles.isNotEmpty()) {
         SettingsGroup("Family profiles") {
@@ -273,10 +286,38 @@ internal fun TrosicSettingsContent(
                 onToast("Cache limit set to \$label")
             },
         )
+        // The vault's real numbers, instead of a tier name standing in for them. "keeps" is
+        // what the cache is for: a track that played once plays again without a download.
+        vaultUsed?.let { used ->
+            val limit = vaultLimit
+            Text(
+                if (limit != null && limit > 0) {
+                    "Kept tracks: %.0f of %.0f MB".format(
+                        used / (1024f * 1024f),
+                        limit / (1024f * 1024f),
+                    )
+                } else {
+                    "Kept tracks: %.0f MB".format(used / (1024f * 1024f))
+                },
+                style = TrosicType.settingSub,
+                color = T.c.t2,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+        }
+        cacheSize?.let { size ->
+            Text(
+                "Metadata cache: $size",
+                style = TrosicType.settingSub,
+                color = T.c.t3,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
         Text(
             "Cached home, library and favourites load instantly on launch. " +
             "Older than 3 days is refreshed in the background. " +
-            "Under 1 GB free storage switches to Low automatically.",
+            "Under 1 GB free storage switches to Low automatically. " +
+            "A cache limit change applies from the next launch, so a track being played is never " +
+            "evicted mid-write.",
             style = TrosicType.settingSub,
             color = T.c.t3,
             modifier = Modifier.padding(top = 6.dp),
