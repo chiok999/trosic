@@ -12,7 +12,9 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace 'app.trosic'
-    compileSdk 37
+    // 37.1, not 37: Compose 1.13's AAR metadata asks for a consumer on at least API 37.1, and
+    // Android now publishes minor SDK levels. AGP 9.3.1 is the minimum for 37.1.
+    compileSdk "android-37.1"
     ndkVersion "27.0.12077973"
     buildFeatures {
         buildConfig = true
@@ -152,8 +154,8 @@ dependencies {
     implementation project(':core:deezer')
     implementation project(':core:lyrics')
     // The UI.
-    // The newest stable BOM: Compose 1.13, Material3 1.5. It is published against compileSdk 37
-    // and needs AGP 9.1+, which is why the toolchain moved with it. Everything below is
+    // The newest stable BOM: Compose 1.13, Material3 1.5. It is published against compileSdk
+    // 37.1 and needs AGP 9.1+, which is why the toolchain moved with it. Everything below is
     // unversioned because the BOM decides it.
     implementation platform('androidx.compose:compose-bom:2026.12.00')
     implementation 'androidx.compose.material3:material3'
