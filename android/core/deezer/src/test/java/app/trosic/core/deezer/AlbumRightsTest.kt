@@ -92,8 +92,10 @@ class AlbumRightsTest {
     @Test
     fun aShortPageAdvancesByItsOwnLengthNotTheLimit() {
         // The bug this prevents: advancing by the requested limit skips whatever the page did
-        // not contain, silently dropping songs from the middle of a release.
-        assertEquals(1500, AlbumRights.nextOffset(1000, 500, 1500))
+        // not contain, silently dropping songs from the middle of a release. A 1000-row limit
+        // would jump to 2000 here and lose rows 1500-1999.
+        assertEquals(1500, AlbumRights.nextOffset(1000, 500, 2600))
+        assertEquals(1500, AlbumRights.nextOffset(1000, 500, 0))
     }
 
     @Test

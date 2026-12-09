@@ -858,6 +858,14 @@ class DeezerApi(
             )
         } else null
 
+        // Only walk when the gateway's own list is short of the album's declared total. A
+        // complete list costs no request at all, which is the common case for a short release
+        // and the reason most album opens make one call, not two.
+        val declared = songs.optInt("total") ?: 0
+        if (declared > 0 && album.tracks.size >= declared) {
+            return album.copy(unlocksAt = unlocksAt)
+        }
+
         val complete = withTimeoutOrNull(TRACKLIST_WAIT_MS) { pagedAlbumTracks(id) }
         if (complete.isNullOrEmpty()) return album.copy(unlocksAt = unlocksAt)
 

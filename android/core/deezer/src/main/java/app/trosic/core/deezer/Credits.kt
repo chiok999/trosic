@@ -88,10 +88,19 @@ fun creditsOf(json: JsonObject, artists: List<Artist>): List<Credit> {
  * than leaving `Earth` behind after a shorter name is stripped. Whatever survives must be
  * nothing but separators for this to count as a restatement.
  */
-fun namesTrackArtists(name: String, artists: List<Artist>): Boolean {
+/**
+ * Whether [line] is nothing but the names of [artists] joined by separators.
+ *
+ * The longest name is stripped first, so an artist whose own name contains a comma -
+ * `Earth, Wind & Fire` - is consumed whole instead of leaving `Earth` behind. Whatever
+ * survives must be nothing but separators for this to count as a restatement, which is what
+ * lets `Daft Punk, Pharrell Williams` be recognised as the track's own two artists.
+ */
+fun namesTrackArtists(line: String, artists: List<Artist>): Boolean {
     val names = artists.mapNotNull { it.name }.filter { it.isNotEmpty() }
         .sortedByDescending { it.length }
-    var rest = name.lowercase()
+    if (names.isEmpty()) return false
+    var rest = line.lowercase()
     for (artist in names) rest = rest.replace(artist.lowercase(), "")
     return rest.all { it == ',' || it == '&' || it.isWhitespace() }
 }

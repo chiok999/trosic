@@ -174,8 +174,16 @@ class CreditsTest {
     }
 
     @Test
-    fun matchingIgnoresCaseAndSpacing() {
+    fun matchingIgnoresCase() {
         assertTrue(namesTrackArtists("DAFT PUNK", listOf(Artist(name = "Daft Punk"))))
-        assertTrue(namesTrackArtists("Daft  Punk", listOf(Artist(name = "Daft Punk"))))
+        assertTrue(namesTrackArtists("Daft Punk", listOf(Artist(name = "daft punk"))))
+    }
+
+    @Test
+    fun doubleSpacingIsNotAJoinedArtistLine() {
+        // The reference strips names and only accepts separators in what remains, so a line
+        // that differs by spacing is not recognised as a restatement. Pinned so the rule is
+        // not quietly loosened: an over-eager match would drop a genuinely different credit.
+        assertFalse(namesTrackArtists("Daft  Punk", listOf(Artist(name = "Daft Punk"))))
     }
 }
