@@ -159,6 +159,11 @@ internal fun BoxScope.TrosicFullPlayer(
     onPrevious: () -> Unit = {},
     onPlayPause: () -> Unit = {},
     onNext: () -> Unit = {},
+    /**
+     * What Devices does instead of nothing. Null only where there is no way to say anything -
+     * `onCast` is already the caller's channel for that, so this defaults to it.
+     */
+    onDevicesUnavailable: (() -> Unit)? = null,
     /** Tapped artist name → artist id to open. Null when artist names are not tappable. */
     onArtistTap: ((String) -> Unit)? = null,
     /** (artist id, artist name) pairs for the currently playing track, from Deezer data. */
@@ -180,7 +185,11 @@ internal fun BoxScope.TrosicFullPlayer(
             animationSpec = tween(designMotionDuration(420), easing = CubicBezierEasing(.22f, .9f, .24f, 1f)),
         ),
     ) {
-        val tickingPositionMs = rememberTickingPosition(actions?.controller, snapshot.playing)
+        val tickingPositionMs = rememberTickingPosition(
+            controller = actions?.controller,
+            active = snapshot.playing,
+            trackId = snapshot.nowPlaying.trackId,
+        )
         // While paused the 500 ms ticker is stopped, so the ticking value would go stale after a
         // seek and the thumb would snap back. The snapshot is rebuilt on player events, so it is
         // the live value when the engine is not advancing the position.
@@ -291,6 +300,9 @@ internal fun BoxScope.TrosicFullPlayer(
                             snapshot.nowPlaying.coverUrl,
                             Modifier.fillMaxSize(),
                             fallback = {},
+                            // Switching tracks swaps the whole one-third-of-the-screen cover;
+                            // without this it snaps between two unrelated pictures.
+                            fadeArtworkIn = true,
                         )
                         Text(
                             snapshot.nowPlaying.title.uppercase(),
@@ -390,6 +402,23 @@ internal fun BoxScope.TrosicFullPlayer(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                    }
+                    // A stream that died and a track that is paused draw exactly the same thing:
+                    // a still play button, a position that does not move, and no explanation.
+                    // `PlayerSnapshot.error` has carried the real reason - the resolver text, not
+                    // "Playback error" - since it was added, and nothing ever rendered it, so the
+                    // only way to learn why a track would not play was to guess. Two lines, not
+                    // one: the reason and the code answer different questions and the code is how
+                    // a bug gets reported.
+                    snapshot.error?.let { reason ->
+                        Text(
+                            reason,
+                            style = TrosicType.settingSub,
+                            color = T.c.danger,
+                            modifier = Modifier.padding(top = 8.dp),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
                 LowerIconButton(
@@ -631,8 +660,13 @@ internal fun BoxScope.TrosicFullPlayer(
                 }
             }
 
-            // Four equal columns, icon above label, no divider or cards. Devices is a visible
-            // no-op stub: the app has no output/device-selection implementation to call.
+            // Four equal columns, icon above label, no divider or cards.
+            //
+            // Devices says it is not available instead of doing nothing. There is no device
+            // network to offer: Sonora, the reference for this app's feature set, defines `connect()`
+            // as returning None and only Spotify, Jellyfin and YouTube implement it - Deezer does
+            // not. So there is nothing to wire up and nothing to fake; a button that silently does
+            // nothing reads as a broken app, which is the thing worth fixing here.
             Row(
                 Modifier.fillMaxWidth().padding(top = 18.dp),
                 verticalAlignment = Alignment.Top,
@@ -661,9 +695,9 @@ internal fun BoxScope.TrosicFullPlayer(
                 LowerToolButton(
                     label = "Devices",
                     drawable = R.drawable.ic_np_devices,
-                    tint = palette.navy,
+                    tint = palette.inactive,
                     modifier = Modifier.weight(1f),
-                    onClick = {},
+                    onClick = { onDevicesUnavailable?.invoke() },
                 )
             }
         }
