@@ -542,7 +542,14 @@ class PlaybackService : MediaLibraryService() {
         // dispatcher routes only those into the decrypting source. There is no localhost proxy
         // and no catch-all base factory, so http URLs can never reach the Deezer-only parser.
         val mediaSourceFactory = DefaultMediaSourceFactory(
-            DeezerDataSource.Factory(this, resolverProvider = { DeezerStreaming.resolver }),
+            DeezerDataSource.Factory(
+                this,
+                resolverProvider = { DeezerStreaming.resolver },
+                // The vault's budget comes from the cache size the listener picked, at the moment
+                // playback first opens the vault. Read here rather than held, because the
+                // setting can change between launches and this factory is built once per service.
+                vaultMaxBytes = settings.readPreferences().cacheSizeMb * 1024L * 1024L,
+            ),
         )
             .setLoadErrorHandlingPolicy(SonoraLoadPolicy())
 

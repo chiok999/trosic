@@ -188,31 +188,32 @@ data class Track(
         /**
          * From a private-API song object.
          *
-         * `ARTISTS` is a list on most endpoints and absent on others, where the artist is
-         * instead two flat fields on the track itself - so the Dart falls back to parsing the
-         * track's own object as an artist, and this does the same.
+         * Titles, artists and numbers all go through the tolerant readers in `Json.kt`,
+         * because the same record is spelled one way by the gateway and another by the public
+         * API. `artistsOf` covers the five artist shapes; the object-as-artist fallback is
+         * kept last for a record that carries only `ART_NAME`.
          */
         fun fromPrivateJson(json: JsonObject, favorite: Boolean = false): Track {
-            val version = json.optString("VERSION").orEmpty()
-            val baseTitle = json.optString("SNG_TITLE")
-            val title = if (baseTitle == null || version.isEmpty()) baseTitle else "$baseTitle $version"
+            // The version is joined only when the title does not already carry it: a public
+            // answer's title ends with it, and appending unconditionally produced
+            // "Song (Remix) (Remix)".
+            val title = versionedTitle(
+                json.firstText("SNG_TITLE", "title", "TITLE"),
+                json.optString("VERSION") ?: json.optString("title_version"),
+            )
 
-            val artistsArray = json.optArray("ARTISTS")
-            val artists = if (artistsArray == null) {
-                listOf(Artist.fromPrivateJson(json))
-            } else {
-                json.objects("ARTISTS").map { Artist.fromPrivateJson(it) }
-            }
+            // Five shapes, because the gateway and the public API disagree. See artistsOf.
+            val artists = artistsOf(json).ifEmpty { listOf(Artist.fromPrivateJson(json)) }
 
             val fallbackJson = json.optObject("FALLBACK")
             return Track(
-                id = json.optString("SNG_ID"),
+                id = (json.optString("SNG_ID") ?: json.optString("id"))?.takeIf { it.isNotBlank() },
                 title = title,
-                durationSeconds = json.optInt("DURATION"),
+                durationSeconds = json.firstInt("DURATION", "duration"),
                 albumArt = ImageDetails.fromPrivateHash(json.optString("ALB_PICTURE")),
                 album = Album.fromPrivateJson(json),
                 artists = artists,
-                trackNumber = json.optInt("TRACK_NUMBER") ?: 0,
+                trackNumber = json.firstInt("TRACK_NUMBER", "track_position") ?: 0,
                 playbackDetails = StreamSource(
                     md5Origin = json.optString("MD5_ORIGIN"),
                     mediaVersion = json.optString("MEDIA_VERSION"),
@@ -220,9 +221,9 @@ data class Track(
                 ),
                 lyricsId = json.optString("LYRICS_ID"),
                 favorite = favorite,
-                diskNumber = json.optInt("DISK_NUMBER") ?: 1,
-                explicit = json.optString("EXPLICIT_LYRICS") == "1",
-                addedDate = json.optInt("DATE_ADD"),
+                diskNumber = json.firstInt("DISK_NUMBER", "disk_number") ?: 1,
+                explicit = json.firstBoolean("explicit_lyrics", "EXPLICIT_LYRICS") ?: false,
+                addedDate = json.firstInt("DATE_ADD", "time_add", "ADDED_AT"),
                 gainLufs = json.optString("GAIN")?.toFloatOrNull()
                     ?.takeIf { it.isFinite() && it in -70f..0f },
                 fallback = fallbackJson?.let { fromPrivateJson(it) },
@@ -276,6 +277,14 @@ data class Album(
     val type: AlbumType? = null,
     val releaseDate: String? = null,
     val favoriteDate: String? = null,
+    /**
+     * Unix seconds at which this release's held-back songs become playable.
+     *
+     * Null when nothing is withheld, which includes every album already out. Deezer stamps the
+     * instant on each song's `RIGHTS`; the detail screen can explain a short tracklist instead
+     * of leaving it looking broken.
+     */
+    val unlocksAt: Long? = null,
 ) {
     val artistString: String? get() = if (artists.isEmpty()) null else artists.joinToString(", ") { it.name ?: "" }
 
@@ -312,22 +321,20 @@ data class Album(
                 else -> AlbumType.ALBUM
             }
 
-            var artists = json.objects("ARTISTS").map { Artist.fromPrivateJson(it) }
-            // Some endpoints carry a bare ART_NAME instead of an ARTISTS list.
-            if (artists.isEmpty() && !json.optString("ART_NAME").isNullOrEmpty()) {
-                artists = listOf(Artist(name = json.optString("ART_NAME")))
-            }
+            // Same five shapes a track uses; an album's ARTISTS list is usually present, but
+            // the public API sends `artist` and some listings send only ART_NAME.
+            val artists = artistsOf(json)
 
             return Album(
-                id = json.optString("ALB_ID"),
-                title = json.optString("ALB_TITLE"),
+                id = (json.optString("ALB_ID") ?: json.optString("id"))?.takeIf { it.isNotBlank() },
+                title = json.firstText("ALB_TITLE", "title"),
                 art = ImageDetails.fromPrivateHash(json.optString("ALB_PICTURE")),
                 artists = artists,
                 tracks = songsJson?.objects("data")?.map { Track.fromPrivateJson(it) } ?: emptyList(),
                 fans = json.optInt("NB_FAN"),
                 library = library,
                 type = type,
-                releaseDate = json.optString("DIGITAL_RELEASE_DATE") ?: json.optString("PHYSICAL_RELEASE_DATE"),
+                releaseDate = json.firstText("release_date", "DIGITAL_RELEASE_DATE", "PHYSICAL_RELEASE_DATE"),
                 favoriteDate = json.optString("DATE_FAVORITE"),
             )
         }
@@ -360,9 +367,9 @@ data class Artist(
             library: Boolean = false,
         ): Artist {
             return Artist(
-                id = json.optString("ART_ID"),
-                name = json.optString("ART_NAME"),
-                fans = json.optInt("NB_FAN"),
+                id = (json.optString("ART_ID") ?: json.optString("id"))?.takeIf { it.isNotBlank() },
+                name = json.firstText("ART_NAME", "name"),
+                fans = json.firstInt("NB_FAN", "nb_fan"),
                 // No ART_PICTURE means no picture at all: the CDN would return a placeholder
                 // for a null hash, and the Dart deliberately checked for it here.
                 picture = json.optString("ART_PICTURE")?.let { ImageDetails.fromPrivateHash(it, type = "artist") },

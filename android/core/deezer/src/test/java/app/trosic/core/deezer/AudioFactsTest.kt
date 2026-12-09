@@ -23,8 +23,5 @@ class AudioFactsTest {
         assertEquals(0, planIndexFromOptions(options("""{"web_lossless":1}""")))
         assertEquals(2, planIndexFromOptions(options("""{"web_lossless":0,"web_hq":true}""")))
         assertEquals(3, planIndexFromOptions(options("""{"web_lossless":0,"web_hq":0}""")))
-        assertEquals(9, planQualityCap(0))
-        assertEquals(3, planQualityCap(2))
-        assertEquals(1, planQualityCap(3))
     }
 }

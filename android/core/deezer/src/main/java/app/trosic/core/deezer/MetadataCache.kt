@@ -260,9 +260,7 @@ public class MetadataCache(private val file: File) {
         val libraryArtists = library?.optArray("artists")?.let { readArtists(it) } ?: emptyList()
         val libraryPlaylists = library?.optArray("playlists")?.let { readPlaylists(it) } ?: emptyList()
 
-        val favourites = root.optArray("fav")?.let { arr ->
-            arr.mapNotNull { element -> (element as? com.google.gson.JsonPrimitive)?.asString }
-        } ?: emptyList()
+        val favourites = root.optArray("fav").texts()
 
         val savedAt = optLong(root, "savedAt") ?: 0L
 

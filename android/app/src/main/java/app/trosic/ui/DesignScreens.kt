@@ -112,6 +112,7 @@ import app.trosic.core.deezer.ARTIST_POPULAR_FIRST
 import app.trosic.core.deezer.ArtistDiscography
 import app.trosic.core.deezer.ArtistRelease
 import app.trosic.core.deezer.ReleaseFilter
+import app.trosic.core.deezer.ReleaseKind
 import app.trosic.core.deezer.Artist
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
@@ -940,6 +941,7 @@ internal fun TrosicDesignApp(
                                     onReleaseFilter = presenter::setReleaseFilter,
                                     onReleasesMore = presenter::loadMoreReleases,
                                     onFavourites = { switchTab(3) },
+                                    onAppearance = { id -> presenter.openAlbum(id) },
                                 )
                                 is BrowseState.Search -> SearchPlaceholder(onClose = presenter::back)
                                 else -> Box(Modifier.fillMaxSize().background(T.c.bg))
@@ -2114,6 +2116,7 @@ private fun ArtistDesignScreen(
     onReleaseFilter: (ReleaseFilter) -> Unit,
     onReleasesMore: () -> Unit,
     onFavourites: () -> Unit,
+    onAppearance: (String) -> Unit,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val artist = state.artist
@@ -2314,6 +2317,42 @@ private fun ArtistDesignScreen(
                         enabled = !state.loadingMore,
                         onClick = onReleasesMore,
                     )
+                }
+            }
+            // Only drawn once Deezer has named something: a heading over an empty row reads as
+            // a bug, and "no appearances" is the normal answer for an artist nobody features.
+            if (state.appearsOn.isNotEmpty()) {
+                item {
+                    Text(
+                        "APPEARS ON",
+                        style = TrosicType.fullLabel,
+                        color = T.c.t3,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 10.dp),
+                    )
+                }
+                item {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                        state.appearsOn.chunked(3).forEach { row ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                row.forEach { album ->
+                                    ArtistReleaseTile(
+                                        release = ArtistRelease(
+                                            album = album,
+                                            kind = ReleaseKind.ALBUM,
+                                            year = ArtistDiscography.yearOf(album.releaseDate),
+                                        ),
+                                        artistName = album.artistString.orEmpty(),
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { album.id?.takeIf(String::isNotBlank)?.let(onAppearance) },
+                                    )
+                                }
+                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
                 }
             }
         }
