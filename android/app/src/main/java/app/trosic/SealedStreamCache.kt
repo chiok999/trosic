@@ -231,12 +231,27 @@ class SealedStreamCache(
         @Volatile
         private var instance: SealedStreamCache? = null
 
-        fun get(context: Context): SealedStreamCache = instance ?: synchronized(this) {
-            instance ?: SealedStreamCache(
-                directory = File(context.filesDir, "stream-vault"),
-                key = StreamVaultKey.get(),
-            ).also { instance = it }
-        }
+        /**
+         * The cache, opened with the limit the listener chose.
+         *
+         * [maxBytes] is the vault's own budget, which is not the same number as the metadata
+         * cache tier in settings: the 512 MB default was a constant no setting could reach, so
+         * "Low (50 MB)" limited the wrong thing. Passing it in takes the size from what the
+         * listener picked instead of from the code.
+         *
+         * The instance is a process singleton, so the limit is fixed when the vault is first
+         * opened. A change to the setting therefore applies from the next launch rather than
+         * mid-session - deliberately, because evicting against a smaller budget while a track
+         * is being written is how a stream loses its own entry.
+         */
+        fun get(context: Context, maxBytes: Long = DEFAULT_MAX_BYTES): SealedStreamCache =
+            instance ?: synchronized(this) {
+                instance ?: SealedStreamCache(
+                    directory = File(context.filesDir, "stream-vault"),
+                    key = StreamVaultKey.get(),
+                    maxBytes = maxBytes,
+                ).also { instance = it }
+            }
     }
 }
 

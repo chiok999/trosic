@@ -521,6 +521,13 @@ class DeezerDataSource(
         context: Context,
         private val resolverProvider: () -> StreamUrlResolver?,
         private val vault: SealedStreamCache? = null,
+        /**
+         * The vault's budget, when this factory is the one opening it.
+         *
+         * Read at open time from the listener's cache setting, so a chosen limit actually limits
+         * the vault rather than the metadata tier.
+         */
+        private val vaultMaxBytes: Long? = null,
     ) : DataSource.Factory {
         // Resolved lazily so the Android KeyStore is not touched on the main thread at
         // construction time (and never in a JVM unit test that supplies its own cache).
@@ -530,7 +537,13 @@ class DeezerDataSource(
         // instant-replay cache, never playback itself. Before this, opening the vault threw out
         // of the data source factory and every stream failed at once.
         private val streamVault: SealedStreamCache? by lazy {
-            vault ?: runCatching { SealedStreamCache.get(context) }.getOrNull()
+            vault ?: runCatching {
+                if (vaultMaxBytes != null) {
+                    SealedStreamCache.get(context, vaultMaxBytes)
+                } else {
+                    SealedStreamCache.get(context)
+                }
+            }.getOrNull()
         }
 
         private val httpFactory = DefaultHttpDataSource.Factory()

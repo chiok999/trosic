@@ -23,6 +23,55 @@ class SealedStreamCacheTest {
         return dir to SealedStreamCache(dir, key, maxBytes = maxBytes)
     }
 
+    // ------------------------------------------------------------------ the limit (P8)
+
+    @Test
+    fun `the vault evicts to the budget it was opened with`() {
+        // 1 MB budget, three 600 KB entries: the oldest has to go for the newest to fit.
+        val (dir, vault) = cache(maxBytes = 1024L * 1024L)
+        val source = File.createTempFile("trosic-incoming", "").apply {
+            writeBytes(ByteArray(600 * 1024) { (it % 251).toByte() })
+        }
+        val first = vault.fileFor("1", "MP3 320 kbps")
+
+        vault.write(first, source, SealedStreamCache.Facts("1", 1_000L, null))
+        first.setLastModified(1_000L)
+        val second = vault.fileFor("2", "MP3 320 kbps")
+        vault.write(second, source, SealedStreamCache.Facts("2", 1_000L, null))
+        second.setLastModified(2_000L)
+
+        // The third write is what forces the total back under 1 MB.
+        val third = vault.fileFor("3", "MP3 320 kbps")
+        vault.write(third, source, SealedStreamCache.Facts("3", 1_000L, null))
+
+        val kept = dir.listFiles()?.filter { it.isFile }.orEmpty()
+        assertTrue("the total should be within the budget", kept.sumOf { it.length() } <= 1024L * 1024L)
+        assertFalse("the oldest entry should have gone", first.exists())
+        assertTrue("the newest entry must survive", third.exists())
+        source.delete()
+    }
+
+    @Test
+    fun `a larger budget keeps what a smaller one would have evicted`() {
+        // The same writes under a budget the listener raised: nothing needs to go.
+        val source = File.createTempFile("trosic-incoming", "").apply {
+            writeBytes(ByteArray(600 * 1024) { (it % 251).toByte() })
+        }
+        val (dir, vault) = cache(maxBytes = 16L * 1024L * 1024L)
+        val entries = (1..3).map { index ->
+            vault.fileFor("$index", "MP3 320 kbps").also { entry ->
+                vault.write(entry, source, SealedStreamCache.Facts("$index", 1_000L, null))
+                // Distinct mtimes, so the LRU order is a fact rather than a tie.
+                entry.setLastModified(index * 1_000L)
+            }
+        }
+        vault.evict()
+
+        assertTrue("every entry fits the budget and must survive", entries.all { it.exists() })
+        assertEquals(3, dir.listFiles()?.count { it.isFile })
+        source.delete()
+    }
+
     @Test
     fun `a sealed entry round trips its encrypted bytes and facts`() {
         val (dir, vault) = cache()
