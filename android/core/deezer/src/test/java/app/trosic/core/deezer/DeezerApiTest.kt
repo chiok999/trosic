@@ -634,6 +634,63 @@ class DeezerApiTest {
         assertTrue(http.callsTo("radio.getUserRadio").all { it.body.orEmpty().contains("\"config_id\":\"my-config\"") })
     }
 
+    // ------------------------------------------------------------ credits (G7 UI)
+
+    @Test
+    fun creditsReadTheTrackRecordAndGroupItsContributors() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(
+            """{"SNG_ID":"3135556","ART_NAME":"Daft Punk",
+               "ARTISTS":[{"ART_ID":"27","ART_NAME":"Daft Punk"}],
+               "SNG_CONTRIBUTORS":{
+                 "composer":["Thomas Bangalter","Guy-Manuel de Homem-Christo"],
+                 "author":["Nile Rodgers"],
+                 "producer":["Thomas Bangalter"],
+                 "mastering":["Bob Ludwig"]}}""",
+        )
+
+        val rows = api.credits("3135556")
+
+        // Exactly one track record, for this id. (Not asserted as a url.let { literal } - that
+        // form compares a constant to itself and proved nothing the first time I wrote it.)
+        assertEquals(1, http.callsTo("song.getData").size)
+        assertTrue(http.callsTo("song.getData").single().body.orEmpty().contains("\"SNG_ID\":\"3135556\""))
+        // The track's own artist leads the performance section.
+        assertEquals("Daft Punk", rows.first().name)
+        assertTrue(rows.any { it.name == "Nile Rodgers" && it.section == CreditSection.WRITING })
+        assertTrue(rows.any { it.name == "Bob Ludwig" && it.section == CreditSection.PRODUCTION })
+    }
+
+    @Test
+    fun aRegionLockedTrackUsesItsFallbackRecord() = runTest {
+        // The reference plays the FALLBACK record; its contributors are the ones that exist.
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(
+            """{"SNG_ID":"1","FALLBACK":{"SNG_ID":"1",
+                "ARTISTS":[{"ART_ID":"9","ART_NAME":"Someone"}],
+                "SNG_CONTRIBUTORS":{"composer":["A Writer"]}}}""",
+        )
+
+        val rows = api.credits("1")
+
+        assertEquals("Someone", rows.first().name)
+        assertTrue(rows.any { it.name == "A Writer" })
+    }
+
+    @Test
+    fun aTrackWithNoContributorsIsAnEmptyListNotAnError() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("""{"SNG_ID":"1","ARTISTS":[{"ART_ID":"27","ART_NAME":"Daft Punk"}]}""")
+
+        // creditRows still leads with the track's own artist, so this is one row, not zero.
+        val rows = api.credits("1")
+
+        assertEquals(listOf("Daft Punk"), rows.map { it.name })
+    }
+
     private fun rejectedResponse() =
         HttpResponse(200, """{"results":{},"error":{"VALID_TOKEN_REQUIRED":{}}}""", emptyMap())
 

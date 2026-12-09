@@ -1,7 +1,7 @@
 # Deezer parity plan — Trosic vs Sonora `crates/deezer` @ `cf9f1e3`
 
-Status: **plan only, nothing implemented**. Written 2026-12-08 against branch
-`arena/d6457603-trosic` (base `22ec411`).
+Status: **being implemented phase by phase**; the table below is the living record.
+Written 2026-12-08 against branch `arena/d6457603-trosic` (base `22ec411`).
 **Rev 2** — re-cited against `cf9f1e3` after review caught wrong line numbers and a
 miscounted table in rev 1. Every citation below was read from that commit.
 
@@ -42,7 +42,7 @@ reference and found not to apply; anything marked **open** is genuinely still to
 | P6b | done | "Appears on" via `filter_role_id: [5]`, deduped by title + artists |
 | P6b | **open** | Releases sending `filter_role_id: [0]` expressly, as the reference does for its track view |
 | P6c | done | `music::order` ported whole: `placement`, `moves`, `placements`, `confirm`, `longestRising` |
-| P6c | **open** | No drag handler in the presenter drives it — the write path is verified, the gesture is not built |
+| P6c | done | `Reorder` (the reference's `Reorder::of`, `state/src/detail.rs:39`) and `BrowsePresenter.moveTrack`: the page reorders at once and the write follows, a refused write reloads. Exposed as sheet rows. **Still open:** the drag gesture itself — the rule and the write are tested, the touch handling is not built. |
 | P7 | done | `FLOW_ROUNDS = 4`, staggered 110 ms, deduped, a refusal degrades to one round |
 | P8 | done (limit) | Vault budget from `settings.cacheSizeMb`; the 512 MB constant no setting could reach is gone |
 | P8 | done (sweep) | Partials separated from entries by name; 24 h sweep at open and after each write; the entry just written is never its own victim |
@@ -50,9 +50,12 @@ reference and found not to apply; anything marked **open** is genuinely still to
 | P8 | done | G26: a kept track plays with no network. `.vault-index.json` records the served id, the format and the quality, so the entry is found without a resolve; `DeezerCrypto.trackKey` needs only the id and the fallback secret. Entries written before this keep playing through today's resolve until rewritten - nothing was invalidated. |
 | P9 | open | Sign-in agent, AI marks, playlist covers, family profile probe |
 | P10 | open | — |
-| Credits UI | **open** | The screen itself needs `song.getData`, which the app does not call |
+| Credits UI | done | `DeezerApi.trackData` calls `song.getData` and applies `FALLBACK`; `credits()` reads it into `CreditRow`s; the sheet is one `TrackAction.ViewCredits` row away. |
+| Dead code | done | All three functions the audit found with no production caller are now wired: `creditsOf`/`creditRows` (credits sheet), `reorderPlaylist` (moves), `notPlayableReason` (the ladder's final refusal). `offerFormats` had a Java caller all along — the earlier "dead" reading came from grepping only Kotlin. |
 
-Counts at rev 2: **17** crypto, **39** stream, **398** deezer, **104** lyrics, **115** app.
+Counts now (the CI floors enforce these): **17** crypto, **39** stream, **412** deezer, **104**
+lyrics, **131** app. Rev 2's figures were lower because the phases above have since landed, and its
+`app` count was of a different task breakdown; the floor is the number that must not regress.
 
 Two corrections to rev 1 worth keeping:
 

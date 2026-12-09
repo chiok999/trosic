@@ -86,7 +86,7 @@ jobs:
           count_deezer=$(cat $(find build -name 'TEST-*.xml' -path '*/deezer/*') 2>/dev/null | grep -c '<testcase')
           count_lyrics=$(cat $(find build -name 'TEST-*.xml' -path '*/lyrics/*') 2>/dev/null | grep -c '<testcase')
           count_app=$(cat $(find build -name 'TEST-*.xml' -path '*/app/*') 2>/dev/null | grep -c '<testcase')
-          for pair in "core:crypto|${count_crypto:-0}|17" "core:stream|${count_stream:-0}|36" "core:deezer|${count_deezer:-0}|396" "core:lyrics|${count_lyrics:-0}|104" "app|${count_app:-0}|83"; do
+          for pair in "core:crypto|${count_crypto:-0}|17" "core:stream|${count_stream:-0}|36" "core:deezer|${count_deezer:-0}|412" "core:lyrics|${count_lyrics:-0}|104" "app|${count_app:-0}|83"; do
             IFS='|' read -r module found least <<< "$pair"
             if [ "$found" -lt "$least" ]; then
               echo "::error title=kotlin tests::expected at least $least $module tests, found $found"

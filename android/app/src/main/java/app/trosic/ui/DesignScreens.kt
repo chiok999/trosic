@@ -114,6 +114,7 @@ import app.trosic.core.deezer.ArtistRelease
 import app.trosic.core.deezer.ReleaseFilter
 import app.trosic.core.deezer.ReleaseKind
 import app.trosic.core.deezer.Artist
+import app.trosic.core.deezer.CreditRow
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
 import app.trosic.core.deezer.BrowseTab
@@ -138,6 +139,7 @@ import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Show
 import app.trosic.core.deezer.ShowEpisode
+import app.trosic.core.deezer.Reorder
 import app.trosic.core.deezer.Track
 import app.trosic.core.lyrics.LyricsLookup
 import java.io.File
@@ -243,6 +245,24 @@ internal fun TrosicDesignApp(
     var playerOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(false) }
     var activeSheet by remember { mutableStateOf<DesignSheet?>(null) }
+    // Credits are fetched per opening, not cached: a track's contributors never change within a
+    // session, but the list is one small document and a stale one would be a lie.
+    var creditsRows by remember { mutableStateOf<List<CreditRow>?>(null) }
+    var creditsError by remember { mutableStateOf<String?>(null) }
+    val creditsTrack = (activeSheet as? DesignSheet.Credits)?.track
+    LaunchedEffect(creditsTrack?.id) {
+        creditsRows = null
+        creditsError = null
+        val track = creditsTrack ?: return@LaunchedEffect
+        val id = track.id ?: run {
+            creditsError = "This track has no id to look up."
+            return@LaunchedEffect
+        }
+        // A failure here costs the sheet, never the app: the row simply says so.
+        runCatching { presenter.credits(id) }
+            .onSuccess { creditsRows = it }
+            .onFailure { creditsError = "Credits could not be loaded." }
+    }
     var toastText by remember { mutableStateOf("") }
     var toastSerial by remember { mutableIntStateOf(0) }
     /** Bumped when the cache is cleared, so TrosicSettingsContent recomputes the displayed size. */
@@ -649,6 +669,21 @@ internal fun TrosicDesignApp(
             TrackAction.GoToArtist -> {
                 val artistId = track.artists.firstOrNull()?.id
                 if (!artistId.isNullOrBlank()) presenter.openArtist(artistId) else searchFor(track.artistString.orEmpty())
+            }
+            TrackAction.ViewCredits -> activeSheet = DesignSheet.Credits(track)
+            TrackAction.MoveUp, TrackAction.MoveDown -> {
+                val page = state as? BrowseState.Detail
+                val from = page?.tracks?.indexOfFirst { it.id == track.id } ?: -1
+                if (page == null || from < 0) return
+                val to = if (action == TrackAction.MoveUp) from - 1 else from + 1
+                if (to !in page.tracks.indices) return
+                // The sheet was closed at the top of this function, before the list moves: a
+                // sheet left open over a reordered list would point at a row no longer there.
+                scope.launch {
+                    if (!presenter.moveTrack(from, to)) {
+                        toast("Could not save the new order")
+                    }
+                }
             }
         }
     }
@@ -1083,6 +1118,7 @@ internal fun TrosicDesignApp(
                         is DesignSheet.Section -> sheet.title
                         is DesignSheet.TrackActions -> null
                         is DesignSheet.QueueActions -> "Queue actions"
+                        is DesignSheet.Credits -> "Credits"
                         DesignSheet.SleepTimer -> "Sleep timer"
                         null -> null
                     },
@@ -1218,10 +1254,29 @@ internal fun TrosicDesignApp(
                                 if (actual != null) presenter.openPublicGenre(actual) else searchFor(name)
                             },
                         )
-                        is DesignSheet.TrackActions -> TrosicTrackActionsContent(
-                            track = sheet.track,
-                            liked = sheet.track.id in likedIds,
-                            onAction = { handleTrackAction(sheet.track, it) },
+                        is DesignSheet.TrackActions -> {
+                            // Moves are offered only when the sheet was raised from a playlist
+                            // page that can keep a new order. The verdict is the page's, so the
+                            // rows and the write agree on whether a move is possible at all.
+                            val page = state as? BrowseState.Detail
+                            val pageTracks = page?.tracks.orEmpty()
+                            val index = pageTracks.indexOfFirst { it.id == sheet.track.id }
+                            TrosicTrackActionsContent(
+                                track = sheet.track,
+                                liked = sheet.track.id in likedIds,
+                                onAction = { handleTrackAction(sheet.track, it) },
+                                reorder = if (page != null && index >= 0) page.reorder else null,
+                                atFirst = index <= 0,
+                                atLast = index < 0 || index >= pageTracks.lastIndex,
+                            )
+                        }
+                        is DesignSheet.Credits -> TrosicCreditsContent(
+                            rows = creditsRows,
+                            error = creditsError,
+                            onArtist = { id ->
+                                activeSheet = null
+                                presenter.openArtist(id)
+                            },
                         )
                         is DesignSheet.QueueActions -> TrosicQueueActionsContent(
                             onPlayNext = { actions?.jumpTo(sheet.item); activeSheet = null },
