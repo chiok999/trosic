@@ -793,7 +793,13 @@ internal fun TrosicDesignApp(
         is BrowseState.Detail -> currentState.originTab.index
         else -> 0
     }
-    val detailPage = state is BrowseState.Detail
+    // Every page with its own back-button header. TrosicHeader is hidden for all of them, so the
+    // page itself carries the status-bar inset. Detail was the only one here originally, which is
+    // why Artist / PublicGenre / Section / Channel / Show were still drawn under TrosicHeader and
+    // must NOT pad the status bar a second time.
+    val detailPage = state is BrowseState.Detail || state is BrowseState.ArtistPage ||
+        state is BrowseState.PublicGenrePage || state is BrowseState.SectionPage ||
+        state is BrowseState.Channel || state is BrowseState.ShowPage
     val loading = state is BrowseState.Loading
     val signedOut = state is BrowseState.SignedOut
     val searchState = state as? BrowseState.Search
