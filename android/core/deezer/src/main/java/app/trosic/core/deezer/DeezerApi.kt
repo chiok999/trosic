@@ -20,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.random.Random
 
 /** What the gateway localises results with. Sent as `Content-Language`/`Accept-Language`. */
@@ -827,15 +828,69 @@ class DeezerApi(
         return Track.fromPrivateJson(data)
     }
 
+    /**
+     * One album, with its whole tracklist.
+     *
+     * The gateway page is asked for the header and the first slice of songs, and the public
+     * `/album/{id}/tracks` listing is walked for the rest: `deezer.pageAlbum` caps what it
+     * embeds, so a long release used to show only its first few dozen tracks. Sonora joins the
+     * same two sources (`album`, `client.rs:1629`) under a `TRACKLIST_WAIT` of ten seconds.
+     *
+     * If the walk is slow or fails, the embedded list stands as it always did. An album that
+     * is short one page is a worse bug than an album that shows what the gateway sent, and the
+     * caller cannot tell the difference.
+     */
     suspend fun album(id: String): Album {
         val results = callGwApi(
             "deezer.pageAlbum",
             json("alb_id" to id, "header" to true, "lang" to locale.language),
         ).optObject("results")
-        return Album.fromPrivateJson(
-            results?.optObject("DATA") ?: JsonObject(),
-            songsJson = results?.optObject("SONGS"),
-        )
+        val data = results?.optObject("DATA") ?: JsonObject()
+        val songs = results?.optObject("SONGS")
+        val album = Album.fromPrivateJson(data, songsJson = songs)
+
+        // When the album holds songs back, say when they unlock rather than showing what looks
+        // like a short release. Only asked for when the gateway says something is withheld.
+        val unlocksAt = if (album.tracks.any { it.playbackDetails?.isComplete != true }) {
+            AlbumRights.unlocksAt(
+                songs?.optArray("data"),
+                now = clock() / 1000,
+            )
+        } else null
+
+        val complete = withTimeoutOrNull(TRACKLIST_WAIT_MS) { pagedAlbumTracks(id) }
+        if (complete.isNullOrEmpty()) return album.copy(unlocksAt = unlocksAt)
+
+        // Shelve each track against the album it belongs to: the public listing leaves the
+        // album out of every row, so without this the detail screen loses the cover and the
+        // album column on every track past the first page.
+        val tracks = complete.map { track ->
+            track.copy(
+                album = track.album?.takeIf { it.title != null } ?: album.copy(tracks = emptyList()),
+                albumArt = track.albumArt ?: album.art,
+            )
+        }
+        return album.copy(tracks = tracks, unlocksAt = unlocksAt)
+
+    /**
+     * Every track of an album, walked from the public listing.
+     *
+     * Advances by the rows actually listed rather than by the requested limit, which is what
+     * Sonora's loop does and what keeps a short final page from dropping songs. Null when the
+     * first page could not be read at all, so the caller keeps the gateway's own list.
+     */
+    private suspend fun pagedAlbumTracks(albumId: String): List<Track>? {
+        val id = albumId.toLongOrNull()?.toString() ?: return null
+        val collected = mutableListOf<Track>()
+        var offset = 0
+        while (true) {
+            val page = callPublicApi("album/$id/tracks?index=$offset&limit=$RELEASE_SONGS")
+            val rows = page.objects("data").mapNotNull { trackFromPublicJson(it) }
+            collected += rows
+            offset = AlbumRights.nextOffset(offset, rows.size, page.optInt("total") ?: 0) ?: break
+            if (collected.size > MAX_ALBUM_TRACKS) break
+        }
+        return collected.takeIf { it.isNotEmpty() }
     }
 
     suspend fun artist(id: String): Artist {
@@ -1212,6 +1267,21 @@ class DeezerApi(
         const val METHOD_USER_DATA = "deezer.getUserData"
 
         const val PUBLIC_BROWSE_TTL_MS = 5 * 60 * 1_000L
+
+        /**
+         * How long the album tracklist walk may take before the gateway's embedded list is
+         * used instead. Sonora's `TRACKLIST_WAIT` (`client.rs:157`).
+         */
+        private const val TRACKLIST_WAIT_MS = 10_000L
+
+        /** The listing's page size; Sonora's `RELEASE_SONGS` (`client.rs:100`). */
+        private const val RELEASE_SONGS = 1000
+
+        /**
+         * A stop for a listing that answers inconsistently. No album is longer than this, and a
+         * loop that never terminates is worse than a truncated list.
+         */
+        private const val MAX_ALBUM_TRACKS = 20_000
         /** `/search` answers a page of 50 per kind by default; ask for what Sonora asks for. */
         internal const val TRACK_LIMIT = 50
 

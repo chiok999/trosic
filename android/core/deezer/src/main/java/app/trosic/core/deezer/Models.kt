@@ -277,6 +277,14 @@ data class Album(
     val type: AlbumType? = null,
     val releaseDate: String? = null,
     val favoriteDate: String? = null,
+    /**
+     * Unix seconds at which this release's held-back songs become playable.
+     *
+     * Null when nothing is withheld, which includes every album already out. Deezer stamps the
+     * instant on each song's `RIGHTS`; the detail screen can explain a short tracklist instead
+     * of leaving it looking broken.
+     */
+    val unlocksAt: Long? = null,
 ) {
     val artistString: String? get() = if (artists.isEmpty()) null else artists.joinToString(", ") { it.name ?: "" }
 
