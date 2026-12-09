@@ -410,3 +410,73 @@ Total **~19–22 working days**. Checkpoints: P1 hi-res · P2 uploads · P3 text
 5. `DdexRoles` length asserted at **321**.
 6. CI green, test count up, four `tools/check_*.py` gates unchanged.
 7. `docs/sonora/` no longer claims to describe the current tree.
+
+---
+
+## P8 remainder — plan before code (rev 3)
+
+Everything below was read from the live trees first: Sonora `8a5a31c`
+(`crates/music/src/vault.rs`, `crates/deezer/src/lib.rs:184`), Trosic
+`SealedStreamCache.kt`, `DeezerDataSource.kt`, `StreamInfoLog.kt`.
+
+### What the reference does
+
+| Reference | Where | Rule |
+|---|---|---|
+| `abandoned()` | `vault.rs:1421` | An entry whose name starts with `.` is a partial. One older than `ABANDONED = 24 h` (`vault.rs:68`) is deleted; younger ones are left alone. Only whole entries are returned for eviction. |
+| `evict()` | `vault.rs:1377` | Sort by last played, delete oldest until the total fits `room`. Returns the total after. |
+| `find_in` | `vault.rs:552` | An entry that fails to open is logged and **deleted**, so a damaged file costs one download and no more. A cache-place hit refreshes the file's mtime, which is the LRU signal. |
+| `set_limit` | `vault.rs:152` | A *lower* limit sweeps immediately. |
+| `offline_playback` | `deezer/src/lib.rs:184` | Built from the stored ARL alone, with `FALLBACK` as the decryption secret, from a client that never opened a session. |
+
+### What Trosic does today
+
+- `evict()` (`SealedStreamCache.kt:144`) lists every file in the directory and deletes the
+  oldest by mtime until the budget fits.
+- It is called **only** from `write()` (`:105`).
+- Partials are written into that same directory as `<entry>.<nano>.part` and `<entry>.<nano>.tmp`.
+
+### The defect this found, before any new work
+
+**`evict()` cannot tell a partial from a whole entry, and it runs while a partial is being
+written.** `TeeByteSource` streams a track to `…part` and calls `vault.write()` at the end; any
+*other* track finishing during that write calls `evict()`, which sees the live `.part`, judges it
+by its mtime (fresh, so it survives) — but also counts it toward the budget, and a stale `.part`
+from a crash is both counted forever and eligible for deletion. The reference separates the two
+by name.
+
+Two smaller ones: `write()` calls `evict()` even when the entry it just sealed is the one being
+evicted under a tiny budget, and nothing ever removes a crash's leftovers.
+
+### Ordered steps
+
+1. **`isPartial` / `isWhole`** — partial iff the name ends `.part` or `.tmp`. Whole entries are
+   the only eviction candidates and the only things counted toward `used`.
+2. **`sweep(now)`** — delete partials older than 24 h, then evict whole entries to the budget.
+   `evict()` becomes the eviction half, so existing callers keep working.
+3. **Call `sweep` from `write()`** instead of `evict()`, and once at open, so a crash's
+   leftovers go on the next launch rather than never.
+4. **Never evict the entry just written**: pass its name to the eviction half and skip it. Under
+   a budget smaller than one track this means the cache holds one entry rather than none.
+5. **`used()` and `limit()`** on the cache, so the settings screen can show real numbers
+   instead of the tier's label.
+6. **Verified read**: `read()` already deletes a damaged entry and returns null (`:113-121`),
+   which is the reference's "one download, no more" rule. What is missing is that it does not
+   distinguish damage from absence for logging; add the distinction, not new behaviour.
+7. **G26, separately and last**: session-less playback. The reference builds a client from the
+   stored ARL that never opened a session. Trosic's `resolve()` needs `TRACK_TOKEN`, which only
+   arrives with a session. So a vault hit today still costs a resolve, and a session-less
+   resolve would need the token stored in `Facts` at write time. That is a schema change to
+   entries that exist on disk, so it gets its own step with a migration rule, not a bolt-on.
+
+### What I will not claim
+
+Step 7 is the one the plan called "the difference between keeps meaning stored and plays". I can
+only get there by changing the entry format. If that turns out to need more than a compatible
+version bump, it ships as v2 entries beside v1 rather than invalidating everyone's cache.
+
+### Tests each step owes
+
+1. A `.part` is not counted and not evicted. 2. A 25 h partial is swept, a fresh one is not.
+3. The entry just written survives a budget smaller than itself. 4. `used()` matches the bytes of
+whole entries only. 5. Damage is deleted exactly once (exists today, keep it passing).
