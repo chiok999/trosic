@@ -567,7 +567,9 @@ internal fun TrosicTrackActionsContent(
     TrackActionRow("plus", "Add to queue") { onAction(TrackAction.AddToQueue) }
     TrackActionRow("share", "Share") { onAction(TrackAction.Share) }
     TrackActionRow("user", "Go to artist") { onAction(TrackAction.GoToArtist) }
-    TrackActionRow("info", "View credits") { onAction(TrackAction.ViewCredits) }
+    // "list", not "info": trosicIconResource has no info glyph, and its fallback is the help
+    // question mark - which would have drawn a "?" beside the row with nothing to explain.
+    TrackActionRow("list", "View credits") { onAction(TrackAction.ViewCredits) }
 }
 
 /**
