@@ -45,7 +45,9 @@ reference and found not to apply; anything marked **open** is genuinely still to
 | P6c | **open** | No drag handler in the presenter drives it — the write path is verified, the gesture is not built |
 | P7 | done | `FLOW_ROUNDS = 4`, staggered 110 ms, deduped, a refusal degrades to one round |
 | P8 | done (limit) | Vault budget from `settings.cacheSizeMb`; the 512 MB constant no setting could reach is gone |
-| P8 | **open** | 24 h sweep; header-verify-and-refetch-once; G26 session-less resolve; used/limit readout |
+| P8 | done (sweep) | Partials separated from entries by name; 24 h sweep at open and after each write; the entry just written is never its own victim |
+| P8 | done (readout) | "Kept tracks: X of Y MB" from the vault's own `used()`/`limit()`, beside the metadata figure |
+| P8 | **open** | G26 session-less resolve — needs `TRACK_TOKEN` stored in `Facts`, so a v2 entry format beside v1 |
 | P9 | open | Sign-in agent, AI marks, playlist covers, family profile probe |
 | P10 | open | — |
 | Credits UI | **open** | The screen itself needs `song.getData`, which the app does not call |
