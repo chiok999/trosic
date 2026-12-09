@@ -546,8 +546,9 @@ class PlaybackService : MediaLibraryService() {
                 this,
                 resolverProvider = { DeezerStreaming.resolver },
                 // The vault's budget comes from the cache size the listener picked, at the moment
-                // playback first opens the vault.
-                vaultMaxBytes = settings.cacheSizeMb * 1024L * 1024L,
+                // playback first opens the vault. Read here rather than held, because the
+                // setting can change between launches and this factory is built once per service.
+                vaultMaxBytes = settings.readPreferences().cacheSizeMb * 1024L * 1024L,
             ),
         )
             .setLoadErrorHandlingPolicy(SonoraLoadPolicy())
