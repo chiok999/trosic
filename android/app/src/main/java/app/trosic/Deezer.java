@@ -306,6 +306,17 @@ public class Deezer {
                 }
                 if (url != null) return new Resolved(url, format, true);
             }
+            // Every rung was refused. The record already says why in most cases - no token for
+            // this account, or a region refusal - and saying "no playable quality" sends the
+            // listener to the quality setting for a problem quality cannot fix.
+            // resolve() is not given the record's `readable` flag, so a region refusal is not
+            // distinguishable here - pass null rather than invent a value. The other two causes
+            // are exactly what the token and the licence answer.
+            app.trosic.core.deezer.NotPlayableReason reason =
+                    app.trosic.core.deezer.PlayableKt.notPlayableReason(
+                            trackId, trackToken, null, licenseToken != null);
+            logger.warn("Not streaming " + trackId + ": "
+                    + (reason != null ? reason.getMessage() : "no format was licensed"));
             return null;
         }
         // No licence token, or no quality to ask for: this track cannot be streamed at all.
