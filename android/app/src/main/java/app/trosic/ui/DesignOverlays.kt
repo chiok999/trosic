@@ -133,8 +133,9 @@ internal fun BoxScope.TrosicBottomSheet(
         visible = visible,
         // Sheets follow the same content measure as the screens behind them, so a tablet does not
         // get a phone-width sheet floating in the middle of a wide display.
-        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+        modifier = Modifier.align(Alignment.BottomCenter)
             .widthIn(max = designContentWidth(LocalConfiguration.current.screenWidthDp.dp))
+            .fillMaxWidth()
             .zIndex(62f),
         enter = slideInVertically(
             initialOffsetY = { it },

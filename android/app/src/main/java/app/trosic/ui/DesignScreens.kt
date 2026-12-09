@@ -1068,7 +1068,7 @@ internal fun TrosicDesignApp(
                         }
                     }
                     if (state !is BrowseState.SignedOut && state !is BrowseState.Loading && !settingsPage) {
-                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().widthIn(max = contentWidth)) {
+                        Box(Modifier.align(Alignment.BottomCenter).widthIn(max = contentWidth).fillMaxWidth()) {
                             TrosicTabBar(selectedTab) { switchTab(it) }
                         }
                     }
@@ -1095,6 +1095,7 @@ internal fun TrosicDesignApp(
 
                 if (searchState != null && !settingsPage && !signedOut) {
                     SearchDesignOverlay(
+                        contentWidth = contentWidth,
                         state = searchState,
                         history = recentHistory,
                         explicitAllowed = previewSettings.explicit,
@@ -2904,6 +2905,9 @@ private fun SearchPlaceholder(onClose: () -> Unit) {
 
 @Composable
 private fun SearchDesignOverlay(
+    /** The same content measure the screens underneath use, so the overlay cannot be a
+     * different width from what it is covering. */
+    contentWidth: Dp,
     state: BrowseState.Search,
     history: List<RecentListen>,
     explicitAllowed: Boolean,
@@ -2947,10 +2951,10 @@ private fun SearchDesignOverlay(
     LaunchedEffect(Unit) { delay(150); runCatching { focusRequester.requestFocus() } }
     // Same content measure as the screens underneath: on a tablet this is a full-screen surface
     // and pinning it to 430 dp left the results in a narrow strip over a wide empty background.
-    BoxWithConstraints(Modifier.fillMaxSize().zIndex(55f)) {
-    val overlayWidth = designContentWidth(maxWidth)
     Column(
-        Modifier.fillMaxSize().widthIn(max = overlayWidth).background(T.c.bg)
+        // widthIn before fillMaxSize, the order the root content column uses: a fillMax modifier
+        // pins the width to the parent's, so a widthIn after it has nothing left to cap.
+        Modifier.widthIn(max = contentWidth).fillMaxSize().background(T.c.bg)
             // safeDrawing, not statusBars: this is a full-screen surface, so it also has to clear a
             // display cutout - which is on a side in landscape, where status bars are zero.
             .windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
@@ -3168,7 +3172,6 @@ private fun SearchDesignOverlay(
                 onEpisode = onEpisode,
             )
         }
-    }
     }
 }
 
