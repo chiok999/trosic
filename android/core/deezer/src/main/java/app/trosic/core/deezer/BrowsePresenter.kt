@@ -193,12 +193,6 @@ sealed interface BrowseState {
         val originTab: BrowseTab = BrowseTab.HOME,
         val busy: Boolean = false,
         val error: String? = null,
-        /**
-         * Whether this playlist's rows can be dragged, decided once when the page loads from
-         * ownership, Deezer's read-only mark and whether the whole playlist is on the page.
-         * Always [Reorder.OFF] for an album or an artist: their order is not the listener's.
-         */
-        val reorder: Reorder = Reorder.OFF,
     ) : BrowseState
 
     /** A service-backed show page and its playable episodes. */
@@ -223,6 +217,12 @@ sealed interface BrowseState {
         val originTab: BrowseTab = BrowseTab.HOME,
         val busy: Boolean = false,
         val error: String? = null,
+        /**
+         * Whether this playlist's rows can be dragged, decided once when the page loads from
+         * ownership, Deezer's read-only mark and whether the whole playlist is on the page.
+         * Always [Reorder.OFF] for an album or an artist: their order is not the listener's.
+         */
+        val reorder: Reorder = Reorder.OFF,
     ) : BrowseState
 
     /**
