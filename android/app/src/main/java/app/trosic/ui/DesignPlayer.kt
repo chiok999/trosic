@@ -732,7 +732,14 @@ private fun PlayerLyricsFace(
                         Text("This track is instrumental", style = TrosicType.settingSub, color = activeTextColor, textAlign = TextAlign.Center)
                     }
                     hit.synced -> SyncedPlayerLyrics(hit, positionMs, onSeek, activeTextColor, inactiveTextColor, cardColor, interactive)
-                    else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    // The unsynced sheet has no taps, but it is still a vertical scroller sitting
+                    // over the artwork. While hidden it must not take the drag: that was the other
+                    // half of the same bug, and the first pass fixed only the synced path.
+                    else -> Column(
+                        Modifier.fillMaxSize()
+                            .then(if (interactive) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
                         hit.plain.lines().forEach { line ->
                             Text(line, style = TrosicType.lyricLine, color = inactiveTextColor)
                         }
