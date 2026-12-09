@@ -586,13 +586,16 @@ class DeezerApiTest {
         val first = (0 until 2000).joinToString(",") { """{"SNG_ID":"t$it"}""" }
         http.enqueueResults("""{"data":[$first],"total":2500}""")
         http.enqueueResults("""{"data":[{"SNG_ID":"x0"},{"SNG_ID":"x1"}],"total":2500}""")
+        // A short page does not end the walk - only an empty one does, because the total can be
+        // stale or unreported. The third call is what proves the walk kept going.
+        http.enqueueResults("""{"data":[],"total":2500}""")
         http.enqueueResults("{}")
 
         val seen = (0 until 2000).map { "t$it" } + listOf("x0", "x1")
         val done = api.reorderPlaylist("900", seen, seen.reversed())
 
         assertTrue(done)
-        assertEquals(2, http.callsTo("playlist.getSongs").size)
+        assertEquals(3, http.callsTo("playlist.getSongs").size)
         assertEquals(1, http.callsTo("playlist.updateOrder").size)
     }
 

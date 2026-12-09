@@ -147,8 +147,10 @@ class PlaylistOrderTest {
 
         val order = full.toMutableList()
         for (placement in placements) PlaylistOrder.moveItem(order, placement.from, placement.to)
-        // "a" and "b" swapped, and the hidden row stayed between them - it was not skipped over.
-        assertEquals(listOf("b", "hidden", "a", "c"), order)
+        // "b" is put in front of the next *listed* row, which is "a" - so it lands before "a"
+        // and the hidden row ends up after it. That is the reference's behaviour: the hidden
+        // entry keeps its neighbour ("a") and is not treated as if it were not there.
+        assertEquals(listOf("b", "a", "hidden", "c"), order)
     }
 
     @Test
@@ -159,11 +161,11 @@ class PlaylistOrderTest {
     // ------------------------------------------------------------------ longestRising
 
     @Test
-    fun theLongestRisingRunMarksTheRowsThatStay() {
-        // 0 1 2 3 is already rising: nothing needs to move.
+    fun anAlreadyRisingRunMarksEveryRowAsStaying() {
+        // 0 1 2 3 is already rising, so nothing needs to move at all.
         assertEquals(listOf(true, true, true, true), PlaylistOrder.longestRising(listOf(0, 1, 2, 3)).toList())
-        // Pulling the last to the front leaves the first three rising.
-        assertEquals(listOf(true, true, true, false), PlaylistOrder.longestRising(listOf(0, 1, 2, 3)).toList())
+        // A run that dips marks the dipped row: 0 1 0 2 keeps 0,1,2 rising.
+        assertEquals(listOf(true, true, false, true), PlaylistOrder.longestRising(listOf(0, 1, 0, 2)).toList())
     }
 
     @Test
