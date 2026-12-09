@@ -2,6 +2,8 @@ package app.trosic
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import app.trosic.core.deezer.optBoolean
+import app.trosic.core.deezer.optInt
 import app.trosic.core.deezer.optString
 import app.trosic.core.deezer.walk
 import android.security.keystore.KeyProperties
@@ -243,14 +245,15 @@ class SealedStreamCache(
             ?: return mutableMapOf()
         val index = mutableMapOf<String, IndexEntry>()
         for ((trackId, value) in root.entrySet()) {
-            val object = value as? JsonObject ?: continue
-            val name = object.optString("name")?.takeIf { it.isNotBlank() } ?: continue
+            // `object` is a Kotlin keyword and cannot name a local; CI caught that.
+            val line = value as? JsonObject ?: continue
+            val name = line.optString("name")?.takeIf { it.isNotBlank() } ?: continue
             index[trackId] = IndexEntry(
                 name = name,
-                effectiveId = object.optString("effectiveId")?.takeIf { it.isNotBlank() } ?: trackId,
-                encrypted = object.optBoolean("encrypted") ?: true,
-                format = object.optString("format")?.takeIf { it.isNotBlank() },
-                quality = object.optInt("quality") ?: 0,
+                effectiveId = line.optString("effectiveId")?.takeIf { it.isNotBlank() } ?: trackId,
+                encrypted = line.optBoolean("encrypted") ?: true,
+                format = line.optString("format")?.takeIf { it.isNotBlank() },
+                quality = line.optInt("quality") ?: 0,
             )
         }
         return index
