@@ -1094,6 +1094,36 @@ class DeezerApi(
         ).objects("results", "data").map { Album.fromPrivateJson(it) }
     }
 
+    /**
+     * The releases an artist is featured on, in Deezer's order, deduped.
+     *
+     * Sonora asks for these with `filter_role_id: [5]` (`artist_catalogue`, `client.rs:1293`),
+     * which is what makes the answer "what they are on" rather than "what they released". Asking
+     * without the filter returns the artist's own albums again, which the page already shows.
+     *
+     * A failure here is not a failure of the artist page: the section is secondary, so an error
+     * degrades to no appearances rather than an empty screen.
+     */
+    suspend fun appearsOn(artistId: String): List<Album> {
+        val id = artistId.toLongOrNull() ?: return emptyList()
+        val answer = try {
+            callGwApi(
+                "album.getDiscography",
+                json(
+                    "art_id" to id,
+                    "discography_mode" to "all",
+                    "filter_role_id" to listOf(AppearsOn.FEATURED_ROLE),
+                    "nb" to AppearsOn.APPEARANCES,
+                    "nb_songs" to 0,
+                    "start" to 0,
+                ),
+            )
+        } catch (e: DeezerApiException) {
+            return emptyList()
+        }
+        return AppearsOn.dedupe(answer.objects("results", "data").map { Album.fromPrivateJson(it) })
+    }
+
     suspend fun searchSuggestions(query: String): List<String> =
         callGwApi("search_getSuggestedQueries", json("QUERY" to query))
             .objects("results", "SUGGESTION").mapNotNull { it.optString("QUERY") }

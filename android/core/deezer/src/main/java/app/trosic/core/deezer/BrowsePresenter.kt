@@ -254,6 +254,15 @@ sealed interface BrowseState {
          * favourites list has been read, so a zero is never shown as a fact before it is known.
          */
         val favouritedCount: Int? = null,
+        /**
+         * The releases this artist is featured on, from [DeezerApi.appearsOn].
+         *
+         * Loaded after the page is on screen, like [favouritedCount], because it is a second
+         * `album.getDiscography` call and the page must not wait on it. Empty until it arrives,
+         * and the section is drawn only once it has something - a header over nothing reads as a
+         * bug rather than as "Deezer lists no appearances".
+         */
+        val appearsOn: List<Album> = emptyList(),
         val originTab: BrowseTab = BrowseTab.HOME,
         val busy: Boolean = false,
         val error: String? = null,
@@ -1341,6 +1350,24 @@ class BrowsePresenter(
         }
     }
 
+    /**
+     * Fills in what the artist is featured on, after the page is drawn.
+     *
+     * Deliberately not awaited and not allowed to fail the page: the section is secondary, and
+     * [DeezerApi.appearsOn] already answers an empty list rather than throwing, so a gateway
+     * refusal costs this section and nothing else.
+     */
+    private fun loadArtistAppearances(id: String) {
+        val generation = navigationGeneration
+        scope.launch {
+            val appearances = api.appearsOn(id)
+            if (generation != navigationGeneration) return@launch
+            val current = _state.value as? BrowseState.ArtistPage ?: return@launch
+            if (current.id != id) return@launch
+            _state.value = current.copy(appearsOn = appearances)
+        }
+    }
+
     fun openPlaylist(id: String) = open(DetailKind.PLAYLIST, id)
 
     /**
@@ -1396,6 +1423,7 @@ class BrowsePresenter(
                 // wait on it to draw. It fills in when it arrives, and the row is absent until
                 // then rather than showing a zero it has not earned.
                 loadArtistFavouriteCount()
+                loadArtistAppearances(id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

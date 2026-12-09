@@ -480,6 +480,58 @@ class DeezerApiTest {
         assertEquals(listOf("0", "10", "2010"), starts)
     }
 
+    // ------------------------------------------------------------ appearances (P6b)
+
+    @Test
+    fun theAppearancesAskForTheFeaturedRoleOnly() = runTest {
+        // Without the role filter this returns the artist's own albums a second time.
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(
+            """{"data":[{"ALB_ID":"1","ALB_TITLE":"Featured","ART_NAME":"Someone"}]}""",
+        )
+
+        val albums = api.appearsOn("27")
+
+        val body = http.callsTo("album.getDiscography").single().body.orEmpty()
+        assertTrue(body.contains("\"filter_role_id\":[5]"))
+        assertTrue(body.contains("\"art_id\":27"))
+        assertEquals(listOf("Featured"), albums.map { it.title })
+    }
+
+    @Test
+    fun aNonNumericArtistIdIsNoRequestAtAll() = runTest {
+        // art_id: 0 answers with some artist's discography, so a bad id must not reach Deezer.
+        val http = FakeHttp()
+        val api = api(http)
+
+        assertEquals(emptyList<Album>(), api.appearsOn("not-an-id"))
+        assertTrue(http.callsTo("album.getDiscography").isEmpty())
+    }
+
+    @Test
+    fun aRefusedAppearanceListIsEmptyRatherThanAFailedArtistPage() = runTest {
+        // The section is secondary, so its failure is the section, not the page.
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("""{"error":{"type":"Exception"}}""")
+
+        assertEquals(emptyList<Album>(), api.appearsOn("27"))
+    }
+
+    @Test
+    fun appearancesOfOneTitleAndArtistAreDedupedOnTheWayOut() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(
+            """{"data":[
+                {"ALB_ID":"1","ALB_TITLE":"Same","ART_NAME":"Whoever"},
+                {"ALB_ID":"2","ALB_TITLE":"Same","ART_NAME":"Whoever"}]}""",
+        )
+
+        assertEquals(listOf("1"), api.appearsOn("27").map { it.id })
+    }
+
     private fun rejectedResponse() =
         HttpResponse(200, """{"results":{},"error":{"VALID_TOKEN_REQUIRED":{}}}""", emptyMap())
 
