@@ -139,6 +139,7 @@ import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Show
 import app.trosic.core.deezer.ShowEpisode
+import app.trosic.core.deezer.Reorder
 import app.trosic.core.deezer.Track
 import app.trosic.core.lyrics.LyricsLookup
 import java.io.File
@@ -670,6 +671,21 @@ internal fun TrosicDesignApp(
                 if (!artistId.isNullOrBlank()) presenter.openArtist(artistId) else searchFor(track.artistString.orEmpty())
             }
             TrackAction.ViewCredits -> activeSheet = DesignSheet.Credits(track)
+            TrackAction.MoveUp, TrackAction.MoveDown -> {
+                val page = state as? BrowseState.Detail
+                val from = page?.tracks?.indexOfFirst { it.id == track.id } ?: -1
+                if (page == null || from < 0) return
+                val to = if (it == TrackAction.MoveUp) from - 1 else from + 1
+                if (to !in page.tracks.indices) return
+                // Close first: the page reorders optimistically, and a sheet left open over a
+                // list that just moved would be pointing at a row that is no longer there.
+                activeSheet = null
+                scope.launch {
+                    if (!presenter.moveTrack(from, to)) {
+                        toast("Could not save the new order")
+                    }
+                }
+            }
         }
     }
 
@@ -1239,11 +1255,22 @@ internal fun TrosicDesignApp(
                                 if (actual != null) presenter.openPublicGenre(actual) else searchFor(name)
                             },
                         )
-                        is DesignSheet.TrackActions -> TrosicTrackActionsContent(
-                            track = sheet.track,
-                            liked = sheet.track.id in likedIds,
-                            onAction = { handleTrackAction(sheet.track, it) },
-                        )
+                        is DesignSheet.TrackActions -> {
+                            // Moves are offered only when the sheet was raised from a playlist
+                            // page that can keep a new order. The verdict is the page's, so the
+                            // rows and the write agree on whether a move is possible at all.
+                            val page = state as? BrowseState.Detail
+                            val pageTracks = page?.tracks.orEmpty()
+                            val index = pageTracks.indexOfFirst { it.id == sheet.track.id }
+                            TrosicTrackActionsContent(
+                                track = sheet.track,
+                                liked = sheet.track.id in likedIds,
+                                onAction = { handleTrackAction(sheet.track, it) },
+                                canMove = if (page != null && index >= 0) page.reorder == Reorder.ON else null,
+                                atFirst = index <= 0,
+                                atLast = index < 0 || index >= pageTracks.lastIndex,
+                            )
+                        }
                         is DesignSheet.Credits -> TrosicCreditsContent(
                             rows = creditsRows,
                             error = creditsError,

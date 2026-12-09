@@ -193,6 +193,12 @@ sealed interface BrowseState {
         val originTab: BrowseTab = BrowseTab.HOME,
         val busy: Boolean = false,
         val error: String? = null,
+        /**
+         * Whether this playlist's rows can be dragged, decided once when the page loads from
+         * ownership, Deezer's read-only mark and whether the whole playlist is on the page.
+         * Always [Reorder.OFF] for an album or an artist: their order is not the listener's.
+         */
+        val reorder: Reorder = Reorder.OFF,
     ) : BrowseState
 
     /** A service-backed show page and its playable episodes. */
@@ -694,6 +700,42 @@ class BrowsePresenter(
      * sheet's failure case - "Deezer names nobody" and "the call failed" are different sentences
      * and the UI says which.
      */
+    /**
+     * Moves the playlist row at [from] to [to], counted after the move.
+     *
+     * The page is reordered at once and the write follows, which is the reference's split
+     * (`move_track`, `crates/state/src/detail.rs:449`): a drag that waited on the gateway would
+     * snap back and forward on every move. [Reorder.OFF] and [Reorder.RULED] do nothing, because
+     * the page only draws handles for [Reorder.ON]; checking again here keeps a caller that
+     * calls anyway from writing an order the listener never saw.
+     *
+     * The write is the existing [DeezerApi.reorderPlaylist], which re-reads the full order and
+     * refuses when the playlist moved underneath. A refusal reloads the page rather than leaving
+     * the optimistic order on screen as if it had been kept.
+     *
+     * @return true when the row moved on this page
+     */
+    suspend fun moveTrack(from: Int, to: Int): Boolean {
+        val detail = _state.value as? BrowseState.Detail ?: return false
+        if (detail.reorder != Reorder.ON) return false
+        val playlistId = detail.id ?: return false
+        val tracks = detail.tracks
+        if (from == to || from !in tracks.indices || to !in tracks.indices) return false
+        // Every row must be nameable: an order is a list of ids, so a page holding a row with
+        // no id cannot say what it is moving. The reference makes the same refusal.
+        val seen = tracks.map { it.id ?: return false }
+        val wanted = seen.toMutableList().apply { add(to, removeAt(from)) }
+        val moved = tracks.toMutableList().apply { add(to, removeAt(from)) }
+        _state.value = detail.copy(tracks = moved)
+        val kept = withContext(io) { api.reorderPlaylist(playlistId, seen, wanted) }
+        if (!kept) {
+            // The playlist changed under the listener, or the write failed. Reloading shows what
+            // the provider actually holds instead of a page that claims an order it does not.
+            runCatching { open(detail.kind, playlistId) }
+        }
+        return kept
+    }
+
     suspend fun credits(trackId: String): List<CreditRow> = withContext(io) {
         val id = trackId.toLongOrNull()?.toString()
             ?: throw DeezerApiException("Track id is not numeric")
@@ -1589,6 +1631,17 @@ class BrowsePresenter(
                             image = playlist.image,
                             tracks = playlist.tracks,
                             originTab = originTab,
+                            // Ownership is the account's id against the playlist's owner. A
+                            // playlist whose owner the answer did not name is not treated as
+                            // theirs: offering a drag that the gateway will refuse is worse
+                            // than offering none.
+                            reorder = Reorder.of(
+                                owned = playlist.user?.id != null && playlist.user.id == api.userId,
+                                collaborative = false,
+                                readOnly = null,
+                                whole = playlist.tracks.size >= (playlist.trackCount ?: 0),
+                                canWriteOrder = playlist.id != null,
+                            ),
                         )
                     }
 

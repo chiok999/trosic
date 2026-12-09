@@ -549,6 +549,16 @@ internal fun TrosicTrackActionsContent(
     track: Track,
     liked: Boolean,
     onAction: (TrackAction) -> Unit,
+    /**
+     * Whether this track can be moved in the playlist it is being shown from, or null when the
+     * sheet is not being opened from a playlist. The screen passes the page's `Reorder` verdict,
+     * so a row on an album or someone else's playlist offers no move at all - the same rule the
+     * reference applies (`Reorder::of`), rather than a pair of rows that fail on tap.
+     */
+    canMove: Boolean? = null,
+    /** Whether this row is at the top or the bottom, where one of the two moves is a no-op. */
+    atFirst: Boolean = false,
+    atLast: Boolean = false,
 ) {
     val title = track.title.orEmpty()
     val artist = track.artistString.orEmpty()
@@ -570,6 +580,12 @@ internal fun TrosicTrackActionsContent(
     // "list", not "info": trosicIconResource has no info glyph, and its fallback is the help
     // question mark - which would have drawn a "?" beside the row with nothing to explain.
     TrackActionRow("list", "View credits") { onAction(TrackAction.ViewCredits) }
+    // Moves appear only where the provider keeps a new order. A drag handle on a read-only or
+    // unowned playlist would be a control that cannot work; a hidden row is honest.
+    if (canMove == true) {
+        if (!atFirst) TrackActionRow("arrow_up", "Move up") { onAction(TrackAction.MoveUp) }
+        if (!atLast) TrackActionRow("arrow_down", "Move down") { onAction(TrackAction.MoveDown) }
+    }
 }
 
 /**
@@ -661,7 +677,7 @@ internal fun TrosicCreditsContent(
     }
 }
 
-internal enum class TrackAction { ToggleFavourite, AddToQueue, Share, GoToArtist, ViewCredits }
+internal enum class TrackAction { ToggleFavourite, AddToQueue, Share, GoToArtist, ViewCredits, MoveUp, MoveDown }
 
 @Composable
 private fun TrackActionRow(icon: String, label: String, onClick: () -> Unit) {
