@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -275,6 +276,9 @@ internal fun TrosicDesignApp(
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
     val haptics = LocalHapticFeedback.current
+    // Declared once here rather than deep in the search overlay, because the sheet-opening paths
+    // need it too: a bottom sheet opened while the keyboard is up lands behind the keyboard.
+    val keyboard = LocalSoftwareKeyboardController.current
 
     fun toast(message: String) {
         toastText = message
@@ -677,6 +681,11 @@ internal fun TrosicDesignApp(
     }
 
     fun openTrackAction(track: Track) {
+        // The sheet is anchored to the bottom of the window and had no IME inset, so opening it
+        // from a search result with the keyboard up put the whole sheet behind the keyboard -
+        // only the scrim showed. The sheet now carries imePadding too; hiding the keyboard first
+        // is what makes the common case (tap a result's menu) land where the user is looking.
+        keyboard?.hide()
         activeSheet = DesignSheet.TrackActions(track)
         runHaptic()
     }
@@ -1506,40 +1515,62 @@ private fun DesignLoginScreen(error: String?, onSignIn: (String) -> Unit) {
         DeezerBrowserSignIn(onArl = { browser = false; onSignIn(it) }, onCancel = { browser = false })
         return
     }
-    Column(
-        Modifier.fillMaxSize().background(T.c.bg).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.Center,
+    // Insets and the IME, in one place.
+    //
+    // The window is edge-to-edge with `adjustResize`, which does not resize a Compose tree on its
+    // own, so without imePadding the keyboard simply covers the submit button. And because the
+    // column was `Arrangement.Center` with unbounded scroll height, there was no scroll range
+    // either - so the button could not be reached by scrolling to it. Manual sign-in is the only
+    // working path when there is no Deezer client id, so this made sign-in impossible with a
+    // keyboard on screen.
+    //
+    // `safeDrawing` covers the status bar, the navigation bar and a display cutout together, which
+    // is the inset set this screen needs and the one missing in landscape.
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(T.c.bg)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .imePadding(),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(T.c.brand), contentAlignment = Alignment.Center) {
-                Text("T", style = TrosicType.brandMark, color = T.c.onBrand)
+        Column(
+            // At least the viewport tall, so Centre has a real height to centre within, and it can
+            // still grow - and scroll - when the keyboard takes the bottom half of the screen.
+            Modifier.fillMaxWidth().heightIn(min = maxHeight)
+                .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(T.c.brand), contentAlignment = Alignment.Center) {
+                    Text("T", style = TrosicType.brandMark, color = T.c.onBrand)
+                }
+                Text("trosic", style = TrosicType.pageTitle, color = T.c.t1)
             }
-            Text("trosic", style = TrosicType.pageTitle, color = T.c.t1)
+            Text("Your music, in one place.", style = TrosicType.detailTitle, color = T.c.t1, modifier = Modifier.padding(top = 22.dp))
+            Text("Connect your Deezer account to discover, save and play music.", style = TrosicType.heroDescription, color = T.c.t2, modifier = Modifier.padding(top = 8.dp))
+            Spacer(Modifier.height(24.dp))
+            TrosicButton("Connect account", icon = "user", solid = true, modifier = Modifier.fillMaxWidth()) { browser = true }
+            Text("Trosic opens your provider's secure sign-in page. The app keeps only the session it needs for playback.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(top = 10.dp))
+            Spacer(Modifier.height(18.dp))
+            if (manual) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(19.dp)).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    if (arl.isBlank()) Text("Paste your account ARL", style = TrosicType.searchHint, color = T.c.t3)
+                    BasicTextField(
+                        value = arl,
+                        onValueChange = { arl = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        textStyle = TrosicType.searchBody.copy(color = T.c.t1),
+                    )
+                }
+                TrosicButton("Use this ARL", solid = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { onSignIn(arl) }
+            } else {
+                Box(Modifier.align(Alignment.CenterHorizontally).pressScale(.96f, { manual = true }).padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text("Paste cookies manually", style = TrosicType.seeAll, color = T.c.brand)
+                }
+            }
+            if (error != null) {
+                Text(error, style = TrosicType.settingSub, color = T.c.danger, modifier = Modifier.padding(top = 16.dp))
+            }
         }
-        Text("Your music, in one place.", style = TrosicType.detailTitle, color = T.c.t1, modifier = Modifier.padding(top = 22.dp))
-        Text("Connect your Deezer account to discover, save and play music.", style = TrosicType.heroDescription, color = T.c.t2, modifier = Modifier.padding(top = 8.dp))
-        Spacer(Modifier.height(24.dp))
-        TrosicButton("Connect account", icon = "user", solid = true, modifier = Modifier.fillMaxWidth()) { browser = true }
-        Text("Trosic opens your provider's secure sign-in page. The app keeps only the session it needs for playback.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(top = 10.dp))
-        Spacer(Modifier.height(18.dp))
-        if (manual) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(19.dp)).padding(horizontal = 14.dp, vertical = 12.dp)) {
-                if (arl.isBlank()) Text("Paste your account ARL", style = TrosicType.searchHint, color = T.c.t3)
-                BasicTextField(
-                    value = arl,
-                    onValueChange = { arl = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    textStyle = TrosicType.searchBody.copy(color = T.c.t1),
-                )
-            }
-            TrosicButton("Use this ARL", solid = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { onSignIn(arl) }
-        } else {
-            Box(Modifier.align(Alignment.CenterHorizontally).pressScale(.96f, { manual = true }).padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text("Paste cookies manually", style = TrosicType.seeAll, color = T.c.brand)
-            }
-        }
-        if (error != null) Text(error, style = TrosicType.settingSub, color = T.c.danger, modifier = Modifier.padding(top = 16.dp))
     }
 }
 

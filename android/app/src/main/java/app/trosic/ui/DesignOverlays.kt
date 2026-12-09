@@ -14,6 +14,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -57,6 +59,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.trosic.SealedStreamCache
@@ -130,6 +133,11 @@ internal fun BoxScope.TrosicBottomSheet(
                 .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .background(T.c.s1)
                 .drawBehind { drawLine(sheetBorder, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
+                // The sheet was anchored to the window bottom with no IME inset, so a sheet opened
+                // from search - keyboard still up - sat entirely behind the keyboard. The openers
+                // now hide the keyboard first, and this keeps the sheet above it for any path that
+                // cannot: a sheet is always better over the IME than under it.
+                .imePadding()
                 .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 14.dp),
         ) {
             SheetHandle()
@@ -450,7 +458,11 @@ private fun SettingToggle(
 ) {
     Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 11.dp),
+            // The whole row is the control, not just the 26 dp switch. Before this, tapping the
+            // label did nothing - which reads as a broken setting, not a small target.
+            Modifier.fillMaxWidth()
+                .toggleable(value = checked, role = Role.Switch, onValueChange = onChecked)
+                .padding(vertical = 11.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -465,7 +477,8 @@ private fun SettingToggle(
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
-            TrosicToggle(checked, onChecked)
+            // Display only: the row above owns the gesture.
+            TrosicToggle(checked)
         }
         if (divider) DesignDivider()
     }
