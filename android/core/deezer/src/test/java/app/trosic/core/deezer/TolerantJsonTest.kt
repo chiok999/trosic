@@ -11,6 +11,33 @@ class TolerantJsonTest {
 
     private fun obj(json: String) = JsonParser.parseString(json.trimIndent()).asJsonObject
 
+    // ------------------------------------------------------------------ texts
+
+    @Test
+    fun anArrayOfStringsIsReadFromTheArrayItself() {
+        // texts() is the reader for callers holding the array rather than a path to it.
+        assertEquals(listOf("a", "b"), JsonParser.parseString("""["a","b"]""").asJsonArray.texts())
+    }
+
+    @Test
+    fun anArrayOfStringsSkipsWhatIsNotAName() {
+        // A name is never a nested object, so one among the values is a malformed response.
+        val array = JsonParser.parseString("""["a",{"b":1},null,"c"]""").asJsonArray
+        assertEquals(listOf("a", "c"), array.texts())
+    }
+
+    @Test
+    fun anArrayOfStringsUnwrapsOneLevelOfNesting() {
+        // Deezer sends contributors both flat and nested one level.
+        val array = JsonParser.parseString("""[["a","b"],["c"]]""").asJsonArray
+        assertEquals(listOf("a", "b", "c"), array.texts())
+    }
+
+    @Test
+    fun aMissingArrayReadsAsNoStrings() {
+        assertEquals(emptyList<String>(), (null as com.google.gson.JsonArray?).texts())
+    }
+
     // ------------------------------------------------------------------ firstText
 
     @Test

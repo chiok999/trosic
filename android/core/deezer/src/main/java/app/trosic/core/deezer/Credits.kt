@@ -46,9 +46,7 @@ fun creditsOf(json: JsonObject, artists: List<Artist>): List<Credit> {
     val main = mutableListOf<String>()
     for (entry in contributors.entrySet()) {
         val key = entry.key
-        val list = (entry.value as? com.google.gson.JsonArray)?.mapNotNull { element ->
-            (element as? com.google.gson.JsonPrimitive)?.asString
-        }.orEmpty()
+        val list = (entry.value as? com.google.gson.JsonArray).texts()
         if (key in MAIN_ARTIST_KEYS) {
             main += list.mapNotNull { decodeEntities(it.trim())?.takeIf(String::isNotEmpty) }
             continue

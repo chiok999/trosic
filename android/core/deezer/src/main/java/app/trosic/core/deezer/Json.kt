@@ -92,6 +92,24 @@ fun JsonElement?.strings(vararg path: String): List<String> =
     optArray(*path)?.mapNotNull { element -> element.present()?.let { (it as? JsonPrimitive)?.asString ?: it.toString() } }
         ?: emptyList()
 
+/**
+ * The texts in an array read as strings only, skipping anything that is not a primitive.
+ *
+ * This is [strings] for callers that hold the array itself rather than a path to it, and it
+ * deliberately differs in one way: an object or array among the values is skipped rather than
+ * rendered as JSON text. Use it where the values are names - a name is never a nested object,
+ * so anything that is one is a malformed response and is better left out than shown.
+ *
+ * Nested `[["a"], ["b"]]` is unwrapped one level, because Deezer sends contributors both ways.
+ */
+fun JsonArray?.texts(): List<String> = this?.flatMap { element ->
+    when (val value = element.present()) {
+        is JsonPrimitive -> listOf(value.asString)
+        is JsonArray -> value.texts()
+        else -> emptyList()
+    }
+}.orEmpty()
+
 /** Parses [this] as JSON, or null when it is blank or malformed. A bad body is never a crash. */
 fun String?.parseJson(): JsonElement? {
     val text = this?.trim().orEmpty()
@@ -244,10 +262,8 @@ fun artistsOf(json: JsonObject): List<Artist> {
     // attributed to one id, so an id is attached only when there is exactly one name.
     val names = (json.optArray("SNG_CONTRIBUTORS", "main_artist")
         ?: json.optArray("SNG_CONTRIBUTORS", "mainartist"))
-        ?.mapNotNull { element ->
-            (element as? JsonPrimitive)?.asString?.takeIf { it.isNotBlank() }
-        }
-        .orEmpty()
+        .texts()
+        .filter { it.isNotBlank() }
     if (names.isNotEmpty()) {
         val singleId = json.optString("ART_ID")?.takeIf { it.isNotBlank() }
         return names.map { name ->
