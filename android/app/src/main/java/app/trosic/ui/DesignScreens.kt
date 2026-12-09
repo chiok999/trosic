@@ -1265,7 +1265,7 @@ internal fun TrosicDesignApp(
                                 track = sheet.track,
                                 liked = sheet.track.id in likedIds,
                                 onAction = { handleTrackAction(sheet.track, it) },
-                                canMove = if (page != null && index >= 0) page.reorder == Reorder.ON else null,
+                                reorder = if (page != null && index >= 0) page.reorder else null,
                                 atFirst = index <= 0,
                                 atLast = index < 0 || index >= pageTracks.lastIndex,
                             )

@@ -64,6 +64,7 @@ import app.trosic.TrosicApp
 import app.trosic.core.deezer.CreditRow
 import app.trosic.core.deezer.CreditSection
 import app.trosic.core.deezer.FamilyProfile
+import app.trosic.core.deezer.Reorder
 import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Track
@@ -550,12 +551,12 @@ internal fun TrosicTrackActionsContent(
     liked: Boolean,
     onAction: (TrackAction) -> Unit,
     /**
-     * Whether this track can be moved in the playlist it is being shown from, or null when the
-     * sheet is not being opened from a playlist. The screen passes the page's `Reorder` verdict,
-     * so a row on an album or someone else's playlist offers no move at all - the same rule the
-     * reference applies (`Reorder::of`), rather than a pair of rows that fail on tap.
+     * The page's [Reorder] verdict for the playlist this track is being shown from, or null when
+     * the sheet is not being opened from a playlist. Moves are offered only where the verdict is
+     * movable; a playlist Deezer orders itself says so instead of hiding the control and leaving
+     * the listener to guess why.
      */
-    canMove: Boolean? = null,
+    reorder: Reorder? = null,
     /** Whether this row is at the top or the bottom, where one of the two moves is a no-op. */
     atFirst: Boolean = false,
     atLast: Boolean = false,
@@ -580,11 +581,17 @@ internal fun TrosicTrackActionsContent(
     // "list", not "info": trosicIconResource has no info glyph, and its fallback is the help
     // question mark - which would have drawn a "?" beside the row with nothing to explain.
     TrackActionRow("list", "View credits") { onAction(TrackAction.ViewCredits) }
-    // Moves appear only where the provider keeps a new order. A drag handle on a read-only or
-    // unowned playlist would be a control that cannot work; a hidden row is honest.
-    if (canMove == true) {
+    // Moves appear only where the provider keeps a new order: a control on a read-only or
+    // unowned playlist would be one that cannot work.
+    if (reorder?.movable == true) {
         if (!atFirst) TrackActionRow("arrow_up", "Move up") { onAction(TrackAction.MoveUp) }
         if (!atLast) TrackActionRow("arrow_down", "Move down") { onAction(TrackAction.MoveDown) }
+    } else {
+        // Ruled order is the case where a listener would reasonably expect to move a row and
+        // find nothing, so say why. A silent gap reads as a missing feature rather than a rule.
+        reorder?.refusal?.let { why ->
+            Text(why, style = TrosicType.rowSub, color = T.c.t3, modifier = Modifier.padding(top = 10.dp))
+        }
     }
 }
 

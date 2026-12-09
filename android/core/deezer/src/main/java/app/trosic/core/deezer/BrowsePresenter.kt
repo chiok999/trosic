@@ -717,7 +717,7 @@ class BrowsePresenter(
      */
     suspend fun moveTrack(from: Int, to: Int): Boolean {
         val detail = _state.value as? BrowseState.Detail ?: return false
-        if (detail.reorder != Reorder.ON) return false
+        if (!detail.reorder.movable) return false
         val playlistId = detail.id ?: return false
         val tracks = detail.tracks
         if (from == to || from !in tracks.indices || to !in tracks.indices) return false
