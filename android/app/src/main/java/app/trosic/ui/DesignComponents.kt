@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -204,7 +205,7 @@ internal fun TrosicHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(58.dp)
+                .heightIn(min = 58.dp)
                 .drawBehind { drawLine(headerLine, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
                 .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -247,7 +248,7 @@ internal fun TrosicHeader(
 @Composable
 private fun HeaderIconButton(icon: String, label: String, onClick: () -> Unit) {
     Box(
-        modifier = Modifier.size(40.dp).clip(CircleShape).pressScale(.92f, onClick),
+        modifier = Modifier.padding(-4.dp).size(48.dp).clip(CircleShape).pressScale(.92f, onClick),
         contentAlignment = Alignment.Center,
     ) {
         TrosicIcon(icon, size = 20.dp, tint = T.c.t1, contentDescription = label)
@@ -266,7 +267,7 @@ internal fun TrosicTabBar(selected: Int, onSelect: (Int) -> Unit) {
             .drawBehind { drawLine(tabBarLine, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
             .zIndex(40f),
     ) {
-        Row(Modifier.fillMaxWidth().height(62.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 62.dp), verticalAlignment = Alignment.CenterVertically) {
             TabButton(0, "Home", "home", selected, onSelect, Modifier.weight(1f))
             TabButton(1, "Explore", "compass", selected, onSelect, Modifier.weight(1f))
             TabButton(2, "Library", "lib", selected, onSelect, Modifier.weight(1f))
@@ -319,7 +320,7 @@ internal fun TrosicMiniPlayer(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(58.dp)
+            .heightIn(min = 58.dp)
             .shadow(14.dp, RoundedCornerShape(17.dp), ambientColor = T.c.shadow, spotColor = T.c.shadow)
             .clip(RoundedCornerShape(17.dp))
             .background(T.c.s2)
@@ -362,7 +363,7 @@ internal fun TrosicMiniPlayer(
 
 @Composable
 private fun MiniButton(icon: String, description: String, onClick: () -> Unit, tint: Color, filled: Boolean = false, size: Dp = 20.dp) {
-    Box(Modifier.size(40.dp).clip(CircleShape).pressScale(.90f, onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.padding(-4.dp).size(48.dp).clip(CircleShape).pressScale(.90f, onClick), contentAlignment = Alignment.Center) {
         TrosicIcon(icon, size = size, tint = tint, filled = filled, contentDescription = description)
     }
 }
@@ -390,7 +391,7 @@ internal fun BoxScope.TrosicFloatingMiniPlayer(
             .padding(horizontal = 10.dp)
             .padding(bottom = 72.dp + safeBottom)
             .widthIn(max = 410.dp)
-            .height(58.dp),
+            .heightIn(min = 58.dp),
     ) {
         TrosicMiniPlayer(
             title = title,
@@ -412,7 +413,7 @@ internal fun TrosicChip(label: String, selected: Boolean = false, onClick: () ->
     val shape = RoundedCornerShape(18.dp)
     Row(
         modifier = Modifier
-            .height(36.dp)
+            .heightIn(min = 36.dp)
             .clip(shape)
             .background(if (selected) T.c.t1 else T.c.s1)
             .border(if (selected) 0.dp else 1.dp, if (selected) Color.Transparent else T.c.line, shape)
@@ -618,7 +619,14 @@ internal fun TrosicTrackRow(
                 )
             }
             if (onArtist != null) {
-                Box(Modifier.pressNow(.98f, onArtist).padding(end = 6.dp, top = 1.dp, bottom = 1.dp)) { artistLine() }
+                // The line is ~14 dp of text with 1 dp above and below: a target a third of the
+                // height it needs. Growing it downward would push the row taller and upward would
+                // cover the title, so it grows into the row's own vertical padding instead - 12 dp
+                // each way, which is what the row already reserves around this second line.
+                Box(
+                    Modifier.padding(vertical = -12.dp).heightIn(min = 48.dp)
+                        .pressNow(.98f, onArtist).padding(end = 6.dp, top = 1.dp, bottom = 1.dp),
+                ) { artistLine() }
             } else {
                 artistLine()
             }
@@ -627,7 +635,8 @@ internal fun TrosicTrackRow(
         if (onMore != null || removeAction) {
             Box(
                 Modifier
-                    .size(38.dp)
+                    .padding(-5.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .pressScale(.92f, onMore ?: onClick),
                 contentAlignment = Alignment.Center,
@@ -685,7 +694,7 @@ internal fun TrosicButton(
     val shape = RoundedCornerShape(23.dp)
     Row(
         modifier = modifier
-            .height(46.dp)
+            .heightIn(min = 46.dp)
             .clip(shape)
             .background(
                 when {
@@ -865,7 +874,7 @@ internal fun SheetTitleRow(title: String, onClose: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, style = TrosicType.sheetTitle, color = T.c.t1, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Box(Modifier.size(40.dp).clip(CircleShape).pressScale(.92f, onClose), contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(-4.dp).size(48.dp).clip(CircleShape).pressScale(.92f, onClose), contentAlignment = Alignment.Center) {
             TrosicIcon("x", size = 20.dp, tint = T.c.t1, contentDescription = "Close")
         }
     }

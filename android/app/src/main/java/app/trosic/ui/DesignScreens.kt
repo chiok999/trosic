@@ -1908,7 +1908,7 @@ private fun ExploreDesignScreen(
 @Composable
 private fun FakeSearchButton(onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(top = 14.dp).height(38.dp).clip(RoundedCornerShape(19.dp))
+        Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 38.dp).clip(RoundedCornerShape(19.dp))
             .background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(19.dp)).pressScale(.97f, onClick)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -2023,7 +2023,7 @@ private fun LibraryDesignScreen(
                     Text(visible.size.toString(), style = TrosicType.libraryCount, color = T.c.t3, modifier = Modifier.padding(start = 8.dp))
                 }
                 if (onCreate != null) {
-                    Box(Modifier.size(40.dp).clip(CircleShape).pressScale(.92f, onCreate), contentAlignment = Alignment.Center) {
+                    Box(Modifier.padding(-4.dp).size(48.dp).clip(CircleShape).pressScale(.92f, onCreate), contentAlignment = Alignment.Center) {
                         TrosicIcon("plus", size = 20.dp, tint = T.c.t1, contentDescription = "New playlist")
                     }
                 }
@@ -2033,7 +2033,7 @@ private fun LibraryDesignScreen(
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
-                    Modifier.height(38.dp).clip(RoundedCornerShape(19.dp)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(19.dp)).pressScale(.96f, onSort).padding(horizontal = 10.dp),
+                    Modifier.heightIn(min = 38.dp).clip(RoundedCornerShape(19.dp)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(19.dp)).pressScale(.96f, onSort).padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -2072,7 +2072,7 @@ private fun LibraryDesignScreen(
 @Composable
 private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.height(38.dp).widthIn(max = 220.dp).clip(RoundedCornerShape(19.dp)).background(T.c.s1)
+        modifier.heightIn(min = 38.dp).widthIn(max = 220.dp).clip(RoundedCornerShape(19.dp)).background(T.c.s1)
             .border(1.dp, T.c.line, RoundedCornerShape(19.dp)).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -2616,8 +2616,16 @@ private fun ArtistPopularRow(
                 // Always render the heart so the layout never shifts when a track becomes liked,
                 // and so a user can add a new favourite from the artist page. The heart's own
                 // pressScale (clickable) consumes the tap, so it never triggers the row's play.
+                //
+                // 16 dp was the worst target in the app - barely bigger than the 13 dp glyph and a
+                // third of the 48 dp a finger is meant to get. Negative padding grows the hit area
+                // by 18 dp on each side without claiming any of that back in layout, so the title
+                // beside it keeps every pixel and nothing outside the heart reacts to the press.
                 Box(
-                    Modifier.size(16.dp).pressScale(.88f, onFavourite),
+                    Modifier
+                        .padding(-18.dp)
+                        .size(52.dp)
+                        .pressScale(.88f, onFavourite),
                     contentAlignment = Alignment.Center,
                 ) {
                     TrosicIcon(
@@ -2655,7 +2663,7 @@ private fun ArtistPopularRow(
 @Composable
 private fun ReleaseChip(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.height(34.dp).clip(RoundedCornerShape(17.dp))
+        Modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(17.dp))
             .background(if (selected) T.c.t1 else T.c.s1)
             .pressScale(.95f, onClick)
             .padding(horizontal = 14.dp),
@@ -2772,7 +2780,9 @@ private fun totalDuration(tracks: List<Track>): String {
 
 @Composable
 private fun CircleIconButton(icon: String, description: String, onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).clip(CircleShape).pressScale(.92f, onClick), contentAlignment = Alignment.Center) {
+    // -4 dp a side: 40 dp painted, 48 dp pressable. The gap is the 4 dp the header row already
+    // holds around it, so the circle grows into that rather than into its neighbours.
+    Box(Modifier.padding(-4.dp).size(48.dp).clip(CircleShape).pressScale(.92f, onClick), contentAlignment = Alignment.Center) {
         TrosicIcon(icon, size = 20.dp, tint = T.c.t1, contentDescription = description)
     }
 }
@@ -2803,7 +2813,7 @@ private fun QueueScreen(
         item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Queue", style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f))
-                Box(Modifier.size(40.dp).clip(CircleShape).pressScale(.92f, onClear), contentAlignment = Alignment.Center) {
+                Box(Modifier.padding(-4.dp).size(48.dp).clip(CircleShape).pressScale(.92f, onClear), contentAlignment = Alignment.Center) {
                     TrosicIcon("x", size = 20.dp, tint = T.c.t1, contentDescription = "Clear queue")
                 }
             }
@@ -2932,7 +2942,7 @@ private fun SearchDesignOverlay(
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
-                Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(22.dp)).background(T.c.s1)
+                Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).background(T.c.s1)
                     .border(1.dp, T.c.line2, RoundedCornerShape(22.dp)).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -2956,7 +2966,9 @@ private fun SearchDesignOverlay(
                     )
                 }
                 if (query.isNotEmpty()) {
-                    Box(Modifier.size(32.dp).pressScale(.92f, {
+                    // 32 dp painted, -8 dp a side so the target clears 48 dp inside the search
+                    // field without widening the visible glyph area.
+                    Box(Modifier.padding(-8.dp).size(48.dp).pressScale(.92f, {
                         field = TextFieldValue("")
                         onQuery("")
                     }), contentAlignment = Alignment.Center) {
@@ -2964,7 +2976,7 @@ private fun SearchDesignOverlay(
                     }
                 }
             }
-            Box(Modifier.size(32.dp).clip(CircleShape).pressScale(.92f, { keyboard?.hide(); onDismiss() }), contentAlignment = Alignment.Center) {
+            Box(Modifier.padding(-8.dp).size(48.dp).clip(CircleShape).pressScale(.92f, { keyboard?.hide(); onDismiss() }), contentAlignment = Alignment.Center) {
                 TrosicIcon("x", size = 16.dp, tint = T.c.t1, contentDescription = "Close search")
             }
         }
@@ -2979,7 +2991,17 @@ private fun SearchDesignOverlay(
                             Text("Recent searches", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.weight(1f))
                             // Clears these five and nothing else: "Recently played" below has its
                             // own Clear, and one button emptying both was a surprise.
-                            Box(Modifier.pressNow(.96f, onClearSearches).padding(horizontal = 2.dp, vertical = 4.dp)) {
+                            // 4 dp of vertical padding around an 11 dp label was a ~20 dp target on
+                            // a label with no other affordance. -15 dp a side lifts it to 48 dp
+                            // without claiming height: the group title beside it stays put and the
+                            // list below does not move down.
+                            Box(
+                                Modifier
+                                    .padding(vertical = -15.dp)
+                                    .height(48.dp)
+                                    .pressNow(.96f, onClearSearches)
+                                    .padding(horizontal = 12.dp),
+                            ) {
                                 Text("Clear", style = TrosicType.seeAll, color = T.c.t3)
                             }
                         }
@@ -3048,7 +3070,11 @@ private fun SearchDesignOverlay(
                             // Its own press target. `pressNow` consumes the press, so the row's
                             // gesture underneath never sees it and the search is not run.
                             Box(
-                                Modifier.size(30.dp).clip(CircleShape).pressNow(.9f, { onRemoveSearch(entry) }),
+                                // -9 dp each side: a 30 dp target is below the 48 dp floor, and the
+                                // negative padding grows the press area outward into the row's own
+                                // padding instead of stealing width from the search text.
+                                Modifier.padding(-9.dp).size(48.dp).clip(CircleShape)
+                                    .pressNow(.9f, { onRemoveSearch(entry) }),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 TrosicIcon("x", size = 14.dp, tint = T.c.t3, contentDescription = "Remove ${entry.name}")
@@ -3067,7 +3093,9 @@ private fun SearchDesignOverlay(
                             color = T.c.t1,
                             modifier = Modifier.weight(1f),
                         )
-                        if (history.isNotEmpty()) Box(Modifier.pressNow(.96f, onClearHistory).padding(horizontal = 2.dp, vertical = 4.dp)) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
+                        // Same as the Clear above it in Recent searches: 48 dp tall, but offset by
+                        // -15 dp so it costs the row no height.
+                        if (history.isNotEmpty()) Box(Modifier.padding(vertical = -15.dp).height(48.dp).pressNow(.96f, onClearHistory).padding(horizontal = 12.dp)) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
                     }
                 }
                 if (history.isEmpty()) item { Text("Your recent listening will show here.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(vertical = 12.dp)) }
@@ -3358,7 +3386,7 @@ private fun SectionDesignScreen(
 @Composable
 private fun SectionChip(label: String, selected: Boolean, count: Int, onClick: () -> Unit) {
     Box(
-        Modifier.height(34.dp).clip(RoundedCornerShape(17.dp))
+        Modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(17.dp))
             .background(if (selected) T.c.t1 else T.c.s1)
             .pressScale(.95f, onClick)
             .padding(horizontal = 14.dp),

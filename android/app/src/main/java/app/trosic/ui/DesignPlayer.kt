@@ -69,10 +69,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -240,7 +243,7 @@ internal fun BoxScope.TrosicFullPlayer(
                 .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 22.dp),
         ) {
             Row(
-                Modifier.fillMaxWidth().height(40.dp),
+                Modifier.fillMaxWidth().heightIn(min = 40.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -392,9 +395,37 @@ internal fun BoxScope.TrosicFullPlayer(
             // Seek is visual-only while dragging: the thumb and the elapsed label follow the
             // finger, and the engine is asked once, on release. Committing on every move would
             // fight the 500 ms position ticker and make the thumb jump.
+            // The bar is 3 dp of ink with 10 dp of halo, in a 24 dp box, and 24 dp is also all the
+            // finger gets. `LocalMinimumInteractiveComponentSize` is 0 here, so nothing widens it
+            // behind our back: the target was the visual.
+            //
+            // The target is now 48 dp, but the box only *reserves* 24: -12 dp of padding above
+            // and below cancel the extra height in layout. A plain heightIn(min = 48.dp) would
+            // have made the player column 24 dp taller and pushed the transport row down, which
+            // on a landscape phone is the difference between the controls being on screen and
+            // not. The canvas still centres on the node, so the track does not move either.
+            //
+            // It also had no accessible way to seek at all. TalkBack could focus this node, hear
+            // "Seek", and do nothing with it - a screen-reader user cannot scrub a Canvas. The
+            // action and the adjusability live in the same semantics block so the two cannot
+            // drift; progress bar plus Arithmetic marks the gesture the hardware volume keys
+            // drive, which is how TalkBack changes a slider.
             Box(
-                Modifier.fillMaxWidth().height(24.dp).onSizeChanged { seekSize = it }
-                    .semantics { contentDescription = "Seek" }
+                Modifier.fillMaxWidth().padding(vertical = -12.dp).height(48.dp)
+                    .onSizeChanged { seekSize = it }
+                    .semantics {
+                        contentDescription = "Seek"
+                        progressBarRangeInfo = ProgressBarRangeInfo(
+                            current = displayedFraction,
+                            range = 0f..1f,
+                        )
+                        setProgress {
+                            if (safeDurationMs > 0L) {
+                                actions?.seekTo((it * safeDurationMs).toLong())
+                            }
+                            true
+                        }
+                    }
                     .pointerInput(currentId, safeDurationMs, seekSize) {
                         detectTapGestures { point ->
                             if (safeDurationMs > 0L && seekSize.width > 0) {
@@ -468,7 +499,7 @@ internal fun BoxScope.TrosicFullPlayer(
             // least 48dp. Previous/next stay enabled whenever a track is loaded; there is no
             // queue-edge state in the snapshot to disable them from.
             Row(
-                Modifier.fillMaxWidth().padding(top = 8.dp).height(61.dp),
+                Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 61.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
@@ -631,7 +662,7 @@ private fun PlayerIconButton(
     tint: Color = T.c.t1,
     filled: Boolean = false,
 ) {
-    Box(Modifier.size(size).clip(CircleShape).pressScale(.92f, onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.padding(-4.dp).size(size + 8.dp).clip(CircleShape).pressScale(.92f, onClick), contentAlignment = Alignment.Center) {
         TrosicIcon(icon, size = 20.dp, tint = tint, filled = filled, contentDescription = description)
     }
 }

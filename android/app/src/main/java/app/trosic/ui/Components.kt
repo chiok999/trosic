@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -225,7 +226,7 @@ fun CompactFeedTile(item: HomePageItem, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .width(265.dp)
-            .height(56.dp)
+            .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(fallbackColor)
             .then(if (item.isOpenable) Modifier.clickable(onClick = onClick) else Modifier)
@@ -392,7 +393,7 @@ fun MiniPlayer(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(58.dp)
+                .heightIn(min = 58.dp)
                 .clickable(onClick = onExpand)
                 .padding(start = 9.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,

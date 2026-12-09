@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -482,7 +483,7 @@ private fun SearchChips(selected: SearchSection, onSelect: (SearchSection) -> Un
             val active = section == selected
             Row(
                 Modifier
-                    .height(32.dp)
+                    .heightIn(min = 32.dp)
                     .clip(CircleShape)
                     .background(if (active) T.c.t1 else T.c.s1)
                     .border(1.dp, if (active) T.c.t1 else T.c.line2, CircleShape)
@@ -508,7 +509,13 @@ private fun SearchSectionFailure(onRetry: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Couldn't load this section.", style = TrosicType.settingSub, color = T.c.t2, modifier = Modifier.weight(1f))
-        Box(Modifier.pressNow(.95f, onRetry).padding(horizontal = 6.dp, vertical = 2.dp)) {
+        // The banner already has 12 dp horizontal and 10 dp vertical padding of its own, so the
+        // press area can grow into it rather than making the banner taller. -12/-10 lands the target
+        // on the banner's edge and no further.
+        Box(
+            Modifier.padding(-12.dp, -10.dp).pressNow(.95f, onRetry)
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+        ) {
             Text("Retry", style = TrosicType.chip, color = T.c.t1)
         }
     }
