@@ -24,13 +24,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -113,7 +114,21 @@ internal fun BoxScope.TrosicBottomSheet(
                 .zIndex(61f),
         )
     }
-    val maxHeight = (LocalConfiguration.current.screenHeightDp.dp * .86f)
+    // A sheet is a bottom-anchored overlay, and two things about its height were wrong.
+    //
+    // `screenHeightDp` ignores the status bar, so 86% of the *window* could reach under the clock.
+    // And 86% is a portrait number: on a landscape phone the window is ~360 dp tall, so a sheet
+    // capped at 86% of it left a ~50 dp strip and no room for content. The cap is now a function
+    // of the available height after the safe insets, and it is taller in landscape, where a sheet
+    // is the only thing on screen.
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val fraction = if (landscape) .94f else .86f
+    val safeArea = WindowInsets.safeDrawing.asPaddingValues()
+    // coerceAtLeast, because a Dp subtraction of two insets from a small window can go negative
+    // and heightIn(max = negative) is an exception at runtime, not a layout.
+    val maxHeight = ((configuration.screenHeightDp.dp * fraction) -
+        safeArea.calculateTopPadding() - safeArea.calculateBottomPadding()).coerceAtLeast(0.dp)
     AnimatedVisibility(
         visible = visible,
         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().widthIn(max = 430.dp).zIndex(62f),
@@ -138,7 +153,9 @@ internal fun BoxScope.TrosicBottomSheet(
                 // now hide the keyboard first, and this keeps the sheet above it for any path that
                 // cannot: a sheet is always better over the IME than under it.
                 .imePadding()
-                .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 14.dp),
+                // The nav-bar height is already inside maxHeight above. Adding it again here would
+                // reserve the gesture bar twice and leave a dead strip under the last row.
+                .padding(bottom = 14.dp),
         ) {
             SheetHandle()
             if (title != null) SheetTitleRow(title, onDismiss)

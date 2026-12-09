@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -88,6 +91,12 @@ internal fun AppUpdatesScreen(onBack: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            // This screen replaces the whole app, including the header that normally carries the
+            // status-bar inset - so without this the back arrow and title drew under the clock and
+            // the notch. safeDrawing covers status bar, navigation bar and display cutout in one,
+            // which is what a full-screen surface needs; the flat 24 dp it replaces covered only
+            // the bottom and only partly.
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .verticalScroll(rememberScrollState())
             .padding(bottom = 24.dp),
     ) {
