@@ -1312,7 +1312,45 @@ class BrowsePresenter(
         api.getPlaylists().any { it.id == id }
     }.getOrDefault(false)
 
-    /** Persist a library change, returning false when Deezer refused it. */
+    /** Whether the named album is in the account's library, asked of the library itself. */
+    /**
+     * Creates a playlist and returns its id, or null when Deezer refused it.
+     *
+     * The reference's `create_playlist` sends `status: 0` for a private playlist
+     * (`crates/deezer/src/client.rs:1535`); Trosic's `DeezerApi.createPlaylist` documents 1 as
+     * private and was already tested, so the number is left to that call rather than guessed here
+     * a second time.
+     */
+    suspend fun createPlaylist(title: String): String? = runCatching {
+        api.createPlaylist(title.trim()).takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    suspend fun isAlbumSaved(id: String): Boolean = runCatching {
+        api.getAlbums().any { it.id == id }
+    }.getOrDefault(false)
+
+    /**
+     * Persist an album library change, returning false when Deezer refused it.
+     *
+     * The reference splits these by collection and never crosses them (`set_album_saved`,
+     * `crates/deezer/src/client.rs:1601`): an album goes through `album.addFavorite` keyed by
+     * `ALB_ID`. Before this existed the album page's Save ran the *playlist* path with an album
+     * id, which is a write the gateway rejects at best and misapplies at worst.
+     */
+    suspend fun setAlbumSaved(id: String, saved: Boolean): Boolean = runCatching {
+        if (saved) api.addFavoriteAlbum(id) else api.removeAlbum(id)
+        true
+    }.getOrDefault(false)
+
+    /**
+     * Persist a library change, returning false when Deezer refused it.
+     *
+     * Only for a playlist the account owns. Deezer has no "follow this playlist" call: the
+     * reference refuses it outright - `add_playlist_to_library` is `bail!("deezer cannot follow a
+     * playlist")` (`crates/deezer/src/client.rs:1569`) - and the list the picker shows is the
+     * account's own playlists from the profile tab, which is what `isPlaylistSaved` checks. So
+     * this covers removal, and adding back a playlist the account already owns.
+     */
     suspend fun setPlaylistSaved(id: String, saved: Boolean): Boolean = runCatching {
         if (saved) api.addPlaylist(id) else api.removePlaylist(id)
         true

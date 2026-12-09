@@ -250,7 +250,7 @@ internal fun TrosicSettingsContent(
                 onSelected = { onMobileQuality(qualityValue(it)) },
             )
             Text(
-                "Saved to settings.json. HiFi uses up to 4× more data; Deezer may serve a lower " +
+                "Saved on this device. HiFi uses up to 4× more data; Deezer may serve a lower " +
                     "format if your plan does not include it.",
                 style = TrosicType.settingSub,
                 color = T.c.t3,
@@ -292,7 +292,7 @@ internal fun TrosicSettingsContent(
                     else -> SettingsFile.CACHE_SIZE_NORMAL_MB
                 }
                 onCacheSizeMb(mb)
-                onToast("Cache limit set to \$label")
+                onToast("Cache limit set to $label")
             },
         )
         // The vault's real numbers, instead of a tier name standing in for them. "keeps" is
@@ -727,17 +727,32 @@ internal fun TrosicSectionSheetContent(
     onOpenGenre: (String) -> Unit = onSearch,
     /** Opens a category channel by its own page target, e.g. `channels/metal`. */
     onOpenCategory: (String) -> Unit,
+    /**
+     * Opens the album a card stands for. This sheet holds cards the Explore rails are already
+     * showing, and those rails open the real item; the sheet used to drop the id and search the
+     * title instead, so the same tap meant two different things depending on where it happened.
+     */
+    onOpenAlbum: (String) -> Unit = onSearch,
+    /**
+     * Opens the podcast a card stands for. The card is passed whole rather than just its id,
+     * because the fallback when a podcast has no usable link is a search by title - and the title
+     * only exists here.
+     */
+    onOpenPodcast: (DesignCard) -> Unit = { onSearch(it.title) },
 ) {
     when (key) {
         // The one editorial sheet that is actually reachable today: the Explore "New releases"
         // rail's See all. It renders the albums that rail is already showing.
+        // The card's own id is what makes the tap open the thing that was tapped. A card with no
+        // id falls back to the text search, which is the honest answer for it - the reference
+        // never invents an id either (`wire::album` drops an album that names none).
         "releases" ->
             if (releases.isEmpty()) NothingYet("Nothing came back for this row.")
-            else SectionCardGrid(releases.map { Triple(it.title, it.subtitle, it.seed) }, onSearch)
+            else SectionCardGrid(releases, onSearch, onOpen = onOpenAlbum)
 
         "podcasts" ->
             if (podcasts.isEmpty()) NothingYet("No podcasts came back.")
-            else SectionCardGrid(podcasts.map { Triple(it.title, it.subtitle, it.seed) }, onSearch, small = true)
+            else SectionCardGrid(podcasts, onSearch, small = true, onOpenCard = onOpenPodcast)
 
         "popular-genres" ->
             if (genres.isEmpty()) NothingYet("No genres came back.")
@@ -824,28 +839,39 @@ internal fun ArtistItem(
 
 @Composable
 private fun SectionCardGrid(
-    cards: List<Triple<String, String, Int>>,
+    cards: List<DesignCard>,
     onSearch: (String) -> Unit,
     large: Boolean = false,
     small: Boolean = false,
     explicitIndex: Int = -1,
+    /** Where a card with an id goes. A card without one keeps the text search. */
+    onOpen: ((String) -> Unit)? = null,
+    /** Where a whole card goes, for callers that need more than its id. Takes precedence. */
+    onOpenCard: ((DesignCard) -> Unit)? = null,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 22.dp)) {
         val width = ((maxWidth - 12.dp) / 2).coerceAtLeast(0.dp)
         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             cards.chunked(2).forEachIndexed { rowIndex, row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEachIndexed { index, (title, sub, seed) ->
+                    row.forEachIndexed { index, card ->
                         val absoluteIndex = rowIndex * 2 + index
+                        val target = card.id
                         TrosicCard(
-                            title = title,
-                            subtitle = sub,
-                            seed = seed,
+                            title = card.title,
+                            subtitle = card.subtitle,
+                            seed = card.seed,
                             width = width,
                             large = large,
                             small = small,
                             explicit = absoluteIndex == explicitIndex,
-                            onClick = { onSearch(title) },
+                            onClick = {
+                                when {
+                                    onOpenCard != null -> onOpenCard(card)
+                                    target != null && onOpen != null -> onOpen(target)
+                                    else -> onSearch(card.title)
+                                }
+                            },
                         )
                     }
                     if (row.size == 1) Spacer(Modifier.width(width))
@@ -882,8 +908,3 @@ private fun String.toSettingsTheme(): SettingsTheme = when (this) {
     else -> SettingsTheme.DARK
 }
 
-internal fun Int.asClock(): String {
-    val minutes = this / 60
-    val seconds = this % 60
-    return "$minutes:${seconds.toString().padStart(2, '0')}"
-}

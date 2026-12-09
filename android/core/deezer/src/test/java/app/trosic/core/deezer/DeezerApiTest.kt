@@ -1050,4 +1050,55 @@ class DeezerApiTest {
         assertFalse(after.headers["Cookie"]!!.contains("familyUserId"))
     }
 
+    // ------------------------------------------------------------------ library writes
+
+    @Test
+    fun `saving an album writes the album collection, keyed by ALB_ID`() = runTest {
+        // The bug this pins: the album page's Save ran the *playlist* path with an album id.
+        // The reference never crosses the two - `set_album_saved` sends album.addFavorite with
+        // ALB_ID (`crates/deezer/src/client.rs:1601`).
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults, headers = sidCookie)
+        assertTrue(api.authorize())
+        http.enqueueResults("true")
+
+        api.addFavoriteAlbum("98765")
+
+        assertTrue(http.callsTo("playlist.addFavorite").isEmpty())
+        val call = http.callsTo("album.addFavorite").single()
+        assertTrue(call.body.orEmpty().contains("\"ALB_ID\":\"98765\""))
+    }
+
+    @Test
+    fun `removing an album writes the album collection, not a playlist`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults, headers = sidCookie)
+        assertTrue(api.authorize())
+        http.enqueueResults("true")
+
+        api.removeAlbum("98765")
+
+        assertTrue(http.callsTo("playlist.deleteFavorite").isEmpty())
+        val call = http.callsTo("album.deleteFavorite").single()
+        assertTrue(call.body.orEmpty().contains("\"ALB_ID\":\"98765\""))
+    }
+
+    @Test
+    fun `an album is in the library only when the album tab lists it`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults, headers = sidCookie)
+        assertTrue(api.authorize())
+        http.enqueueResults(
+            """{"TAB":{"albums":{"data":[{"ALB_ID":"111","ALB_TITLE":"Kept"}]}}}""",
+        )
+
+        val albums = api.getAlbums()
+
+        assertEquals(listOf("111"), albums.map { it.id })
+        assertTrue(albums.single().library == true)
+    }
+
 }

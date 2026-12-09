@@ -52,7 +52,21 @@ internal data class DesignLibraryItem(
 }
 
 /** A live album, podcast or feed card: the design's shape over data Deezer actually sent. */
-internal data class DesignCard(val title: String, val subtitle: String, val seed: Int, val explicit: Boolean = false)
+internal data class DesignCard(
+    val title: String,
+    val subtitle: String,
+    val seed: Int,
+    val explicit: Boolean = false,
+    /**
+     * The Deezer id this card stands for, when the screen knows it.
+     *
+     * A "See all" sheet used to rebuild its cards as `(title, subtitle, seed)` only, so every
+     * tap could do nothing but run a text search for the title - opening a search for the album
+     * the user had just tapped instead of the album. Null is honest for a card that genuinely
+     * has no id; the sheet then falls back to search rather than pretending to open something.
+     */
+    val id: String? = null,
+)
 
 /** Source JS hash(), including its signed 32-bit overflow and Math.abs(Int.MIN_VALUE) behavior. */
 internal fun designHash(value: String): Long {
