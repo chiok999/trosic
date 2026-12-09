@@ -1185,6 +1185,41 @@ class DeezerApi(
         return AppearsOn.dedupe(answer.objects("results", "data").map { Album.fromPrivateJson(it) })
     }
 
+    /**
+     * The full gateway record of one track, with `FALLBACK` applied.
+     *
+     * `radio`-style listings carry only what the row needs; the contributors and the rights a
+     * song's own page shows live on this record alone. A region-locked track comes with a
+     * `FALLBACK` record of another release of the same song, and the reference plays that one -
+     * see `track_data` (`crates/deezer/src/client.rs:1077`).
+     */
+    suspend fun trackData(trackId: String): JsonObject {
+        val results = callGwApi("song.getData", json("SNG_ID" to trackId))
+        val fallback = results.optObject("results", "FALLBACK")
+        return if (fallback != null && fallback.keySet().isNotEmpty()) {
+            fallback
+        } else {
+            results.optObject("results") ?: JsonObject()
+        }
+    }
+
+    /**
+     * Who made a track, grouped for display.
+     *
+     * Mirror of the reference's `credits` (`crates/deezer/src/client.rs:1516`): one
+     * `song.getData`, the track's own artists read from it, then `creditsOf`. The artists are
+     * passed in rather than supplied by the caller because the reference reads them from the
+     * same answer - a caller's copy could be a different release's.
+     *
+     * An answer with nobody credited beyond the main artists is an empty list, which is the
+     * common case and must render as nothing rather than as an empty section.
+     */
+    suspend fun credits(trackId: String): List<CreditRow> {
+        val data = trackData(trackId)
+        val artists = artistsOf(data)
+        return creditRows(creditsOf(data, artists), artists)
+    }
+
     suspend fun searchSuggestions(query: String): List<String> =
         callGwApi("search_getSuggestedQueries", json("QUERY" to query))
             .objects("results", "SUGGESTION").mapNotNull { it.optString("QUERY") }

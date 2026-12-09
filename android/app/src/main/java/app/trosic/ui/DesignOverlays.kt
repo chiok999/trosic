@@ -55,11 +55,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.trosic.SealedStreamCache
 import app.trosic.TrosicApp
+import app.trosic.core.deezer.CreditRow
+import app.trosic.core.deezer.CreditSection
 import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
@@ -75,6 +78,11 @@ internal sealed interface DesignSheet {
     /** A queued entry. The screen resolves its current index when an action is chosen. */
     data class QueueActions(val item: MediaItem) : DesignSheet
     data object SleepTimer : DesignSheet
+    /**
+     * Who made a track. The rows are fetched when the sheet opens, because credits live only on
+     * `song.getData`, which no listing carries.
+     */
+    data class Credits(val track: Track) : DesignSheet
 }
 
 /** Shared bottom-sheet host, with explicit height, insets, scrim and spring curve from the spec. */
@@ -559,9 +567,99 @@ internal fun TrosicTrackActionsContent(
     TrackActionRow("plus", "Add to queue") { onAction(TrackAction.AddToQueue) }
     TrackActionRow("share", "Share") { onAction(TrackAction.Share) }
     TrackActionRow("user", "Go to artist") { onAction(TrackAction.GoToArtist) }
+    TrackActionRow("info", "View credits") { onAction(TrackAction.ViewCredits) }
 }
 
-internal enum class TrackAction { ToggleFavourite, AddToQueue, Share, GoToArtist }
+/**
+ * The credits of one track, grouped the way the reference groups them.
+ *
+ * Nothing is invented: an empty list means Deezer names nobody beyond the track's own artists,
+ * which is the common case, and the sheet says so rather than showing an empty section. A
+ * heading is drawn only when a section actually has rows.
+ */
+@Composable
+internal fun TrosicCreditsContent(
+    rows: List<CreditRow>?,
+    error: String?,
+    onArtist: (String) -> Unit,
+) {
+    when {
+        rows == null && error == null -> Text(
+            "Looking up credits…",
+            style = TrosicType.settingSub,
+            color = T.c.t3,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            textAlign = TextAlign.Center,
+        )
+        error != null -> Text(
+            error,
+            style = TrosicType.settingSub,
+            color = T.c.t3,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            textAlign = TextAlign.Center,
+        )
+        rows.isNullOrEmpty() -> Text(
+            "Deezer lists nobody beyond the artists on this track.",
+            style = TrosicType.settingSub,
+            color = T.c.t3,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            textAlign = TextAlign.Center,
+        )
+        else -> {
+            var previous: CreditSection? = null
+            for (row in rows) {
+                if (row.section != previous) {
+                    Text(
+                        row.section.heading.uppercase(),
+                        style = TrosicType.fullLabel,
+                        color = T.c.t3,
+                        modifier = Modifier.padding(
+                            start = 2.dp,
+                            end = 2.dp,
+                            top = if (previous == null) 2.dp else 16.dp,
+                            bottom = 6.dp,
+                        ),
+                    )
+                }
+                previous = row.section
+                // A credited artist opens their page; a name with no id is not a link.
+                val id = row.artistId
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .then(
+                            if (id != null) Modifier.clickable { onArtist(id) } else Modifier,
+                        )
+                        .padding(horizontal = 2.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            row.name,
+                            style = TrosicType.rowTitle,
+                            color = if (id != null) T.c.t1 else T.c.t2,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (row.roleLine.isNotBlank()) {
+                            Text(
+                                row.roleLine,
+                                style = TrosicType.rowSub,
+                                color = T.c.t3,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 1.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal enum class TrackAction { ToggleFavourite, AddToQueue, Share, GoToArtist, ViewCredits }
 
 @Composable
 private fun TrackActionRow(icon: String, label: String, onClick: () -> Unit) {

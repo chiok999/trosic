@@ -686,6 +686,20 @@ class BrowsePresenter(
     suspend fun track(id: String): Track = api.track(id)
 
     /** Resolve public metadata through the existing authenticated gateway before playback. */
+    /**
+     * Who made a track, for the credits sheet.
+     *
+     * On [io] and not cached: credits live only on `song.getData`, which no listing carries, so
+     * this is one small request per opening. Returning the rows rather than throwing keeps the
+     * sheet's failure case - "Deezer names nobody" and "the call failed" are different sentences
+     * and the UI says which.
+     */
+    suspend fun credits(trackId: String): List<CreditRow> = withContext(io) {
+        val id = trackId.toLongOrNull()?.toString()
+            ?: throw DeezerApiException("Track id is not numeric")
+        api.credits(id)
+    }
+
     suspend fun resolvePublicTrack(trackId: String): Track {
         val id = trackId.toLongOrNull()?.toString()
             ?: throw DeezerApiException("Track id is not numeric")

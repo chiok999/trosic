@@ -114,6 +114,7 @@ import app.trosic.core.deezer.ArtistRelease
 import app.trosic.core.deezer.ReleaseFilter
 import app.trosic.core.deezer.ReleaseKind
 import app.trosic.core.deezer.Artist
+import app.trosic.core.deezer.CreditRow
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
 import app.trosic.core.deezer.BrowseTab
@@ -243,6 +244,24 @@ internal fun TrosicDesignApp(
     var playerOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(false) }
     var activeSheet by remember { mutableStateOf<DesignSheet?>(null) }
+    // Credits are fetched per opening, not cached: a track's contributors never change within a
+    // session, but the list is one small document and a stale one would be a lie.
+    var creditsRows by remember { mutableStateOf<List<CreditRow>?>(null) }
+    var creditsError by remember { mutableStateOf<String?>(null) }
+    val creditsTrack = (activeSheet as? DesignSheet.Credits)?.track
+    LaunchedEffect(creditsTrack?.id) {
+        creditsRows = null
+        creditsError = null
+        val track = creditsTrack ?: return@LaunchedEffect
+        val id = track.id ?: run {
+            creditsError = "This track has no id to look up."
+            return@LaunchedEffect
+        }
+        // A failure here costs the sheet, never the app: the row simply says so.
+        runCatching { presenter.credits(id) }
+            .onSuccess { creditsRows = it }
+            .onFailure { creditsError = "Credits could not be loaded." }
+    }
     var toastText by remember { mutableStateOf("") }
     var toastSerial by remember { mutableIntStateOf(0) }
     /** Bumped when the cache is cleared, so TrosicSettingsContent recomputes the displayed size. */
@@ -650,6 +669,7 @@ internal fun TrosicDesignApp(
                 val artistId = track.artists.firstOrNull()?.id
                 if (!artistId.isNullOrBlank()) presenter.openArtist(artistId) else searchFor(track.artistString.orEmpty())
             }
+            TrackAction.ViewCredits -> activeSheet = DesignSheet.Credits(track)
         }
     }
 
@@ -1083,6 +1103,7 @@ internal fun TrosicDesignApp(
                         is DesignSheet.Section -> sheet.title
                         is DesignSheet.TrackActions -> null
                         is DesignSheet.QueueActions -> "Queue actions"
+                        is DesignSheet.Credits -> "Credits"
                         DesignSheet.SleepTimer -> "Sleep timer"
                         null -> null
                     },
@@ -1222,6 +1243,14 @@ internal fun TrosicDesignApp(
                             track = sheet.track,
                             liked = sheet.track.id in likedIds,
                             onAction = { handleTrackAction(sheet.track, it) },
+                        )
+                        is DesignSheet.Credits -> TrosicCreditsContent(
+                            rows = creditsRows,
+                            error = creditsError,
+                            onArtist = { id ->
+                                activeSheet = null
+                                presenter.openArtist(id)
+                            },
                         )
                         is DesignSheet.QueueActions -> TrosicQueueActionsContent(
                             onPlayNext = { actions?.jumpTo(sheet.item); activeSheet = null },
