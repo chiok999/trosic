@@ -37,6 +37,40 @@ class TeeByteSourceTest {
         override fun close() = Unit
     }
 
+    @Test
+    fun `a completed stream records what the next play needs offline`() {
+        // The index is what makes the second play need no network: it holds the id the CDN
+        // served, which is what the decryption key is derived from.
+        val dir = File.createTempFile("trosic-tee-index", "").also {
+            it.delete()
+            it.mkdirs()
+        }
+        val vault = SealedStreamCache(dir, key)
+        val entry = vault.fileFor("3135556", "MP3_320")
+        val partial = File(dir, "${entry.name}.1.part")
+        val bytes = ByteArray(50_000) { (it % 251).toByte() }
+
+        val tee = DeezerDataSource.TeeByteSource(
+            FakeBytes(bytes),
+            partial,
+            vault,
+            entry,
+            "served-99",
+            index = DeezerDataSource.TeeByteSource.Kept(
+                uiTrackId = "3135556",
+                format = "MP3_320",
+                quality = 3,
+            ),
+        )
+        readAll(tee)
+
+        val (recorded, file) = vault.lookup("3135556") ?: error("nothing was recorded")
+        assertEquals("served-99", recorded.effectiveId)
+        assertEquals(3, recorded.quality)
+        assertEquals("MP3_320", recorded.format)
+        assertEquals(entry.name, file.name)
+    }
+
     private fun readAll(source: ByteSource): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(1024)

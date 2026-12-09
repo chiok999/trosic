@@ -121,9 +121,19 @@ class SealedStreamCache(
     private fun isPartial(file: File): Boolean =
         file.name.endsWith(".part") || file.name.endsWith(".tmp")
 
+    /**
+     * Whether [file] is the vault's own bookkeeping rather than music.
+     *
+     * A leading `.` is metadata, the same convention the reference uses to keep its own files
+     * apart from entries (`vault.rs:1431`). Metadata is never counted toward the budget, never
+     * evicted and never swept: deleting the index would lose only what makes a kept track
+     * playable offline, which is precisely the thing worth keeping.
+     */
+    private fun isMetadata(file: File): Boolean = file.name.startsWith(".")
+
     /** The whole entries: the only files that count toward the budget or can be evicted. */
     private fun wholeEntries(): List<File> =
-        directory.listFiles()?.filter { it.isFile && !isPartial(it) } ?: emptyList()
+        directory.listFiles()?.filter { it.isFile && !isPartial(it) && !isMetadata(it) } ?: emptyList()
 
     /**
      * Drops what a crash left half-written, then evicts whole entries down to the budget.
@@ -139,7 +149,9 @@ class SealedStreamCache(
     fun sweep(keep: File? = null) {
         val now = clock()
         directory.listFiles()?.forEach { file ->
-            if (file.isFile && isPartial(file) && now - file.lastModified() > ABANDONED_MS) {
+            if (file.isFile && !isMetadata(file) && isPartial(file) &&
+                now - file.lastModified() > ABANDONED_MS
+            ) {
                 file.delete()
             }
         }
@@ -207,6 +219,105 @@ class SealedStreamCache(
 
     /** The budget this vault was opened with, for the same readout. */
     fun limit(): Long = maxBytes
+
+    /**
+     * What the vault knows about one kept track, enough to open it with no network.
+     *
+     * [encrypted] is stored as a field so a future plain entry cannot be read as a sealed one by
+     * an older build, and so the data source does not have to guess from the format alone.
+     */
+    data class IndexEntry(
+        val name: String,
+        val effectiveId: String,
+        val encrypted: Boolean = true,
+        val format: String? = null,
+        val quality: Int = 0,
+    )
+
+    private val indexFile: File get() = File(directory, INDEX_NAME)
+
+    @Synchronized
+    private fun readIndex(): MutableMap<String, IndexEntry> {
+        val text = runCatching { indexFile.readText(Charsets.UTF_8) }.getOrNull() ?: return mutableMapOf()
+        val root = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
+            ?: return mutableMapOf()
+        val index = mutableMapOf<String, IndexEntry>()
+        for ((trackId, value) in root.entrySet()) {
+            val object = value as? JsonObject ?: continue
+            val name = object.optString("name")?.takeIf { it.isNotBlank() } ?: continue
+            index[trackId] = IndexEntry(
+                name = name,
+                effectiveId = object.optString("effectiveId")?.takeIf { it.isNotBlank() } ?: trackId,
+                encrypted = object.optBoolean("encrypted") ?: true,
+                format = object.optString("format")?.takeIf { it.isNotBlank() },
+                quality = object.optInt("quality") ?: 0,
+            )
+        }
+        return index
+    }
+
+    /**
+     * Writes the index atomically, the way entries are written: a crash leaves the previous
+     * index rather than half of one, which would lose every kept track's offline entry at once.
+     */
+    @Synchronized
+    private fun writeIndex(index: Map<String, IndexEntry>) {
+        val root = JsonObject()
+        for ((trackId, entry) in index) {
+            root.add(trackId, JsonObject().apply {
+                addProperty("name", entry.name)
+                addProperty("effectiveId", entry.effectiveId)
+                addProperty("encrypted", entry.encrypted)
+                entry.format?.let { addProperty("format", it) }
+                addProperty("quality", entry.quality)
+            })
+        }
+        val temp = File(directory, "$INDEX_NAME.${System.nanoTime()}.tmp")
+        runCatching {
+            temp.writeText(root.toString(), Charsets.UTF_8)
+            if (!temp.renameTo(indexFile)) {
+                indexFile.delete()
+                temp.renameTo(indexFile)
+            }
+        }.onFailure { temp.delete() }
+    }
+
+    /** Records a kept track in the index, so it can be found without a resolve next time. */
+    @Synchronized
+    fun remember(
+        trackId: String,
+        entry: File,
+        effectiveId: String,
+        encrypted: Boolean = true,
+        format: String? = null,
+        quality: Int = 0,
+    ) {
+        if (trackId.isBlank()) return
+        val index = readIndex()
+        index[trackId] = IndexEntry(entry.name, effectiveId, encrypted, format, quality)
+        writeIndex(index)
+    }
+
+    /** Forgets a track, when its entry was deleted or found damaged. */
+    @Synchronized
+    fun forget(trackId: String) {
+        val index = readIndex()
+        if (index.remove(trackId) != null) writeIndex(index)
+    }
+
+    /** What the vault knows about [trackId] and the file behind it, or null when it has none. */
+    @Synchronized
+    fun lookup(trackId: String): Pair<IndexEntry, File>? {
+        val entry = readIndex()[trackId] ?: return null
+        val file = File(directory, entry.name)
+        if (!file.isFile) {
+            // The index outlived the entry it names - evicted, cleared, or deleted as damaged.
+            // Drop the line rather than answer with a file that is not there.
+            forget(trackId)
+            return null
+        }
+        return entry to file
+    }
 
     private fun seal(input: InputStream, output: OutputStream, facts: Facts) {
         val blockTag = ByteArray(BLOCK_TAG_BYTES).also { SecureRandom().nextBytes(it) }
@@ -279,6 +390,9 @@ class SealedStreamCache(
 
         /** How long a half-written entry is left before it is presumed abandoned; `ABANDONED`. */
         private const val ABANDONED_MS = 24L * 60 * 60 * 1000
+
+        /** The vault's own index. A leading dot keeps it out of eviction; see [isMetadata]. */
+        private const val INDEX_NAME = ".vault-index.json"
         private val MAGIC = "TROSICV1".toByteArray(Charsets.US_ASCII)
         private val NAME_KEY: SecretKey = SecretKeySpec(
             "trosic stream vault names 1".toByteArray(Charsets.UTF_8),

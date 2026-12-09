@@ -212,7 +212,11 @@ class DeezerDataSource(
 
         listeners.forEach { it.onTransferInitializing(this, dataSpec, /* isNetwork = */ true) }
 
-        val served = try {
+        // A kept track plays with no network at all: the vault records the id the CDN served, and
+        // the decryption key is derived from that id and the fallback secret, which needs no
+        // session. Only when the vault cannot answer is the CDN asked.
+        val offline = vault?.let { cache -> runCatching { OfflineLookup.hit(cache, parsed) }.getOrNull() }
+        val served = offline?.stream ?: try {
             resolver.resolve(parsed)
         } catch (e: IOException) {
             throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
@@ -233,11 +237,14 @@ class DeezerDataSource(
         // not smart-cast inside a lambda - `runCatching { vault.read(...) }` is a hard compile
         // error without this line. CI caught exactly that.
         val vault = this.vault
-        val cached = if (served.encrypted && vault != null) {
-            runCatching {
+        val cached = when {
+            // Read through the entry the index named, not by recomputing a name from a format.
+            offline != null -> runCatching { vault!!.read(offline.file) }.getOrNull()
+            served.encrypted && vault != null -> runCatching {
                 vault.read(vault.fileFor(parsed.trackId, served.format ?: StreamInfoLog.formatFor(served.quality)))
             }.getOrNull()
-        } else null
+            else -> null
+        }
 
         // This is Sonora's ranged reader: one signed URL until the CDN refuses it, then a
         // bounded renewal, and every dropped read resumes at the first missing byte. It lives
@@ -252,11 +259,14 @@ class DeezerDataSource(
 
         // Only a whole-file, from-the-start request may populate the cache. A seek is a fragment
         // and must never become a "complete" entry that later plays short.
-        val cacheEntry = if (cached == null && vault != null && served.encrypted) {
-            runCatching {
+        val cacheEntry = when {
+            // Reading through an offline hit needs no write; the entry already exists.
+            offline != null -> null
+            cached == null && vault != null && served.encrypted -> runCatching {
                 vault.fileFor(parsed.trackId, served.format ?: StreamInfoLog.formatFor(served.quality))
             }.getOrNull()
-        } else null
+            else -> null
+        }
         val partial = cacheEntry?.let { File(it.parentFile, "${it.name}.${System.nanoTime()}.part") }
         val cacheWriter = if (cached == null && vault != null && cacheEntry != null &&
             upstreamPosition == 0L && dataSpec.length == C.LENGTH_UNSET.toLong()
@@ -277,6 +287,11 @@ class DeezerDataSource(
                 cached != null -> ByteArrayByteSource(cached, upstreamPosition)
                 network != null && cacheWriter != null -> TeeByteSource(
                     network, cacheWriter, vault!!, cacheEntry!!, served.effectiveTrackId,
+                    index = TeeByteSource.Kept(
+                        uiTrackId = parsed.trackId,
+                        format = served.format,
+                        quality = served.quality,
+                    ),
                 )
                 else -> network!!
             }
@@ -664,8 +679,18 @@ private class SchemeDispatchDataSource(
         private val partial: File,
         private val vault: SealedStreamCache,
         private val entry: File,
+        /** The id the CDN served; the decryption key is derived from it, so offline play needs it. */
         private val trackId: String,
+        /** What the vault records so the next play can find this entry with no resolve. */
+        private val index: Kept? = null,
     ) : ByteSource {
+
+        /** The two facts the index needs, filled in by the caller that knows them. */
+        data class Kept(
+            val uiTrackId: String,
+            val format: String?,
+            val quality: Int,
+        )
         private var output: java.io.OutputStream? = runCatching {
             partial.parentFile?.mkdirs()
             partial.outputStream()
@@ -692,8 +717,24 @@ private class SchemeDispatchDataSource(
                 output = null
                 runCatching { sink?.close() }
                 if (sink != null) {
-                    runCatching {
+                    val wrote = runCatching {
                         vault.write(entry, partial, SealedStreamCache.Facts(effectiveId = trackId))
+                    }.isSuccess
+                    // Only index what was actually written: an index line for a failed write
+                    // would point at nothing, and the vault would drop it on the next lookup.
+                    if (wrote) {
+                        index?.let { kept ->
+                            runCatching {
+                                vault.remember(
+                                    trackId = kept.uiTrackId,
+                                    entry = entry,
+                                    effectiveId = trackId,
+                                    encrypted = true,
+                                    format = kept.format,
+                                    quality = kept.quality,
+                                )
+                            }
+                        }
                     }
                 }
                 runCatching { partial.delete() }
