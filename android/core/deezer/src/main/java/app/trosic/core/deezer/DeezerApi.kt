@@ -1215,6 +1215,47 @@ class DeezerApi(
         callGwApi("playlist.deleteFavorite", json("playlist_id" to (id.toLongOrNull() ?: 0L)))
     }
 
+    /**
+     * Puts a playlist in [wanted] order, or refuses to touch it.
+     *
+     * Ported from Sonora's `reorder_playlist` (`crates/deezer/src/client.rs:1976`), which is the
+     * `PlaylistOrder` trait's Deezer half. The three steps are not decoration:
+     *
+     *  1. read the playlist's *full* order, because the listing the listener dragged can leave
+     *     rows out, and Deezer's write is over the full order;
+     *  2. confirm the provider still lists exactly what the listener saw - if the playlist moved
+     *     under them, refuse rather than land the track somewhere nobody asked for;
+     *  3. write the order in one call, as Deezer's own web player does after a drag.
+     *
+     * @param seen the ids the caller's listing was built from, in the order it showed them
+     * @param wanted those same ids in the order the listener left them
+     * @return false when the playlist changed underneath, which the caller should report as
+     *     "the playlist changed" rather than as a failure to save
+     */
+    suspend fun reorderPlaylist(playlistId: String, seen: List<String>, wanted: List<String>): Boolean {
+        val listed = mutableListOf<String?>()
+        while (true) {
+            val page = callGwApi(
+                "playlist.getSongs",
+                json("playlist_id" to playlistId, "start" to listed.size, "nb" to LIBRARY_PAGE),
+            )
+            val rows = page.objects("results", "data")
+            listed += rows.map { it.optString("SNG_ID") }
+            val total = page.optInt("results", "total") ?: 0
+            if (rows.isEmpty() || listed.size >= total) break
+            if (listed.size > MAX_PLAYLIST_TRACKS) break
+        }
+        if (!PlaylistOrder.confirm(listed, seen)) return false
+        // moves() refuses an order that is not the same tracks rearraigned; the confirm above
+        // already proves it is, but the refusal is cheap and keeps the invariant local.
+        PlaylistOrder.moves(seen, wanted) ?: return false
+        callGwApi(
+            "playlist.updateOrder",
+            json("playlist_id" to playlistId, "position" to "0", "order" to wanted),
+        )
+        return true
+    }
+
     suspend fun deletePlaylist(id: String) {
         callGwApi("playlist.delete", json("playlist_id" to id))
     }

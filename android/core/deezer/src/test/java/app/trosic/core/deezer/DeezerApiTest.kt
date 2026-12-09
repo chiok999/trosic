@@ -532,6 +532,70 @@ class DeezerApiTest {
         assertEquals(listOf("1"), api.appearsOn("27").map { it.id })
     }
 
+    // ------------------------------------------------------------ reorder (P6c)
+
+    @Test
+    fun aReorderReadsTheFullOrderThenWritesItInOneCall() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(
+            """{"data":[{"SNG_ID":"a"},{"SNG_ID":"b"},{"SNG_ID":"c"}],"total":3}""",
+        )
+        http.enqueueResults("{}")
+
+        val done = api.reorderPlaylist("900", listOf("a", "b", "c"), listOf("b", "c", "a"))
+
+        assertTrue(done)
+        assertTrue(http.callsTo("playlist.getSongs").single().body.orEmpty().contains("\"start\":0"))
+        val write = http.callsTo("playlist.updateOrder").single()
+        assertEquals(
+            """{"playlist_id":"900","position":"0","order":["b","c","a"]}""",
+            write.body,
+        )
+    }
+
+    @Test
+    fun aPlaylistThatChangedUnderTheListenerIsNotWritten() = runTest {
+        // The listing lost a track since the screen was drawn: refuse rather than misplace it.
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("""{"data":[{"SNG_ID":"a"},{"SNG_ID":"x"},{"SNG_ID":"b"}],"total":3}""")
+
+        val done = api.reorderPlaylist("900", listOf("a", "b"), listOf("b", "a"))
+
+        assertFalse(done)
+        assertTrue(http.callsTo("playlist.updateOrder").isEmpty())
+    }
+
+    @Test
+    fun aReorderNeverWritesAnOrderThatLosesATrack() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("""{"data":[{"SNG_ID":"a"},{"SNG_ID":"b"}],"total":2}""")
+
+        val done = api.reorderPlaylist("900", listOf("a", "b"), listOf("a"))
+
+        assertFalse(done)
+        assertTrue(http.callsTo("playlist.updateOrder").isEmpty())
+    }
+
+    @Test
+    fun theFullOrderIsWalkedWhenItDoesNotFitOnePage() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        val first = (0 until 2000).joinToString(",") { """{"SNG_ID":"t$it"}""" }
+        http.enqueueResults("""{"data":[$first],"total":2500}""")
+        http.enqueueResults("""{"data":[{"SNG_ID":"x0"},{"SNG_ID":"x1"}],"total":2500}""")
+        http.enqueueResults("{}")
+
+        val seen = (0 until 2000).map { "t$it" } + listOf("x0", "x1")
+        val done = api.reorderPlaylist("900", seen, seen.reversed())
+
+        assertTrue(done)
+        assertEquals(2, http.callsTo("playlist.getSongs").size)
+        assertEquals(1, http.callsTo("playlist.updateOrder").size)
+    }
+
     private fun rejectedResponse() =
         HttpResponse(200, """{"results":{},"error":{"VALID_TOKEN_REQUIRED":{}}}""", emptyMap())
 
