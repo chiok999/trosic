@@ -100,11 +100,12 @@ class DeezerApiTest {
         val http = FakeHttp()
         val api = api(http)
         http.enqueueResults(userResults, headers = sidCookie)
-        http.enqueueResults("""{"data":[]}""")
+        repeat(FlowDepth.ROUNDS) { http.enqueueResults("""{"data":[]}""") }
 
         api.authorize()
         api.flow()
-        val flow = http.callsTo("radio.getUserRadio").single()
+        // A Flow is four rounds now; every one of them carries the same authority.
+        val flow = http.callsTo("radio.getUserRadio").first()
         assertEquals("arl=arl-value; sid=abc123", flow.headers["Cookie"])
         assertEquals("csrf-token", http.apiTokenOf(flow))
     }
@@ -215,11 +216,11 @@ class DeezerApiTest {
         val api = api(http)
         http.enqueueResults(userResults, headers = mapOf("Set-Cookie" to listOf("familyUserId=99; path=/")))
         assertTrue(api.authorize())
-        http.enqueueResults("""{"data":[]}""")
+        repeat(FlowDepth.ROUNDS) { http.enqueueResults("""{"data":[]}""") }
 
         api.flow()
 
-        val cookie = http.callsTo("radio.getUserRadio").single().headers["Cookie"]
+        val cookie = http.callsTo("radio.getUserRadio").first().headers["Cookie"]
         assertTrue("the jar cookie was not sent: $cookie", cookie!!.contains("familyUserId=99"))
         assertTrue(cookie.contains("arl=arl-value"))
     }
@@ -376,20 +377,26 @@ class DeezerApiTest {
     fun `an expired CSRF token is refreshed and the call retried once`() = runTest {
         val http = FakeHttp()
         val api = api(http)
-        http.enqueueResults("{}", error = """{"VALID_TOKEN_REQUIRED":{"MESSAGE":"Invalid CSRF token"}}""")
+        // All four rounds are refused for the stale token before any of them refreshes.
+        repeat(FlowDepth.ROUNDS) {
+            http.enqueueResults("{}", error = """{"VALID_TOKEN_REQUIRED":{"MESSAGE":"Invalid CSRF token"}}""")
+        }
         http.enqueueResults(userResults, headers = sidCookie)
+        // Each refused round is retried once, with the token the refresh handed out.
         http.enqueueResults("""{"data":[{"SNG_ID":"1","DURATION":"10"}]}""")
+        repeat(FlowDepth.ROUNDS - 1) { http.enqueueResults("""{"data":[]}""") }
 
         val tracks = api.flow()
 
         assertEquals(1, tracks.size)
-        // Rejected call, ping, getUserData, retry - four, and no more.
-        assertEquals(4, http.requests.size)
+        // Four rejections, one ping, one getUserData, four retries - and one refresh, not four.
+        // Refreshing per round is exactly what the single-flight exists to prevent: each
+        // handshake mints a new token and invalidates the other rounds'.
         assertEquals(1, http.callsTo(DeezerApi.METHOD_USER_DATA).size)
         val radio = http.callsTo("radio.getUserRadio")
-        assertEquals(2, radio.size)
-        // The retry carries the token the refresh just handed out, not the stale one.
-        assertEquals("csrf-token", http.apiTokenOf(radio[1]))
+        assertEquals(2 * FlowDepth.ROUNDS, radio.size)
+        // The retries carry the token the refresh just handed out, not the stale one.
+        assertEquals("csrf-token", http.apiTokenOf(radio[FlowDepth.ROUNDS]))
     }
 
     @Test

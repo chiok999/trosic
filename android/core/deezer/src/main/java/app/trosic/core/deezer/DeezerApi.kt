@@ -1065,13 +1065,30 @@ class DeezerApi(
         val tracks = FlowDepth.merge(
             answers.map { answer -> answer.objects("results", "data").map { Track.fromPrivateJson(it) } },
         )
-        // Every round failed: rethrow the first refusal so the caller's error handling is the
-        // same one it already had, instead of a new empty-list special case.
+        // Every round refused: surface the first one instead of an empty queue. A thrown error and
+        // a gateway error block both end up here, so the caller's existing handling still sees a
+        // DeezerApiException - which is what one call used to produce.
         if (tracks.isEmpty() && failures == FlowDepth.ROUNDS) {
             throw rounds.firstNotNullOfOrNull { it.exceptionOrNull() }
-                ?: DeezerApiException("radio.getUserRadio returned nothing")
+                ?: DeezerApiException(gatewayError(answers.firstOrNull()))
         }
         return tracks
+    }
+
+    /**
+     * The gateway's own words for why it refused, or a plain one when it gave none.
+     *
+     * Gw-light reports a refusal as `error: {"CODE": {...}}` and often with HTTP 200, so a
+     * rejected call is not an exception and has to be turned into one deliberately.
+     */
+    private fun gatewayError(answer: JsonObject?): String {
+        val error = answer?.optObject("error")
+        val code = error?.keySet()?.firstOrNull()
+        return if (code.isNullOrBlank()) {
+            "radio.getUserRadio returned nothing"
+        } else {
+            "radio.getUserRadio was refused: $code"
+        }
     }
 
     suspend fun homePage(): HomePage = page("home")

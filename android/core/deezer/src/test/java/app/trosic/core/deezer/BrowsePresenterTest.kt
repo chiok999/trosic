@@ -778,7 +778,10 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        // A Flow is four rounds; the first deals the track and the rest are empty, which is the
+        // single-call answer the presenter used to get.
         http.enqueueResults("""{"data":[{"SNG_ID":"11","SNG_TITLE":"Live selection"}]}""")
+        repeat(FlowDepth.ROUNDS - 1) { http.enqueueResults("""{"data":[]}""") }
         val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
         presenter.start()
         advanceUntilIdle()
@@ -795,7 +798,7 @@ class BrowsePresenterTest {
         assertEquals(DetailKind.FLOW, detail.kind)
         assertEquals("Your flow", detail.title)
         assertEquals("Live selection", detail.tracks.single().title)
-        assertTrue(http.callsTo("radio.getUserRadio").single().body!!.contains("\"config_id\":\"mood-7\""))
+        assertTrue(http.callsTo("radio.getUserRadio").first().body!!.contains("\"config_id\":\"mood-7\""))
     }
 
     @Test
