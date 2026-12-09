@@ -112,6 +112,7 @@ import app.trosic.core.deezer.ARTIST_POPULAR_FIRST
 import app.trosic.core.deezer.ArtistDiscography
 import app.trosic.core.deezer.ArtistRelease
 import app.trosic.core.deezer.ReleaseFilter
+import app.trosic.core.deezer.ReleaseKind
 import app.trosic.core.deezer.Artist
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
@@ -2336,12 +2337,16 @@ private fun ArtistDesignScreen(
                                 Modifier.fillMaxWidth().padding(bottom = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                row.forEach { release ->
+                                row.forEach { album ->
                                     ArtistReleaseTile(
-                                        release = release,
-                                        artistName = release.artistString.orEmpty(),
+                                        release = ArtistRelease(
+                                            album = album,
+                                            kind = ReleaseKind.ALBUM,
+                                            year = ArtistDiscography.yearOf(album.releaseDate),
+                                        ),
+                                        artistName = album.artistString.orEmpty(),
                                         modifier = Modifier.weight(1f),
-                                        onClick = { release.id?.takeIf(String::isNotBlank)?.let(onAppearance) },
+                                        onClick = { album.id?.takeIf(String::isNotBlank)?.let(onAppearance) },
                                     )
                                 }
                                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
