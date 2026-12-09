@@ -68,7 +68,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -210,9 +209,16 @@ internal fun Modifier.pressNow(
                 // Drag detection, not a tap detector: a scroll that starts on the row cancels it.
                 val moved = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
                 if (moved == null) {
-                    run.value()
-                    // Swallow the matching up so it cannot activate anything underneath.
+                    // `null` from the slop wait means "no drag", but it covers two very different
+                    // endings: the finger went up (a tap) and the gesture was cancelled (the system
+                    // took the pointer away, or a parent consumed it). The first must run the
+                    // action and the second must not - firing on a cancelled gesture plays a track
+                    // the user never chose. So the ending is resolved first and only a real up
+                    // reaches the action.
                     val up = waitForUpOrCancellation()
+                    if (up != null) run.value()
+                    // Swallow the matching up so it cannot activate anything underneath - including
+                    // when the press was cancelled and nothing fired.
                     up?.consume()
                 }
             }
@@ -518,17 +524,27 @@ internal fun RailHeader(
     seeAll: String = "See all",
     onSeeAll: (() -> Unit)? = null,
 ) {
+    // The 48 dp row is the heading's own minimum, so it costs no extra height. Before this, the
+    // heading was as short as its text and "See all" padded to a ~20 dp target. The text is
+    // bottom-aligned so it still sits on the same baseline as the subtitle.
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp).heightIn(min = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(bottom = 6.dp)) {
             Text(title, style = TrosicType.railTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
             subtitle?.let { Text(it, style = TrosicType.railSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp)) }
         }
         if (onSeeAll != null) {
-            Box(Modifier.pressScale(.96f, onSeeAll).padding(horizontal = 2.dp, vertical = 4.dp)) {
+            // An explicit 48 dp rather than fillMaxHeight: the section sits in a LazyColumn item,
+            // where the height constraint is unbounded, and fill there depends on how the Row
+            // resolves an infinite cross axis. It is exactly the row's own minimum, so it grows
+            // nothing.
+            Box(
+                Modifier.height(48.dp).pressScale(.96f, onSeeAll).padding(horizontal = 12.dp, vertical = 6.dp),
+                contentAlignment = Alignment.BottomEnd,
+            ) {
                 Text(seeAll, style = TrosicType.seeAll, color = T.c.t3, maxLines = 1)
             }
         }

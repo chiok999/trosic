@@ -5,21 +5,10 @@ import android.animation.ValueAnimator
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -32,7 +21,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -71,7 +59,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,8 +68,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
@@ -95,16 +80,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import app.trosic.BuildConfig
-import app.trosic.R
 import app.trosic.SleepTimer
 import app.trosic.SettingsPreferences
 import app.trosic.TrosicSession
@@ -122,8 +103,6 @@ import app.trosic.core.deezer.BrowseTab
 import app.trosic.core.deezer.DeezerApiException
 import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.normalizationGain
-import app.trosic.core.deezer.DeezerPublicAlbum
-import app.trosic.core.deezer.DeezerPublicExplore
 import app.trosic.core.deezer.DeezerPublicGenre
 import app.trosic.core.deezer.DeezerPublicPodcast
 import app.trosic.core.deezer.DeezerPublicTrack
@@ -131,21 +110,16 @@ import app.trosic.core.deezer.DetailKind
 import app.trosic.core.deezer.HomePageItem
 import app.trosic.core.deezer.HomePageItemType
 import app.trosic.core.deezer.HomePageSection
-import app.trosic.core.deezer.HomePageSectionLayout
 import app.trosic.core.deezer.LibrarySection
 import app.trosic.core.deezer.Playlist
-import app.trosic.core.deezer.SearchResults
 import app.trosic.core.deezer.SearchSection
-import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Show
 import app.trosic.core.deezer.ShowEpisode
-import app.trosic.core.deezer.Reorder
 import app.trosic.core.deezer.Track
 import app.trosic.core.lyrics.LyricsLookup
 import java.io.File
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1653,7 +1627,7 @@ private fun HomeDesignScreen(
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(modes) { label ->
+                itemsIndexed(modes) { index, label ->
                     TrosicChip(label, selected = label == activeMode) { onMode(label) }
                 }
             }
@@ -1662,7 +1636,9 @@ private fun HomeDesignScreen(
         // same David Guetta/Rihanna/Drake tiles to every signed-in user, and the fetched feed was
         // thrown away. Deezer tells us which card layouts it sent, so every section is drawn from
         // that answer; tapping a card uses the same dispatcher as search and Explore.
-        items(sections) { section ->
+        // HomePageSection carries no id, so the title is the identity it has. The index suffix keeps
+        // two differently-titled-but-blank sections from colliding.
+        itemsIndexed(sections, key = { index, section -> "home:${section.title ?: ""}:$index" }) { _, section ->
             Column(Modifier.padding(top = 30.dp)) {
                 if (section.title?.isNotBlank() == true) {
                     RailHeader(
@@ -1678,12 +1654,20 @@ private fun HomeDesignScreen(
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(section.items.filter { it.title?.isNotBlank() == true }) { item ->
+                    itemsIndexed(
+                        section.items.filter { it.title?.isNotBlank() == true },
+                        key = { index, item -> "card:${item.title ?: index}:$index" },
+                    ) { _, item ->
                         val title = item.title.orEmpty()
                         TrosicCard(
                             title = title,
                             subtitle = item.subtitle.orEmpty(),
-                            seed = section.items.indexOf(item),
+                            // The seed only offsets the palette choice on TrosicCard (designArt
+                            // adds it to the title's own hash). It was `section.items.indexOf(item)`,
+                            // an O(n) scan per card inside composition - O(n^2) per frame - which
+                            // also shifted every card's colour when an earlier item was filtered
+                            // out. The item's own artwork url is stable and costs nothing.
+                            seed = designSeed(item.imageUrl),
                             width = 168.dp,
                             large = true,
                             explicit = item.track?.explicit == true,
@@ -1839,7 +1823,7 @@ private fun ExploreDesignScreen(
                 val live = public?.albums.orEmpty().take(5)
                 if (live.isNotEmpty()) {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(live) { album ->
+                        itemsIndexed(live, key = { index, album -> "new:${album.id ?: album.title ?: index}:$index" }) { _, album ->
                             // coverXl first: these tiles are 146 dp wide, and coverMedium is a
                             // 250 px square, which softens on a 3x display. The artwork was here
                             // all along - the rail simply never passed it, so every tile drew a
@@ -1883,13 +1867,15 @@ private fun ExploreDesignScreen(
                 val live = public?.podcasts.orEmpty().take(4)
                 if (live.isNotEmpty()) {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(live) { podcast ->
+                        itemsIndexed(live, key = { index, podcast -> "pod:${podcast.id ?: podcast.title ?: index}:$index" }) { _, podcast ->
                             // Same omission as the releases rail, and the same consequence: the
                             // pictureMedium the gateway sent was never drawn.
                             TrosicCard(
                                 podcast.title.orEmpty(),
                                 podcast.fans?.let(::formatFans).orEmpty(),
-                                2 + live.indexOf(podcast),
+                                // Was `2 + live.indexOf(podcast)` - the same O(n^2) scan, for a
+                                // palette offset. The 2 is kept so today's colours do not change.
+                                2 + designSeed(podcast.pictureXl ?: podcast.pictureMedium),
                                 132.dp,
                                 coverUrl = podcast.pictureXl ?: podcast.pictureMedium,
                             ) { onOpenPodcast(podcast) }
@@ -2071,7 +2057,7 @@ private fun LibraryDesignScreen(
                 // always empty here and "Added"/"Other" could only ever show an empty grid. They
                 // return with the loading fix, not before. Derived rather than hardcoded so the
                 // two cannot drift again.
-                items(items.map { it.category }.distinct().let { listOf("All") + it }) { label ->
+                itemsIndexed(items.map { it.category }.distinct().let { listOf("All") + it }) { index, label ->
                     TrosicChip(label, selected = label == filter) { onFilter(label) }
                 }
             }
@@ -2079,9 +2065,21 @@ private fun LibraryDesignScreen(
         if (visible.isEmpty()) {
             item { Text("Nothing here yet.", style = TrosicType.emptyText, color = T.c.t3, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp)) }
         } else {
-            items(visible.chunked(2)) { row ->
+            itemsIndexed(visible.chunked(2)) { rowIndex, row ->
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEach { item -> LibraryCard(item, items.indexOf(item), visible.size, Modifier.weight(1f)) { onItem(item) } }
+                    // The second argument is a palette *seed*, not a position: TrosicCard adds it
+                    // to the title's own hash to pick a colour. It used to be `items.indexOf(item)`,
+                    // which is an O(n) scan per card - O(n^2) per frame - and it shifted every
+                    // card's colour whenever the search above filtered an earlier one out. The row
+                    // the card is already in gives a stable value for free.
+                    row.forEachIndexed { column, item ->
+                        LibraryCard(
+                            item,
+                            rowIndex * 2 + column,
+                            visible.size,
+                            Modifier.weight(1f),
+                        ) { onItem(item) }
+                    }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(16.dp))
@@ -2859,9 +2857,17 @@ private fun QueueScreen(
             }
         }
         item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            // 48 dp minimum so "Clear" is a real target; the label keeps its place through the
+            // box's bottom alignment, so the heading row looks unchanged.
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 4.dp).heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text("UP NEXT · $upNext", style = TrosicType.queueTitle, color = T.c.t3, modifier = Modifier.weight(1f))
-                Box(Modifier.pressScale(.96f, onClear).padding(horizontal = 2.dp, vertical = 4.dp)) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
+                Box(
+                    Modifier.height(48.dp).pressScale(.96f, onClear).padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
             }
         }
         if (nextItems.isNotEmpty() && actions != null) {
@@ -3035,7 +3041,7 @@ private fun SearchDesignOverlay(
                             }
                         }
                     }
-                    items(searches, key = { "search:${it.key}" }) { entry ->
+                    itemsIndexed(searches, key = { index, entry -> "search:${entry.key}:$index" }) { _, entry ->
                         // The whole row is the target and it fires on the press, not the release:
                         // see `pressNow`. The X on the right is its own target, and it stops the
                         // press there, so deleting one entry cannot also run the search.
@@ -3130,7 +3136,7 @@ private fun SearchDesignOverlay(
                 if (history.isEmpty()) item { Text("Your recent listening will show here.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(vertical = 12.dp)) }
                 // Tapping one of these plays that track. It used to run a search for the track's
                 // title, which finds songs *named* that - not the one the user tapped.
-                items(history, key = { "listen:${it.id}" }) { listen ->
+                itemsIndexed(history, key = { index, listen -> "listen:${listen.id}:$index" }) { _, listen ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).pressNow(.97f, { onRecentTrack(listen) }).padding(vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -3518,7 +3524,7 @@ private fun ChannelDesignScreen(
             }
         }
         state.error?.let { item { DesignErrorBanner(it) } }
-        items(state.sections) { section ->
+        itemsIndexed(state.sections, key = { index, section -> "explore:${section.title ?: ""}:$index" }) { _, section ->
             if (section.title?.isNotBlank() == true) {
                 Column(Modifier.padding(top = 30.dp)) {
                     RailHeader(
@@ -3528,7 +3534,10 @@ private fun ChannelDesignScreen(
                         onSeeAll = if (section.hasMore) ({ section.pagePath?.let { onOpenChannel(it, section.title ?: "") } }) else null,
                     )
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(section.items.filter { it.title?.isNotBlank() == true }) { item ->
+                        itemsIndexed(
+                            section.items.filter { it.title?.isNotBlank() == true },
+                            key = { index, item -> "card:${item.title ?: index}:$index" },
+                        ) { _, item ->
                             when (item.type) {
                                 HomePageItemType.ARTIST -> ArtistItem(
                                     // The real portrait, fan count and id from the item itself, so the
@@ -3539,7 +3548,9 @@ private fun ChannelDesignScreen(
                                         photoUrl = item.artist?.picture?.full ?: item.imageUrl,
                                         id = item.artist?.id,
                                     ),
-                                    index = section.items.indexOf(item),
+                                    // The same palette offset as above, without the scan: the
+                                    // portrait it seeds from is the same url ArtistItem draws.
+                                    index = designSeed(item.artist?.picture?.full ?: item.imageUrl),
                                     onOpenArtist = onOpenArtist,
                                     onSearch = onSearch,
                                 )

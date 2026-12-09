@@ -15,11 +15,11 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -160,7 +160,7 @@ internal fun SearchResultsContent(
                 } else if (SearchSection.SONGS in pending && songRows.isEmpty()) {
                     item(key = "load:Songs") { SearchSkeletonRows(count = PREVIEW_SONGS) }
                 } else {
-                    items(songRows, key = { "song:${it.id}" }) { track ->
+                    itemsIndexed(songRows, key = { index, track -> "song:${track.id.orEmpty()}:$index" }) { _, track ->
                         TrosicTrackRow(
                             title = track.title.orEmpty(),
                             artist = track.artistString.orEmpty(),
@@ -202,7 +202,7 @@ internal fun SearchResultsContent(
                 } else if (SearchSection.ARTISTS in pending && artistRows.isEmpty()) {
                     item(key = "load:Artists") { SearchSkeletonRows(count = PREVIEW_ARTISTS, circles = true) }
                 } else {
-                    items(artistRows, key = { "artist:${it.id ?: it.name}" }) { artist ->
+                    itemsIndexed(artistRows, key = { index, artist -> "artist:${artist.id ?: artist.name ?: index}:$index" }) { _, artist ->
                         SearchArtistRow(artist) { artist.id?.let(onArtist) }
                     }
                     if (SearchSection.ARTISTS in pending) item(key = "more:Artists") { SearchSkeletonRows(count = PREVIEW_ARTISTS, circles = true) }
@@ -235,7 +235,7 @@ internal fun SearchResultsContent(
                 } else if (SearchSection.ALBUMS in pending && albumRows.isEmpty()) {
                     item(key = "load:Albums") { SearchSkeletonRows(count = PREVIEW_ALBUMS) }
                 } else {
-                    items(albumRows, key = { "album:${it.id}" }) { album ->
+                    itemsIndexed(albumRows, key = { index, album -> "album:${album.id.orEmpty()}:$index" }) { _, album ->
                         SearchAlbumRow(album) { album.id?.let(onAlbum) }
                     }
                     if (SearchSection.ALBUMS in pending) item(key = "more:Albums") { SearchSkeletonRows(count = PREVIEW_ALBUMS) }
@@ -268,7 +268,7 @@ internal fun SearchResultsContent(
                 } else if (SearchSection.PLAYLISTS in pending && playlistRows.isEmpty()) {
                     item(key = "load:Playlists") { SearchSkeletonRows(count = PREVIEW_PLAYLISTS) }
                 } else {
-                    items(playlistRows, key = { "playlist:${it.id}" }) { playlist ->
+                    itemsIndexed(playlistRows, key = { index, playlist -> "playlist:${playlist.id.orEmpty()}:$index" }) { _, playlist ->
                         SearchPlaylistRow(playlist) { playlist.id?.let(onPlaylist) }
                     }
                     if (SearchSection.PLAYLISTS in pending) item(key = "more:Playlists") { SearchSkeletonRows(count = PREVIEW_PLAYLISTS) }
@@ -283,7 +283,7 @@ internal fun SearchResultsContent(
             item {
                 Text("Podcasts", style = TrosicType.searchSubhead, color = T.c.t1, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
             }
-            items(results.shows.take(PREVIEW_ALBUMS), key = { "show:${it.id}" }) { show ->
+            itemsIndexed(results.shows.take(PREVIEW_ALBUMS), key = { index, show -> "show:${show.id.orEmpty()}:$index" }) { _, show ->
                 SearchArtRow(
                     title = show.name.orEmpty(),
                     subtitle = show.description.orEmpty(),
@@ -297,7 +297,7 @@ internal fun SearchResultsContent(
             item {
                 Text("Episodes", style = TrosicType.searchSubhead, color = T.c.t1, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
             }
-            items(results.episodes.take(PREVIEW_ALBUMS), key = { "episode:${it.id}" }) { episode ->
+            itemsIndexed(results.episodes.take(PREVIEW_ALBUMS), key = { index, episode -> "episode:${episode.id.orEmpty()}:$index" }) { _, episode ->
                 SearchArtRow(
                     title = episode.title.orEmpty(),
                     subtitle = episode.show?.name.orEmpty(),
