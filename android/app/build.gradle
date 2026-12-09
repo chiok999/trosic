@@ -145,8 +145,8 @@ android {
 }
 
 dependencies {
-    implementation("androidx.activity:activity-ktx:1.10.1")
-    implementation 'androidx.core:core-ktx:1.15.0'
+    implementation("androidx.activity:activity-ktx:1.13.0")
+    implementation 'androidx.core:core-ktx:1.19.1'
     // Playback: ExoPlayer behind a MediaSessionService.
     implementation "androidx.media3:media3-exoplayer:1.11.1"
     implementation "androidx.media3:media3-session:1.11.1"
@@ -156,13 +156,16 @@ dependencies {
     implementation project(':core:deezer')
     implementation project(':core:lyrics')
     // The UI.
-    implementation platform('androidx.compose:compose-bom:2024.09.03')
+    // Pinned to the newest stable BOM. The compiler plugin comes from Kotlin (2.1.20), so a BOM
+    // that assumed a newer compiler would fail here rather than on a device; the build is the
+    // check. Everything below is unversioned because the BOM decides it.
+    implementation platform('androidx.compose:compose-bom:2026.12.00')
     implementation 'androidx.compose.material3:material3'
     implementation 'androidx.compose.animation:animation'
     implementation 'androidx.compose.ui:ui'
     implementation 'androidx.compose.ui:ui-tooling-preview'
-    implementation 'androidx.activity:activity-compose:1.10.1'
-    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.7'
+    implementation 'androidx.activity:activity-compose:1.13.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.11.1'
     // Cover art. Coil rather than a hand-rolled loader: it is a few hundred KB, does the disk
     // cache and the request coalescing a grid of 150dp tiles needs, and unlike Glide it has no
     // annotation processor to run - which matters here, because this project cannot run codegen.
