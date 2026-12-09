@@ -156,10 +156,11 @@ dependencies {
     implementation project(':core:deezer')
     implementation project(':core:lyrics')
     // The UI.
-    // Pinned to the newest stable BOM. The compiler plugin comes from Kotlin (2.1.20), so a BOM
-    // that assumed a newer compiler would fail here rather than on a device; the build is the
-    // check. Everything below is unversioned because the BOM decides it.
-    implementation platform('androidx.compose:compose-bom:2026.12.00')
+    // The newest BOM this toolchain can consume. 2026.12.00 (Compose 1.13, Material3 1.5) is
+    // published against compileSdk 37 and requires AGP 9.1, so it needs the AGP migration to land
+    // first; this one is Compose 1.10 / Material3 1.4 on compileSdk 36, which AGP 8.10 supports.
+    // Everything below is unversioned because the BOM decides it.
+    implementation platform('androidx.compose:compose-bom:2025.12.01')
     implementation 'androidx.compose.material3:material3'
     implementation 'androidx.compose.animation:animation'
     implementation 'androidx.compose.ui:ui'
