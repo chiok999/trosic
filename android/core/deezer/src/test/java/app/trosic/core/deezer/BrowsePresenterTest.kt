@@ -1159,7 +1159,9 @@ class BrowsePresenterTest {
         val loaded = presenter.state.value as BrowseState.Favourites
         assertEquals("Loved", loaded.tracks.single().title)
         assertEquals(1, loaded.totalTracks)
-        assertTrue(http.callsTo("deezer.pagePlaylist").single().body.orEmpty().contains("\"nb\":100000"))
+        // The list is read in pages now, so this is the first page's size rather than an
+        // impossible single request. A one-track playlist is one page, hence exactly one call.
+        assertTrue(http.callsTo("deezer.pagePlaylist").single().body.orEmpty().contains("\"nb\":2000"))
 
         http.enqueueResults("{}") // favorite_song.remove
         http.enqueueResults(

@@ -941,7 +941,9 @@ class DeezerApi(
         val first = playlist(id, nb = LIBRARY_PAGE)
         val tracks = first.tracks.toMutableList()
         var offset = first.tracks.size
-        while (true) {
+        // A playlist whose total the first page already covered - or which the gateway left
+        // unreported, with nothing more to give - is complete, and costs no second request.
+        while (AlbumRights.nextOffset(0, first.tracks.size, first.trackCount ?: 0) != null) {
             val page = playlistTracksPage(id, start = offset, nb = LIBRARY_PAGE)
             tracks += page
             offset = AlbumRights.nextOffset(offset, page.size, first.trackCount ?: 0) ?: break

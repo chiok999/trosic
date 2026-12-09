@@ -448,7 +448,7 @@ class DeezerApiTest {
         assertEquals(2500, playlist.tracks.size)
         assertEquals(2, http.callsTo("deezer.pagePlaylist").size)
         // Advanced by the rows listed, not by the page size.
-        assertTrue(http.callsTo("deezer.pagePlaylist")[1].url.contains("start=2000"))
+        assertTrue(http.callsTo("deezer.pagePlaylist")[1].body.orEmpty().contains("\"start\":2000"))
     }
 
     @Test
@@ -477,7 +477,9 @@ class DeezerApiTest {
         val playlist = api.fullPlaylist("900")
 
         assertEquals(2100, playlist.tracks.size)
-        val starts = http.callsTo("deezer.pagePlaylist").map { it.url.substringAfter("start=").substringBefore('&') }
+        val starts = http.callsTo("deezer.pagePlaylist").map { request ->
+            Regex("\"start\":(\\d+)").find(request.body.orEmpty())?.groupValues?.get(1)
+        }
         assertEquals(listOf("0", "10", "2010"), starts)
     }
 
@@ -550,13 +552,15 @@ class DeezerApiTest {
     }
 
     @Test
-    fun `a full playlist asks for more tracks than any playlist has`() = runTest {
+    fun `a full playlist asks in pages rather than in one impossible page`() = runTest {
         val http = FakeHttp()
         val api = api(http)
         http.enqueueResults("""{"DATA":{"PLAYLIST_ID":"9","TITLE":"Flow"},"SONGS":{"total":0,"data":[]}}""")
 
         api.fullPlaylist("9")
-        assertTrue(http.request(0).body!!.contains("\"nb\":100000"))
+        // nb = 100_000 was the old request, and it trusted a page size the gateway never
+        // promised. LIBRARY_PAGE is Sonora's 2000, and the walk for a total of 0 ends there.
+        assertTrue(http.request(0).body!!.contains("\"nb\":2000"))
     }
 
     @Test
