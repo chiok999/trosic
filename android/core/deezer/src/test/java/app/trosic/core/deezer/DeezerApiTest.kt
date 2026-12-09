@@ -599,6 +599,64 @@ class DeezerApiTest {
         assertEquals(1, http.callsTo("playlist.updateOrder").size)
     }
 
+    // ------------------------------------------------------------ flow depth (P7)
+
+    @Test
+    fun aFlowIsAskedFourTimesAndDeduped() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("""{"data":[{"SNG_ID":"1"},{"SNG_ID":"2"}]}""")
+        http.enqueueResults("""{"data":[{"SNG_ID":"2"},{"SNG_ID":"3"}]}""")
+        http.enqueueResults("""{"data":[{"SNG_ID":"3"},{"SNG_ID":"4"}]}""")
+        http.enqueueResults("""{"data":[{"SNG_ID":"4"},{"SNG_ID":"5"}]}""")
+
+        val tracks = api.flow()
+
+        assertEquals(4, http.callsTo("radio.getUserRadio").size)
+        assertEquals(listOf("1", "2", "3", "4", "5"), tracks.map { it.id })
+    }
+
+    @Test
+    fun aFailedRoundDoesNotEmptyTheFlow() = runTest {
+        // The reference's rule: the tracks the other rounds dealt are still a Flow.
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("""{"data":[{"SNG_ID":"1"}]}""")
+        http.enqueueResults("""{"error":{"type":"Exception"}}""")
+        http.enqueueResults("""{"error":{"type":"Exception"}}""")
+        http.enqueueResults("""{"error":{"type":"Exception"}}""")
+
+        val tracks = api.flow()
+
+        assertEquals(listOf("1"), tracks.map { it.id })
+    }
+
+    @Test
+    fun everyRoundFailingSurfacesTheErrorRatherThanAnEmptyFlow() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        repeat(4) { http.enqueueResults("""{"error":{"type":"Exception"}}""") }
+
+        var threw = false
+        try {
+            api.flow()
+        } catch (e: DeezerApiException) {
+            threw = true
+        }
+        assertTrue(threw)
+    }
+
+    @Test
+    fun theFlowConfigIsSentOnEveryRound() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        repeat(4) { http.enqueueResults("""{"data":[]}""") }
+
+        api.flow("my-config")
+
+        assertTrue(http.callsTo("radio.getUserRadio").all { it.body.orEmpty().contains("\"config_id\":\"my-config\"") })
+    }
+
     private fun rejectedResponse() =
         HttpResponse(200, """{"results":{},"error":{"VALID_TOKEN_REQUIRED":{}}}""", emptyMap())
 

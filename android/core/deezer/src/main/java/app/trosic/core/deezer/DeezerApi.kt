@@ -1033,10 +1033,46 @@ class DeezerApi(
         return SmartTrackList.fromPrivateJson(results?.optObject("DATA"), results?.optObject("SONGS"))
     }
 
-    /** @param type a flow config id from the home screen's filterable grid; null for the default. */
-    suspend fun flow(type: String? = null): List<Track> =
-        callGwApi("radio.getUserRadio", json("user_id" to userId, "config_id" to type))
-            .objects("results", "data").map { Track.fromPrivateJson(it) }
+    /**
+     * A stretch of the Flow with config [type].
+     *
+     * Deezer deals a Flow out a dozen tracks at a time and never the same way twice, so it is
+     * asked [FlowDepth.ROUNDS] times at once and the repeats are kept once - Sonora's `flow`
+     * (`crates/deezer/src/client.rs:1032`). One call is what this used to do, and it produced a
+     * queue that ran out.
+     *
+     * A round that fails is not a failure of the Flow: the tracks the other rounds dealt are
+     * still a Flow. Only when every round fails does the error surface, which is the reference's
+     * rule and the reason a refusal degrades to today's behaviour rather than to an empty screen.
+     *
+     * @param type a flow config id from the home screen's filterable grid; null for the default.
+     */
+    suspend fun flow(type: String? = null): List<Track> {
+        val body = json("user_id" to userId, "config_id" to type)
+        val rounds = coroutineScope {
+            (0 until FlowDepth.ROUNDS).map { index ->
+                // Staggered, not simultaneous: the public API allows fifty calls per five
+                // seconds, and four at once is fine but four simultaneously on every Flow open
+                // is what spends the quota in one go.
+                if (index > 0) delay(FLOW_STAGGER_MS * index)
+                async { runCatching { callGwApi("radio.getUserRadio", body) } }
+            }.awaitAll()
+        }
+        var failures = 0
+        val answers = rounds.mapNotNull { result ->
+            result.onFailure { failures++ }.getOrNull()
+        }
+        val tracks = FlowDepth.merge(
+            answers.map { answer -> answer.objects("results", "data").map { Track.fromPrivateJson(it) } },
+        )
+        // Every round failed: rethrow the first refusal so the caller's error handling is the
+        // same one it already had, instead of a new empty-list special case.
+        if (tracks.isEmpty() && failures == FlowDepth.ROUNDS) {
+            throw rounds.firstNotNullOfOrNull { it.exceptionOrNull() }
+                ?: DeezerApiException("radio.getUserRadio returned nothing")
+        }
+        return tracks
+    }
 
     suspend fun homePage(): HomePage = page("home")
 
@@ -1401,6 +1437,13 @@ class DeezerApi(
         private const val SEARCH_CACHE_ENTRIES = 200
         private const val PUBLIC_RETRY_ATTEMPTS = 3
         private const val PUBLIC_PACE_MS = 110L
+
+        /**
+         * How far apart the Flow rounds leave. Sonora's `PACE` is 110 ms between queued public
+         * calls (`client.rs:148`); the same spacing here keeps four rounds inside the API's
+         * fifty-calls-per-five-seconds allowance while still overlapping their latency.
+         */
+        private const val FLOW_STAGGER_MS = 110L
         private const val PUBLIC_MAX_RETRY_AFTER_MS = 5_000L
         private val PUBLIC_BACKOFF_MS = longArrayOf(250L, 500L)
 
