@@ -576,6 +576,10 @@ internal fun TrosicDesignApp(
         // Asked of the right collection: a playlist's membership is the account's playlist tab, an
         // album's is its album tab. One shared flag meant an album page could show a playlist's
         // answer, which is the state half of the same cross-collection bug the write had.
+        // Cleared first: the flag below is remembered across pages, so without this an album page
+        // opened straight after saving a playlist would draw a filled Save before the album's own
+        // answer arrived - a control showing a state nobody has checked yet.
+        playlistSaved = false
         playlistSaved = when (detail?.kind) {
             DetailKind.PLAYLIST -> id?.let { presenter.isPlaylistSaved(it) } ?: false
             DetailKind.ALBUM -> id?.let { presenter.isAlbumSaved(it) } ?: false
@@ -2284,10 +2288,21 @@ private fun ArtistDesignScreen(
             ) {
                 // A circle, because an artist is not an album: the shape is what the design uses
                 // everywhere else for a person.
+                // The fallback is now the same mark every other cover uses - the deterministic
+                // colour AND the initial on it. It was colour alone, which drew an empty disc
+                // whenever the picture was missing or still loading. DesignCoverImage centres its
+                // fallback, so the initial lands in the middle of the circle.
                 Box(Modifier.size(104.dp).clip(CircleShape)) {
                     DesignCoverImage(artist?.picture?.full, Modifier.fillMaxSize()) {
                         val art = designArt(artist?.name.orEmpty())
-                        Box(Modifier.fillMaxSize().background(art.color))
+                        Box(Modifier.fillMaxSize().background(art.color), contentAlignment = Alignment.Center) {
+                            Text(
+                                artist?.name.orEmpty().take(1).uppercase(),
+                                style = TrosicType.artistInitials,
+                                color = art.onColor(),
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
                 Column(Modifier.weight(1f)) {
