@@ -334,10 +334,23 @@ internal fun describeFailure(summary: String?, code: Int, cause: Throwable?): St
  * Polling at 500 ms is what the notification itself does and costs one recomposition a second.
  */
 @Composable
-fun rememberTickingPosition(controller: MediaController?, active: Boolean): Long {
-    var position by remember { mutableLongStateOf(0L) }
+fun rememberTickingPosition(
+    controller: MediaController?,
+    active: Boolean,
+    /**
+     * The item the position belongs to.
+     *
+     * Without this the remembered position survives a track change: `DisposableEffect` restarts on
+     * `controller` and `active`, both of which stay the same when the queue auto-advances, so the
+     * new track displayed the previous one's position until the next 500 ms tick. Keying the state
+     * on the id drops it to zero the moment the track changes, which is the truth - nothing of the
+     * new track has played yet.
+     */
+    trackId: String? = null,
+): Long {
+    var position by remember(trackId) { mutableLongStateOf(0L) }
 
-    DisposableEffect(controller, active) {
+    DisposableEffect(controller, active, trackId) {
         val target = controller
         if (target == null || !active) {
             position = target?.currentPosition?.coerceAtLeast(0) ?: 0L

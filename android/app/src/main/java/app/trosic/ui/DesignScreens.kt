@@ -1072,9 +1072,13 @@ internal fun TrosicDesignApp(
                             TrosicTabBar(selectedTab) { switchTab(it) }
                         }
                     }
+                    // Keyed on the track for the same reason the full player is: the mini
+                    // player's progress bar showed the previous track's position for up to half a
+                    // second after the queue advanced.
                     val miniPosition = rememberTickingPosition(
-                        actions?.controller,
-                        snapshot.playing && snapshot.hasItem,
+                        controller = actions?.controller,
+                        active = snapshot.playing && snapshot.hasItem,
+                        trackId = snapshot.nowPlaying.trackId,
                     )
                     TrosicFloatingMiniPlayer(
                         visible = snapshot.hasItem && state !is BrowseState.SignedOut,
@@ -1422,6 +1426,11 @@ internal fun TrosicDesignApp(
                         },
                         artists = trackArtists,
                     onCast = null,
+                    // Deezer has no device network, so this cannot offer one. Saying so is the
+                    // honest behaviour; the button used to swallow the tap.
+                    onDevicesUnavailable = {
+                        toast("Device output isn't available for Deezer accounts")
+                    },
                 )
 
                 TrosicToast(toastText, safeBottom, toastText.isNotBlank())

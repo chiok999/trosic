@@ -87,6 +87,14 @@ internal fun DesignCoverImage(
     url: String?,
     modifier: Modifier = Modifier,
     fallback: @Composable () -> Unit,
+    /**
+     * Fade the new artwork in instead of swapping it.
+     *
+     * Off by default. In a list of forty tiles a crossfade per image is motion the user did not
+     * ask for; on the one large cover in the player, where the change is the subject of the
+     * screen, an instant swap is a visible snap between two very different pictures.
+     */
+    crossfade: Boolean = false,
 ) {
     val secureUrl = url?.takeIf { it.startsWith("https://") }
     if (secureUrl == null) {
@@ -102,6 +110,8 @@ internal fun DesignCoverImage(
         // A failed or still-loading image draws nothing, so the tile stays visible behind it.
         AsyncImage(
             model = secureUrl,
+            // The player's large cover only - see the parameter's note.
+            crossfade = if (crossfade) 220 else 0,
             contentDescription = null,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
