@@ -112,7 +112,9 @@ class CreditsTest {
     @Test
     fun theArtistKeyThatRepeatsTheTrackIsDropped() {
         // Deezer's `artist` list restates the track's artists, once by name and once as the
-        // joined line. Keeping both would print the artist three times under Performer.
+        // joined line. Keeping both would print the artists three times under Performer. The
+        // joined line only counts as a restatement when every name on it is one of the track's
+        // artists, so the artists here are the two the line actually names.
         val credits = creditsOf(
             obj(
                 """{"SNG_CONTRIBUTORS":{
@@ -120,7 +122,7 @@ class CreditsTest {
                      "artist":["Daft Punk","Daft Punk, Pharrell Williams"],
                      "composer":["Thomas Bangalter"]}}""",
             ),
-            listOf(daftPunk),
+            listOf(daftPunk, pharrell),
         )
         val performers = credits.filter { it.role == "Performer" }
         assertTrue("no restated performer should survive: $performers", performers.isEmpty())
