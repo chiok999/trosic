@@ -439,7 +439,6 @@ class DeezerApiTest {
         // Paging is what makes a library larger than one page arrive whole.
         val http = FakeHttp()
         val api = api(http)
-        http.enqueueBody(userResults, headers = sidCookie)
         http.enqueueResults(playlistPage(0, 2000, 2500))
         http.enqueueResults(playlistPage(2000, 500, 2500))
 
@@ -455,7 +454,6 @@ class DeezerApiTest {
     fun aPlaylistThatFitsInOnePageCostsOneRequest() = runTest {
         val http = FakeHttp()
         val api = api(http)
-        http.enqueueBody(userResults, headers = sidCookie)
         http.enqueueResults(playlistPage(0, 120, 120))
 
         val playlist = api.fullPlaylist("900")
@@ -469,7 +467,6 @@ class DeezerApiTest {
         // The failure this guards: stepping by 2000 after a 10-row page skips 1990 tracks.
         val http = FakeHttp()
         val api = api(http)
-        http.enqueueBody(userResults, headers = sidCookie)
         http.enqueueResults(playlistPage(0, 10, 2100))
         http.enqueueResults(playlistPage(10, 2000, 2100))
         http.enqueueResults(playlistPage(2010, 90, 2100))
