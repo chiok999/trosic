@@ -871,6 +871,7 @@ class DeezerApi(
             )
         }
         return album.copy(tracks = tracks, unlocksAt = unlocksAt)
+    }
 
     /**
      * Every track of an album, walked from the public listing.
