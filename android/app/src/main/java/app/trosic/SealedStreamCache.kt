@@ -47,6 +47,9 @@ class SealedStreamCache(
         // in write() meant a fresh install had no directory, so the very first open() threw
         // FileNotFoundException and not one track could play. mkdirs() is idempotent.
         runCatching { directory.mkdirs() }
+        // Once per vault open, so a crash's leftovers are dropped on the next launch rather
+        // than sitting there until the budget is next exceeded. Cheap: one listing.
+        runCatching { sweep() }
     }
 
     data class Facts(
@@ -102,7 +105,45 @@ class SealedStreamCache(
         } finally {
             temp.delete()
         }
-        evict()
+        // The entry just sealed is never its own eviction victim.
+        sweep(keep = entry)
+    }
+
+    /**
+     * Whether [file] is a partial - a download still arriving, or one a crash left behind.
+     *
+     * A partial is never a cache entry: it is not counted toward the budget and it is never
+     * evicted as if it were music. The reference makes the same distinction by naming
+     * (`vault.rs:1431`, a name starting with `.`), because a partial that is counted is a budget
+     * spent on bytes that will never play, and a partial that is evicted can be deleted while a
+     * track is still being written into it.
+     */
+    private fun isPartial(file: File): Boolean =
+        file.name.endsWith(".part") || file.name.endsWith(".tmp")
+
+    /** The whole entries: the only files that count toward the budget or can be evicted. */
+    private fun wholeEntries(): List<File> =
+        directory.listFiles()?.filter { it.isFile && !isPartial(it) } ?: emptyList()
+
+    /**
+     * Drops what a crash left half-written, then evicts whole entries down to the budget.
+     *
+     * Called after every write and once when the vault opens, so a crash's leftovers go on the
+     * next launch rather than never. Sonora's `sweep` (`vault.rs:312`) does the same two things
+     * in the same order, and for the same reason: a partial is judged by age, not by the size
+     * budget, because it is on its way in rather than at rest.
+     *
+     * @param keep the entry just written, which is never evicted. Without this, a budget smaller
+     *     than one track would delete the track that was just fetched and had just played.
+     */
+    fun sweep(keep: File? = null) {
+        val now = clock()
+        directory.listFiles()?.forEach { file ->
+            if (file.isFile && isPartial(file) && now - file.lastModified() > ABANDONED_MS) {
+                file.delete()
+            }
+        }
+        evict(keep)
     }
 
     /**
@@ -140,18 +181,32 @@ class SealedStreamCache(
         directory.listFiles()?.forEach { it.delete() }
     }
 
-    /** Last-played LRU, using mtime: reading an entry refreshes it. */
-    fun evict() {
-        val files = directory.listFiles()?.filter { it.isFile } ?: return
-        var total = files.sumOf { it.length() }
-        var remaining = files.toMutableList()
-        while (total > maxBytes && remaining.isNotEmpty()) {
-            val oldest = remaining.minByOrNull { it.lastModified() } ?: break
+    /**
+     * Last-played LRU, using mtime: reading an entry refreshes it.
+     *
+     * Only whole entries are candidates. [keep] is skipped even when it is the oldest, so the
+     * entry that just finished writing survives its own write - otherwise a budget smaller than
+     * one track means the cache is emptied every time it is filled.
+     */
+    fun evict(keep: File? = null) {
+        val candidates = wholeEntries().toMutableList()
+        var total = candidates.sumOf { it.length() }
+        while (total > maxBytes && candidates.isNotEmpty()) {
+            val oldest = candidates
+                .filter { keep == null || it.name != keep.name }
+                .minByOrNull { it.lastModified() }
+                ?: break
             total -= oldest.length()
             oldest.delete()
-            remaining = remaining.filter { it !== oldest }.toMutableList()
+            candidates.removeAll { it.name == oldest.name }
         }
     }
+
+    /** What the whole entries take on disk, in bytes - the number the settings screen shows. */
+    fun used(): Long = wholeEntries().sumOf { it.length() }
+
+    /** The budget this vault was opened with, for the same readout. */
+    fun limit(): Long = maxBytes
 
     private fun seal(input: InputStream, output: OutputStream, facts: Facts) {
         val blockTag = ByteArray(BLOCK_TAG_BYTES).also { SecureRandom().nextBytes(it) }
@@ -221,6 +276,9 @@ class SealedStreamCache(
         private const val BLOCK_TAG_BYTES = 4
         private const val MAX_FACTS_BYTES = 4096
         private const val DEFAULT_MAX_BYTES = 512L * 1024 * 1024
+
+        /** How long a half-written entry is left before it is presumed abandoned; `ABANDONED`. */
+        private const val ABANDONED_MS = 24L * 60 * 60 * 1000
         private val MAGIC = "TROSICV1".toByteArray(Charsets.US_ASCII)
         private val NAME_KEY: SecretKey = SecretKeySpec(
             "trosic stream vault names 1".toByteArray(Charsets.UTF_8),

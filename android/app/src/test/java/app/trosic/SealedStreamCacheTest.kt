@@ -23,6 +23,86 @@ class SealedStreamCacheTest {
         return dir to SealedStreamCache(dir, key, maxBytes = maxBytes)
     }
 
+    // ------------------------------------------------------------------ partials and the sweep
+
+    private fun partialIn(dir: File, name: String, ageMs: Long? = null): File =
+        File(dir, name).apply {
+            writeBytes(ByteArray(1024))
+            if (ageMs != null) setLastModified(System.currentTimeMillis() - ageMs)
+        }
+
+    @Test
+    fun `a partial is never counted toward the budget`() {
+        // A partial is on its way in. Counting it spends the budget on bytes that cannot play.
+        val (dir, vault) = cache(maxBytes = 1024L * 1024L)
+        partialIn(dir, "abc.123.part")
+        partialIn(dir, "abc.456.tmp")
+
+        assertEquals(0L, vault.used())
+    }
+
+    @Test
+    fun `a fresh partial is left alone because a track may be arriving into it`() {
+        // Evicting a live partial deletes the download currently being written.
+        val (dir, vault) = cache(maxBytes = 1024L * 1024L)
+        val live = partialIn(dir, "abc.789.part")
+
+        vault.evict()
+
+        assertTrue(live.exists())
+    }
+
+    @Test
+    fun `a sweep drops a partial older than a day`() {
+        val (dir, vault) = cache()
+        val abandoned = partialIn(dir, "abc.1.part", ageMs = 25L * 60 * 60 * 1000)
+
+        vault.sweep()
+
+        assertFalse(abandoned.exists())
+    }
+
+    @Test
+    fun `a sweep keeps a partial younger than a day`() {
+        val (dir, vault) = cache()
+        val recent = partialIn(dir, "abc.2.part", ageMs = 60L * 1000)
+
+        vault.sweep()
+
+        assertTrue(recent.exists())
+    }
+
+    @Test
+    fun `the entry just written is not evicted by its own write`() {
+        // A budget smaller than one track: the track just fetched must still survive it, or the
+        // cache is emptied every time it is filled.
+        val source = File.createTempFile("trosic-incoming", "").apply {
+            writeBytes(ByteArray(600 * 1024) { (it % 251).toByte() })
+        }
+        val (_, vault) = cache(maxBytes = 64 * 1024L)
+        val entry = vault.fileFor("3135556", "MP3 320 kbps")
+
+        vault.write(entry, source, SealedStreamCache.Facts("3135556", 1_000L, null))
+
+        assertTrue("the entry that just finished writing must survive", entry.exists())
+        source.delete()
+    }
+
+    @Test
+    fun `used reports whole entries only`() {
+        val source = File.createTempFile("trosic-incoming", "").apply {
+            writeBytes(ByteArray(10 * 1024))
+        }
+        val (dir, vault) = cache()
+        val entry = vault.fileFor("1", "MP3 320 kbps")
+        vault.write(entry, source, SealedStreamCache.Facts("1", 1_000L, null))
+        partialIn(dir, "someone.9.part")
+
+        assertEquals(entry.length(), vault.used())
+        assertEquals(64L * 1024 * 1024, vault.limit())
+        source.delete()
+    }
+
     // ------------------------------------------------------------------ the limit (P8)
 
     @Test
