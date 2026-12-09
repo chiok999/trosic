@@ -9,7 +9,11 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -87,7 +91,20 @@ internal fun DeezerBrowserSignIn(onArl: (String) -> Unit, onCancel: () -> Unit) 
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    // Deezer's sign-in is a multi-page flow, so back should walk it back. Without this, the system
+    // back gesture finished the activity mid-login: the user lost the page they were on and, if
+    // they had already authenticated, the callback with it.
+    BackHandler(enabled = webView?.canGoBack() == true) {
+        webView?.goBack()
+    }
+
+    // A full-screen WebView surface, so it is the screen's job to stay out of the system bars.
+    //
+    // Before this the 48 dp header sat at y=0 with no inset: on a notched phone the Cancel button
+    // drew under the clock, and the WebView ran under the gesture bar so Deezer's own Log-in button
+    // landed in the gesture zone. `safeDrawing` covers all three - status bar, cutout, navigation
+    // bar - for the whole column, which also keeps the WebView inside them.
+    Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

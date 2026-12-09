@@ -2221,10 +2221,20 @@ private fun DetailDesignScreen(
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val tracks = state.tracks.filter { explicitAllowed || it.explicit != true }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    // The status-bar inset goes on the LIST, not on its first item.
+    //
+    // As a modifier on the first item it did two things wrong at once: the header (back button and
+    // title) scrolled away with the first row, and every row after it slid under the transparent
+    // status bar with no scrim - white text under a white clock in light theme. Padding the list's
+    // own top edge means the content starts below the bar and every row keeps clear of it as it
+    // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
+    LazyColumn(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
+        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+    ) {
         item {
             Row(
-                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
+                Modifier.fillMaxWidth()
                     .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2298,10 +2308,20 @@ private fun ArtistDesignScreen(
     val tracks = state.topTracks.filter { explicitAllowed || it.explicit != true }
     val visibleTracks = tracks.take(state.popularShown)
     val releases = state.paging.of(state.releaseFilter)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    // The status-bar inset goes on the LIST, not on its first item.
+    //
+    // As a modifier on the first item it did two things wrong at once: the header (back button and
+    // title) scrolled away with the first row, and every row after it slid under the transparent
+    // status bar with no scrim - white text under a white clock in light theme. Padding the list's
+    // own top edge means the content starts below the bar and every row keeps clear of it as it
+    // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
+    LazyColumn(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
+        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+    ) {
         item {
             Row(
-                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
+                Modifier.fillMaxWidth()
                     .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2900,7 +2920,9 @@ private fun SearchDesignOverlay(
     LaunchedEffect(Unit) { delay(150); runCatching { focusRequester.requestFocus() } }
     Column(
         Modifier.fillMaxSize().widthIn(max = 430.dp).background(T.c.bg).zIndex(55f)
-            .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)).imePadding(),
+            // safeDrawing, not statusBars: this is a full-screen surface, so it also has to clear a
+            // display cutout - which is on a side in landscape, where status bars are zero.
+            .windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -3141,9 +3163,19 @@ private fun PublicGenreDesignScreen(
     // A page that showed three artists and offered no way to the rest was the bug: the number is
     // fine, the missing hand-off was not.
     val visible = state.artists.take(state.shown)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    // The status-bar inset goes on the LIST, not on its first item.
+    //
+    // As a modifier on the first item it did two things wrong at once: the header (back button and
+    // title) scrolled away with the first row, and every row after it slid under the transparent
+    // status bar with no scrim - white text under a white clock in light theme. Padding the list's
+    // own top edge means the content starts below the bar and every row keeps clear of it as it
+    // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
+    LazyColumn(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
+        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+    ) {
         item {
-            Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircleIconButton("back", "Back", onBack)
                 Text(state.genre.name.orEmpty(), style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f).padding(start = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -3212,11 +3244,20 @@ private fun SectionDesignScreen(
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    // The status-bar inset goes on the LIST, not on its first item.
+    //
+    // As a modifier on the first item it did two things wrong at once: the header (back button and
+    // title) scrolled away with the first row, and every row after it slid under the transparent
+    // status bar with no scrim - white text under a white clock in light theme. Padding the list's
+    // own top edge means the content starts below the bar and every row keeps clear of it as it
+    // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
+    LazyColumn(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
+        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+    ) {
         item {
             Row(
                 Modifier.fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
                     .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -3394,10 +3435,20 @@ private fun ChannelDesignScreen(
     onOpenArtist: (String) -> Unit,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    // The status-bar inset goes on the LIST, not on its first item.
+    //
+    // As a modifier on the first item it did two things wrong at once: the header (back button and
+    // title) scrolled away with the first row, and every row after it slid under the transparent
+    // status bar with no scrim - white text under a white clock in light theme. Padding the list's
+    // own top edge means the content starts below the bar and every row keeps clear of it as it
+    // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
+    LazyColumn(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
+        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+    ) {
         item {
             Row(
-                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CircleIconButton("back", "Back", onBack)
@@ -3452,9 +3503,19 @@ private fun ShowDesignScreen(
     onError: (String) -> Unit,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    // The status-bar inset goes on the LIST, not on its first item.
+    //
+    // As a modifier on the first item it did two things wrong at once: the header (back button and
+    // title) scrolled away with the first row, and every row after it slid under the transparent
+    // status bar with no scrim - white text under a white clock in light theme. Padding the list's
+    // own top edge means the content starts below the bar and every row keeps clear of it as it
+    // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
+    LazyColumn(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
+        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+    ) {
         item {
-            Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircleIconButton("back", "Back", onBack)
                 Text("PODCAST", style = TrosicType.fullLabel, color = T.c.t3, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
                 Spacer(Modifier.size(40.dp))
