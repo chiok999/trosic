@@ -284,6 +284,9 @@ internal fun BoxScope.TrosicFullPlayer(
                         positionMs = elapsedMs,
                         onSeek = { actions?.seekTo(it) },
                         art = art,
+                        // Past 90 degrees the lyrics are the visible side and the artwork behind
+                        // is the one that must be inert.
+                        interactive = flipDegrees > 90f,
                         modifier = Modifier.fillMaxSize().graphicsLayer {
                             rotationY = 180f
                             alpha = if (flipDegrees > 90f) 1f else 0f
@@ -686,7 +689,20 @@ private fun PlayerLyricsFace(
     positionMs: Long,
     onSeek: (Long) -> Unit,
     art: DesignArt,
+    // `modifier` stays first among the optional parameters: lint's ModifierParameter rule requires
+    // it ahead of any other defaulted parameter, and it was flagged when `interactive` went in
+    // before it.
     modifier: Modifier = Modifier,
+    /**
+     * Whether this face is the one being shown.
+     *
+     * The card flip draws both faces inside one Box, and `graphicsLayer { alpha = 0f }` hides a
+     * face from the eye without removing it from hit testing. Because the lyrics face is declared
+     * second, it sat on top: every tap on the artwork landed on an invisible, mirrored lyric line
+     * and fired a seek to that line's timestamp. Disabling the lines and the list when the face is
+     * hidden is what makes the artwork inert again.
+     */
+    interactive: Boolean = true,
 ) {
     // Relative luminance of the frame colour (WCAG definition, sRGB), used to pick text
     // colour with sufficient contrast on all 8 DESIGN_PALETTE colours.
@@ -715,8 +731,15 @@ private fun PlayerLyricsFace(
                     hit.instrumental -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("This track is instrumental", style = TrosicType.settingSub, color = activeTextColor, textAlign = TextAlign.Center)
                     }
-                    hit.synced -> SyncedPlayerLyrics(hit, positionMs, onSeek, activeTextColor, inactiveTextColor, cardColor)
-                    else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    hit.synced -> SyncedPlayerLyrics(hit, positionMs, onSeek, activeTextColor, inactiveTextColor, cardColor, interactive)
+                    // The unsynced sheet has no taps, but it is still a vertical scroller sitting
+                    // over the artwork. While hidden it must not take the drag: that was the other
+                    // half of the same bug, and the first pass fixed only the synced path.
+                    else -> Column(
+                        Modifier.fillMaxSize()
+                            .then(if (interactive) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
                         hit.plain.lines().forEach { line ->
                             Text(line, style = TrosicType.lyricLine, color = inactiveTextColor)
                         }
@@ -735,6 +758,7 @@ private fun SyncedPlayerLyrics(
     activeTextColor: Color,
     inactiveTextColor: Color,
     fadeColor: Color,
+    interactive: Boolean,
 ) {
     val active = hit.activeLineAt(positionMs)
     val listState = rememberLazyListState()
@@ -796,6 +820,9 @@ private fun SyncedPlayerLyrics(
         )
         LazyColumn(
             state = listState,
+            // While hidden, the list must not consume a vertical drag meant for the artwork side:
+            // a scroll over the cover would otherwise move an invisible list.
+            userScrollEnabled = interactive,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = inset, bottom = inset),
             verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -833,7 +860,7 @@ private fun SyncedPlayerLyrics(
                     // A lyric wraps to as many rows as it needs. An ellipsis here hid the rest of
                     // the line being sung, which is the one thing this screen exists for.
                     softWrap = true,
-                    modifier = Modifier.fillMaxWidth().pressScale(.98f, { onSeek(line.startMs) }),
+                    modifier = Modifier.fillMaxWidth().pressScale(.98f, { onSeek(line.startMs) }, enabled = interactive),
                 )
             }
         }

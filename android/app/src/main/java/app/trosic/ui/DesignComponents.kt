@@ -710,7 +710,7 @@ internal fun TrosicButton(
 }
 
 @Composable
-internal fun TrosicToggle(checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun TrosicToggle(checked: Boolean, onChange: ((Boolean) -> Unit)? = null) {
     val x by animateDpAsState(
         targetValue = if (checked) 18.dp else 0.dp,
         animationSpec = tween(designMotionDuration(180), easing = CubicBezierEasing(.3f, .9f, .3f, 1f)),
@@ -721,22 +721,44 @@ internal fun TrosicToggle(checked: Boolean, onChange: (Boolean) -> Unit) {
         animationSpec = tween(designMotionDuration(180)),
         label = "toggleBackground",
     )
+    // The knob is inset 3 dp at each end and travels 18 dp, so its centre goes from 13 dp to
+    // 31 dp inside the 44 dp track - which is exactly the travel of a 44x26 switch.
+    //
+    // The bug this replaces: the padding that was supposed to enlarge the hit box was applied
+    // AFTER .clickable, so it was inner padding. It shrank the content area to 36x2 dp and
+    // Compose coerced the 20 dp knob to that height - a flat sliver instead of a circle - while
+    // the hit box stayed 44x26. Padding outside the visual node enlarges the touch area and
+    // leaves the track at its drawn size, which is what the comment always claimed.
     Box(
         Modifier
+            .padding(3.dp)
             .size(44.dp, 26.dp)
             .clip(RoundedCornerShape(13.dp))
             .background(background)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!checked) }
-            // The toggle is only 26 dp tall - below the 48 dp recommended touch target.
-            // Extra padding enlarges the hit box without changing the visual size.
-            .padding(horizontal = 4.dp, vertical = 12.dp)
+            // A null onChange means the row around this switch owns the tap. Two clickable targets
+            // on one control fire twice or fight for the gesture; a settings row that responds to
+            // its label needs the switch to stop being one.
+            .then(
+                if (onChange == null) Modifier
+                else Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { onChange(!checked) },
+            )
             .semantics {
                 role = Role.Switch
                 stateDescription = if (checked) "On" else "Off"
                 contentDescription = if (checked) "On" else "Off"
             },
     ) {
-        Box(Modifier.offsetX(x).size(20.dp).clip(CircleShape).background(Color.White))
+        Box(
+            Modifier
+                .offsetX(3.dp + x)
+                .align(Alignment.CenterStart)
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(Color.White),
+        )
     }
 }
 
