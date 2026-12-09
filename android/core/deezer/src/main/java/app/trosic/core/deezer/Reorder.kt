@@ -52,6 +52,25 @@ enum class Reorder {
         }
     }
 
+    /**
+     * Whether two gateway user ids name the same account.
+     *
+     * Compared as numbers when both parse: the account's id reaches the page through a `Long`
+     * and the playlist's owner through a raw gateway string, and a pair that differs only in
+     * formatting is the same listener. A formatted mismatch would silently disable reordering
+     * forever, with no error anywhere to say why - which is the failure this guards.
+     *
+     * A missing id is never the same user. An answer that did not name an owner is not evidence
+     * that the listener owns the playlist, and guessing "mine" there would offer a drag the
+     * gateway refuses.
+     */
+    fun sameUser(a: String?, b: String?): Boolean {
+        if (a.isNullOrBlank() || b.isNullOrBlank()) return false
+        val left = a.trim().toLongOrNull()
+        val right = b.trim().toLongOrNull()
+        return if (left != null && right != null) left == right else a.trim() == b.trim()
+    }
+
     /** Whether a drag handle should be drawn for this playlist. */
     val draggable: Boolean get() = this == ON
 

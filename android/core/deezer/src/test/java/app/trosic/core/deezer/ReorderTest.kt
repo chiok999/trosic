@@ -76,6 +76,39 @@ class ReorderTest {
     }
 
     @Test
+    fun `the same user is recognised across both id routes`() {
+        // The account's id arrives as a stringified Long, the owner's as a raw gateway string.
+        // A pair that means the same listener must match, or reordering never turns on and
+        // nothing anywhere reports why.
+        assertTrue(Reorder.sameUser("42", "42"))
+    }
+
+    @Test
+    fun `an owner id with surrounding space is still the same user`() {
+        assertTrue(Reorder.sameUser(" 42", "42\n"))
+    }
+
+    @Test
+    fun `a different id is a different user`() {
+        assertFalse(Reorder.sameUser("42", "43"))
+    }
+
+    @Test
+    fun `a missing owner id is never the listener`() {
+        // Guessing "mine" when the answer named no owner would offer a drag the gateway refuses.
+        assertFalse(Reorder.sameUser(null, "42"))
+        assertFalse(Reorder.sameUser("42", null))
+        assertFalse(Reorder.sameUser("", "42"))
+        assertFalse(Reorder.sameUser(null, null))
+    }
+
+    @Test
+    fun `a non-numeric id still compares rather than never matching`() {
+        assertTrue(Reorder.sameUser("me", "me"))
+        assertFalse(Reorder.sameUser("me", "you"))
+    }
+
+    @Test
     fun `an explicit false read-only mark is not a refusal`() {
         assertEquals(
             Reorder.ON,

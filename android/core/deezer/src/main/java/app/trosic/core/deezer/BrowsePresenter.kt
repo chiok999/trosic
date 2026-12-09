@@ -1636,7 +1636,11 @@ class BrowsePresenter(
                             // theirs: offering a drag that the gateway will refuse is worse
                             // than offering none.
                             reorder = Reorder.of(
-                                owned = playlist.user?.id != null && playlist.user.id == api.userId,
+                                // Compared as numbers, not strings: the account's id comes back
+                                // through a Long and the owner's through a raw gateway string,
+                                // and a padded or differently-formatted pair that means the same
+                                // user would otherwise silently disable the feature forever.
+                                owned = Reorder.sameUser(playlist.user?.id, api.userId),
                                 collaborative = false,
                                 readOnly = null,
                                 whole = playlist.tracks.size >= (playlist.trackCount ?: 0),
