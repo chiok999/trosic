@@ -268,6 +268,20 @@ fun rememberPlayerSnapshot(controller: MediaController?): PlayerSnapshot {
     return snapshot
 }
 
+/**
+ * The media id the last reported playback error belongs to, or null.
+ *
+ * `Player.playerError` is not cleared when a different item plays successfully - it describes the
+ * most recent failure, not the current item. Reading it straight into the snapshot meant a track
+ * that failed to resolve left its error text on screen for every track played afterwards, which
+ * turns "this one stream is broken" into "playback is broken". Recorded here, at the moment the
+ * error is observed, and cleared only when a *different* item starts playing cleanly.
+ */
+private var errorItemId: String? = null
+
+/** The text that belongs to [errorItemId], kept so it survives the error being cleared. */
+private var errorText: String? = null
+
 private fun snapshotOf(player: Player): PlayerSnapshot {
     val item = player.currentMediaItem
     val metadata = item?.mediaMetadata
@@ -289,8 +303,20 @@ private fun snapshotOf(player: Player): PlayerSnapshot {
         repeatMode = player.repeatMode,
         shuffle = player.shuffleModeEnabled,
         hasItem = item != null,
-        error = describePlaybackError(player.playerError),
+        error = currentError(player),
     )
+}
+
+private fun currentError(player: Player): String? {
+    val playing = player.currentMediaItem?.mediaId
+    player.playerError?.let { failure ->
+        errorItemId = playing
+        errorText = describePlaybackError(failure)
+        return errorText
+    }
+    // `playerError` is null again, but the failure is still the explanation for why *this* item is
+    // not playing. It stops being the explanation the moment a different item is loaded.
+    return errorText?.takeIf { errorItemId != null && errorItemId == playing }
 }
 
 /**

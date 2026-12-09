@@ -119,9 +119,13 @@ internal fun DesignCoverImage(
     // than in the middle where every other initial in the app is drawn.
     // Restarts at 0 whenever the url changes and animates to 1, so a new picture arrives by
     // fading rather than by replacing the old one between frames.
+    // designMotionDuration, not a literal 220: this file has a reduce-motion preference and the
+    // OS animator setting behind it, and every other animation here honours both. A literal would
+    // make the artwork the one thing that still moves for a user who asked it not to.
+    val fadeMillis = designMotionDuration(220)
     val alpha = remember(secureUrl) { Animatable(if (fadeArtworkIn) 0f else 1f) }
     if (fadeArtworkIn) {
-        LaunchedEffect(secureUrl) { alpha.animateTo(1f, tween(220)) }
+        LaunchedEffect(secureUrl) { alpha.animateTo(1f, tween(fadeMillis)) }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
         fallback()
