@@ -2513,9 +2513,12 @@ private fun ArtistDesignScreen(
                 // One `item { }` per lazy-list entry, not one item holding every row: an artist
                 // with forty releases was a single item forty rows tall, so the list could not
                 // virtualise any of it and everything was composed up front.
+                // contentPadding below is per-list, so the 14 dp that the old wrapping Column
+                // carried has to come with the row itself.
                 items(releases.chunked(3)) { row ->
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                        Modifier.fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         row.forEach { release ->
@@ -3380,8 +3383,8 @@ private fun SectionDesignScreen(
             // this to matter, and holding every row in a single item meant none of it virtualised.
             items(ordered.chunked(2)) { row ->
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
-                        .padding(top = 10.dp),
+                    Modifier.fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     row.forEach { item ->
