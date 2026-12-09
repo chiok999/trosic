@@ -30,17 +30,21 @@ data class PublicSearchResults(
 fun trackFromPublicJson(json: JsonObject): Track? {
     val id = (json.optString("id") ?: json.optString("SNG_ID"))?.takeIf { it.isNotBlank() && it != "0" }
         ?: return null
-    val baseTitle = json.optString("title") ?: json.optString("SNG_TITLE")
-    val version = json.optString("VERSION").orEmpty()
+    // `versionedTitle` refuses to append a version the title already carries, which is the
+    // public API's normal shape: its `title` ends with the version already.
+    val title = versionedTitle(
+        json.firstText("title", "SNG_TITLE"),
+        json.optString("title_version") ?: json.optString("VERSION"),
+    )
     val albumJson = json.optObject("album")
     val artists = publicArtists(json)
     return Track(
         id = id,
-        title = if (baseTitle.isNullOrBlank() || version.isEmpty()) baseTitle else "$baseTitle $version",
+        title = title,
         artists = artists,
         album = Album(
             id = (albumJson?.optString("id") ?: json.optString("ALB_ID"))?.takeIf { it.isNotBlank() },
-            title = albumJson?.optString("title") ?: json.optString("ALB_TITLE"),
+            title = albumJson?.firstText("title") ?: json.firstText("ALB_TITLE"),
         ),
         albumArt = publicImage(albumJson?.optString("cover_xl") ?: json.optString("cover_xl"))
             ?: publicImage(json.optString("ALB_PICTURE")),

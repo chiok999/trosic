@@ -134,3 +134,147 @@ private fun List<*>.toJsonArray(): JsonArray {
     }
     return array
 }
+
+/**
+ * The first non-empty string among [keys], decoded of HTML entities.
+ *
+ * The two Deezer APIs spell the same field differently (`SNG_TITLE` versus `title`,
+ * `NB_TRAK` versus `nb_tracks`) and a record from one never carries the other's spelling.
+ * Sonora reads every field this way (`wire::text`), and so must anything that parses both.
+ */
+fun JsonObject.firstText(vararg keys: String): String? {
+    for (key in keys) {
+        val value = optString(key)?.let(::decodeEntities)
+        if (!value.isNullOrEmpty()) return value
+    }
+    return null
+}
+
+/** [firstText], but null when the result is blank rather than merely non-empty. */
+fun JsonObject.firstTextOrNull(vararg keys: String): String? =
+    firstText(*keys)?.takeIf { it.isNotBlank() }
+
+/**
+ * The first number among [keys], spelled as a JSON number, a numeric string, or a float whose
+ * fraction is zero.
+ *
+ * A field Deezer sends as `"200000"` in one endpoint and `200000` in the next is the same
+ * number. Reading it with `optInt` alone silently yields null on the string form, which then
+ * renders as 0 and looks like a genuine zero.
+ */
+fun JsonObject.firstLong(vararg keys: String): Long? {
+    for (key in keys) {
+        val value = walk(key) ?: continue
+        if (value !is JsonPrimitive) continue
+        if (value.isNumber) {
+            val asDouble = value.asDouble
+            if (asDouble.isFinite() && asDouble % 1.0 == 0.0) return asDouble.toLong()
+            continue
+        }
+        val text = value.asString.trim()
+        text.toLongOrNull()?.let { return it }
+        // "12.0" is what a JSON round trip through a float produces.
+        text.toDoubleOrNull()?.takeIf { it % 1.0 == 0.0 }?.let { return it.toLong() }
+    }
+    return null
+}
+
+/** [firstLong] narrowed to Int, null when absent or out of range. */
+fun JsonObject.firstInt(vararg keys: String): Int? =
+    firstLong(*keys)?.takeIf { it in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() }?.toInt()
+
+/**
+ * The first flag among [keys], accepting `true`, `1`, `"1"` and `"true"`.
+ *
+ * An absent key is null, not false: callers that treat absence as false must say so, because
+ * "Deezer did not mention it" and "Deezer said no" are different answers.
+ */
+fun JsonObject.firstBoolean(vararg keys: String): Boolean? {
+    for (key in keys) {
+        optBoolean(key)?.let { return it }
+    }
+    return null
+}
+
+/** [value] with its HTML entities decoded; blank stays blank rather than becoming null. */
+fun decodeEntities(value: String?): String? = Html.unescape(value)
+
+/**
+ * A track title and its version, joined the way the web player shows them.
+ *
+ * The gateway sends `SNG_TITLE` without the version and the version in a field of its own;
+ * the public API's `title` already ends with it. Appending unconditionally - which is what
+ * this app did - turns a public-API remix into "Song (Remix) (Remix)".
+ */
+fun versionedTitle(title: String?, version: String?): String? {
+    val base = title ?: return null
+    val suffix = version?.trim().orEmpty()
+    if (suffix.isEmpty()) return base
+    if (base.contains(suffix, ignoreCase = true)) return base
+    return "$base $suffix"
+}
+
+/**
+ * Every artist a track credits, from whichever of the five shapes the answer used.
+ *
+ * Sonora's `wire::artists_of` reads the same five, in the same order, for the same reason:
+ * the gateway lists `ARTISTS`, a full public record lists `contributors`, a `song.getData`
+ * answer lists names only under `SNG_CONTRIBUTORS.main_artist`, a public track may carry a
+ * single `artist` object, and some listings carry nothing but a flat `ART_NAME`.
+ *
+ * Reading only `ARTISTS` - which is what this app did, with a one-deep fallback to the track's
+ * own object - leaves a public-API track or a `song.getData` answer with no artist at all, and
+ * the row renders a blank line where the name should be.
+ */
+fun artistsOf(json: JsonObject): List<Artist> {
+    // 1 and 2: a list of objects carrying ids, whatever it is called.
+    for (key in listOf("ARTISTS", "contributors")) {
+        val listed = json.objects(key).mapNotNull { entry ->
+            val name = entry.optString("ART_NAME") ?: entry.optString("name")
+            if (name.isNullOrBlank()) return@mapNotNull null
+            Artist(
+                id = (entry.optString("ART_ID") ?: entry.optString("id"))?.takeIf { it.isNotBlank() },
+                name = decodeEntities(name),
+            )
+        }
+        if (listed.isNotEmpty()) return listed
+    }
+
+    // 3: names only, from the contributors of a song.getData record. Several names cannot be
+    // attributed to one id, so an id is attached only when there is exactly one name.
+    val names = (json.optArray("SNG_CONTRIBUTORS", "main_artist")
+        ?: json.optArray("SNG_CONTRIBUTORS", "mainartist"))
+        ?.mapNotNull { element ->
+            (element as? JsonPrimitive)?.asString?.takeIf { it.isNotBlank() }
+        }
+        .orEmpty()
+    if (names.isNotEmpty()) {
+        val singleId = json.optString("ART_ID")?.takeIf { it.isNotBlank() }
+        return names.map { name ->
+            Artist(
+                id = singleId.takeIf { names.size == 1 },
+                name = decodeEntities(name),
+            )
+        }
+    }
+
+    // 4: one artist as an object.
+    json.optObject("artist")?.let { single ->
+        val name = single.optString("name") ?: single.optString("ART_NAME")
+        if (!name.isNullOrBlank()) {
+            return listOf(
+                Artist(
+                    id = (single.optString("id") ?: single.optString("ART_ID"))?.takeIf { it.isNotBlank() },
+                    name = decodeEntities(name),
+                ),
+            )
+        }
+    }
+
+    // 5: a bare name on the record itself.
+    val flat = json.firstText("ART_NAME", "artist_name")
+    if (flat != null) {
+        return listOf(Artist(id = json.optString("ART_ID")?.takeIf { it.isNotBlank() }, name = flat))
+    }
+    return emptyList()
+}
