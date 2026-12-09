@@ -397,8 +397,13 @@ internal fun BoxScope.TrosicFullPlayer(
             // fight the 500 ms position ticker and make the thumb jump.
             // The bar is 3 dp of ink with 10 dp of halo, in a 24 dp box, and 24 dp is also all the
             // finger gets. `LocalMinimumInteractiveComponentSize` is 0 here, so nothing widens it
-            // behind our back: the target was the visual. heightIn(min = 48.dp) grows the touch
-            // area without moving the track, because the canvas centres on the box.
+            // behind our back: the target was the visual.
+            //
+            // The target is now 48 dp, but the box only *reserves* 24: -12 dp of padding above
+            // and below cancel the extra height in layout. A plain heightIn(min = 48.dp) would
+            // have made the player column 24 dp taller and pushed the transport row down, which
+            // on a landscape phone is the difference between the controls being on screen and
+            // not. The canvas still centres on the node, so the track does not move either.
             //
             // It also had no accessible way to seek at all. TalkBack could focus this node, hear
             // "Seek", and do nothing with it - a screen-reader user cannot scrub a Canvas. The
@@ -406,7 +411,8 @@ internal fun BoxScope.TrosicFullPlayer(
             // drift; progress bar plus Arithmetic marks the gesture the hardware volume keys
             // drive, which is how TalkBack changes a slider.
             Box(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).onSizeChanged { seekSize = it }
+                Modifier.fillMaxWidth().padding(vertical = -12.dp).height(48.dp)
+                    .onSizeChanged { seekSize = it }
                     .semantics {
                         contentDescription = "Seek"
                         progressBarRangeInfo = ProgressBarRangeInfo(

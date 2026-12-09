@@ -2991,15 +2991,16 @@ private fun SearchDesignOverlay(
                             Text("Recent searches", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.weight(1f))
                             // Clears these five and nothing else: "Recently played" below has its
                             // own Clear, and one button emptying both was a surprise.
-                            // 4 dp of vertical padding around an 11 dp label was a ~20 dp target on a
-                            // label with no other affordance. heightIn and the horizontal padding
-                            // grow the press area upward into the space the title row already has,
-                            // rather than pushing the list down.
+                            // 4 dp of vertical padding around an 11 dp label was a ~20 dp target on
+                            // a label with no other affordance. -15 dp a side lifts it to 48 dp
+                            // without claiming height: the group title beside it stays put and the
+                            // list below does not move down.
                             Box(
                                 Modifier
-                                    .heightIn(min = 48.dp)
+                                    .padding(vertical = -15.dp)
+                                    .height(48.dp)
                                     .pressNow(.96f, onClearSearches)
-                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                    .padding(horizontal = 12.dp),
                             ) {
                                 Text("Clear", style = TrosicType.seeAll, color = T.c.t3)
                             }
@@ -3092,7 +3093,9 @@ private fun SearchDesignOverlay(
                             color = T.c.t1,
                             modifier = Modifier.weight(1f),
                         )
-                        if (history.isNotEmpty()) Box(Modifier.heightIn(min = 48.dp).pressNow(.96f, onClearHistory).padding(horizontal = 12.dp, vertical = 4.dp)) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
+                        // Same as the Clear above it in Recent searches: 48 dp tall, but offset by
+                        // -15 dp so it costs the row no height.
+                        if (history.isNotEmpty()) Box(Modifier.padding(vertical = -15.dp).height(48.dp).pressNow(.96f, onClearHistory).padding(horizontal = 12.dp)) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
                     }
                 }
                 if (history.isEmpty()) item { Text("Your recent listening will show here.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(vertical = 12.dp)) }
