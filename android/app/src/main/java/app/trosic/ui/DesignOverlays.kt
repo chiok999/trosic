@@ -162,7 +162,7 @@ internal fun BoxScope.TrosicBottomSheet(
                 // reserve the gesture bar twice and leave a dead strip under the last row.
                 .padding(bottom = 14.dp),
         ) {
-            SheetHandle()
+            SheetHandle(onDismiss = onDismiss)
             if (title != null) SheetTitleRow(title, onDismiss)
             Column(
                 modifier = Modifier

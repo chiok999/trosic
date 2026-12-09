@@ -15,6 +15,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
@@ -68,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -911,13 +913,54 @@ internal fun BoxScope.TrosicToast(message: String, safeBottom: Dp, visible: Bool
     }
 }
 
+/**
+ * The grab bar at the top of a sheet.
+ *
+ * It used to be four pixels with no behaviour at all. That is worse than no handle: it tells the
+ * user the sheet can be pulled down and then nothing happens when they try, which reads as a
+ * frozen app. It now dismisses the sheet on a downward drag, and it is labelled so a screen reader
+ * can reach the same action - every sheet already has a visible close button, so this is an
+ * additional way out, not the only one.
+ *
+ * Only a clearly downward drag counts. A short flick or a sideways drag is ignored so a scroll
+ * that starts on the handle is not swallowed.
+ */
 @Composable
-internal fun SheetHandle() {
+internal fun SheetHandle(onDismiss: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.Center,
     ) {
-        Box(Modifier.size(38.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(T.c.s3))
+        Box(
+            Modifier
+                .size(38.dp, 4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(T.c.s3)
+                .then(
+                    if (onDismiss == null) Modifier else Modifier
+                        // Drag only. A tap on the handle is not a dismissal gesture anyone
+                        // expects, and putting `clickable` here would also make the 4 dp box the
+                        // focus target instead of letting the drag own the pointer stream.
+                        .pointerInput(onDismiss) {
+                            var dragged = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { dragged = 0f },
+                                onDragEnd = { if (dragged > 24.dp.toPx()) onDismiss() },
+                                onVerticalDrag = { _, delta -> dragged += delta },
+                            )
+                        }
+                        // TalkBack cannot drag, so the same dismissal is an action on the node.
+                        .semantics {
+                            contentDescription = "Drag down to close"
+                            customActions = listOf(
+                                androidx.compose.ui.semantics.CustomAccessibilityAction("Close") {
+                                    onDismiss()
+                                    true
+                                },
+                            )
+                        },
+                ),
+        )
     }
 }
 

@@ -2507,27 +2507,27 @@ private fun ArtistDesignScreen(
                     )
                 }
             } else {
-                // A grid, not a row: the design shows square covers two or three across and the
-                // whole discography is meant to be reachable from here.
-                item {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
-                        releases.chunked(3).forEach { row ->
-                            Row(
-                                Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                row.forEach { release ->
-                                    ArtistReleaseTile(
-                                        release = release,
-                                        artistName = artist.name.orEmpty(),
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { if (release.id.isNotBlank()) onAlbum(release.id) },
-                                    )
-                                }
-                                // Keeps the last row left-aligned instead of stretching one tile.
-                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                            }
+                // A grid, not a row: the design shows square covers three across and the whole
+                // discography is meant to be reachable from here.
+                //
+                // One `item { }` per lazy-list entry, not one item holding every row: an artist
+                // with forty releases was a single item forty rows tall, so the list could not
+                // virtualise any of it and everything was composed up front.
+                items(releases.chunked(3)) { row ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        row.forEach { release ->
+                            ArtistReleaseTile(
+                                release = release,
+                                artistName = artist.name.orEmpty(),
+                                modifier = Modifier.weight(1f),
+                                onClick = { if (release.id.isNotBlank()) onAlbum(release.id) },
+                            )
                         }
+                        // Keeps the last row left-aligned instead of stretching one tile.
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -2554,28 +2554,26 @@ private fun ArtistDesignScreen(
                         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 10.dp),
                     )
                 }
-                item {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                        state.appearsOn.chunked(3).forEach { row ->
-                            Row(
-                                Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                row.forEach { album ->
-                                    ArtistReleaseTile(
-                                        release = ArtistRelease(
-                                            album = album,
-                                            kind = ReleaseKind.ALBUM,
-                                            year = ArtistDiscography.yearOf(album.releaseDate),
-                                        ),
-                                        artistName = album.artistString.orEmpty(),
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { album.id?.takeIf(String::isNotBlank)?.let(onAppearance) },
-                                    )
-                                }
-                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                            }
+                // One lazy entry per row, for the same reason as the discography above.
+                items(state.appearsOn.chunked(3)) { row ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        row.forEach { album ->
+                            ArtistReleaseTile(
+                                release = ArtistRelease(
+                                    album = album,
+                                    kind = ReleaseKind.ALBUM,
+                                    year = ArtistDiscography.yearOf(album.releaseDate),
+                                ),
+                                artistName = album.artistString.orEmpty(),
+                                modifier = Modifier.weight(1f),
+                                onClick = { album.id?.takeIf(String::isNotBlank)?.let(onAppearance) },
+                            )
                         }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -3378,23 +3376,22 @@ private fun SectionDesignScreen(
                 )
             }
         } else {
-            item {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                    ordered.chunked(2).forEach { row ->
-                        Row(
-                            Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            row.forEach { item ->
-                                SectionTile(
-                                    item = item,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { onOpen(item) },
-                                )
-                            }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
-                        }
+            // One lazy entry per row. A section page is exactly the list that gets long enough for
+            // this to matter, and holding every row in a single item meant none of it virtualised.
+            items(ordered.chunked(2)) { row ->
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
+                        .padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    row.forEach { item ->
+                        SectionTile(
+                            item = item,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onOpen(item) },
+                        )
                     }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
