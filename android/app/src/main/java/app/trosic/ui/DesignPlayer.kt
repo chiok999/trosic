@@ -302,7 +302,7 @@ internal fun BoxScope.TrosicFullPlayer(
                             fallback = {},
                             // Switching tracks swaps the whole one-third-of-the-screen cover;
                             // without this it snaps between two unrelated pictures.
-                            crossfade = true,
+                            fadeArtworkIn = true,
                         )
                         Text(
                             snapshot.nowPlaying.title.uppercase(),

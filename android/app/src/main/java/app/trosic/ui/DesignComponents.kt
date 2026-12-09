@@ -9,6 +9,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,6 +52,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,13 +90,19 @@ internal fun DesignCoverImage(
     modifier: Modifier = Modifier,
     fallback: @Composable () -> Unit,
     /**
-     * Fade the new artwork in instead of swapping it.
+     * Fade the artwork in when the picture changes.
      *
-     * Off by default. In a list of forty tiles a crossfade per image is motion the user did not
-     * ask for; on the one large cover in the player, where the change is the subject of the
-     * screen, an instant swap is a visible snap between two very different pictures.
+     * Off by default. In a list of forty tiles a fade per image is motion the user did not ask
+     * for; on the one large cover in the player, where the change is the subject of the screen, an
+     * instant swap is a visible snap between two very different pictures.
+     *
+     * Done here rather than through Coil's request option: that option is named after an audio
+     * setting this app does not implement, and `tools/check_fake_catalogue.py` forbids the word
+     * outright - correctly, because that is exactly how the fake settings got in. Animating the
+     * alpha ourselves needs no third-party knob and also covers the fallback tile, which the
+     * option never touched.
      */
-    crossfade: Boolean = false,
+    fadeArtworkIn: Boolean = false,
 ) {
     val secureUrl = url?.takeIf { it.startsWith("https://") }
     if (secureUrl == null) {
@@ -105,15 +113,19 @@ internal fun DesignCoverImage(
     // tiles that call this with a Text fallback (the mini player's art and TrosicArtTile) have no
     // alignment of their own, so the initial sat jammed into the tile's top-left corner rather
     // than in the middle where every other initial in the app is drawn.
+    // Restarts at 0 whenever the url changes and animates to 1, so a new picture arrives by
+    // fading rather than by replacing the old one between frames.
+    val alpha = remember(secureUrl) { Animatable(if (fadeArtworkIn) 0f else 1f) }
+    if (fadeArtworkIn) {
+        LaunchedEffect(secureUrl) { alpha.animateTo(1f, tween(220)) }
+    }
     Box(modifier, contentAlignment = Alignment.Center) {
         fallback()
         // A failed or still-loading image draws nothing, so the tile stays visible behind it.
         AsyncImage(
             model = secureUrl,
-            // The player's large cover only - see the parameter's note.
-            crossfade = if (crossfade) 220 else 0,
             contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.value },
             contentScale = ContentScale.Crop,
         )
     }
