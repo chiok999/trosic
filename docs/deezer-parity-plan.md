@@ -23,6 +23,44 @@ examples/deezer-probe.rs (56)
 
 ---
 
+## Status (rev 2)
+
+Living record of what has landed. Anything marked **dropped** was checked against the
+reference and found not to apply; anything marked **open** is genuinely still to do.
+
+| Phase | State | Landed |
+|---|---|---|
+| P1 | done | One format ladder, `FLAC_24` reachable, dead AES-ECB URL path deleted |
+| P2 | done | Public-slot pacing, `errors` → refresh-once → next rung |
+| P3 | done | Tolerant JSON helpers, five-shape artist reading, HTML entities |
+| P4 | done | Whole album tracklists, unlock times, `creditsOf` over all 321 DDEX roles |
+| P4 | done | `CreditSection` + `creditRows` — the reference's grouping and labelling |
+| P5 | done | One `texts()` reader; three hand-rolled copies removed |
+| P5 | **dropped** | "Collapse the duplicate public/private parsers" — `PublicBrowseModels` holds the unauthenticated REST shapes, which genuinely differ from the private gateway's. Not a duplicate. |
+| P6a | done | Favourites paged `LIBRARY_PAGE`-at-a-time, advancing by rows listed |
+| P6a | **dropped** | `getList` fallback — Sonora uses it only when `LOVEDTRACKS_ID` is empty, and that id is read by the same call that authorises this client |
+| P6b | done | "Appears on" via `filter_role_id: [5]`, deduped by title + artists |
+| P6b | **open** | Releases sending `filter_role_id: [0]` expressly, as the reference does for its track view |
+| P6c | done | `music::order` ported whole: `placement`, `moves`, `placements`, `confirm`, `longestRising` |
+| P6c | **open** | No drag handler in the presenter drives it — the write path is verified, the gesture is not built |
+| P7 | done | `FLOW_ROUNDS = 4`, staggered 110 ms, deduped, a refusal degrades to one round |
+| P8 | done (limit) | Vault budget from `settings.cacheSizeMb`; the 512 MB constant no setting could reach is gone |
+| P8 | **open** | 24 h sweep; header-verify-and-refetch-once; G26 session-less resolve; used/limit readout |
+| P9 | open | Sign-in agent, AI marks, playlist covers, family profile probe |
+| P10 | open | — |
+| Credits UI | **open** | The screen itself needs `song.getData`, which the app does not call |
+
+Counts at rev 2: **17** crypto, **39** stream, **398** deezer, **104** lyrics, **115** app.
+
+Two corrections to rev 1 worth keeping:
+
+- The plan said a paged listing advances "by the limit". The reference advances by the rows
+  actually listed, and `total == 0` means "not reported", not "empty".
+- The plan treated `ddex.rs` role count as a file property. It is 321 entries in the array,
+  counted, and `DdexRolesTest` asserts the number.
+
+---
+
 ## 0. Corrections to rev 1
 
 Both were real defects in the plan, and both are fixed here.
