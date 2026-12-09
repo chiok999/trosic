@@ -88,10 +88,8 @@ import coil.compose.AsyncImage
 internal fun DesignCoverImage(
     url: String?,
     modifier: Modifier = Modifier,
-    fallback: @Composable () -> Unit,
     /**
-     * Fade the artwork in when the picture changes. Kept last so every existing positional
-     * `(url, modifier, fallback)` call keeps compiling.
+     * Fade the artwork in when the picture changes.
      *
      * Off by default. In a list of forty tiles a fade per image is motion the user did not ask
      * for; on the one large cover in the player, where the change is the subject of the screen, an
@@ -102,8 +100,13 @@ internal fun DesignCoverImage(
      * outright - correctly, because that is exactly how the fake settings got in. Animating the
      * alpha ourselves needs no third-party knob and also covers the fallback tile, which the
      * option never touched.
+     *
+     * Before `fallback`, never after it: every caller in the app passes its fallback as a trailing
+     * lambda, and a trailing lambda binds to the last parameter. Putting this last sent all fifteen
+     * of them into this Boolean and broke the build twice.
      */
     fadeArtworkIn: Boolean = false,
+    fallback: @Composable () -> Unit,
 ) {
     val secureUrl = url?.takeIf { it.startsWith("https://") }
     if (secureUrl == null) {
