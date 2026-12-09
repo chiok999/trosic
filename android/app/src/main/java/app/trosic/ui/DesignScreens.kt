@@ -812,9 +812,20 @@ internal fun TrosicDesignApp(
     val systemAnimationsEnabled = remember { ValueAnimator.areAnimatorsEnabled() }
 
     CompositionLocalProvider(LocalReduceMotion provides (previewSettings.reduceMotion || !systemAnimationsEnabled)) {
-        Box(Modifier.fillMaxSize().background(T.c.bg)) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(T.c.bg)) {
+            // One content measure, wider where there is room.
+            //
+            // Every screen used to be pinned to a 430 dp column centred in the window. On a phone
+            // that is right - it is the design's width. On a tablet it left a third of the display
+            // as margin on each side and then laid out a two-column grid 320 dp wide inside the
+            // remaining strip, which looks like a phone screenshot pasted onto a big screen.
+            //
+            // Rather than introduce window size classes for one threshold, this follows the width
+            // the layout is actually given. Below 600 dp nothing changes at all; the helper is
+            // shared with the sheet and the player so those cannot drift from the screens.
+            val contentWidth = designContentWidth(maxWidth)
             Box(
-                Modifier.align(Alignment.TopCenter).widthIn(max = 430.dp).fillMaxSize(),
+                Modifier.align(Alignment.TopCenter).widthIn(max = contentWidth).fillMaxSize(),
             ) {
                 if (settingsPage) {
                     AppUpdatesScreen(onBack = { settingsPage = false })
@@ -1057,7 +1068,7 @@ internal fun TrosicDesignApp(
                         }
                     }
                     if (state !is BrowseState.SignedOut && state !is BrowseState.Loading && !settingsPage) {
-                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().widthIn(max = 430.dp)) {
+                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().widthIn(max = contentWidth)) {
                             TrosicTabBar(selectedTab) { switchTab(it) }
                         }
                     }
@@ -1624,7 +1635,7 @@ private fun HomeDesignScreen(
     val heroFlowTitle = flowItemFor(sections, activeMode)?.let(::flowTitleOf)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
     ) {
         item { HomeHero(activeMode, onPlay, stats = heroStats, flowTitle = heroFlowTitle) }
         item {
@@ -1784,7 +1795,7 @@ private fun ExploreDesignScreen(
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val public = state.publicBrowse
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom)) {
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 16.dp)) {
                 Text("Explore", style = TrosicType.pageTitle, color = T.c.t1)
@@ -2012,7 +2023,7 @@ private fun LibraryDesignScreen(
             else -> list
         }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom)) {
         if (busy && items.isEmpty()) item { LoadingInline() }
         item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2148,7 +2159,7 @@ private fun FavouritesDesignScreen(
 ) {
     val tracks = state.tracks.filter { explicitAllowed || it.explicit != true }
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom)) {
         item {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 18.dp).clip(RoundedCornerShape(20.dp)).background(T.c.s1)
@@ -2236,7 +2247,7 @@ private fun DetailDesignScreen(
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
     ) {
         item {
             Row(
@@ -2323,7 +2334,7 @@ private fun ArtistDesignScreen(
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
     ) {
         item {
             Row(
@@ -2809,7 +2820,7 @@ private fun QueueScreen(
         seen[base] = occurrence + 1
         "$base#$occurrence"
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom)) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Queue", style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f))
@@ -2934,8 +2945,12 @@ private fun SearchDesignOverlay(
     var chip by remember { mutableStateOf(SearchSection.ALL) }
     val results = state.results
     LaunchedEffect(Unit) { delay(150); runCatching { focusRequester.requestFocus() } }
+    // Same content measure as the screens underneath: on a tablet this is a full-screen surface
+    // and pinning it to 430 dp left the results in a narrow strip over a wide empty background.
+    BoxWithConstraints(Modifier.fillMaxSize().zIndex(55f)) {
+    val overlayWidth = designContentWidth(maxWidth)
     Column(
-        Modifier.fillMaxSize().widthIn(max = 430.dp).background(T.c.bg).zIndex(55f)
+        Modifier.fillMaxSize().widthIn(max = overlayWidth).background(T.c.bg)
             // safeDrawing, not statusBars: this is a full-screen surface, so it also has to clear a
             // display cutout - which is on a side in landscape, where status bars are zero.
             .windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
@@ -3154,6 +3169,7 @@ private fun SearchDesignOverlay(
             )
         }
     }
+    }
 }
 
 @Composable
@@ -3206,7 +3222,7 @@ private fun PublicGenreDesignScreen(
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
     ) {
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -3287,7 +3303,7 @@ private fun SectionDesignScreen(
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
     ) {
         item {
             Row(
@@ -3478,7 +3494,7 @@ private fun ChannelDesignScreen(
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
     ) {
         item {
             Row(
@@ -3546,7 +3562,7 @@ private fun ShowDesignScreen(
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
     ) {
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {

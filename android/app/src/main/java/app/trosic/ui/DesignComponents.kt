@@ -255,6 +255,57 @@ private fun HeaderIconButton(icon: String, label: String, onClick: () -> Unit) {
     }
 }
 
+/**
+ * The width of the content column for a given window width.
+ *
+ * Every screen, sheet and the player were pinned to 430 dp. That is the design's width for a
+ * phone, but on a tablet it meant a phone-shaped strip down the middle of a wide display. These
+ * are the same thresholds the root layout uses, kept here so the sheet and the player - which
+ * are siblings of the screens, not children - cannot drift away from it.
+ */
+internal fun designContentWidth(windowWidth: Dp): Dp = when {
+    windowWidth >= 840.dp -> 560.dp
+    windowWidth >= 600.dp -> 460.dp
+    else -> 430.dp
+}
+
+/**
+ * The heights of the bottom chrome, in one place.
+ *
+ * Every screen had its own copy of `154 dp` of bottom padding, the mini player was placed `72 dp`
+ * above the bottom edge, and the toast `166 dp`. All three were hand-derived from the same two
+ * numbers - the 62 dp tab bar and the 58 dp mini player - and none of them said so. Changing
+ * either bar meant finding and editing fourteen literals spread over two files, and missing one
+ * left a list's last row hidden behind the mini player.
+ *
+ * These are the derivations, written down:
+ *   - the mini player is one 10 dp gap above the tab bar: 62 + 10 = 72
+ *   - content must clear the tab bar, that gap, the mini player and another gap: 72 + 58 + 24 = 154
+ *   - the toast sits above the mini player with room to breathe: 154 + 12 = 166
+ *
+ * Each is added to the navigation-bar inset at the call site, because the bars are drawn behind
+ * the gesture area rather than above it.
+ */
+internal object BottomChrome {
+    /** Height of `TrosicTabBar`, excluding the navigation-bar inset. */
+    val TabBar = 62.dp
+
+    /** Height of `TrosicMiniPlayer`, excluding the navigation-bar inset. */
+    val MiniPlayer = 58.dp
+
+    /** Gap between the tab bar and the mini player floating above it. */
+    val Gap = 10.dp
+
+    /** Space a scrolling list must reserve so its last row clears the chrome. */
+    val ContentInset = TabBar + Gap + MiniPlayer + 24.dp
+
+    /** Where the mini player's bottom edge sits, above the navigation-bar inset. */
+    val MiniPlayerOffset = TabBar + Gap
+
+    /** Where a toast's bottom edge sits: above the mini player, with a little air. */
+    val ToastOffset = ContentInset + 12.dp
+}
+
 @Composable
 internal fun TrosicTabBar(selected: Int, onSelect: (Int) -> Unit) {
     val tabBarLine = T.c.line
@@ -262,12 +313,15 @@ internal fun TrosicTabBar(selected: Int, onSelect: (Int) -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(62.dp + safeBottom)
+            // heightIn, not height: the Row inside is a minimum now that a large font scale is a
+            // real possibility, and a hard outer height would clip it. The two minimums add, so
+            // the bar is still exactly 62 dp + the gesture inset at default text size.
+            .heightIn(min = BottomChrome.TabBar + safeBottom)
             .background(T.c.glass2)
             .drawBehind { drawLine(tabBarLine, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
             .zIndex(40f),
     ) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 62.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = BottomChrome.TabBar), verticalAlignment = Alignment.CenterVertically) {
             TabButton(0, "Home", "home", selected, onSelect, Modifier.weight(1f))
             TabButton(1, "Explore", "compass", selected, onSelect, Modifier.weight(1f))
             TabButton(2, "Library", "lib", selected, onSelect, Modifier.weight(1f))
@@ -389,9 +443,9 @@ internal fun BoxScope.TrosicFloatingMiniPlayer(
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
             .padding(horizontal = 10.dp)
-            .padding(bottom = 72.dp + safeBottom)
+            .padding(bottom = BottomChrome.MiniPlayerOffset + safeBottom)
             .widthIn(max = 410.dp)
-            .heightIn(min = 58.dp),
+            .heightIn(min = BottomChrome.MiniPlayer),
     ) {
         TrosicMiniPlayer(
             title = title,
@@ -839,7 +893,7 @@ internal fun BoxScope.TrosicToast(message: String, safeBottom: Dp, visible: Bool
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(bottom = 166.dp + safeBottom)
+                .padding(bottom = BottomChrome.ToastOffset + safeBottom)
                 .graphicsLayer { this.alpha = alpha; translationY = offset.toPx() }
                 .zIndex(70f),
             contentAlignment = Alignment.BottomCenter,

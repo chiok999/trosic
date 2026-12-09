@@ -169,7 +169,7 @@ internal fun BoxScope.TrosicFullPlayer(
         modifier = Modifier
             .align(Alignment.Center)
             .fillMaxSize()
-            .widthIn(max = 430.dp)
+            .widthIn(max = designContentWidth(LocalConfiguration.current.screenWidthDp.dp))
             .zIndex(60f),
         enter = slideInVertically(
             initialOffsetY = { it },
