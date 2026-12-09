@@ -572,8 +572,15 @@ internal fun TrosicDesignApp(
 
     LaunchedEffect((state as? BrowseState.Detail)?.id) {
         val detail = state as? BrowseState.Detail
-        val id = if (detail?.kind == DetailKind.PLAYLIST) detail.id else null
-        playlistSaved = id?.let { presenter.isPlaylistSaved(it) } ?: false
+        val id = detail?.id
+        // Asked of the right collection: a playlist's membership is the account's playlist tab, an
+        // album's is its album tab. One shared flag meant an album page could show a playlist's
+        // answer, which is the state half of the same cross-collection bug the write had.
+        playlistSaved = when (detail?.kind) {
+            DetailKind.PLAYLIST -> id?.let { presenter.isPlaylistSaved(it) } ?: false
+            DetailKind.ALBUM -> id?.let { presenter.isAlbumSaved(it) } ?: false
+            else -> false
+        }
     }
 
     /**
@@ -902,19 +909,34 @@ internal fun TrosicDesignApp(
                                     state = current,
                                     activeId = snapshot.nowPlaying.trackId,
                                     likedIds = likedIds,
-                                    saved = current.kind == DetailKind.PLAYLIST && playlistSaved,
+                                    saved = playlistSaved,
                                     onBack = presenter::back,
                                     onMore = null,
                                     onPlay = { shuffle -> playTrackList(current.tracks, shuffle) },
                                     onSave = {
                                         val id = current.id
-                                        if (id == null) toast("This playlist cannot be saved")
-                                        else scope.launch {
-                                            val next = !playlistSaved
-                                            if (presenter.setPlaylistSaved(id, next)) {
-                                                playlistSaved = next
-                                                toast(if (next) "Saved to Library" else "Removed from Library")
-                                            } else toast("Could not update your Library")
+                                        val next = !playlistSaved
+                                        when {
+                                            id == null -> toast("This cannot be saved to your library")
+                                            // The reference never crosses these: an album is saved
+                                            // with album.addFavorite, a playlist through its own
+                                            // tab. Sending an album id down the playlist path was
+                                            // the bug this replaces.
+                                            current.kind == DetailKind.ALBUM -> scope.launch {
+                                                if (presenter.setAlbumSaved(id, next)) {
+                                                    playlistSaved = next
+                                                    toast(if (next) "Saved to Library" else "Removed from Library")
+                                                } else toast("Could not update your Library")
+                                            }
+                                            current.kind == DetailKind.PLAYLIST -> scope.launch {
+                                                if (presenter.setPlaylistSaved(id, next)) {
+                                                    playlistSaved = next
+                                                    toast(if (next) "Saved to Library" else "Removed from Library")
+                                                } else toast("Could not update your Library")
+                                            }
+                                            // Artist, Flow and SmartTracklist have their own controls
+                                            // elsewhere; a Save here would be a write with no
+                                            // collection to write into.
                                         }
                                     },
                                     onTrack = { track -> playTrack(track, current.tracks) },
