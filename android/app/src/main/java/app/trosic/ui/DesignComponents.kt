@@ -90,7 +90,8 @@ internal fun DesignCoverImage(
     modifier: Modifier = Modifier,
     fallback: @Composable () -> Unit,
     /**
-     * Fade the artwork in when the picture changes.
+     * Fade the artwork in when the picture changes. Kept last so every existing positional
+     * `(url, modifier, fallback)` call keeps compiling.
      *
      * Off by default. In a list of forty tiles a fade per image is motion the user did not ask
      * for; on the one large cover in the player, where the change is the subject of the screen, an
