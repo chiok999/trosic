@@ -131,7 +131,12 @@ internal fun BoxScope.TrosicBottomSheet(
         safeArea.calculateTopPadding() - safeArea.calculateBottomPadding()).coerceAtLeast(0.dp)
     AnimatedVisibility(
         visible = visible,
-        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().widthIn(max = 430.dp).zIndex(62f),
+        // Sheets follow the same content measure as the screens behind them, so a tablet does not
+        // get a phone-width sheet floating in the middle of a wide display.
+        modifier = Modifier.align(Alignment.BottomCenter)
+            .widthIn(max = designContentWidth(LocalConfiguration.current.screenWidthDp.dp))
+            .fillMaxWidth()
+            .zIndex(62f),
         enter = slideInVertically(
             initialOffsetY = { it },
             animationSpec = tween(motion, easing = CubicBezierEasing(.22f, .9f, .24f, 1f)),
@@ -157,7 +162,7 @@ internal fun BoxScope.TrosicBottomSheet(
                 // reserve the gesture bar twice and leave a dead strip under the last row.
                 .padding(bottom = 14.dp),
         ) {
-            SheetHandle()
+            SheetHandle(onDismiss = onDismiss)
             if (title != null) SheetTitleRow(title, onDismiss)
             Column(
                 modifier = Modifier

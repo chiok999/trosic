@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -167,8 +168,8 @@ internal fun BoxScope.TrosicFullPlayer(
         visible = visible,
         modifier = Modifier
             .align(Alignment.Center)
+            .widthIn(max = designContentWidth(LocalConfiguration.current.screenWidthDp.dp))
             .fillMaxSize()
-            .widthIn(max = 430.dp)
             .zIndex(60f),
         enter = slideInVertically(
             initialOffsetY = { it },
@@ -226,6 +227,9 @@ internal fun BoxScope.TrosicFullPlayer(
         val art = designArt(snapshot.nowPlaying.title)
         val currentId = snapshot.nowPlaying.trackId
         val active = actions != null && snapshot.hasItem
+        val landscape = LocalConfiguration.current.orientation ==
+            Configuration.ORIENTATION_LANDSCAPE
+        val playerScroll = rememberScrollState()
 
         Column(
             Modifier
@@ -234,6 +238,14 @@ internal fun BoxScope.TrosicFullPlayer(
                 // unreached events (side gaps, safe areas, artwork, empty space) are blocked here.
                 .clickable { }
                 .fillMaxSize()
+                // The player is a fixed stack of six blocks and a landscape phone is only about
+                // 360 dp tall, so the transport row and the tool row used to be drawn past the
+                // bottom edge with no way to reach them - the artwork comes first and a
+                // `weight(1f)` child may take zero, which is what collapsed it. Scrolling is
+                // enabled in landscape only: portrait always fits, nothing would overflow there,
+                // and a scroll container around the lyrics face would be one nested-scroll
+                // conflict for no benefit.
+                .then(if (landscape) Modifier.verticalScroll(playerScroll) else Modifier)
                 .background(T.c.bg)
                 // safeDrawing rather than status+nav assembled by hand: it also carries the
                 // display cutout, which nothing in this app referenced. On a notched phone rotated
@@ -253,7 +265,12 @@ internal fun BoxScope.TrosicFullPlayer(
             }
 
             Box(
-                Modifier.fillMaxWidth().weight(1f).padding(vertical = 10.dp),
+                // Portrait: the artwork takes whatever height is left over. Landscape: there is no
+                // "left over" to give - the window is shorter than the controls - so it keeps its
+                // real size and the column scrolls instead of squeezing it toward nothing.
+                Modifier.fillMaxWidth()
+                    .then(if (landscape) Modifier else Modifier.weight(1f))
+                    .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 val sizeModifier = Modifier.widthIn(max = 272.dp).fillMaxWidth()

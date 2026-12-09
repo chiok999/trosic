@@ -812,9 +812,20 @@ internal fun TrosicDesignApp(
     val systemAnimationsEnabled = remember { ValueAnimator.areAnimatorsEnabled() }
 
     CompositionLocalProvider(LocalReduceMotion provides (previewSettings.reduceMotion || !systemAnimationsEnabled)) {
-        Box(Modifier.fillMaxSize().background(T.c.bg)) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(T.c.bg)) {
+            // One content measure, wider where there is room.
+            //
+            // Every screen used to be pinned to a 430 dp column centred in the window. On a phone
+            // that is right - it is the design's width. On a tablet it left a third of the display
+            // as margin on each side and then laid out a two-column grid 320 dp wide inside the
+            // remaining strip, which looks like a phone screenshot pasted onto a big screen.
+            //
+            // Rather than introduce window size classes for one threshold, this follows the width
+            // the layout is actually given. Below 600 dp nothing changes at all; the helper is
+            // shared with the sheet and the player so those cannot drift from the screens.
+            val contentWidth = designContentWidth(maxWidth)
             Box(
-                Modifier.align(Alignment.TopCenter).widthIn(max = 430.dp).fillMaxSize(),
+                Modifier.align(Alignment.TopCenter).widthIn(max = contentWidth).fillMaxSize(),
             ) {
                 if (settingsPage) {
                     AppUpdatesScreen(onBack = { settingsPage = false })
@@ -1057,7 +1068,7 @@ internal fun TrosicDesignApp(
                         }
                     }
                     if (state !is BrowseState.SignedOut && state !is BrowseState.Loading && !settingsPage) {
-                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().widthIn(max = 430.dp)) {
+                        Box(Modifier.align(Alignment.BottomCenter).widthIn(max = contentWidth).fillMaxWidth()) {
                             TrosicTabBar(selectedTab) { switchTab(it) }
                         }
                     }
@@ -1084,6 +1095,7 @@ internal fun TrosicDesignApp(
 
                 if (searchState != null && !settingsPage && !signedOut) {
                     SearchDesignOverlay(
+                        contentWidth = contentWidth,
                         state = searchState,
                         history = recentHistory,
                         explicitAllowed = previewSettings.explicit,
@@ -1624,7 +1636,7 @@ private fun HomeDesignScreen(
     val heroFlowTitle = flowItemFor(sections, activeMode)?.let(::flowTitleOf)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
     ) {
         item { HomeHero(activeMode, onPlay, stats = heroStats, flowTitle = heroFlowTitle) }
         item {
@@ -1784,7 +1796,7 @@ private fun ExploreDesignScreen(
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val public = state.publicBrowse
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom)) {
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 16.dp)) {
                 Text("Explore", style = TrosicType.pageTitle, color = T.c.t1)
@@ -2012,7 +2024,7 @@ private fun LibraryDesignScreen(
             else -> list
         }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom)) {
         if (busy && items.isEmpty()) item { LoadingInline() }
         item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2148,7 +2160,7 @@ private fun FavouritesDesignScreen(
 ) {
     val tracks = state.tracks.filter { explicitAllowed || it.explicit != true }
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom)) {
         item {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 18.dp).clip(RoundedCornerShape(20.dp)).background(T.c.s1)
@@ -2236,7 +2248,7 @@ private fun DetailDesignScreen(
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
     ) {
         item {
             Row(
@@ -2323,7 +2335,7 @@ private fun ArtistDesignScreen(
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
     ) {
         item {
             Row(
@@ -2495,27 +2507,30 @@ private fun ArtistDesignScreen(
                     )
                 }
             } else {
-                // A grid, not a row: the design shows square covers two or three across and the
-                // whole discography is meant to be reachable from here.
-                item {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
-                        releases.chunked(3).forEach { row ->
-                            Row(
-                                Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                row.forEach { release ->
-                                    ArtistReleaseTile(
-                                        release = release,
-                                        artistName = artist.name.orEmpty(),
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { if (release.id.isNotBlank()) onAlbum(release.id) },
-                                    )
-                                }
-                                // Keeps the last row left-aligned instead of stretching one tile.
-                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                            }
+                // A grid, not a row: the design shows square covers three across and the whole
+                // discography is meant to be reachable from here.
+                //
+                // One `item { }` per lazy-list entry, not one item holding every row: an artist
+                // with forty releases was a single item forty rows tall, so the list could not
+                // virtualise any of it and everything was composed up front.
+                // contentPadding below is per-list, so the 14 dp that the old wrapping Column
+                // carried has to come with the row itself.
+                items(releases.chunked(3)) { row ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        row.forEach { release ->
+                            ArtistReleaseTile(
+                                release = release,
+                                artistName = artist.name.orEmpty(),
+                                modifier = Modifier.weight(1f),
+                                onClick = { if (release.id.isNotBlank()) onAlbum(release.id) },
+                            )
                         }
+                        // Keeps the last row left-aligned instead of stretching one tile.
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -2542,28 +2557,26 @@ private fun ArtistDesignScreen(
                         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 10.dp),
                     )
                 }
-                item {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                        state.appearsOn.chunked(3).forEach { row ->
-                            Row(
-                                Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                row.forEach { album ->
-                                    ArtistReleaseTile(
-                                        release = ArtistRelease(
-                                            album = album,
-                                            kind = ReleaseKind.ALBUM,
-                                            year = ArtistDiscography.yearOf(album.releaseDate),
-                                        ),
-                                        artistName = album.artistString.orEmpty(),
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { album.id?.takeIf(String::isNotBlank)?.let(onAppearance) },
-                                    )
-                                }
-                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                            }
+                // One lazy entry per row, for the same reason as the discography above.
+                items(state.appearsOn.chunked(3)) { row ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        row.forEach { album ->
+                            ArtistReleaseTile(
+                                release = ArtistRelease(
+                                    album = album,
+                                    kind = ReleaseKind.ALBUM,
+                                    year = ArtistDiscography.yearOf(album.releaseDate),
+                                ),
+                                artistName = album.artistString.orEmpty(),
+                                modifier = Modifier.weight(1f),
+                                onClick = { album.id?.takeIf(String::isNotBlank)?.let(onAppearance) },
+                            )
                         }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -2809,7 +2822,7 @@ private fun QueueScreen(
         seen[base] = occurrence + 1
         "$base#$occurrence"
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom)) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Queue", style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f))
@@ -2893,6 +2906,9 @@ private fun SearchPlaceholder(onClose: () -> Unit) {
 
 @Composable
 private fun SearchDesignOverlay(
+    /** The same content measure the screens underneath use, so the overlay cannot be a
+     * different width from what it is covering. */
+    contentWidth: Dp,
     state: BrowseState.Search,
     history: List<RecentListen>,
     explicitAllowed: Boolean,
@@ -2934,8 +2950,12 @@ private fun SearchDesignOverlay(
     var chip by remember { mutableStateOf(SearchSection.ALL) }
     val results = state.results
     LaunchedEffect(Unit) { delay(150); runCatching { focusRequester.requestFocus() } }
+    // Same content measure as the screens underneath: on a tablet this is a full-screen surface
+    // and pinning it to 430 dp left the results in a narrow strip over a wide empty background.
     Column(
-        Modifier.fillMaxSize().widthIn(max = 430.dp).background(T.c.bg).zIndex(55f)
+        // widthIn before fillMaxSize, the order the root content column uses: a fillMax modifier
+        // pins the width to the parent's, so a widthIn after it has nothing left to cap.
+        Modifier.widthIn(max = contentWidth).fillMaxSize().background(T.c.bg)
             // safeDrawing, not statusBars: this is a full-screen surface, so it also has to clear a
             // display cutout - which is on a side in landscape, where status bars are zero.
             .windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
@@ -3206,7 +3226,7 @@ private fun PublicGenreDesignScreen(
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
     ) {
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -3287,7 +3307,7 @@ private fun SectionDesignScreen(
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
     ) {
         item {
             Row(
@@ -3359,23 +3379,22 @@ private fun SectionDesignScreen(
                 )
             }
         } else {
-            item {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                    ordered.chunked(2).forEach { row ->
-                        Row(
-                            Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            row.forEach { item ->
-                                SectionTile(
-                                    item = item,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { onOpen(item) },
-                                )
-                            }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
-                        }
+            // One lazy entry per row. A section page is exactly the list that gets long enough for
+            // this to matter, and holding every row in a single item meant none of it virtualised.
+            items(ordered.chunked(2)) { row ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    row.forEach { item ->
+                        SectionTile(
+                            item = item,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onOpen(item) },
+                        )
                     }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -3478,7 +3497,7 @@ private fun ChannelDesignScreen(
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
     ) {
         item {
             Row(
@@ -3546,7 +3565,7 @@ private fun ShowDesignScreen(
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
     ) {
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
