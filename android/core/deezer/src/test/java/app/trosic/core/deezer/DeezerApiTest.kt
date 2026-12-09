@@ -391,11 +391,17 @@ class DeezerApiTest {
         assertEquals(1, tracks.size)
         assertEquals(1, http.callsTo(DeezerApi.METHOD_USER_DATA).size)
         val radio = http.callsTo("radio.getUserRadio")
-        // What matters is the retry, not the total: once a refusal has been refreshed, every
-        // later round goes out with the fresh token and is answered. FakeHttp answers from a
-        // queue, so a round can consume the answer another round was counted on - which makes the
-        // total racy. The retry's token is the fact the test is about.
-        assertEquals("csrf-token", http.apiTokenOf(radio[1]))
+        // Neither the total nor the index of the retry is deterministic here: the rounds are
+        // separate coroutines and which of them the refusal lands on depends on scheduling.
+        // What is deterministic is the property that matters - one refresh, and nothing is sent
+        // with the stale token once it has happened. Asserting radio[1] was flaky for exactly
+        // this reason and failed a second time; it is now stated as what is actually true.
+        assertTrue("at least one round must be retried", radio.size > 1)
+        assertTrue(
+            "every call after the refusal must carry the refreshed token, saw " +
+                radio.drop(1).map { http.apiTokenOf(it) },
+            radio.drop(1).all { http.apiTokenOf(it) == "csrf-token" },
+        )
     }
 
     @Test
