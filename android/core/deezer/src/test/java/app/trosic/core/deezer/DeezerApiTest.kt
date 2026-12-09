@@ -377,26 +377,23 @@ class DeezerApiTest {
     fun `an expired CSRF token is refreshed and the call retried once`() = runTest {
         val http = FakeHttp()
         val api = api(http)
-        // All four rounds are refused for the stale token before any of them refreshes.
-        repeat(FlowDepth.ROUNDS) {
-            http.enqueueResults("{}", error = """{"VALID_TOKEN_REQUIRED":{"MESSAGE":"Invalid CSRF token"}}""")
-        }
+        // FakeHttp answers synchronously, so a round runs to completion before the next begins:
+        // the first round is refused, refreshes, and is retried. The other rounds then go out
+        // with the fresh token and are answered normally. Under a real dispatcher the refusals
+        // overlap and the single-flight is what keeps the refresh count at one - that is what
+        // authorize()'s own concurrency tests cover, and it is not something a queue can stage.
+        http.enqueueResults("{}", error = """{"VALID_TOKEN_REQUIRED":{"MESSAGE":"Invalid CSRF token"}}""")
         http.enqueueResults(userResults, headers = sidCookie)
-        // Each refused round is retried once, with the token the refresh handed out.
-        http.enqueueResults("""{"data":[{"SNG_ID":"1","DURATION":"10"}]}""")
-        repeat(FlowDepth.ROUNDS - 1) { http.enqueueResults("""{"data":[]}""") }
+        repeat(FlowDepth.ROUNDS) { http.enqueueResults("""{"data":[{"SNG_ID":"1","DURATION":"10"}]}""") }
 
         val tracks = api.flow()
 
         assertEquals(1, tracks.size)
-        // Four rejections, one ping, one getUserData, four retries - and one refresh, not four.
-        // Refreshing per round is exactly what the single-flight exists to prevent: each
-        // handshake mints a new token and invalidates the other rounds'.
         assertEquals(1, http.callsTo(DeezerApi.METHOD_USER_DATA).size)
         val radio = http.callsTo("radio.getUserRadio")
-        assertEquals(2 * FlowDepth.ROUNDS, radio.size)
-        // The retries carry the token the refresh just handed out, not the stale one.
-        assertEquals("csrf-token", http.apiTokenOf(radio[FlowDepth.ROUNDS]))
+        assertEquals(1 + FlowDepth.ROUNDS, radio.size)
+        // The retry carries the token the refresh just handed out, not the stale one.
+        assertEquals("csrf-token", http.apiTokenOf(radio[1]))
     }
 
     @Test
@@ -642,15 +639,18 @@ class DeezerApiTest {
     fun everyRoundFailingSurfacesTheErrorRatherThanAnEmptyFlow() = runTest {
         val http = FakeHttp()
         val api = api(http)
-        repeat(4) { http.enqueueResults("""{"error":{"type":"Exception"}}""") }
+        // Gw-light reports a refusal under HTTP 200, so nothing is thrown unless flow() makes
+        // the error block into one. This is the case that caught exactly that.
+        repeat(FlowDepth.ROUNDS) { http.enqueueResults("""{"error":{"Exception":{}}}""") }
 
-        var threw = false
+        var message: String? = null
         try {
             api.flow()
         } catch (e: DeezerApiException) {
-            threw = true
+            message = e.message
         }
-        assertTrue(threw)
+        assertTrue("a refused flow must raise, not return empty", message != null)
+        assertTrue("the gateway code should be in the message: $message", message!!.contains("Exception"))
     }
 
     @Test
