@@ -1058,19 +1058,27 @@ class DeezerApi(
                 async { runCatching { callGwApi("radio.getUserRadio", body) } }
             }.awaitAll()
         }
+        // A round counts as failed when it threw *or* when the gateway refused it with an error
+        // block - gw-light reports refusals under HTTP 200, so the two are different events but
+        // the same outcome, and only counting the first is what made a refused Flow look empty.
         var failures = 0
-        val answers = rounds.mapNotNull { result ->
-            result.onFailure { failures++ }.getOrNull()
+        val answers = mutableListOf<JsonObject>()
+        for (round in rounds) {
+            val answer = round.getOrNull()
+            if (round.isFailure || answer == null || answer.hasAnyError()) {
+                failures++
+            } else {
+                answers += answer
+            }
         }
         val tracks = FlowDepth.merge(
             answers.map { answer -> answer.objects("results", "data").map { Track.fromPrivateJson(it) } },
         )
-        // Every round refused: surface the first one instead of an empty queue. A thrown error and
-        // a gateway error block both end up here, so the caller's existing handling still sees a
-        // DeezerApiException - which is what one call used to produce.
-        if (tracks.isEmpty() && failures == FlowDepth.ROUNDS) {
+        // Every round refused: surface one instead of an empty queue, so the caller's existing
+        // handling still sees a DeezerApiException - which is what a single call used to produce.
+        if (!FlowDepth.usable(tracks, failures)) {
             throw rounds.firstNotNullOfOrNull { it.exceptionOrNull() }
-                ?: DeezerApiException(gatewayError(answers.firstOrNull()))
+                ?: DeezerApiException(gatewayError(rounds.firstNotNullOfOrNull { it.getOrNull() }))
         }
         return tracks
     }
@@ -1482,6 +1490,12 @@ class DeezerApi(
 
 /** Deezer answered with something this client could not use. */
 class DeezerApiException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/** True when the gateway refused the call, whatever its code. */
+internal fun JsonObject.hasAnyError(): Boolean {
+    val error = optObject("error") ?: return false
+    return error.keySet().isNotEmpty()
+}
 
 /** True when the gateway's `error` block carries [code], e.g. `VALID_TOKEN_REQUIRED`. */
 internal fun JsonObject.hasError(code: String): Boolean {
