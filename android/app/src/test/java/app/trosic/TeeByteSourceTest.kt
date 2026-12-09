@@ -2,6 +2,7 @@ package app.trosic
 
 import app.trosic.core.stream.ByteSource
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
