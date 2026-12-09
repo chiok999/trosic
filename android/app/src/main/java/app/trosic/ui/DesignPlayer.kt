@@ -689,6 +689,10 @@ private fun PlayerLyricsFace(
     positionMs: Long,
     onSeek: (Long) -> Unit,
     art: DesignArt,
+    // `modifier` stays first among the optional parameters: lint's ModifierParameter rule requires
+    // it ahead of any other defaulted parameter, and it was flagged when `interactive` went in
+    // before it.
+    modifier: Modifier = Modifier,
     /**
      * Whether this face is the one being shown.
      *
@@ -699,7 +703,6 @@ private fun PlayerLyricsFace(
      * hidden is what makes the artwork inert again.
      */
     interactive: Boolean = true,
-    modifier: Modifier = Modifier,
 ) {
     // Relative luminance of the frame colour (WCAG definition, sRGB), used to pick text
     // colour with sufficient contrast on all 8 DESIGN_PALETTE colours.
