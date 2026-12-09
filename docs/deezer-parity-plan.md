@@ -47,7 +47,7 @@ reference and found not to apply; anything marked **open** is genuinely still to
 | P8 | done (limit) | Vault budget from `settings.cacheSizeMb`; the 512 MB constant no setting could reach is gone |
 | P8 | done (sweep) | Partials separated from entries by name; 24 h sweep at open and after each write; the entry just written is never its own victim |
 | P8 | done (readout) | "Kept tracks: X of Y MB" from the vault's own `used()`/`limit()`, beside the metadata figure |
-| P8 | **open** | G26 session-less resolve — needs `TRACK_TOKEN` stored in `Facts`, so a v2 entry format beside v1 |
+| P8 | done | G26: a kept track plays with no network. `.vault-index.json` records the served id, the format and the quality, so the entry is found without a resolve; `DeezerCrypto.trackKey` needs only the id and the fallback secret. Entries written before this keep playing through today's resolve until rewritten - nothing was invalidated. |
 | P9 | open | Sign-in agent, AI marks, playlist covers, family profile probe |
 | P10 | open | — |
 | Credits UI | **open** | The screen itself needs `song.getData`, which the app does not call |
