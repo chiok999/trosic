@@ -492,15 +492,12 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Build the debug APK
-        run: cd android && ./gradlew :app:assembleDebug --console=plain
+        run: cd android && ./gradlew :app:assembleDebug --console=plain && cp app/build/outputs/apk/debug/app-debug.apk /tmp/trosic-smoke.apk && ls -la /tmp/trosic-smoke.apk
 
-      # Diag: the previous two attempts each guessed at the working directory and the path.
-      # Print both instead.
-      - name: Show the working directory and whether the APK exists
-        run: |
-          echo "pwd: $(pwd)"
-          echo "listing android/app/build/outputs/apk/debug:"; ls -la android/app/build/outputs/apk/debug 2>&1 | head
-          echo "listing app/build/outputs/apk/debug:"; ls -la app/build/outputs/apk/debug 2>&1 | head
+      # An absolute path, so no assumption about the working directory can be wrong. The install is
+      # now the only thing that can fail, which is what the job is for.
+      - name: Confirm the APK the smoke test will install
+        run: ls -la /tmp/trosic-smoke.apk
 
       - name: Launch it and sign in
         # Pinned to an exact tag, not a moving major. Action references are case-sensitive and
@@ -517,7 +514,7 @@ jobs:
           # android-relative, because `working-directory: android` applies to every step in this
           # job, not only this one. Absolute would work too; an assumption that the script starts
           # at the repository root is what failed the first attempt.
-          script: bash ../tools/device_smoke.sh android/app/build/outputs/apk/debug/app-debug.apk
+          script: bash ../tools/device_smoke.sh /tmp/trosic-smoke.apk
 
       # Screenshots are the only artefact a human can check a layout with. Kept even when the run
       # fails, because a failure screenshot is the most useful one.
