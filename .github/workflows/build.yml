@@ -491,13 +491,23 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Build the debug APK
-        run: cd android && ./gradlew :app:assembleDebug --console=plain && cp app/build/outputs/apk/debug/app-debug.apk /tmp/trosic-smoke.apk && ls -la /tmp/trosic-smoke.apk
+      # The apk job already builds and uploads this; downloading it keeps the smoke test installing
+      # exactly the artefact CI produced, and removes a second build that had its own ways to fail.
+      - name: Fetch the debug APK the build job produced
+        uses: actions/download-artifact@v4
+        with:
+          name: trosic-debug-apk
+          path: /tmp/smoke-apk
 
-      # An absolute path, so no assumption about the working directory can be wrong. The install is
-      # now the only thing that can fail, which is what the job is for.
+      # Absolute, so no assumption about the working directory can be wrong - three assertions about
+      # the relative path were wrong in a row. The real location is build/app/outputs/... because the
+      # Gradle root is android/, not android/app/; the download makes that irrelevant.
       - name: Confirm the APK the smoke test will install
-        run: ls -la /tmp/trosic-smoke.apk
+        run: |
+          APK=$(find /tmp/smoke-apk -name '*.apk' | head -n 1)
+          test -n "$APK" || { echo "::error::no APK in the downloaded artifact"; exit 1; }
+          ls -la "$APK"
+          cp "$APK" /tmp/trosic-smoke.apk
 
       - name: Launch it and sign in
         # Pinned to an exact tag, not a moving major. Action references are case-sensitive and
