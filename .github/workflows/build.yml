@@ -495,7 +495,10 @@ jobs:
         run: cd android && ./gradlew :app:assembleDebug --console=plain
 
       - name: Launch it and sign in
-        uses: reactivecircuit/android-emulator-runner@v2
+        # Pinned to an exact tag, not a moving major. Action references are case-sensitive and
+        # `reactivecircuit/...` did not resolve at all; an unpinned major can also change the
+        # inputs a workflow passes. v2.38.0 is the current release of that tag line.
+        uses: ReactiveCircus/android-emulator-runner@v2.38.0
         with:
           api-level: 34
           target: google_apis
