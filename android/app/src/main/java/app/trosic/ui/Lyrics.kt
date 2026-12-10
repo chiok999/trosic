@@ -4,11 +4,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
+import app.trosic.core.lyrics.LyricsCacheStore
 import app.trosic.core.lyrics.LyricsHit
 import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.core.lyrics.LyricsOutcome
 import app.trosic.core.lyrics.LyricsQuery
 import kotlinx.coroutines.Dispatchers
+import java.io.File
 import kotlinx.coroutines.withContext
 
 /**
@@ -68,4 +70,21 @@ fun rememberLyrics(
         }
     }
     return state
+}
+
+/**
+ * The disk half of the lyrics cache, and the only implementation of [LyricsCacheStore] the app
+ * ships. It lives here rather than in `:core:lyrics` because that module has no Android imports
+ * and no file access of its own - which is what lets every rule in the cache be tested on the JVM
+ * against a memory store.
+ *
+ * One file, read whole and written whole: the document is 400 entries at most and the cache
+ * rewrites it rarely, so a partial write is not worth the complexity it would add.
+ */
+internal class FileLyricsCacheStore(private val file: File) : LyricsCacheStore {
+    override fun read(): String? = if (file.exists()) file.readText() else null
+
+    override fun write(document: String) {
+        file.writeText(document)
+    }
 }
