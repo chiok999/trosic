@@ -168,8 +168,8 @@ android {
         //                  publish an APK that has never been launched. The script reads the
         //                  accessibility tree instead of tapping fixed coordinates, because a
         //                  coordinate-driven smoke test silently stops testing after a layout change.
-        versionCode 74
-        versionName "1.10.23"
+        versionCode 75
+        versionName "1.10.24"
     }
 
     signingConfigs {
