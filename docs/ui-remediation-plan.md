@@ -299,14 +299,27 @@ those cases are listed because a plan that is silently wrong is worse than one t
     because media3 supplies no identity on it and Auto depends on it; that is documented in the
     policy rather than claimed closed. Suppressed at the service declaration *with* that reason, because the
     export itself is required behaviour, not an oversight.
-  - **`OldTargetApi`** was not suppressible: since **2026-08-31** Play requires every phone and
-    tablet app update to target API 36, and the extension window closed on 2026-11-01. `targetSdk`
-    is now 36. It cost nothing in behaviour because the three Android 16 changes were already
-    satisfied — `enableEdgeToEdge()` at `MainActivity:189` with no
-    `windowOptOutEdgeToEdgeEnforcement`, no `onBackPressed` or `KEYCODE_BACK` anywhere (both
-    back paths are `BackHandler`), and no orientation, resizability or aspect-ratio locks.
-  - **`UnusedAttribute`** was `android:hardwareAccelerated="true"` on `MainActivity`, the default
-    since API 14. Removed.
+  - **`OldTargetApi`** was not suppressible, and 36 was not enough. Play's *requirement* is 36
+    (since **2026-08-31**, extension closed 2026-11-01), but lint defines "latest" as the
+    **compileSdk**, so a 36 build still raised it. `targetSdk` is now **37** — Play requires 37
+    from mid-2027, and re-targeting later would be the same audit done twice. What 37 opts into
+    was checked line by line rather than assumed, because the Android 17 changes are not all
+    free: no `ACCESS_LOCAL_NETWORK` needed (the localhost proxy was already removed — see
+    `DeezerStreamUri`, so there are no LAN calls), background audio is covered by the
+    `mediaPlayback` foreground service, no orientation or aspect-ratio locks to lose, no
+    reflection on `MessageQueue` or static finals, no Espresso or `androidTest` at all for the
+    lock-free queue change to break, and no network security config for Certificate Transparency
+    to interact with. The Android 16 changes were already satisfied too: `enableEdgeToEdge()` at
+    `MainActivity:189` with no `windowOptOutEdgeToEdgeEnforcement`, no `onBackPressed` or
+    `KEYCODE_BACK` anywhere (both back paths are `BackHandler`).
+  - **`UnusedAttribute`** was two attributes, and the first guess was wrong. It was *not*
+    `hardwareAccelerated` — that one was a real dead attribute, but removing it only took the
+    count from one to one, which is how the CI log caught the mistake.
+    `android:enableOnBackInvokedCallback="true"` on `<application>` was the one lint meant: it
+    only applies from API 33 and minSdk is 26, and `true` is already the default there. Removed,
+    so predictive back is unchanged on 33+ and unaffected below it.
+    (Both fixes are kept: `hardwareAccelerated` was redundant at API 14+ even though it was not
+    what the warning pointed at.)
   - **`AndroidGradlePluginVersion`** is the one genuine disagreement, and it is disabled in
     `app/build.gradle` with the reason attached. AGP is 9.5.3, the newest **stable**; the only
     newer publication is 9.6.0-alpha08. Lint's own `GradleDetector` skips previews when it

@@ -37,8 +37,9 @@ android {
         // Android 8.0. Every target we care about is 26+, and it removes the pre-O
         // notification and foreground-service branches from the support matrix.
         minSdk 26
-        // 36: required by Google Play for app updates since 2026-08-31. See android/build.gradle.
-        targetSdk 36
+        // 37: the newest API level, so lint's OldTargetApi is clean; Play requires 36 today and
+        // 37 from mid-2027. What targeting 37 opts into is audited in android/build.gradle.
+        targetSdk 37
         // These used to be injected into local.properties by `flutter build`; pubspec is gone,
         // so the Android app version lives here now.
         // Bump versionCode for every release; it has to be strictly increasing.
@@ -106,10 +107,11 @@ android {
         //                  for Auto, Wear, the notification and the headset buttons, and media3
         //                  accepts every controller by default - so any installed app could bind
         //                  and control playback. The controller is now checked per caller
-        //                  (MediaControllerPolicy). targetSdk 35 -> 36, which Play has required
-        //                  for updates since 2026-08-31; that needed no behaviour change because
-        //                  edge-to-edge and predictive back were already in place. Also a
-        //                  redundant hardwareAccelerated on MainActivity (API 14's default).
+        //                  (MediaControllerPolicy). targetSdk 35 -> 37: 36 is what Play has
+        //                  required for updates since 2026-08-31 and 37 is where it is going, so
+        //                  lint is clean and there is no second bump to do. What 37 opts into is
+        //                  audited in android/build.gradle - none of it bites here. Also removed
+        //                  a redundant hardwareAccelerated on MainActivity (API 14's default).
         versionCode 68
         versionName "1.10.17"
     }

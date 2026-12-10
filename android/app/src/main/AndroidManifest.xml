@@ -24,7 +24,6 @@
 
     <application
         android:name=".TrosicApp"
-        android:enableOnBackInvokedCallback="true"
         android:logo="@mipmap/ic_launcher"
         android:banner="@mipmap/ic_launcher"
         android:icon="@mipmap/ic_launcher"
