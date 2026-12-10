@@ -47,6 +47,14 @@ internal data class DesignLibraryItem(
     val category: String,
     val kind: Kind,
     val icon: String = "",
+    /**
+     * The real cover, when the account's own data carries one.
+     *
+     * This type had no image field at all, so every album, artist and playlist in the Library tab
+     * was a generated colour block while Home, Explore and Search showed real artwork. The page
+     * looked unfinished next to the others purely because the field was missing.
+     */
+    val imageUrl: String? = null,
 ) {
     enum class Kind { PEACH, FAVOURITE, EDITORIAL }
 }

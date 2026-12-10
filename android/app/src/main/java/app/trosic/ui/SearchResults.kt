@@ -88,7 +88,15 @@ internal fun SearchResultsContent(
     LazyColumn(
         Modifier.fillMaxSize(),
         state = listState,
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 40.dp + safeBottom),
+        // The shared inset, not a magic 40 dp. The overlay happens to draw above the mini player
+        // today, so nothing is hidden yet - but the last row would be the first casualty of any
+        // reordering, and a number written here cannot follow that.
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = 4.dp,
+            bottom = LocalBottomInset.current + safeBottom,
+        ),
     ) {
         item {
             SearchChips(selected = chip, onSelect = onChip, failed = failed)

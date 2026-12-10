@@ -54,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -252,34 +253,57 @@ internal fun TrosicHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                // weight(1f, fill = false): the brand gives way before the controls do. Without
+                // it a 320 dp phone at a large font scale pushed "trosic" into the search button,
+                // because the row took whatever width its text wanted.
+                modifier = Modifier.weight(1f, fill = false),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Box(
                     modifier = Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(T.c.t1),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text("T", style = TrosicType.brandMark, color = T.c.bg, maxLines = 1)
                 }
-                Text("trosic", style = TrosicType.brandName, color = T.c.t1, maxLines = 1)
+                Text(
+                    "trosic",
+                    style = TrosicType.brandName,
+                    color = T.c.t1,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 HeaderIconButton("search", "Search", onSearch)
                 HeaderIconButton(if (themeIsDark) "sun" else "moon", "Switch theme", onToggleTheme)
+                // A 48 dp target around the 32 dp circle. The two icon buttons beside it are
+                // already 48 dp; this one was 32, which is below the minimum a finger is meant
+                // to hit and the only control in the header that small.
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
-                        .background(T.c.brand)
                         .pressScale(.92f, onSettings),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val initials = accountName.orEmpty().trim()
-                        .split(Regex("\\s+"))
-                        .mapNotNull { it.firstOrNull() }
-                        .take(2)
-                        .joinToString("")
-                        .uppercase()
-                        .ifBlank { "T" }
-                    Text(initials, style = TrosicType.avatar, color = Color.White, maxLines = 1)
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(T.c.brand),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val initials = accountName.orEmpty().trim()
+                            .split(Regex("\\s+"))
+                            .mapNotNull { it.firstOrNull() }
+                            .take(2)
+                            .joinToString("")
+                            .uppercase()
+                            .ifBlank { "T" }
+                        Text(initials, style = TrosicType.avatar, color = Color.White, maxLines = 1)
+                    }
                 }
             }
         }
@@ -334,10 +358,27 @@ internal object BottomChrome {
     /** Height of `TrosicMiniPlayer`, excluding the navigation-bar inset. */
     val MiniPlayer = 58.dp
 
+    /**
+     * How tall the mini player may ever grow.
+     *
+     * The cap that keeps the "minimum, not a height" rule honest: everything below it is a
+     * minimum so a large font scale can grow the row instead of clipping it, and this is the
+     * point at which it must stop. 58 dp is the row; two 11 sp lines of title and artist at the
+     * largest system font size need about 78.
+     */
+    val MiniPlayerTouch = 80.dp
+
     /** Gap between the tab bar and the mini player floating above it. */
     val Gap = 10.dp
 
-    /** Space a scrolling list must reserve so its last row clears the chrome. */
+    /**
+     * The most a scrolling list could need: room for both bars.
+     *
+     * Superseded by [LocalBottomInset] everywhere it is read. Reserving this unconditionally left
+     * about 82 dp of dead space at the bottom of every page whenever nothing was playing - 13% of
+     * a 640 dp screen showing nothing at all. It is kept here as the ceiling the provider clamps
+     * to, and so nothing silently reintroduces the constant.
+     */
     val ContentInset = TabBar + Gap + MiniPlayer + 24.dp
 
     /** Where the mini player's bottom edge sits, above the navigation-bar inset. */
@@ -346,6 +387,22 @@ internal object BottomChrome {
     /** Where a toast's bottom edge sits: above the mini player, with a little air. */
     val ToastOffset = ContentInset + 12.dp
 }
+
+/** Room for the tab bar, plus the mini player only when one is actually on screen. */
+internal fun bottomInset(hasItem: Boolean): Dp =
+    BottomChrome.TabBar + 24.dp + (if (hasItem) BottomChrome.Gap + BottomChrome.MiniPlayer else 0.dp)
+
+/**
+ * How much room the chrome is actually occupying right now.
+ *
+ * Every list used to reserve `BottomChrome.ContentInset`, which always includes the mini player.
+ * With no track loaded there is no mini player, so every page ended in an empty band where it
+ * would have been - and the toast floated 166 dp above the navigation bar in mid-screen. The
+ * provider sits where the snapshot is known, so this is the one number that tracks it.
+ *
+ * The default matches "nothing playing", which is what an un-provided caller would be drawing.
+ */
+internal val LocalBottomInset = staticCompositionLocalOf { bottomInset(hasItem = false) }
 
 @Composable
 internal fun TrosicTabBar(selected: Int, onSelect: (Int) -> Unit) {
@@ -386,7 +443,12 @@ private fun TabButton(
 ) {
     val active = selected == index
     Column(
-        modifier = modifier.fillMaxSize().pressScale(.94f, { onSelect(index) }),
+        // fillMaxWidth, never fillMaxSize. `heightIn(min = ...)` on the bar above sets a minimum
+        // and passes the screen's height down as the maximum, so a child asking to fill would
+        // grow to the whole window - the bar then painted a 94%-opaque rectangle over every
+        // screen, floated its icons mid-page and ate every tap. Width is the axis this button
+        // actually distributes; height comes from the row's minimum.
+        modifier = modifier.fillMaxWidth().heightIn(min = BottomChrome.TabBar).pressScale(.94f, { onSelect(index) }),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -418,7 +480,10 @@ internal fun TrosicMiniPlayer(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 58.dp)
+            // A maximum, not just a minimum. This is the same trap the tab bar fell into: the
+            // parent only supplies a minimum, so without a cap the row inside filled the screen
+            // and the mini player became a full-page card the moment a track loaded.
+            .heightIn(min = BottomChrome.MiniPlayer, max = BottomChrome.MiniPlayerTouch)
             .shadow(14.dp, RoundedCornerShape(17.dp), ambientColor = T.c.shadow, spotColor = T.c.shadow)
             .clip(RoundedCornerShape(17.dp))
             .background(T.c.s2)
@@ -595,24 +660,21 @@ internal fun TrosicCard(
                 }
                 .border(1.dp, T.c.artRing, RoundedCornerShape(14.dp)),
         ) {
-            // A fetched cover fills the tile. The printed title stays legible on any photo via
-            // a bottom scrim; without a cover the original deterministic tile is unchanged.
+            // A fetched cover fills the tile and is left alone. The printed title and the scrim
+            // are placeholders for a tile that has no artwork - printing "BILLIE EILISH" across
+            // a photo of Billie Eilish, and again underneath the card, was the duplication that
+            // made every real cover look like a failed load.
             DesignCoverImage(coverUrl, Modifier.fillMaxSize(), fallback = {})
-            if (coverUrl != null) {
-                Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .78f))),
-                    ),
+            if (coverUrl == null) {
+                Text(
+                    title.uppercase(),
+                    modifier = Modifier.align(Alignment.BottomStart).padding(coverPadding).fillMaxWidth(.94f),
+                    style = coverStyle,
+                    color = art.onColor(),
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                title.uppercase(),
-                modifier = Modifier.align(Alignment.BottomStart).padding(coverPadding).fillMaxWidth(.94f),
-                style = coverStyle,
-                color = if (coverUrl == null) art.onColor() else Color.White,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
             if (pressed) {
                 Box(
                     Modifier.align(Alignment.BottomEnd).padding(10.dp).size(34.dp).clip(CircleShape).background(Color.White.copy(alpha = .94f)),
@@ -946,7 +1008,9 @@ internal fun BoxScope.TrosicToast(message: String, safeBottom: Dp, visible: Bool
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(bottom = BottomChrome.ToastOffset + safeBottom)
+                // Tracks the chrome that is actually there, so a toast does not float in
+                // mid-screen when nothing is playing.
+                .padding(bottom = LocalBottomInset.current + 12.dp + safeBottom)
                 .graphicsLayer { this.alpha = alpha; translationY = offset.toPx() }
                 .zIndex(70f),
             contentAlignment = Alignment.BottomCenter,

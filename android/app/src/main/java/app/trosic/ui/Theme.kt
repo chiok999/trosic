@@ -206,7 +206,9 @@ object TrosicType {
     val sheetTitle = specText(Outfit, FontWeight.W800, 16.sp, spacing = (-0.32).sp)
     val settingTitle = specText(Manrope, FontWeight.W600, 13.5.sp, 19.575.sp)
     val settingSub = specText(Manrope, FontWeight.W400, 11.5.sp, 16.675.sp)
-    val tabLabel = specText(Manrope, FontWeight.W700, 10.sp)
+    // 11 sp, not 10. A tab label is the only word naming a destination, and 10 sp light grey
+    // on the dark background is below what Material considers readable at a glance.
+    val tabLabel = specText(Manrope, FontWeight.W700, 11.sp)
     val miniTitle = specText(Manrope, FontWeight.W700, 12.5.sp, 16.25.sp)
     val miniSub = specText(Manrope, FontWeight.W400, 11.sp, 14.3.sp)
     val miniArt = specText(Outfit, FontWeight.W800, 13.sp)
@@ -214,7 +216,7 @@ object TrosicType {
     val explicit = specText(Manrope, FontWeight.W800, 9.sp, 13.sp)
     val avatar = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.22.sp)
     val artistName = specText(Manrope, FontWeight.W700, 11.5.sp)
-    val artistFans = specText(Manrope, FontWeight.W400, 10.sp)
+    val artistFans = specText(Manrope, FontWeight.W400, 11.sp)
     val artistInitials = specText(Outfit, FontWeight.W800, 16.sp)
     val rowArtInitial = specText(Outfit, FontWeight.W800, 14.sp)
     val chartArtInitial = specText(Outfit, FontWeight.W800, 15.sp)
@@ -234,7 +236,7 @@ object TrosicType {
     val libraryCount = specText(Manrope, FontWeight.W700, 13.sp)
     val libraryTitle = specText(Manrope, FontWeight.W700, 13.sp)
     val librarySub = specText(Manrope, FontWeight.W400, 11.sp)
-    val libraryNote = specText(Manrope, FontWeight.W400, 10.sp)
+    val libraryNote = specText(Manrope, FontWeight.W400, 11.sp)
     val sortButton = specText(Manrope, FontWeight.W700, 12.sp)
     val emptyText = specText(Manrope, FontWeight.W400, 13.sp)
     val emptyTitle = specText(Outfit, FontWeight.W700, 17.sp)
