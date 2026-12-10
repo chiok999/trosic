@@ -1,3 +1,12 @@
+// AGP 9 bundles KGP 2.2.10 and upgrades anything lower; a *higher* version is declared here, on
+// AGP's own instruction in the built-in Kotlin migration notes. 2.5.0 is required because Coil 3.7
+// is published with Kotlin 2.5 metadata and a compiler only reads metadata it understands.
+buildscript {
+    dependencies {
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0"
+    }
+}
+
 allprojects {
     repositories {
         google()
