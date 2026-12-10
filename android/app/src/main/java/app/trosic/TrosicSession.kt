@@ -1,5 +1,6 @@
 package app.trosic
 
+import android.annotation.SuppressLint
 import app.trosic.core.crypto.DeezerCrypto
 import app.trosic.core.crypto.StreamSecret
 import app.trosic.core.deezer.DeezerApi
@@ -34,6 +35,11 @@ object TrosicSession {
      *
      * The context is kept because the store needs it to tell a metered network from wifi.
      */
+    // Lint's StaticFieldLeak is about holding an Activity. This holds the application context,
+    // which lives exactly as long as the process does, so there is nothing to leak - and the
+    // store is application-scoped on purpose: the activity and the service must share it or
+    // their locks guard different objects again.
+    @SuppressLint("StaticFieldLeak")
     lateinit var settings: SettingsStore
         private set
 
@@ -43,7 +49,9 @@ object TrosicSession {
 
     /** Called from [TrosicApp.onCreate], before any activity or service touches either store. */
     fun installStorage(filesDir: java.io.File, context: android.content.Context) {
-        settings = SettingsStore(filesDir, context)
+        // applicationContext, not the caller's. TrosicApp passes itself today, but a future
+        // caller passing an Activity must not be able to pin that Activity for the process.
+        settings = SettingsStore(filesDir, context.applicationContext)
         queueStore = QueueStore(filesDir)
     }
 
