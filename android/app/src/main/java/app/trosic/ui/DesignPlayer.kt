@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -235,16 +236,22 @@ internal fun BoxScope.TrosicFullPlayer(
         )
         val density = LocalDensity.current
         val palette = lowerPalette()
-        val timeStyle = if (LocalConfiguration.current.fontScale > 1.01f) {
-            TrosicType.fullTime.copy(fontSize = 12.sp)
-        } else {
-            TrosicType.fullTime.copy(fontSize = 10.sp)
-        }
+        // 12 sp at every font scale. The old code shrank the timestamp to 10 sp specifically when
+        // the user had NOT asked for larger text, which is the wrong direction: 10 sp light grey
+        // on a dark background is hard to read on a budget screen, and a timestamp is exactly the
+        // thing someone squints at while deciding whether to skip.
+        val timeStyle = TrosicType.fullTime.copy(fontSize = 12.sp)
         val art = designArt(snapshot.nowPlaying.title)
         val currentId = snapshot.nowPlaying.trackId
         val active = actions != null && snapshot.hasItem
         val landscape = LocalConfiguration.current.orientation ==
             Configuration.ORIENTATION_LANDSCAPE
+        // Roughly the height six fixed blocks plus a usable artwork need. Below it, portrait has
+        // to scroll or the cover collapses to nothing.
+        val windowHeightDp = with(LocalDensity.current) {
+            LocalWindowInfo.current.containerSize.height.toDp()
+        }
+        val fitsPortrait = windowHeightDp >= 700.dp
         val playerScroll = rememberScrollState()
 
         Column(
@@ -252,16 +259,22 @@ internal fun BoxScope.TrosicFullPlayer(
                 // Consume every touch so nothing leaks through to the page underneath while the
                 // player is open. Child controls still handle their own taps first; only
                 // unreached events (side gaps, safe areas, artwork, empty space) are blocked here.
-                .clickable { }
+                //
+                // No indication: this is a barrier, not a button. With the default ripple, every
+                // tap on the artwork margin flashed a grey rectangle across the whole player,
+                // which reads as the screen being pressed rather than as blocking.
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { }
                 .fillMaxSize()
                 // The player is a fixed stack of six blocks and a landscape phone is only about
                 // 360 dp tall, so the transport row and the tool row used to be drawn past the
                 // bottom edge with no way to reach them - the artwork comes first and a
-                // `weight(1f)` child may take zero, which is what collapsed it. Scrolling is
-                // enabled in landscape only: portrait always fits, nothing would overflow there,
-                // and a scroll container around the lyrics face would be one nested-scroll
-                // conflict for no benefit.
-                .then(if (landscape) Modifier.verticalScroll(playerScroll) else Modifier)
+                // `weight(1f)` child may take zero, which is what collapsed it. "Portrait always
+                // fits" was an assumption, not a measurement: a 640 dp phone at font scale 1.3
+                // does not fit either, and it fails the same way, silently.
+                .then(if (landscape || !fitsPortrait) Modifier.verticalScroll(playerScroll) else Modifier)
                 .background(T.c.bg)
                 // safeDrawing rather than status+nav assembled by hand: it also carries the
                 // display cutout, which nothing in this app referenced. On a notched phone rotated
@@ -555,7 +568,7 @@ internal fun BoxScope.TrosicFullPlayer(
                 Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 61.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier.size(48.dp).pressScale(.92f, { actions?.toggleShuffle() }, enabled = active),
                         contentAlignment = Alignment.Center,
@@ -575,7 +588,7 @@ internal fun BoxScope.TrosicFullPlayer(
                         }
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier.size(48.dp).pressScale(.92f, onPrevious, enabled = active),
                         contentAlignment = Alignment.Center,
@@ -588,7 +601,7 @@ internal fun BoxScope.TrosicFullPlayer(
                         )
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier.size(61.dp)
                             .shadow(10.dp, CircleShape, spotColor = palette.shadow, ambientColor = palette.shadow)
@@ -622,7 +635,7 @@ internal fun BoxScope.TrosicFullPlayer(
                         }
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier.size(48.dp).pressScale(.92f, onNext, enabled = active),
                         contentAlignment = Alignment.Center,
@@ -635,7 +648,7 @@ internal fun BoxScope.TrosicFullPlayer(
                         )
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     // cycleRepeat() walks OFF -> ONE -> ALL. The glyph and tint follow the real
                     // mode: grey when off, purple for all, purple with a "1" for one.
                     val repeatDrawable = if (snapshot.repeatMode == Player.REPEAT_MODE_ONE) {

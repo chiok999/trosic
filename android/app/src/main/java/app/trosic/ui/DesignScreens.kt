@@ -68,6 +68,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -144,6 +146,7 @@ private fun libraryItems(state: BrowseState.Library): List<DesignLibraryItem> = 
             DesignLibraryItem(
                 "album:${album.id}", album.title.orEmpty(), album.artistString.orEmpty(),
                 album.releaseDate.orEmpty(), "Added", DesignLibraryItem.Kind.EDITORIAL,
+                imageUrl = album.art?.thumb ?: album.art?.full,
             ),
         )
     }
@@ -152,6 +155,7 @@ private fun libraryItems(state: BrowseState.Library): List<DesignLibraryItem> = 
             DesignLibraryItem(
                 "artist:${artist.id}", artist.name.orEmpty(), "",
                 artist.fans?.let { "$it fans" }.orEmpty(), "Other", DesignLibraryItem.Kind.EDITORIAL,
+                imageUrl = artist.picture?.thumb ?: artist.picture?.full,
             ),
         )
     }
@@ -165,6 +169,7 @@ private fun libraryItems(state: BrowseState.Library): List<DesignLibraryItem> = 
                 // a saved album and a playlist the user built, so the filter split the account's
                 // own content across two categories that mean the same thing to the user.
                 "Personal", DesignLibraryItem.Kind.EDITORIAL,
+                imageUrl = playlist.image?.thumb ?: playlist.image?.full,
             ),
         )
     }
@@ -797,7 +802,13 @@ internal fun TrosicDesignApp(
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val systemAnimationsEnabled = remember { ValueAnimator.areAnimatorsEnabled() }
 
-    CompositionLocalProvider(LocalReduceMotion provides (previewSettings.reduceMotion || !systemAnimationsEnabled)) {
+    // The one place the mini player's presence is known, so the one place that can tell every
+    // list how much bottom room to reserve. Signed out there is no chrome worth reserving for.
+    val chromeVisible = snapshot.hasItem && state !is BrowseState.SignedOut
+    CompositionLocalProvider(
+        LocalReduceMotion provides (previewSettings.reduceMotion || !systemAnimationsEnabled),
+        LocalBottomInset provides bottomInset(chromeVisible),
+    ) {
         BoxWithConstraints(Modifier.fillMaxSize().background(T.c.bg)) {
             // One content measure, wider where there is room.
             //
@@ -1653,9 +1664,20 @@ private fun HomeDesignScreen(
     // The same lookup the play button uses, so the title above the button and the audio under it
     // always describe the same Flow card.
     val heroFlowTitle = flowItemFor(sections, activeMode)?.let(::flowTitleOf)
+    // Two cards plus a deliberate sliver of the third, derived from the window instead of fixed
+    // at 168 dp. On a 360 dp phone that looked right by luck; on a 412 dp phone the fixed width
+    // left the third card as a 20 dp edge, which reads as a rendering fault rather than as a
+    // hint that the row scrolls.
+    // LocalWindowInfo, not the Configuration dp: Configuration reports the window's
+    // dp as declared at axis change, which is stale inside a multi-window or split-screen resize,
+    // and lint flags it. The container size is the live one.
+    val homeWindowWidth = with(LocalDensity.current) {
+        LocalWindowInfo.current.containerSize.width.toDp()
+    }
+    val homeCardWidth = ((homeWindowWidth - 40.dp - 12.dp) / 2.15f).coerceIn(140.dp, 200.dp)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
+        contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
     ) {
         item { HomeHero(activeMode, onPlay, stats = heroStats, flowTitle = heroFlowTitle) }
         item {
@@ -1663,7 +1685,10 @@ private fun HomeDesignScreen(
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                itemsIndexed(modes) { index, label ->
+                // Keyed by the label, not the slot. The modes come from the server, so when the
+                // set changes a positional key lets the selection flash on the wrong chip for a
+                // frame while Compose reuses the slot.
+                items(modes, key = { it }) { label ->
                     TrosicChip(label, selected = label == activeMode) { onMode(label) }
                 }
             }
@@ -1704,7 +1729,7 @@ private fun HomeDesignScreen(
                             // also shifted every card's colour when an earlier item was filtered
                             // out. The item's own artwork url is stable and costs nothing.
                             seed = designSeed(item.imageUrl),
-                            width = 168.dp,
+                            width = homeCardWidth,
                             large = true,
                             explicit = item.track?.explicit == true,
                             coverUrl = item.imageUrl,
@@ -1741,12 +1766,16 @@ private fun HomeHero(
     // [mode] is already resolved to a real chip by the caller (including the "nothing chosen yet"
     // fallback), so the hero never describes a mode that is not in the row above it.
     val copy = homeModeCopy(mode = mode, stats = stats, flowTitle = flowTitle)
-    Box(
+    BoxWithConstraints(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 16.dp)
             .heightIn(min = 196.dp).clip(RoundedCornerShape(20.dp)).background(T.c.brand),
     ) {
-        Box(Modifier.align(Alignment.TopEnd).offset(x = 58.dp, y = (-46).dp).size(230.dp).clip(CircleShape).background(Color.White.copy(alpha = .14f)))
-        Box(Modifier.align(Alignment.TopEnd).offset(x = 18.dp, y = (-6).dp).size(150.dp).border(1.dp, Color.White.copy(alpha = .28f), CircleShape))
+        // Scaled to the card rather than fixed at 230 dp. On a 320-360 dp phone a 230 dp circle
+        // covered about 70% of the hero and sat directly under the description, where white text
+        // on 14% white loses the contrast the design depends on.
+        val decoration = (maxWidth * .55f).coerceAtLeast(120.dp)
+        Box(Modifier.align(Alignment.TopEnd).offset(x = 58.dp, y = (-46).dp).size(decoration).clip(CircleShape).background(Color.White.copy(alpha = .14f)))
+        Box(Modifier.align(Alignment.TopEnd).offset(x = 18.dp, y = (-6).dp).size(decoration * .65f).border(1.dp, Color.White.copy(alpha = .28f), CircleShape))
         Column(
             Modifier.fillMaxWidth().heightIn(min = 196.dp).padding(22.dp),
             verticalArrangement = Arrangement.SpaceBetween,
@@ -1825,7 +1854,7 @@ private fun ExploreDesignScreen(
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val public = state.publicBrowse
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 16.dp)) {
                 Text("Explore", style = TrosicType.pageTitle, color = T.c.t1)
@@ -2055,7 +2084,7 @@ private fun LibraryDesignScreen(
             else -> list
         }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
         if (busy && items.isEmpty()) item { LoadingInline() }
         item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2186,6 +2215,9 @@ private fun LibraryCard(item: DesignLibraryItem, seed: Int, likedCount: Int, mod
                     seed = seed,
                     width = cardWidth,
                     note = item.note,
+                    // Without this every library tile was a generated colour block even when the
+                    // account's own album, artist or playlist had a real cover on the gateway.
+                    coverUrl = item.imageUrl,
                     onClick = onClick,
                 )
             }
@@ -2219,7 +2251,7 @@ private fun FavouritesDesignScreen(
 ) {
     val tracks = state.tracks.filter { explicitAllowed || it.explicit != true }
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
         item {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 18.dp).clip(RoundedCornerShape(20.dp)).background(T.c.s1)
@@ -2307,7 +2339,7 @@ private fun DetailDesignScreen(
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
+        contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
     ) {
         item {
             Row(
@@ -2394,7 +2426,7 @@ private fun ArtistDesignScreen(
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
+        contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
     ) {
         item {
             Row(
@@ -2880,7 +2912,7 @@ private fun QueueScreen(
         seen[base] = occurrence + 1
         "$base#$occurrence"
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Queue", style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f))
@@ -3295,7 +3327,7 @@ private fun PublicGenreDesignScreen(
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
+        contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
     ) {
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -3376,7 +3408,7 @@ private fun SectionDesignScreen(
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
+        contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
     ) {
         item {
             Row(
@@ -3566,7 +3598,7 @@ private fun ChannelDesignScreen(
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
+        contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
     ) {
         item {
             Row(
@@ -3639,7 +3671,7 @@ private fun ShowDesignScreen(
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(bottom = BottomChrome.ContentInset + safeBottom),
+        contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
     ) {
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {

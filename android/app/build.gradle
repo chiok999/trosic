@@ -147,8 +147,22 @@ android {
         //                  never loaded. The activity and the service each owned a SettingsStore
         //                  and a QueueStore, so both file locks guarded nothing; one of each now,
         //                  in TrosicSession. Queue restore is bounded like the deep-link path.
-        versionCode 71
-        versionName "1.10.20"
+        // 1.10.21           The app opens now, and the first screenshot of it shows a black
+        //                  curtain: the tab bar's button used fillMaxSize inside a bar that only
+        //                  declared heightIn(min), so the bar grew to the window, painted 94%
+        //                  opacity over every page, floated its icons mid-screen and swallowed
+        //                  every tap. 1.10.14 had a hard height(62.dp), which is why this only
+        //                  appeared after the heightIn pass. The mini player had the shape of the
+        //                  same bug and is capped before it could fire.
+        //                  Then the UI audit, all of it: no printed title over a real cover, no
+        //                  ripple when blocking touches, real artwork in Library, bottom inset
+        //                  that follows the chrome instead of always reserving the mini player,
+        //                  nothing below 11 sp, the player scrolls when the window is short, the
+        //                  hero decoration scales to the card, the header's brand shrinks before
+        //                  its controls, a 48 dp avatar target, keyed chips, and card widths
+        //                  derived from the window.
+        versionCode 72
+        versionName "1.10.21"
     }
 
     signingConfigs {
