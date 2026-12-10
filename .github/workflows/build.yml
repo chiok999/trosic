@@ -506,7 +506,10 @@ jobs:
           disable-animations: true
           working-directory: android
           # The script is the assertion. See tools/device_smoke.sh.
-          script: bash ../tools/device_smoke.sh app/build/outputs/apk/debug/app-debug.apk
+          # android-relative, because `working-directory: android` applies to every step in this
+          # job, not only this one. Absolute would work too; an assumption that the script starts
+          # at the repository root is what failed the first attempt.
+          script: bash ../tools/device_smoke.sh android/app/build/outputs/apk/debug/app-debug.apk
 
       # Screenshots are the only artefact a human can check a layout with. Kept even when the run
       # fails, because a failure screenshot is the most useful one.

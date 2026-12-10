@@ -12,7 +12,11 @@
 # centre of its real bounds. A node that is not found is a failure with a useful message.
 set -uo pipefail
 
-APK=${1:-app/build/outputs/apk/debug/app-debug.apk}
+# Default to the path as it looks from the REPOSITORY ROOT. The workflow's `working-directory:
+# android` applies to the whole steps sequence in that job, not only to the emulator step, so the
+# script starts inside android/ and a repo-relative default doubled the prefix. Callers pass the
+# path explicitly for the same reason.
+APK=${1:-android/app/build/outputs/apk/debug/app-debug.apk}
 PKG=${PKG:-app.trosic.debug}
 OUT=${OUT:-/tmp/screens}
 # A separate directory the workflow can always find. Uploading `$OUT` failed on the run where the
