@@ -226,7 +226,7 @@ Bump `versionCode`/`versionName`, tag, verify the signed APK is the project key,
 
 ---
 
-## What I need from you before starting
+## What I needed before starting (answered — kept for the record)
 
 | # | Question | Default if you don't answer |
 |---|---|---|
@@ -237,3 +237,59 @@ Bump `versionCode`/`versionName`, tag, verify the signed APK is the project key,
 
 Phases 1–3 are unambiguous bug fixes with no product decision in them, so those can start as soon
 as you say go.
+
+---
+
+## Outcome — what actually shipped
+
+Every phase below was executed and merged. Where the plan and the code disagreed, the code won;
+those cases are listed because a plan that is silently wrong is worse than one that is stale.
+
+| Phase | PR | Merge | What landed |
+|---|---|---|---|
+| 1 | #125 | `0c0b692` | Silent data loss |
+| 2 | #126 | `36dc3d7` | Broken interactions |
+| 3 | #127 | `a8377f4` | Insets / edge-to-edge |
+| 4 | #128 | `4cf454e` | Accessibility — **option (a)**, targeted touch targets |
+| 5 | #129 | `af51c9c` | Layout robustness (landscape, tablets, constants) |
+| 6 | #130 | `39184ac` | Player correctness polish |
+| 7 | #131 | `eb4417e` | List correctness and churn |
+| 8 | #132 | `59fdcc9` | Dependencies and toolchain |
+| 9 | #133 | `dbd1100` | Honesty cleanup |
+| 10 | #134 | `27b09cc` | Release **v1.10.16 (67)** |
+
+### Where the plan was wrong
+
+- **Phase 3: U1a, L2, S4 and S5 were already fixed.** `AppUpdatesScreen`, the sign-in WebView and
+  the detail list all apply `WindowInsets.safeDrawing` / `statusBars`, and `safeDrawing` includes
+  the cutout, which is why searching for `displayCutout` finds nothing. Verified, not re-fixed.
+- **Phase 9: "LiveBrowse.kt — verified 0 references" is false.** `liveGenres`, `liveCategories`,
+  `homeModeLabels`, `trackStats`, `flowItemFor` and `seedFor` are all called from the screens.
+  Deleting it would have broken browsing.
+- **Phase 9: `Lyrics.kt` is half alive.** `rememberLyrics` and `FileLyricsCacheStore` are live
+  (`MainActivity` constructs the latter); only `LyricsPanel` and the three sheets it alone called
+  were dead.
+- **Phase 9: `TrosicPreviewStore` is not residue.** It is the settings, favourites, history and
+  recent-search persistence, read and written from six places. It is misnamed, not unused, and
+  renaming its SharedPreferences file would strand existing installs' data.
+- **Phase 9: re-capturing `assets/screenshots/` was not possible here.** Those images are
+  upstream ReFreezer's, embedded by the verbatim upstream README. The README now says so instead
+  of implying they are Trosic's.
+
+### Deliberately still open
+
+- **Phase 0 (screenshot/golden tests) was never built.** It is still the right call — it is the
+  difference between CI-verified and self-asserted — but it is a new test infrastructure, not a
+  fix, and nothing above depends on it having existed.
+- **Four lint warnings remain, all pre-existing:** `ExportedService`, `OldTargetApi` (targetSdk is
+  deliberately 35), `UnusedAttribute`, and `AndroidGradlePluginVersion`, which fires even on the
+  newest stable AGP and is lint's own table lagging.
+- **`targetSdk 35` is unchanged on purpose.** `compileSdk` is which APIs exist; `targetSdk` is
+  which Android behaviour the app opts into, and raising it is a separate decision.
+
+### Standing rule this session learned the hard way
+
+"Do I call it anywhere?" is the wrong question when deleting a block. `FileLyricsCacheStore` was a
+*declaration* at the end of `Lyrics.kt` with no caller in that file — and `MainActivity` imported
+it by fully-qualified name. The check has to be "is this symbol referenced anywhere in the source
+tree", run against the whole tree, before a deletion is committed.
