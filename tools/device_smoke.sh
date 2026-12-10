@@ -36,8 +36,10 @@ fail() {
         adb logcat -b crash -d 2>/dev/null | tail -n 120
         echo "--- app log ---"
         adb logcat -d 2>/dev/null | grep -iE "trosic|AndroidRuntime|FATAL" | tail -n 200
+        echo "--- visible text ---"
+        screen_texts
         echo "--- ui tree ---"
-        adb exec-out uiautomator dump /dev/tty 2>/dev/null | head -c 8000
+        head -c 8000 /tmp/ui.xml 2>/dev/null
     } > "$LOG_DIR/failure.txt" 2>&1 || true
     echo "--- crash buffer ---" >&2
     adb logcat -b crash -d 2>/dev/null | tail -n 120 >&2 || true
@@ -45,25 +47,63 @@ fail() {
     adb logcat -d 2>/dev/null | grep -iE "trosic|AndroidRuntime|FATAL" | tail -n 200 >&2 || true
     echo "--- last screen ---" >&2
     adb shell screencap -p /sdcard/last.png 2>/dev/null && adb pull /sdcard/last.png "$OUT/failure.png" >/dev/null 2>&1 || true
-    adb exec-out uiautomator dump /dev/tty 2>/dev/null | head -c 4000 >&2 || true
+    echo "--- visible text ---" >&2
+    screen_texts >&2 || true
     exit 1
 }
 
 # ---------------------------------------------------------------- node helpers
 
+# Dumps the accessibility tree to /sdcard and prints it.
+#
+# `uiautomator dump /dev/tty` was the first form used here and it is not dependable: on recent
+# releases it can print the "dumped to" banner and no document, and it refuses to dump at all while
+# the window is animating ("could not get idle state"). Both look like "the screen has no text",
+# which is exactly the wrong conclusion. Dump to a file and read the file.
+uiautomator_dump() {
+    local tries=0
+    while [ $tries -lt 4 ]; do
+        adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+        adb exec-out cat /sdcard/ui.xml 2>/dev/null > /tmp/ui.xml
+        if grep -q '<hierarchy' /tmp/ui.xml 2>/dev/null; then
+            cat /tmp/ui.xml
+            return 0
+        fi
+        tries=$((tries + 1))
+        sleep 2
+    done
+    return 1
+}
+
+# Prints every distinct piece of text currently on screen. Used in failures so the report says what
+# was actually displayed instead of only what was expected.
+screen_texts() {
+    uiautomator_dump 2>/dev/null | python3 -c '
+import re, sys
+raw = sys.stdin.read()
+seen = []
+for node in re.finditer(r"<node\b[^>]*>", raw):
+    for attr in ("text", "content-desc"):
+        m = re.search(attr + r"=\"([^\"]*)\"", node.group(0))
+        if m and m.group(1).strip() and m.group(1).strip() not in seen:
+            seen.append(m.group(1).strip())
+print(" | ".join(seen[:40])) if seen else print("(no text nodes on screen)")
+'
+}
+
 # Prints the centre "x y" of the first node whose text or content-desc contains $1.
 # Exits non-zero when there is no such node, so a caller can report which step failed.
 node_centre() {
     local wanted=$1
-    adb exec-out uiautomator dump /dev/tty 2>/dev/null > /tmp/ui.xml || return 1
-    python3 - "$wanted" /tmp/ui.xml <<'PY'
+    uiautomator_dump > /tmp/ui.xml || return 1
+    python3 - "$wanted" /tmp/ui.xml <<'PY_PARSE'
 import re, sys
 
 wanted = sys.argv[1]
 raw = open(sys.argv[2], 'r', errors='replace').read()
 
-# uiautomator writes a single <hierarchy> document; the /dev/tty form sometimes prepends
-# "UI hierchary dumped to:". Cut to the first '<' so the parse never sees that.
+# uiautomator writes a single <hierarchy> document; cut to the first '<' so the parse never sees
+# the "UI hierchary dumped to:" banner.
 raw = raw[raw.find('<'):] if '<' in raw else raw
 
 for node in re.finditer(r'<node\b[^>]*>', raw):
@@ -85,14 +125,15 @@ for node in re.finditer(r'<node\b[^>]*>', raw):
     sys.exit(0)
 
 sys.exit(1)
-PY
+PY_PARSE
 }
 
 # Taps the centre of the first node matching $1, or fails the run naming that step.
 tap_node() {
     local wanted=$1 step=$2
     local centre
-    centre=$(node_centre "$wanted") || fail "step '$step': no on-screen control matching \"$wanted\""
+    centre=$(node_centre "$wanted") ||
+        fail "step '$step': no control matching \"$wanted\"; screen showed: $(screen_texts)"
     # shellcheck disable=SC2086
     adb shell input tap $centre
     say "$step: tapped \"$wanted\" at $centre"
