@@ -58,9 +58,18 @@ built on raw literals cannot be tuned.
 - `Theme.kt:191` `fullLabel` — 10.5 sp, in an all-caps tracked style, which is the hardest
   combination to read at size.
 
+**Status:** shipped in two releases, one fix each.
+- **1.10.23 (74)** — the 11 sp floor. Seven tokens raised (`detailKicker`, `fullLabel`,
+  `groupTitle`, `queueTitle` 10.5→11, `explicit` 9→11, `LowerPill`/`LowerToolLabel` 10→11), tracking
+  scaled by 10.5/11 so the all-caps labels keep their optical width. `TypeFloorTest` enforces it.
+- **1.10.24 (75)** — `Spacing` and `Radius` from §15, plus `SpacingScaleTest` as a **ratchet**: 207
+  off-grid spacing literals exist and the count may only fall. Chosen over a 207-literal rewrite
+  because that is a 500-line visual change with only a build to vouch for it — the exact batching
+  this plan exists to prevent.
+
 **Work:**
 - Adopt the §3 scale: Display 40, Page title 32, Section 20, Title 15, Body 14, Caption 12,
-  Label 11. Enforce 11 sp as a floor with a source-scan test, not a promise.
+  Label 11. Enforce 11 sp as a floor with a source-scan test, not a promise. — **done, 1.10.23.**
 - `object Spacing` on the 4 dp grid (4/8/12/16/20/24/32/40/56) and `object Radius`
   (8/12/14/20/28/full). 795 raw `.dp` literals exist today; this phase introduces the tokens and
   moves the *high-traffic* call sites, not all 795. A full sweep is not worth the risk.
