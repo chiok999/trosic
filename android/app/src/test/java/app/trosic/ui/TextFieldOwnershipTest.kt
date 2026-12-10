@@ -7,24 +7,32 @@ import java.io.File
 /**
  * One owner for every text field's contents.
  *
- * The sign-in screen crashed the app on a pasted ARL. It kept the text in two places at once -
- * a Compose state (`var arl by remember { mutableStateOf("") }`) and the `TextFieldState` - and
- * moved the text between them with a `snapshotFlow` collector that wrote `arl` from the field's
- * own coroutine. `TextFieldState` edits are applied to the global snapshot by the field, so the
- * write landed in a state object the composition reading that value had already snapshotted, and
- * Compose throws rather than draw a value it cannot reconcile. Pasting 192 characters at once
- * hits it every time; typing slowly enough sometimes does not, which is how it survived review.
+ * The sign-in screen crashed the app on a pasted ARL. It kept the text in two places at once and
+ * moved it between them with a `snapshotFlow` collector that wrote the remembered string from the
+ * field's own coroutine. `TextFieldState` edits are applied to the global snapshot by the field,
+ * so the write landed in a state object the composition reading that value had already
+ * snapshotted, and Compose throws rather than draw a value it cannot reconcile. Pasting 192
+ * characters at once hits it every time.
  *
- * The same mirror existed on the library search field and the search overlay. All three are the
- * same bug, so the rule is checked across the whole UI: a field may report its text outward, and
- * nothing may write back into it from outside.
+ * This file is the second attempt at a guard. The first one passed the library filter field while
+ * that field still seeded itself from the caller - it exempted any collector that called
+ * `onValue(` or `onQuery(`, which is exactly the shape of an outward report *and* of the
+ * remaining mirror. Two things follow, and both are checked below:
  *
- * A source scan because the failure needs a real composition - the throw comes from Compose's
- * snapshot machinery, not from anything these classes do on their own.
+ *  - a field may be created **empty**; a `rememberTextFieldState(x)` is a seed, and a seed is
+ *    what lets an outside value overwrite what the user is typing,
+ *  - reporting outward is allowed, and that is the only thing a collector next to a field may do.
+ *
+ * It also checks the negative-padding rule the repo already has a test for: that test's pattern
+ * requires a `(` before the minus, so `Modifier.padding(-4.dp)` never matched it and thirteen of
+ * them - added during the UI remediation, in draw paths on every signed-in screen - shipped.
+ * Padding is the one modifier that throws at draw time on a negative value, which is the exact
+ * failure being chased here.
  */
 class TextFieldOwnershipTest {
 
     private val uiRoot = File("src/main/java/app/trosic/ui")
+    private val mainRoot = File("src/main/java")
 
     private fun sources(): List<File> =
         uiRoot.listFiles { file -> file.extension == "kt" }?.toList().orEmpty()
@@ -35,21 +43,35 @@ class TextFieldOwnershipTest {
     }
 
     @Test
-    fun `nothing seeds a text field back from outside`() {
-        // setTextAndPlaceCursorAtEnd / setTextAndPlaceCursorAtEnd from a LaunchedEffect is how the
-        // mirror was implemented on the two search fields: the caller's value written into the
-        // editor the user was typing in.
-        val offenders = sources()
-            .filter { file ->
-                file.readLines().any { line ->
-                    line.contains("setTextAndPlaceCursorAtEnd") && !line.trimStart().startsWith("import ")
-                }
+    fun `no text field is seeded from outside state`() {
+        // Empty creation only. A seed means the caller's value is an input to the editor, so the
+        // field and the caller both own the text - the crash, and the fight while typing.
+        val pattern = Regex("""rememberTextFieldState\s*\(\s*[^)\s]""")
+        val offenders = sources().flatMap { file ->
+            pattern.findAll(file.readText()).map { match ->
+                val line = file.readText().substring(0, match.range.first).count { it == '\n' } + 1
+                "${file.name}:$line"
             }
-            .map { it.name }
+        }.toList()
 
         assertTrue(
-            "a text field is being written back into from outside: $offenders. " +
-                "Let the field own its text and read it at the point of use.",
+            "a text field is being created from an outside value at $offenders. " +
+                "Create it empty and read it at the point of use.",
+            offenders.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `a field is never written back into`() {
+        val writers = listOf("setTextAndPlaceCursorAtEnd", "setTextAndPlaceCursorBefore")
+        val offenders = sources().filter { file ->
+            file.readLines().any { line ->
+                writers.any { it in line } && !line.trimStart().startsWith("import ")
+            }
+        }.map { it.name }
+
+        assertTrue(
+            "a text field is being written back into from outside: $offenders",
             offenders.isEmpty(),
         )
     }
@@ -66,29 +88,50 @@ class TextFieldOwnershipTest {
             !screen.contains("var arl by remember"),
         )
         assertTrue(
-            "the ARL field must be created empty - seeding it from state is the mirror again",
+            "the ARL field must be created empty",
             screen.contains("val arlState = rememberTextFieldState()"),
         )
     }
 
     @Test
-    fun `no field is mirrored into composition state by a snapshotFlow collector`() {
-        // A snapshotFlow may observe a LazyListState or similar - that is what it is for. What it
-        // must not do is feed a `TextFieldState` back out into state the same composition reads.
+    fun `a collector beside a field only reports outward`() {
+        // The permitted shape: snapshotFlow observes the field's text, and the collector forwards
+        // it to the caller as a plain String. Forbidden: the collector writes a remembered
+        // mutable state (`x = `) or calls into the field.
         val offenders = mutableListOf<String>()
         for (file in sources()) {
             val lines = file.readLines()
             lines.forEachIndexed { index, line ->
                 if (!line.contains("snapshotFlow {")) return@forEachIndexed
                 val window = lines.drop(index).take(4).joinToString("\n")
-                val readsAField = window.contains(".text.toString()")
-                val writesState = window.contains(".collect {") && !window.contains("onValue(") &&
-                    !window.contains("onQuery(")
-                if (readsAField && writesState) offenders += "${file.name}:${index + 1}"
+                if (!window.contains(".text.toString()")) return@forEachIndexed
+                val collector = window.lines().firstOrNull { ".collect" in it }.orEmpty()
+                val writesLocalState = Regex("""collect\s*\{\s*\w+\s*=""").containsMatchIn(collector)
+                if (writesLocalState) offenders += "${file.name}:${index + 1}"
             }
         }
         assertTrue(
-            "a text field is collected back into local state at $offenders",
+            "a text field's text is collected back into local state at $offenders",
+            offenders.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `no composable asks for negative padding`() {
+        // Kept here as well as in NoNegativePaddingTest because that test's pattern cannot match
+        // the common `padding(-4.dp)` form. Both must pass; this one matches the real shape.
+        val pattern = Regex("""\.padding\s*\(\s*-\d""")
+        val offenders = mainRoot.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .flatMap { file ->
+                pattern.findAll(file.readText()).map { match ->
+                    "${file.name}:${file.readText().substring(0, match.range.first).count { it == '\n' } + 1}"
+                }
+            }
+            .toList()
+
+        assertTrue(
+            "negative Compose padding throws at draw time: $offenders",
             offenders.isEmpty(),
         )
     }

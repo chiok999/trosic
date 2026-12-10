@@ -289,7 +289,7 @@ internal fun TrosicHeader(
 @Composable
 private fun HeaderIconButton(icon: String, label: String, onClick: () -> Unit) {
     Box(
-        modifier = Modifier.padding(-4.dp).size(48.dp).clip(CircleShape).pressScale(.92f, onClick),
+        modifier = Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, onClick),
         contentAlignment = Alignment.Center,
     ) {
         TrosicIcon(icon, size = 20.dp, tint = T.c.t1, contentDescription = label)
@@ -461,7 +461,7 @@ internal fun TrosicMiniPlayer(
 
 @Composable
 private fun MiniButton(icon: String, description: String, onClick: () -> Unit, tint: Color, filled: Boolean = false, size: Dp = 20.dp) {
-    Box(Modifier.padding(-4.dp).size(48.dp).clip(CircleShape).pressScale(.90f, onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.90f, onClick), contentAlignment = Alignment.Center) {
         TrosicIcon(icon, size = size, tint = tint, filled = filled, contentDescription = description)
     }
 }
@@ -732,7 +732,7 @@ internal fun TrosicTrackRow(
                 // cover the title, so it grows into the row's own vertical padding instead - 12 dp
                 // each way, which is what the row already reserves around this second line.
                 Box(
-                    Modifier.padding(vertical = -12.dp).heightIn(min = 48.dp)
+                    Modifier.heightIn(min = 48.dp)
                         .pressNow(.98f, onArtist).padding(end = 6.dp, top = 1.dp, bottom = 1.dp),
                 ) { artistLine() }
             } else {
@@ -743,7 +743,6 @@ internal fun TrosicTrackRow(
         if (onMore != null || removeAction) {
             Box(
                 Modifier
-                    .padding(-5.dp)
                     .size(48.dp)
                     .clip(CircleShape)
                     .pressScale(.92f, onMore ?: onClick),
@@ -1023,7 +1022,7 @@ internal fun SheetTitleRow(title: String, onClose: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, style = TrosicType.sheetTitle, color = T.c.t1, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Box(Modifier.padding(-4.dp).size(48.dp).clip(CircleShape).pressScale(.92f, onClose), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, onClose), contentAlignment = Alignment.Center) {
             TrosicIcon("x", size = 20.dp, tint = T.c.t1, contentDescription = "Close")
         }
     }

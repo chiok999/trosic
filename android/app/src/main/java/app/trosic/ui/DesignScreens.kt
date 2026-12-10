@@ -2053,7 +2053,7 @@ private fun LibraryDesignScreen(
                     Text(visible.size.toString(), style = TrosicType.libraryCount, color = T.c.t3, modifier = Modifier.padding(start = 8.dp))
                 }
                 if (onCreate != null) {
-                    Box(Modifier.padding(-4.dp).size(48.dp).clip(CircleShape).pressScale(.92f, onCreate), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, onCreate), contentAlignment = Alignment.Center) {
                         TrosicIcon("plus", size = 20.dp, tint = T.c.t1, contentDescription = "New playlist")
                     }
                 }
@@ -2122,14 +2122,14 @@ private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifie
         TrosicIcon("search", size = 16.dp, tint = T.c.t3)
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text("Search your library", style = TrosicType.searchHint, color = T.c.t3, maxLines = 1)
-            // The editor owns what is typed; `onValue` is how the caller hears about it.
+            // The editor owns what is typed; the caller only filters with it.
             //
-            // This used to seed the field from `value` and then mirror every edit back out of it
-            // through a `snapshotFlow` collector. Two writers and a reader of the same string is
-            // the composition-snapshot crash described on the sign-in field; here it also fought
-            // the caller, because `onValue` changed `value`, which re-seeded the field the user
-            // was mid-word in. Nothing seeds it now, so editing cannot be interrupted.
-            val state = rememberTextFieldState(value)
+            // This used to seed the field from `value`, and a `snapshotFlow` collector then
+            // mirrored every edit back out as `onValue`. The seed is gone. What is left is the
+            // outward half only, which is not a second owner of anything: it reports text the
+            // field already has, and `value` is the caller's copy of the result, never an input
+            // this field reads back.
+            val state = rememberTextFieldState()
             LaunchedEffect(state) {
                 snapshotFlow { state.text.toString() }.collect { if (it != value) onValue(it) }
             }
@@ -2677,12 +2677,11 @@ private fun ArtistPopularRow(
                 // pressScale (clickable) consumes the tap, so it never triggers the row's play.
                 //
                 // 16 dp was the worst target in the app - barely bigger than the 13 dp glyph and a
-                // third of the 48 dp a finger is meant to get. Negative padding grows the hit area
-                // by 18 dp on each side without claiming any of that back in layout, so the title
-                // beside it keeps every pixel and nothing outside the heart reacts to the press.
+                // third of the 48 dp a finger is meant to get. The glyph stays 13 dp; the box
+                // around it is a real 52 dp, so the target is honest and nothing outside the
+                // heart reacts to a press.
                 Box(
                     Modifier
-                        .padding(-18.dp)
                         .size(52.dp)
                         .pressScale(.88f, onFavourite),
                     contentAlignment = Alignment.Center,
@@ -2839,9 +2838,9 @@ private fun totalDuration(tracks: List<Track>): String {
 
 @Composable
 private fun CircleIconButton(icon: String, description: String, onClick: () -> Unit) {
-    // -4 dp a side: 40 dp painted, 48 dp pressable. The gap is the 4 dp the header row already
-    // holds around it, so the circle grows into that rather than into its neighbours.
-    Box(Modifier.padding(-4.dp).size(48.dp).clip(CircleShape).pressScale(.92f, onClick), contentAlignment = Alignment.Center) {
+    // A real 48 dp target; the icon inside it stays 20 dp, so the press area is the size it
+    // looks like rather than something borrowed from the row's own padding.
+    Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, onClick), contentAlignment = Alignment.Center) {
         TrosicIcon(icon, size = 20.dp, tint = T.c.t1, contentDescription = description)
     }
 }
@@ -2872,7 +2871,7 @@ private fun QueueScreen(
         item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Queue", style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f))
-                Box(Modifier.padding(-4.dp).size(48.dp).clip(CircleShape).pressScale(.92f, onClear), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, onClear), contentAlignment = Alignment.Center) {
                     TrosicIcon("x", size = 20.dp, tint = T.c.t1, contentDescription = "Clear queue")
                 }
             }
@@ -2994,10 +2993,10 @@ private fun SearchDesignOverlay(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
-    // The text lives in the field's own TextFieldState now: the value/onValueChange overload is
-    // deprecated, and the new one owns the selection as well. This screen still keeps `state.query`
-    // as the value it searches with, so the two are kept in step in both directions.
-    val searchField = rememberTextFieldState(state.query)
+    // The text lives in the field's own TextFieldState: the value/onValueChange overload is
+    // deprecated, and the new one owns the selection as well. The field is created empty and
+    // `state.query` is only what the results are searched with - one direction, no seeding.
+    val searchField = rememberTextFieldState()
     val query = state.query
     // One direction only: the field reports what was typed, and nothing writes back into it.
     //
@@ -3042,9 +3041,9 @@ private fun SearchDesignOverlay(
                     )
                 }
                 if (query.isNotEmpty()) {
-                    // 32 dp painted, -8 dp a side so the target clears 48 dp inside the search
-                    // field without widening the visible glyph area.
-                    Box(Modifier.padding(-8.dp).size(48.dp).pressScale(.92f, {
+                    // A real 48 dp target inside the search field; the glyph stays small and the
+                    // field's own size does not change.
+                    Box(Modifier.size(48.dp).pressScale(.92f, {
                         // Clear the editor and the query together: the placeholder is driven by
                         // `query`, and the cursor belongs at the start of an empty field.
                         searchField.edit { replace(0, length, "") }
@@ -3054,7 +3053,7 @@ private fun SearchDesignOverlay(
                     }
                 }
             }
-            Box(Modifier.padding(-8.dp).size(48.dp).clip(CircleShape).pressScale(.92f, { keyboard?.hide(); onDismiss() }), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, { keyboard?.hide(); onDismiss() }), contentAlignment = Alignment.Center) {
                 TrosicIcon("x", size = 16.dp, tint = T.c.t1, contentDescription = "Close search")
             }
         }
@@ -3075,7 +3074,6 @@ private fun SearchDesignOverlay(
                             // list below does not move down.
                             Box(
                                 Modifier
-                                    .padding(vertical = -15.dp)
                                     .height(48.dp)
                                     .pressNow(.96f, onClearSearches)
                                     .padding(horizontal = 12.dp),
@@ -3148,10 +3146,10 @@ private fun SearchDesignOverlay(
                             // Its own press target. `pressNow` consumes the press, so the row's
                             // gesture underneath never sees it and the search is not run.
                             Box(
-                                // -9 dp each side: a 30 dp target is below the 48 dp floor, and the
-                                // negative padding grows the press area outward into the row's own
-                                // padding instead of stealing width from the search text.
-                                Modifier.padding(-9.dp).size(48.dp).clip(CircleShape)
+                                // A 30 dp target is below the 48 dp floor; this box is a real
+                                // 48 dp, so the target is honest instead of borrowing reach from
+                                // a negative inset.
+                                Modifier.size(48.dp).clip(CircleShape)
                                     .pressNow(.9f, { onRemoveSearch(entry) }),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -3171,9 +3169,9 @@ private fun SearchDesignOverlay(
                             color = T.c.t1,
                             modifier = Modifier.weight(1f),
                         )
-                        // Same as the Clear above it in Recent searches: 48 dp tall, but offset by
-                        // -15 dp so it costs the row no height.
-                        if (history.isNotEmpty()) Box(Modifier.padding(vertical = -15.dp).height(48.dp).pressNow(.96f, onClearHistory).padding(horizontal = 12.dp)) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
+                        // Same as the Clear above it in Recent searches: a real 48 dp target,
+                        // sized, not inset out of its own bounds.
+                        if (history.isNotEmpty()) Box(Modifier.height(48.dp).pressNow(.96f, onClearHistory).padding(horizontal = 12.dp)) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
                     }
                 }
                 if (history.isEmpty()) item { Text("Your recent listening will show here.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(vertical = 12.dp)) }
