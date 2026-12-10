@@ -68,7 +68,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -1667,8 +1668,13 @@ private fun HomeDesignScreen(
     // at 168 dp. On a 360 dp phone that looked right by luck; on a 412 dp phone the fixed width
     // left the third card as a 20 dp edge, which reads as a rendering fault rather than as a
     // hint that the row scrolls.
-    val homeCardWidth = ((LocalConfiguration.current.screenWidthDp.dp - 40.dp - 12.dp) / 2.15f)
-        .coerceIn(140.dp, 200.dp)
+    // LocalWindowInfo, not the Configuration dp: Configuration reports the window's
+    // dp as declared at axis change, which is stale inside a multi-window or split-screen resize,
+    // and lint flags it. The container size is the live one.
+    val homeWindowWidth = with(LocalDensity.current) {
+        LocalWindowInfo.current.containerSize.width.toDp()
+    }
+    val homeCardWidth = ((homeWindowWidth - 40.dp - 12.dp) / 2.15f).coerceIn(140.dp, 200.dp)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),

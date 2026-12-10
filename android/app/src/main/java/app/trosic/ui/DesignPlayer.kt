@@ -248,7 +248,10 @@ internal fun BoxScope.TrosicFullPlayer(
             Configuration.ORIENTATION_LANDSCAPE
         // Roughly the height six fixed blocks plus a usable artwork need. Below it, portrait has
         // to scroll or the cover collapses to nothing.
-        val fitsPortrait = LocalConfiguration.current.screenHeightDp >= 700
+        val windowHeightDp = with(LocalDensity.current) {
+            LocalWindowInfo.current.containerSize.height.toDp()
+        }
+        val fitsPortrait = windowHeightDp >= 700.dp
         val playerScroll = rememberScrollState()
 
         Column(
