@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.sp
 import app.trosic.core.deezer.HomePageItem
 import app.trosic.core.deezer.HomePageItemType
 import app.trosic.core.deezer.Track
-import coil.compose.SubcomposeAsyncImage
+import coil3.compose.SubcomposeAsyncImage
 
 /**
  * Small composable pieces shared by the native screens.

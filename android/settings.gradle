@@ -7,10 +7,17 @@ pluginManagement {
 }
 
 plugins {
-    id "com.android.application" version '8.10.0' apply false
-    id "com.android.library" version '8.10.0' apply false
-    id "org.jetbrains.kotlin.android" version "2.1.20" apply false
-    id "org.jetbrains.kotlin.plugin.compose" version "2.1.20" apply false
+    // AGP 9 is what lets compileSdk 37 in: the 2026 AndroidX line (core 1.19, Compose 1.13,
+    // Material3 1.5) is published against 37 and refuses to be consumed by an older plugin.
+    id "com.android.application" version '9.5.3' apply false
+    id "com.android.library" version '9.5.3' apply false
+    // Built-in Kotlin replaces the org.jetbrains.kotlin.android plugin, which AGP 9 cannot take
+    // alongside its own Kotlin support and which is scheduled to stop working entirely in AGP 10.
+    // AGP supplies KGP itself (2.2.10 for the 9.x line) but lets a newer one be declared, and it
+    // has to be newer here: Coil 3.7 ships metadata from Kotlin 2.5, and a compiler only reads
+    // metadata at or below its own version. The compose compiler plugin must match KGP exactly.
+    id "com.android.built-in-kotlin" version '9.5.3' apply false
+    id "org.jetbrains.kotlin.plugin.compose" version "2.5.0" apply false
 }
 
 include ":app"

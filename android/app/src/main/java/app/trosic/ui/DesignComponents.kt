@@ -75,7 +75,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.zIndex
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 
 /**
  * A real cover when Deezer supplied one, with the deterministic design tile as fallback.
@@ -360,10 +360,10 @@ internal fun TrosicTabBar(selected: Int, onSelect: (Int) -> Unit) {
             .zIndex(40f),
     ) {
         Row(Modifier.fillMaxWidth().heightIn(min = BottomChrome.TabBar), verticalAlignment = Alignment.CenterVertically) {
-            TabButton(0, "Home", "home", selected, onSelect, Modifier.weight(1f))
-            TabButton(1, "Explore", "compass", selected, onSelect, Modifier.weight(1f))
-            TabButton(2, "Library", "lib", selected, onSelect, Modifier.weight(1f))
-            TabButton(3, "Favourites", "heart", selected, onSelect, Modifier.weight(1f))
+            TabButton(0, "Home", "home", selected, Modifier.weight(1f), onSelect)
+            TabButton(1, "Explore", "compass", selected, Modifier.weight(1f), onSelect)
+            TabButton(2, "Library", "lib", selected, Modifier.weight(1f), onSelect)
+            TabButton(3, "Favourites", "heart", selected, Modifier.weight(1f), onSelect)
         }
         Spacer(Modifier.height(safeBottom))
     }
@@ -375,8 +375,11 @@ private fun TabButton(
     label: String,
     icon: String,
     selected: Int,
+    // Modifier first after the required arguments and defaulted, which is the convention
+    // ModifierParameter enforces: a caller with a modifier cannot silently pass it in the wrong
+    // position, and every other argument keeps working by name.
+    modifier: Modifier = Modifier,
     onSelect: (Int) -> Unit,
-    modifier: Modifier,
 ) {
     val active = selected == index
     Column(

@@ -1,6 +1,5 @@
 package app.trosic.ui
 
-import androidx.core.net.toUri
 import android.animation.ValueAnimator
 import android.content.Intent
 import android.net.Uri
@@ -11,25 +10,25 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -43,8 +42,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -52,13 +53,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,55 +69,54 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import app.trosic.BuildConfig
-import app.trosic.SleepTimer
 import app.trosic.SettingsPreferences
+import app.trosic.SleepTimer
 import app.trosic.TrosicSession
-import app.trosic.core.deezer.Album
 import app.trosic.core.deezer.ARTIST_POPULAR_FIRST
+import app.trosic.core.deezer.Album
+import app.trosic.core.deezer.Artist
 import app.trosic.core.deezer.ArtistDiscography
 import app.trosic.core.deezer.ArtistRelease
-import app.trosic.core.deezer.ReleaseFilter
-import app.trosic.core.deezer.ReleaseKind
-import app.trosic.core.deezer.Artist
-import app.trosic.core.deezer.CreditRow
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
 import app.trosic.core.deezer.BrowseTab
+import app.trosic.core.deezer.CreditRow
 import app.trosic.core.deezer.DeezerApiException
-import app.trosic.core.deezer.FamilyProfile
-import app.trosic.core.deezer.normalizationGain
 import app.trosic.core.deezer.DeezerPublicGenre
 import app.trosic.core.deezer.DeezerPublicPodcast
 import app.trosic.core.deezer.DeezerPublicTrack
 import app.trosic.core.deezer.DetailKind
+import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.HomePageItem
 import app.trosic.core.deezer.HomePageItemType
 import app.trosic.core.deezer.HomePageSection
 import app.trosic.core.deezer.LibrarySection
 import app.trosic.core.deezer.Playlist
+import app.trosic.core.deezer.ReleaseFilter
+import app.trosic.core.deezer.ReleaseKind
 import app.trosic.core.deezer.SearchSection
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Show
 import app.trosic.core.deezer.ShowEpisode
 import app.trosic.core.deezer.Track
+import app.trosic.core.deezer.normalizationGain
 import app.trosic.core.lyrics.LyricsLookup
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -1554,11 +1554,17 @@ private fun DesignLoginScreen(error: String?, onSignIn: (String) -> Unit) {
             if (manual) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(19.dp)).padding(horizontal = 14.dp, vertical = 12.dp)) {
                     if (arl.isBlank()) Text("Paste your account ARL", style = TrosicType.searchHint, color = T.c.t3)
+                    // State-based text field: the value/onValueChange overload is deprecated in
+                    // Compose 1.13. `arl` still holds the value the sign-in reads - the field is
+                    // the editor, and every edit writes it back.
+                    val arlState = rememberTextFieldState(arl)
+                    LaunchedEffect(arlState) {
+                        snapshotFlow { arlState.text.toString() }.collect { arl = it }
+                    }
                     BasicTextField(
-                        value = arl,
-                        onValueChange = { arl = it },
+                        state = arlState,
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         textStyle = TrosicType.searchBody.copy(color = T.c.t1),
                     )
                 }
@@ -2099,7 +2105,21 @@ private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifie
         TrosicIcon("search", size = 16.dp, tint = T.c.t3)
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text("Search your library", style = TrosicType.searchHint, color = T.c.t3, maxLines = 1)
-            BasicTextField(value, onValue, singleLine = true, textStyle = TrosicType.searchHint.copy(color = T.c.t1), modifier = Modifier.fillMaxWidth())
+            // One editor per field, seeded and kept in step with the caller's `value`: the
+            // deprecated overload took a String and handed back another on every keystroke.
+            val state = rememberTextFieldState(value)
+            LaunchedEffect(value) {
+                if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
+            }
+            LaunchedEffect(state) {
+                snapshotFlow { state.text.toString() }.collect { if (it != value) onValue(it) }
+            }
+            BasicTextField(
+                state = state,
+                lineLimits = TextFieldLineLimits.SingleLine,
+                textStyle = TrosicType.searchHint.copy(color = T.c.t1),
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -2955,12 +2975,16 @@ private fun SearchDesignOverlay(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
-    var field by remember { mutableStateOf(TextFieldValue(state.query, TextRange(state.query.length))) }
-    val query = field.text
+    // The text lives in the field's own TextFieldState now: the value/onValueChange overload is
+    // deprecated, and the new one owns the selection as well. This screen still keeps `state.query`
+    // as the value it searches with, so the two are kept in step in both directions.
+    val searchField = rememberTextFieldState(state.query)
+    val query = state.query
     LaunchedEffect(state.query) {
-        if (state.query != field.text) {
-            field = TextFieldValue(state.query, TextRange(state.query.length))
-        }
+        if (searchField.text.toString() != state.query) searchField.setTextAndPlaceCursorAtEnd(state.query)
+    }
+    LaunchedEffect(searchField) {
+        snapshotFlow { searchField.text.toString() }.collect { if (it != query) onQuery(it) }
     }
     var chip by remember { mutableStateOf(SearchSection.ALL) }
     val results = state.results
@@ -2986,25 +3010,22 @@ private fun SearchDesignOverlay(
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty()) Text("What do you want to hear?", style = TrosicType.searchBody, color = T.c.t3, maxLines = 1)
                     BasicTextField(
-                        value = field,
-                        onValueChange = { next ->
-                            val changed = next.text != field.text
-                            field = next
-                            if (changed) onQuery(next.text)
-                        },
+                        state = searchField,
                         modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
                             .semantics { contentDescription = "Search music" },
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         textStyle = TrosicType.searchBody.copy(color = T.c.t1),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { onCommit(query); keyboard?.hide() }),
+                        onKeyboardAction = { onCommit(query); keyboard?.hide() },
                     )
                 }
                 if (query.isNotEmpty()) {
                     // 32 dp painted, -8 dp a side so the target clears 48 dp inside the search
                     // field without widening the visible glyph area.
                     Box(Modifier.padding(-8.dp).size(48.dp).pressScale(.92f, {
-                        field = TextFieldValue("")
+                        // Clear the editor and the query together: the placeholder is driven by
+                        // `query`, and the cursor belongs at the start of an empty field.
+                        searchField.edit { replace(0, length, "") }
                         onQuery("")
                     }), contentAlignment = Alignment.Center) {
                         TrosicIcon("x", size = 16.dp, tint = T.c.t2, contentDescription = "Clear search")

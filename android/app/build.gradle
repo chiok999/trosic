@@ -1,6 +1,6 @@
 plugins {
     id "com.android.application"
-    id "kotlin-android"
+    id "com.android.built-in-kotlin"
     id "org.jetbrains.kotlin.plugin.compose"
 }
 
@@ -12,7 +12,14 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace 'app.trosic'
-    compileSdk 36
+    // 37.1, not 37: Compose 1.13's AAR metadata asks for a consumer on at least API 37.1, and
+    // Android now publishes minor SDK levels. A minor level cannot be written as a plain number
+    // or as "android-37.1" (AGP reads both as null); this block is the only form it accepts.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
     ndkVersion "27.0.12077973"
     buildFeatures {
         buildConfig = true
@@ -23,10 +30,6 @@ android {
         coreLibraryDesugaringEnabled true
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        jvmTarget = "17"
     }
 
     defaultConfig {
@@ -145,8 +148,8 @@ android {
 }
 
 dependencies {
-    implementation("androidx.activity:activity-ktx:1.10.1")
-    implementation 'androidx.core:core-ktx:1.15.0'
+    implementation("androidx.activity:activity-ktx:1.13.0")
+    implementation 'androidx.core:core-ktx:1.19.1'
     // Playback: ExoPlayer behind a MediaSessionService.
     implementation "androidx.media3:media3-exoplayer:1.11.1"
     implementation "androidx.media3:media3-session:1.11.1"
@@ -156,23 +159,27 @@ dependencies {
     implementation project(':core:deezer')
     implementation project(':core:lyrics')
     // The UI.
-    implementation platform('androidx.compose:compose-bom:2024.09.03')
+    // The newest stable BOM: Compose 1.13, Material3 1.5. It is published against compileSdk
+    // 37.1 and needs AGP 9.1+, which is why the toolchain moved with it. Everything below is
+    // unversioned because the BOM decides it.
+    implementation platform('androidx.compose:compose-bom:2026.12.00')
     implementation 'androidx.compose.material3:material3'
     implementation 'androidx.compose.animation:animation'
     implementation 'androidx.compose.ui:ui'
     implementation 'androidx.compose.ui:ui-tooling-preview'
-    implementation 'androidx.activity:activity-compose:1.10.1'
-    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.7'
+    implementation 'androidx.activity:activity-compose:1.13.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.11.1'
     // Cover art. Coil rather than a hand-rolled loader: it is a few hundred KB, does the disk
     // cache and the request coalescing a grid of 150dp tiles needs, and unlike Glide it has no
     // annotation processor to run - which matters here, because this project cannot run codegen.
-    implementation 'io.coil-kt:coil-compose:2.7.0'
+    implementation 'io.coil-kt.coil3:coil-compose:3.7.0'
     // Dispatchers.Main for the presenter's scope. media3 and lifecycle both pull coroutines in
     // already; this only pins the Android dispatcher to the same version :core:deezer uses.
-    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
-    // Tag reading for the library scanner. 2.2.5 rather than 3.0.1: the newer one needs Java 8
-    // class files, which rules out the Android versions this app still supports.
-    implementation group: 'net.jthink', name: 'jaudiotagger', version: '2.2.5'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
+    // Tag reading for the library scanner. 2.2.5 was the ceiling only because 3.0.1 ships Java 8
+    // class files; core library desugaring is on (desugar_jdk_libs 2.1.5, minSdk 26), which is
+    // exactly the mechanism that makes them usable here, so the ceiling no longer applies.
+    implementation group: 'net.jthink', name: 'jaudiotagger', version: '3.0.1'
     implementation 'androidx.documentfile:documentfile:1.1.0'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
 

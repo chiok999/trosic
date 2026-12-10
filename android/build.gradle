@@ -1,3 +1,17 @@
+// AGP 9 bundles KGP 2.2.10 and upgrades anything lower; a *higher* version is declared here, on
+// AGP's own instruction in the built-in Kotlin migration notes. 2.5.0 is required because Coil 3.7
+// is published with Kotlin 2.5 metadata and a compiler only reads metadata it understands.
+buildscript {
+    // buildscript does not inherit allprojects' repositories, so it states them.
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0"
+    }
+}
+
 allprojects {
     repositories {
         google()
@@ -12,7 +26,8 @@ subprojects {
 
     // This will make sure all the sub projects have an android namespace,
     // if not it will read it from AndroidManifest.xml
-    // Also sets the compileSdk to 36 (media3 1.11 requires it) while leaving targetSdk at 35,
+    // Also sets the compileSdk to android-37.1 (the 2026 AndroidX line requires it) leaving
+    // targetSdk at 35,
     // and the target javaVersion to 17
     // (needs to be changed manually to the latest in the future)
     afterEvaluate {
@@ -33,9 +48,20 @@ subprojects {
 
             def javaVersion = JavaVersion.VERSION_17
             android {
-                def androidCompileApiVersion = 36
+                // 37.1 because the 2026 AndroidX line is published against it (API 37 ships
+                // minor levels, and a plain 37 is 37.0). targetSdk stays at 35 deliberately:
+                // that is the Android behaviour this app opts into, and it is a separate
+                // decision from which APIs are available to compile against.
+                def androidCompileMajor = 37
+                def androidCompileMinor = 1
                 def androidTargetApiVersion = 35
-                compileSdk androidCompileApiVersion
+                // Same block form as :app - the core libraries are consumed by it, and AGP
+                // requires a consumer to compile against at least what a library was built with.
+                compileSdk {
+                    version = release(androidCompileMajor) {
+                        minorApiLevel = androidCompileMinor
+                    }
+                }
                 // targetSdk is an application concern; library modules (core:*) only need a
                 // compileSdk and would otherwise log a deprecation warning on every build.
                 if (subproject.plugins.hasPlugin('com.android.application')) {
@@ -47,13 +73,17 @@ subprojects {
                     sourceCompatibility javaVersion
                     targetCompatibility javaVersion
                 }
+                // Built-in Kotlin has no `kotlinOptions` block; the compiler options are
+                // Provider-valued now. This has to exist: it is what keeps the Kotlin bytecode
+                // target equal to the Java one above, and a mismatch between them is an error
+                // R8 reports much later than this line.
                 tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
-                    kotlinOptions {
-                        jvmTarget = javaVersion.toString()
+                    compilerOptions {
+                        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget(javaVersion.toString()))
                     }
                 }
                 println("Setting java version to ${javaVersion.toString()} which is $javaVersion")
-                println("Setting compileSdk to $androidCompileApiVersion and targetSdk to $androidTargetApiVersion")
+                println("Setting compileSdk to $androidCompileMajor.$androidCompileMinor and targetSdk to $androidTargetApiVersion")
             }
         }
     }
