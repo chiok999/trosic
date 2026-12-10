@@ -172,7 +172,7 @@ dependencies {
     // Cover art. Coil rather than a hand-rolled loader: it is a few hundred KB, does the disk
     // cache and the request coalescing a grid of 150dp tiles needs, and unlike Glide it has no
     // annotation processor to run - which matters here, because this project cannot run codegen.
-    implementation 'io.coil-kt:coil-compose:2.7.0'
+    implementation 'io.coil-kt.coil3:coil-compose:3.7.0'
     // Dispatchers.Main for the presenter's scope. media3 and lifecycle both pull coroutines in
     // already; this only pins the Android dispatcher to the same version :core:deezer uses.
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
