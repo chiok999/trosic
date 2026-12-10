@@ -35,8 +35,8 @@ dependencies {
     api 'com.google.code.gson:gson:2.15.0'
     // suspend functions and the single-flight authorize(); media3 already pulls coroutines
     // into the app, so this does not add a runtime the APK does not already ship.
-    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0'
 
     testImplementation 'junit:junit:4.13.2'
-    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0'
 }

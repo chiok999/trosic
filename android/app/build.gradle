@@ -175,7 +175,7 @@ dependencies {
     implementation 'io.coil-kt.coil3:coil-compose:3.7.0'
     // Dispatchers.Main for the presenter's scope. media3 and lifecycle both pull coroutines in
     // already; this only pins the Android dispatcher to the same version :core:deezer uses.
-    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
     // Tag reading for the library scanner. 2.2.5 was the ceiling only because 3.0.1 ships Java 8
     // class files; core library desugaring is on (desugar_jdk_libs 2.1.5, minSdk 26), which is
     // exactly the mechanism that makes them usable here, so the ceiling no longer applies.
