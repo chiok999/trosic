@@ -208,14 +208,25 @@ shot "01-signed-out"
 # The signed-out screen is what a fresh install shows. Walk into the manual ARL field. These are
 # the strings the login screen actually renders (DesignScreens.kt, DesignLoginScreen).
 dismiss_dialog
-tap_node "Paste cookies manually" "open the ARL field"
-sleep 1
-alive || fail "the process died opening the ARL field"
 
-# Tap the text field itself. The placeholder is drawn by the field's decorator, so it is the
-# stable label to look for.
-tap_node "Paste your account ARL" "focus the ARL field"
-sleep 1
+# The manual field is behind a "Paste cookies manually" trigger that is REPLACED by the field once
+# it is open, so the two are mutually exclusive by design (DesignScreens.kt:1602). A run that
+# arrives to find the field already open has not skipped a step - it has nothing left to open. The
+# first run to reach this point did exactly that, after the tap that dismissed the notification
+# prompt landed on the trigger underneath, and the assertion failed on a screen that was already
+# where it wanted to be.
+if node_centre "Paste your account ARL" >/dev/null 2>&1; then
+    say "open the ARL field: already open"
+else
+    tap_node "Paste cookies manually" "open the ARL field"
+    sleep 1
+    alive || fail "the process died opening the ARL field"
+
+    # Tap the text field itself. The placeholder is drawn by the field's decorator, so it is the
+    # stable label to look for.
+    tap_node "Paste your account ARL" "focus the ARL field"
+    sleep 1
+fi
 
 # A 192-character token is what pasting a real ARL does, and the length was load-bearing: the
 # mirror that crashed relied on a long paste landing in one snapshot write.
