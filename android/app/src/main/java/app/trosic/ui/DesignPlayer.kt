@@ -69,6 +69,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -169,11 +170,17 @@ internal fun BoxScope.TrosicFullPlayer(
     /** (artist id, artist name) pairs for the currently playing track, from Deezer data. */
     artists: List<Pair<String, String>> = emptyList(),
 ) {
+        // The width of the *window*, not of the device: `screenWidthDp` counts the whole physical
+        // display, so in split-screen the player was capped for a panel it was not drawn in, and
+        // on a tablet the cap described the screen rather than the space the player got.
+        val windowWidth = with(LocalDensity.current) {
+            LocalWindowInfo.current.containerSize.width.toDp()
+        }
         AnimatedVisibility(
         visible = visible,
         modifier = Modifier
             .align(Alignment.Center)
-            .widthIn(max = designContentWidth(LocalConfiguration.current.screenWidthDp.dp))
+            .widthIn(max = designContentWidth(windowWidth))
             .fillMaxSize()
             .zIndex(60f),
         enter = slideInVertically(

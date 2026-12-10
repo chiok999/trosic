@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import android.content.res.Configuration
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.safeDrawing
@@ -56,7 +55,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,27 +114,28 @@ internal fun BoxScope.TrosicBottomSheet(
                 .zIndex(61f),
         )
     }
-    // A sheet is a bottom-anchored overlay, and two things about its height were wrong.
-    //
-    // `screenHeightDp` ignores the status bar, so 86% of the *window* could reach under the clock.
-    // And 86% is a portrait number: on a landscape phone the window is ~360 dp tall, so a sheet
-    // capped at 86% of it left a ~50 dp strip and no room for content. The cap is now a function
-    // of the available height after the safe insets, and it is taller in landscape, where a sheet
-    // is the only thing on screen.
-    val configuration = LocalConfiguration.current
-    val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // A sheet is a bottom-anchored overlay, and its size must be a function of the window it is
+    // actually drawn in. `screenWidthDp` / `screenHeightDp` describe the device, so in split-screen
+    // or on a tablet they sized the sheet for a panel it was not in - and the height ignored the
+    // status bar, so 86% of the window could reach under the clock. Both come from the container
+    // size now, which is the window's own size in pixels.
+    val density = LocalDensity.current
+    val container = LocalWindowInfo.current.containerSize
+    val windowWidth = with(density) { container.width.toDp() }
+    val windowHeight = with(density) { container.height.toDp() }
+    val landscape = windowWidth > windowHeight
     val fraction = if (landscape) .94f else .86f
     val safeArea = WindowInsets.safeDrawing.asPaddingValues()
     // coerceAtLeast, because a Dp subtraction of two insets from a small window can go negative
     // and heightIn(max = negative) is an exception at runtime, not a layout.
-    val maxHeight = ((configuration.screenHeightDp.dp * fraction) -
+    val maxHeight = ((windowHeight * fraction) -
         safeArea.calculateTopPadding() - safeArea.calculateBottomPadding()).coerceAtLeast(0.dp)
     AnimatedVisibility(
         visible = visible,
         // Sheets follow the same content measure as the screens behind them, so a tablet does not
         // get a phone-width sheet floating in the middle of a wide display.
         modifier = Modifier.align(Alignment.BottomCenter)
-            .widthIn(max = designContentWidth(LocalConfiguration.current.screenWidthDp.dp))
+            .widthIn(max = designContentWidth(windowWidth))
             .fillMaxWidth()
             .zIndex(62f),
         enter = slideInVertically(
