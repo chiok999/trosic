@@ -35,6 +35,7 @@ import app.trosic.R
 import app.trosic.DeezerDataSource
 import app.trosic.DeezerStreaming
 import app.trosic.TrosicSession
+import app.trosic.QueueStore
 import app.trosic.core.deezer.AutoLibrary
 import app.trosic.core.deezer.AutoTarget
 import app.trosic.core.deezer.BrowseRow
