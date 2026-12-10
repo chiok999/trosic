@@ -184,11 +184,17 @@ object TrosicType {
     val rowSub = specText(Manrope, FontWeight.W400, 11.5.sp, 16.675.sp)
     val duration = specText(Manrope, FontWeight.W400, 11.5.sp, features = "tnum")
     val chartNumber = specText(Outfit, FontWeight.W800, 15.sp)
-    val detailKicker = specText(Manrope, FontWeight.W800, 10.5.sp, spacing = 1.47.sp)
+    // The design brief sets an 11 sp floor and says "never below 11 sp" (trosic-2026-design-
+    // direction.md:85). Five tokens in this file were under it. Raising the size alone would have
+    // made each all-caps label wider, so the tracking comes down by the same proportion and the
+    // optical width on screen stays where it was.
+    //
+    // 1.47 at 10.5 sp -> 1.40 at 11 sp (1.47 x 10.5 / 11)
+    val detailKicker = specText(Manrope, FontWeight.W800, 11.sp, spacing = 1.40.sp)
     val detailTitle = specText(Outfit, FontWeight.W800, 21.sp, 23.52.sp, (-0.42).sp)
     val fullTitle = specText(Outfit, FontWeight.W800, 22.sp, 25.3.sp, (-0.44).sp)
     val fullArtist = specText(Manrope, FontWeight.W400, 13.sp)
-    val fullLabel = specText(Manrope, FontWeight.W800, 10.5.sp, spacing = 1.89.sp)
+    val fullLabel = specText(Manrope, FontWeight.W800, 11.sp, spacing = 1.80.sp)
     // Lyrics do not trim their line box. Every other token in this file is fine with
     // LineHeightStyle.Trim.Both, because a trimmed box is invisible for text that never
     // overshoots its font metrics. Lyrics do overshoot: a "j" hook or a "g" tail descends past
@@ -213,7 +219,9 @@ object TrosicType {
     val miniSub = specText(Manrope, FontWeight.W400, 11.sp, 14.3.sp)
     val miniArt = specText(Outfit, FontWeight.W800, 13.sp)
     val toast = specText(Manrope, FontWeight.W700, 12.5.sp, 18.125.sp)
-    val explicit = specText(Manrope, FontWeight.W800, 9.sp, 13.sp)
+    // 9 sp, the worst violation in the file, and it labels explicit content. Raised to the floor
+    // with the line height moved with it (13 x 11 / 9) so the row it sits in does not change shape.
+    val explicit = specText(Manrope, FontWeight.W800, 11.sp, 15.sp)
     val avatar = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.22.sp)
     val artistName = specText(Manrope, FontWeight.W700, 11.5.sp)
     val artistFans = specText(Manrope, FontWeight.W400, 11.sp)
@@ -226,12 +234,12 @@ object TrosicType {
     val solidButton = specText(Manrope, FontWeight.W800, 13.5.sp)
     val ghostButton = specText(Manrope, FontWeight.W700, 13.5.sp)
     val segment = specText(Manrope, FontWeight.W700, 11.5.sp)
-    val groupTitle = specText(Manrope, FontWeight.W800, 10.5.sp, spacing = 1.47.sp)
+    val groupTitle = specText(Manrope, FontWeight.W800, 11.sp, spacing = 1.40.sp)
     val searchBody = specText(Manrope, FontWeight.W400, 14.sp)
     val searchHint = specText(Manrope, FontWeight.W400, 12.5.sp)
     val action = specText(Manrope, FontWeight.W600, 14.sp)
     val detailMeta = specText(Manrope, FontWeight.W400, 11.5.sp)
-    val queueTitle = specText(Manrope, FontWeight.W800, 10.5.sp, spacing = 1.47.sp)
+    val queueTitle = specText(Manrope, FontWeight.W800, 11.sp, spacing = 1.40.sp)
     val fullTime = specText(Manrope, FontWeight.W600, 11.sp, features = "tnum")
     val libraryCount = specText(Manrope, FontWeight.W700, 13.sp)
     val libraryTitle = specText(Manrope, FontWeight.W700, 13.sp)

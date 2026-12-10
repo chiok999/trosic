@@ -141,8 +141,11 @@ private fun lowerPalette(): LowerPalette {
 
 private val LowerTitle = TrosicType.fullTitle.copy(fontSize = 23.sp)
 private val LowerArtist = TrosicType.fullArtist.copy(fontSize = 14.sp)
-private val LowerPill = TrosicType.fullTime.copy(fontSize = 10.sp)
-private val LowerToolLabel = TrosicType.settingSub.copy(fontSize = 10.sp)
+// The brief names these two: "the player time is forced to 10 sp (DesignPlayer.kt:238-242)"
+// (trosic-2026-design-direction.md:69), and sets an 11 sp floor with no exceptions (:85). The pill
+// is a time, so it keeps tabular figures from fullTime; only the size changes.
+private val LowerPill = TrosicType.fullTime.copy(fontSize = 11.sp)
+private val LowerToolLabel = TrosicType.settingSub.copy(fontSize = 11.sp)
 
 /** Full-screen overlay matching the prototype's constrained, shrinking artwork player. */
 @Composable
