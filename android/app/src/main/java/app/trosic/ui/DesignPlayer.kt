@@ -464,7 +464,7 @@ internal fun BoxScope.TrosicFullPlayer(
             // drift; progress bar plus Arithmetic marks the gesture the hardware volume keys
             // drive, which is how TalkBack changes a slider.
             Box(
-                Modifier.fillMaxWidth().padding(vertical = -12.dp).height(48.dp)
+                Modifier.fillMaxWidth().height(48.dp)
                     .onSizeChanged { seekSize = it }
                     .semantics {
                         contentDescription = "Seek"
@@ -720,7 +720,7 @@ private fun PlayerIconButton(
     tint: Color = T.c.t1,
     filled: Boolean = false,
 ) {
-    Box(Modifier.padding(-4.dp).size(size + 8.dp).clip(CircleShape).pressScale(.92f, onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size + 8.dp).clip(CircleShape).pressScale(.92f, onClick), contentAlignment = Alignment.Center) {
         TrosicIcon(icon, size = 20.dp, tint = tint, filled = filled, contentDescription = description)
     }
 }

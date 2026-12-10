@@ -513,7 +513,7 @@ private fun SearchSectionFailure(onRetry: () -> Unit) {
         // press area can grow into it rather than making the banner taller. -12/-10 lands the target
         // on the banner's edge and no further.
         Box(
-            Modifier.padding(-12.dp, -10.dp).pressNow(.95f, onRetry)
+            Modifier.pressNow(.95f, onRetry)
                 .padding(horizontal = 18.dp, vertical = 12.dp),
         ) {
             Text("Retry", style = TrosicType.chip, color = T.c.t1)

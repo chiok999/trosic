@@ -126,8 +126,18 @@ android {
         //                  the metadata cache parse is inside its guard, a failed media session no
         //                  longer throws out of the service's onCreate, and the artwork fade
         //                  duration is clamped so reduce-motion cannot hand Animatable a zero.
-        versionCode 69
-        versionName "1.10.18"
+        // 1.10.19           Seventeen negative paddings, thirteen of which shipped in 1.10.17.
+        //                  `Modifier.padding` throws at draw time on a negative value, and they sat
+        //                  in draw paths on every signed-in screen - including the full player's
+        //                  seek bar, which is on screen the moment an account exists. That is the
+        //                  difference from 1.10.14, which has none. The repo already had a test for
+        //                  this; its pattern could not match the form the code uses, and the copy
+        //                  added with the fix exempted the shape it was meant to catch. Both are
+        //                  now checked against the real syntax.
+        //                  Also: no text field is created from an outside value any more, and Coil
+        //                  3's network fetcher is back, so covers load.
+        versionCode 70
+        versionName "1.10.19"
     }
 
     signingConfigs {
@@ -213,6 +223,11 @@ dependencies {
     // cache and the request coalescing a grid of 150dp tiles needs, and unlike Glide it has no
     // annotation processor to run - which matters here, because this project cannot run codegen.
     implementation 'io.coil-kt.coil3:coil-compose:3.7.0'
+    // Coil 3 split its network stack out of the core artefact. coil-core declares okio and no
+    // HTTP client at all, so coil-compose alone cannot fetch an https URL - every cover fell
+    // back to a letter tile. Coil 2 never had to say so because coil-base pulled
+    // okhttp:4.12.0 transitively; the 2 -> 3 bump dropped it silently.
+    implementation 'io.coil-kt.coil3:coil-network-okhttp:3.7.0'
     // Dispatchers.Main for the presenter's scope. media3 and lifecycle both pull coroutines in
     // already; this only pins the Android dispatcher to the same version :core:deezer uses.
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'

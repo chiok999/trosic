@@ -329,7 +329,7 @@ fun TrosicTheme(
     CompositionLocalProvider(
         LocalTrosicColors provides if (dark) DarkTokens else LightTokens,
         // Left at 0 dp on purpose. The design is compact and every control that needs a bigger
-        // target now grows its own press area (negative padding, so the growth costs no layout).
+        // target now grows its own press area with a real 48 dp box.
         // Raising this global floor would instead inflate the painted size of every Material
         // component at once - a visual redesign, not a fix, and it would fight the explicit
         // sizing the rest of this file does.

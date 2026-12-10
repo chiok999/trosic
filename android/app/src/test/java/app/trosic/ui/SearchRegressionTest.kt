@@ -22,8 +22,8 @@ class SearchRegressionTest {
      *  - the field reports its text outward and nothing writes back into it,
      *  - the surface keeps imePadding.
      *
-     * The middle point used to be the opposite: the field was re-seeded from `state.query` when
-     * the two differed, to "avoid fighting trimmed echoes". There is no echo to fight -
+     * The middle point used to be the opposite: the field was created from `state.query`, to
+     * "avoid fighting trimmed echoes". There is no echo to fight -
      * `BrowsePresenter.search` stores the query it was handed, untrimmed, so `state.query` always
      * equals what the field just sent. What the seeding did do was write into a TextFieldState
      * from outside the field while a composition had that text snapshotted, which is the crash
@@ -32,7 +32,7 @@ class SearchRegressionTest {
     @Test fun `search input keeps the field as the only owner of its text`() {
         val overlay = player.substringAfter("private fun SearchDesignOverlay(")
             .substringBefore("private fun SearchResultRow(")
-        assertTrue(overlay.contains("rememberTextFieldState(state.query)"))
+        assertTrue(overlay.contains("val searchField = rememberTextFieldState()"))
         assertTrue(overlay.contains("snapshotFlow { searchField.text.toString() }"))
         assertTrue(overlay.contains("imePadding()"))
         assertFalse(overlay.contains("key(externalQueryKey)"))
