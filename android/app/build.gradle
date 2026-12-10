@@ -161,8 +161,15 @@ android {
         //                  hero decoration scales to the card, the header's brand shrinks before
         //                  its controls, a 48 dp avatar target, keyed chips, and card widths
         //                  derived from the window.
-        versionCode 72
-        versionName "1.10.21"
+        // 1.10.22           Phase 0 of docs/ui-2026-phased-plan.md. No visual change: a device
+        //                  smoke job installs this APK on an emulator, launches it, finds the ARL
+        //                  field by its text, pastes 192 characters and submits, failing the build
+        //                  if the process dies. `release` now depends on it, so a tag cannot
+        //                  publish an APK that has never been launched. The script reads the
+        //                  accessibility tree instead of tapping fixed coordinates, because a
+        //                  coordinate-driven smoke test silently stops testing after a layout change.
+        versionCode 73
+        versionName "1.10.22"
     }
 
     signingConfigs {
