@@ -17,6 +17,10 @@ import java.time.LocalDateTime
 class TrosicApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Before anything reads or writes them. The activity and the playback service used to
+        // each build their own SettingsStore and QueueStore, so their locks were private to
+        // objects guarding a file both of them wrote.
+        TrosicSession.installStorage(filesDir, this)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching { append(thread, error) }

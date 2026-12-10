@@ -76,8 +76,18 @@ player — none of which exist in this source tree. They are kept because
 them by path. Nothing claims they are Trosic's.
 
 The four `core/*` modules are plain Kotlin with no Android imports where it can be avoided, which is
-why they can be unit-tested on a JVM with no emulator and no network — 340 tests, run in CI on
-every pull request.
+why they can be unit-tested on a JVM with no emulator and no network — 719 tests across the five
+test source sets, run in CI on every pull request.
+
+That number used to say 340 while CI was enforcing a floor of 655, and the gap was the point: the
+count was written to look settled rather than to be checked. Test counts are the one claim here
+that costs nothing to verify, which makes getting it wrong a signal about the rest.
+
+No test in this repository runs the app. A JVM test cannot compose a screen or open a socket, so
+"CI is green" has never meant "the app opens" — 1.10.17 and 1.10.18 both shipped green with a
+draw-time exception on every signed-in screen. The device smoke job in `build.yml` is the first
+gate that installs and launches the APK; until it existed, the only thing that ever ran the app
+was a user.
 
 ## Signing in
 
