@@ -45,7 +45,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -1509,7 +1508,6 @@ private fun LoadingScreen() {
 
 @Composable
 private fun DesignLoginScreen(error: String?, onSignIn: (String) -> Unit) {
-    var arl by remember { mutableStateOf("") }
     var browser by remember { mutableStateOf(false) }
     var manual by remember { mutableStateOf(false) }
     if (browser) {
@@ -1552,23 +1550,42 @@ private fun DesignLoginScreen(error: String?, onSignIn: (String) -> Unit) {
             Text("Trosic opens your provider's secure sign-in page. The app keeps only the session it needs for playback.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(top = 10.dp))
             Spacer(Modifier.height(18.dp))
             if (manual) {
+                // The editor is the only owner of what was typed.
+                //
+                // This used to keep a second copy - a remembered mutable state - 
+                // mirrored out of the field by a `snapshotFlow` collector, and read back three
+                // lines above the field to decide the placeholder. That mirror is what crashed
+                // this screen. `TextFieldState` edits happen in the field's own composition and
+                // are written to the global snapshot from there, so the collector was applying
+                // text changes into a state object that the composition it was reading had
+                // already snapshotted - and Compose throws rather than draw a value it cannot
+                // reconcile. Pasting a 192-character ARL exercises it every time; typing
+                // slowly enough sometimes does not, which is why it survived a hand test.
+                //
+                // Reading `arlState.text` at click time costs nothing and cannot get out of
+                // step with the field, because there is nothing left to get out of step with.
+                val arlState = rememberTextFieldState()
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(19.dp)).padding(horizontal = 14.dp, vertical = 12.dp)) {
-                    if (arl.isBlank()) Text("Paste your account ARL", style = TrosicType.searchHint, color = T.c.t3)
-                    // State-based text field: the value/onValueChange overload is deprecated in
-                    // Compose 1.13. `arl` still holds the value the sign-in reads - the field is
-                    // the editor, and every edit writes it back.
-                    val arlState = rememberTextFieldState(arl)
-                    LaunchedEffect(arlState) {
-                        snapshotFlow { arlState.text.toString() }.collect { arl = it }
-                    }
                     BasicTextField(
                         state = arlState,
                         modifier = Modifier.fillMaxWidth(),
                         lineLimits = TextFieldLineLimits.SingleLine,
                         textStyle = TrosicType.searchBody.copy(color = T.c.t1),
+                        // Drawn inside the field rather than as a sibling that reads the value,
+                        // so the screen never reads the text during composition at all.
+                        decorator = { inner ->
+                            Box {
+                                if (arlState.text.isEmpty()) {
+                                    Text("Paste your account ARL", style = TrosicType.searchHint, color = T.c.t3)
+                                }
+                                inner()
+                            }
+                        },
                     )
                 }
-                TrosicButton("Use this ARL", solid = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { onSignIn(arl) }
+                TrosicButton("Use this ARL", solid = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                    onSignIn(arlState.text.toString())
+                }
             } else {
                 Box(Modifier.align(Alignment.CenterHorizontally).pressScale(.96f, { manual = true }).padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Text("Paste cookies manually", style = TrosicType.seeAll, color = T.c.brand)
@@ -2105,12 +2122,14 @@ private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifie
         TrosicIcon("search", size = 16.dp, tint = T.c.t3)
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text("Search your library", style = TrosicType.searchHint, color = T.c.t3, maxLines = 1)
-            // One editor per field, seeded and kept in step with the caller's `value`: the
-            // deprecated overload took a String and handed back another on every keystroke.
+            // The editor owns what is typed; `onValue` is how the caller hears about it.
+            //
+            // This used to seed the field from `value` and then mirror every edit back out of it
+            // through a `snapshotFlow` collector. Two writers and a reader of the same string is
+            // the composition-snapshot crash described on the sign-in field; here it also fought
+            // the caller, because `onValue` changed `value`, which re-seeded the field the user
+            // was mid-word in. Nothing seeds it now, so editing cannot be interrupted.
             val state = rememberTextFieldState(value)
-            LaunchedEffect(value) {
-                if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
-            }
             LaunchedEffect(state) {
                 snapshotFlow { state.text.toString() }.collect { if (it != value) onValue(it) }
             }
@@ -2980,9 +2999,12 @@ private fun SearchDesignOverlay(
     // as the value it searches with, so the two are kept in step in both directions.
     val searchField = rememberTextFieldState(state.query)
     val query = state.query
-    LaunchedEffect(state.query) {
-        if (searchField.text.toString() != state.query) searchField.setTextAndPlaceCursorAtEnd(state.query)
-    }
+    // One direction only: the field reports what was typed, and nothing writes back into it.
+    //
+    // The reverse direction used to re-seed the field from `state.query`, which made the user's
+    // own keystroke bounce back into the editor they were typing in - and, like the sign-in
+    // field, wrote into a state object the current composition had already snapshotted. The
+    // seeding is gone; `state.query` still drives the search, it just no longer drives the field.
     LaunchedEffect(searchField) {
         snapshotFlow { searchField.text.toString() }.collect { if (it != query) onQuery(it) }
     }

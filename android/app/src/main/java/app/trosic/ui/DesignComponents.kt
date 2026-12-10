@@ -121,7 +121,10 @@ internal fun DesignCoverImage(
     // designMotionDuration, not a literal 220: this file has a reduce-motion preference and the
     // OS animator setting behind it, and every other animation here honours both. A literal would
     // make the artwork the one thing that still moves for a user who asked it not to.
-    val fadeMillis = designMotionDuration(220)
+    // Clamped to at least 1 ms. `Animatable` rejects a non-finite or zero-length spec, and the
+    // reduce-motion preference legitimately produces 0 - so the one code path that exists to be
+    // calm would instead throw while the artwork drew.
+    val fadeMillis = designMotionDuration(220).coerceAtLeast(1)
     val alpha = remember(secureUrl) { Animatable(if (fadeArtworkIn) 0f else 1f) }
     if (fadeArtworkIn) {
         LaunchedEffect(secureUrl) { alpha.animateTo(1f, tween(fadeMillis)) }

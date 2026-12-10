@@ -574,9 +574,17 @@ class PlaybackService : MediaLibraryService() {
         player.addListener(queueListener)
         player.addListener(errorListener)
 
-        session = MediaLibrarySession.Builder(this, player, LibraryCallback())
-            .setId(SESSION_ID)
-            .build()
+        // Guarded: a session that fails to build used to throw out of onCreate, which kills the
+        // whole process during startup - and because the UI waits for this session before it
+        // draws anything, the visible result is an app that closes instead of opening. Without a
+        // session there is no playback, but there is still a screen that can say so.
+        session = runCatching {
+            MediaLibrarySession.Builder(this, player, LibraryCallback())
+                .setId(SESSION_ID)
+                .build()
+        }.onFailure {
+            android.util.Log.e("TrosicPlayback", "media session could not be built", it)
+        }.getOrNull()
     }
 
     /**
