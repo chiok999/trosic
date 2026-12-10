@@ -37,7 +37,9 @@ android {
         // Android 8.0. Every target we care about is 26+, and it removes the pre-O
         // notification and foreground-service branches from the support matrix.
         minSdk 26
-        targetSdk 35
+        // 37: the newest API level, so lint's OldTargetApi is clean; Play requires 36 today and
+        // 37 from mid-2027. What targeting 37 opts into is audited in android/build.gradle.
+        targetSdk 37
         // These used to be injected into local.properties by `flutter build`; pubspec is gone,
         // so the Android app version lives here now.
         // Bump versionCode for every release; it has to be strictly increasing.
@@ -100,8 +102,18 @@ android {
         //                  toolchain: AGP 8.10 -> 9.5.3, Gradle 8.14.8 -> 9.6.0, Kotlin 2.1.20 ->
         //                  2.5.0, Compose BOM 2024.09 -> 2026.12, Coil 2 -> 3. Patch, because
         //                  none of it is new behaviour - it is the behaviour that was claimed.
-        versionCode 67
-        versionName "1.10.16"
+        // 1.10.17           Zero lint warnings and zero lint errors, and the one that mattered was
+        //                  a real hole rather than a tidy-up: PlaybackService has to be exported
+        //                  for Auto, Wear, the notification and the headset buttons, and media3
+        //                  accepts every controller by default - so any installed app could bind
+        //                  and control playback. The controller is now checked per caller
+        //                  (MediaControllerPolicy). targetSdk 35 -> 37: 36 is what Play has
+        //                  required for updates since 2026-08-31 and 37 is where it is going, so
+        //                  lint is clean and there is no second bump to do. What 37 opts into is
+        //                  audited in android/build.gradle - none of it bites here. Also removed
+        //                  a redundant hardwareAccelerated on MainActivity (API 14's default).
+        versionCode 68
+        versionName "1.10.17"
     }
 
     signingConfigs {
@@ -152,6 +164,12 @@ android {
 
     lint {
         disable 'InvalidPackage'
+        // Gradle and AGP are pinned deliberately, not by neglect. AGP is 9.5.3 - the newest
+        // stable release; the only newer build is 9.6.0-alpha08, and a release APK is not the
+        // place to prove out a preview build tool. Lint's own suggestion for this check skips
+        // previews for exactly that reason, so when no stable release exists the finding is
+        // about the pinning being intentional rather than about the version being old.
+        disable 'AndroidGradlePluginVersion'
     }
 }
 

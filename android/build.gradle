@@ -26,8 +26,8 @@ subprojects {
 
     // This will make sure all the sub projects have an android namespace,
     // if not it will read it from AndroidManifest.xml
-    // Also sets the compileSdk to android-37.1 (the 2026 AndroidX line requires it) leaving
-    // targetSdk at 35,
+    // Also sets the compileSdk to android-37.1 (the 2026 AndroidX line requires it), the
+    // targetSdk to 37 (see the block below for what that opts into),
     // and the target javaVersion to 17
     // (needs to be changed manually to the latest in the future)
     afterEvaluate {
@@ -49,12 +49,27 @@ subprojects {
             def javaVersion = JavaVersion.VERSION_17
             android {
                 // 37.1 because the 2026 AndroidX line is published against it (API 37 ships
-                // minor levels, and a plain 37 is 37.0). targetSdk stays at 35 deliberately:
-                // that is the Android behaviour this app opts into, and it is a separate
-                // decision from which APIs are available to compile against.
+                // minor levels, and a plain 37 is 37.0).
                 def androidCompileMajor = 37
                 def androidCompileMinor = 1
-                def androidTargetApiVersion = 35
+                // 37, not 35 and not 36. Play's *requirement* is 36 (since 2026-08-31), but lint
+                // defines "latest" as the compileSdk, so 36 still raises OldTargetApi and this
+                // release is meant to have no warnings at all. 37 is also where Android 17 is
+                // heading: Play will require it from mid-2027, and it only tightens things.
+                //
+                // What targeting 37 opts into was checked rather than assumed, because the
+                // Android 17 changes are not all free:
+                //   - No local-network access without ACCESS_LOCAL_NETWORK. This app makes no LAN
+                //     calls: playback resolves Deezer URLs directly and the localhost proxy was
+                //     removed (see DeezerStreamUri), so there is nothing to grant.
+                //   - Background audio needs a foreground service with while-in-use capability.
+                //     That is exactly what this app has: a mediaPlayback MediaSessionService.
+                //   - Orientation/aspect-ratio opt-out is gone; this app never locked orientation.
+                //   - No reflection on MessageQueue or static finals, no Espresso (no androidTest
+                //     at all), so the lock-free queue change does not reach it.
+                //   - Certificate Transparency on by default, and there is no network security
+                //     config here, so nothing pinned is bypassed.
+                def androidTargetApiVersion = 37
                 // Same block form as :app - the core libraries are consumed by it, and AGP
                 // requires a consumer to compile against at least what a library was built with.
                 compileSdk {

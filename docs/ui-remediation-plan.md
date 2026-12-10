@@ -281,11 +281,55 @@ those cases are listed because a plan that is silently wrong is worse than one t
 - **Phase 0 (screenshot/golden tests) was never built.** It is still the right call — it is the
   difference between CI-verified and self-asserted — but it is a new test infrastructure, not a
   fix, and nothing above depends on it having existed.
-- **Four lint warnings remain, all pre-existing:** `ExportedService`, `OldTargetApi` (targetSdk is
-  deliberately 35), `UnusedAttribute`, and `AndroidGradlePluginVersion`, which fires even on the
-  newest stable AGP and is lint's own table lagging.
-- **`targetSdk 35` is unchanged on purpose.** `compileSdk` is which APIs exist; `targetSdk` is
-  which Android behaviour the app opts into, and raising it is a separate decision.
+- ~~**Four lint warnings remain**~~ — **closed in 1.10.17.** None of the four was cosmetic once it
+  was actually read:
+  - **`ExportedService`** was the only real defect of the four. `PlaybackService` has to be
+    exported for Auto, Wear, the media notification and the headset buttons to reach it, and
+    that also lets any installed app bind — and media3's default `onGetSession` hands the session
+    to every caller, so any app on the phone could read playback and change the queue. The
+    manifest cannot fix it (there is no `android:permission` that every one of those system hosts
+    holds), so the check is per caller in `MediaControllerPolicy`: our own uid, the platform,
+    media3's trusted controllers, the system uid, and media3's two synthesized callers (the
+    legacy browser bind that Android Auto uses, and a component-less media button waking a killed
+    service) get in; a third-party app does not. Seven JVM tests cover it. Two things were caught
+    by reading media3's source instead of assuming: the first version of the policy would have
+    broken headset buttons after a process kill and Auto's browser entirely, and it matched on the
+    controller's package name, which media3 only treats as authoritative *after* verifying it
+    against the uid — so the uid is the only thing consulted. The legacy browser path stays open
+    because media3 supplies no identity on it and Auto depends on it; that is documented in the
+    policy rather than claimed closed. Suppressed at the service declaration *with* that reason, because the
+    export itself is required behaviour, not an oversight.
+  - **`OldTargetApi`** was not suppressible, and 36 was not enough. Play's *requirement* is 36
+    (since **2026-08-31**, extension closed 2026-11-01), but lint defines "latest" as the
+    **compileSdk**, so a 36 build still raised it. `targetSdk` is now **37** — Play requires 37
+    from mid-2027, and re-targeting later would be the same audit done twice. What 37 opts into
+    was checked line by line rather than assumed, because the Android 17 changes are not all
+    free: no `ACCESS_LOCAL_NETWORK` needed (the localhost proxy was already removed — see
+    `DeezerStreamUri`, so there are no LAN calls), background audio is covered by the
+    `mediaPlayback` foreground service, no orientation or aspect-ratio locks to lose, no
+    reflection on `MessageQueue` or static finals, no Espresso or `androidTest` at all for the
+    lock-free queue change to break, and no network security config for Certificate Transparency
+    to interact with. The Android 16 changes were already satisfied too: `enableEdgeToEdge()` at
+    `MainActivity:189` with no `windowOptOutEdgeToEdgeEnforcement`, no `onBackPressed` or
+    `KEYCODE_BACK` anywhere (both back paths are `BackHandler`).
+  - **`UnusedAttribute`** was two attributes, and the first guess was wrong. It was *not*
+    `hardwareAccelerated` — that one was a real dead attribute, but removing it only took the
+    count from one to one, which is how the CI log caught the mistake.
+    `android:enableOnBackInvokedCallback="true"` on `<application>` was the one lint meant: it
+    only applies from API 33 and minSdk is 26, and `true` is already the default there. Removed,
+    so predictive back is unchanged on 33+ and unaffected below it.
+    (Both fixes are kept: `hardwareAccelerated` was redundant at API 14+ even though it was not
+    what the warning pointed at.)
+  - **`AndroidGradlePluginVersion`** is the one genuine disagreement, and it is disabled in
+    `app/build.gradle` with the reason attached. AGP is 9.5.3, the newest **stable**; the only
+    newer publication is 9.6.0-alpha08. Lint's own `GradleDetector` skips previews when it
+    computes a recommendation, so there is no stable version to move to — shipping a release on
+    alpha build tooling to clear a warning would be the actual regression.
+- ~~**`targetSdk 35` is unchanged on purpose.**~~ That reasoning did not survive the Play
+  requirement above: "a separate decision" became a decision the store made for us. 36 is
+  mandatory for updates, so it is now 36, and the behaviour it opts into was already implemented.
+  **Not verifiable here:** none of this was exercised on a device — the check was that the code
+  paths Android 16 changes are absent or already handled, not that they render correctly.
 
 ### Standing rule this session learned the hard way
 

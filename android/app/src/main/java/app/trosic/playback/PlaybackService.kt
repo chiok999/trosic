@@ -9,6 +9,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Bundle
+import android.os.Process
 import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.media3.common.AudioAttributes
@@ -666,6 +667,14 @@ class PlaybackService : MediaLibraryService() {
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): MediaSession.ConnectionResult {
+            // The service is exported (a media session has to be, or nothing outside this
+            // process can find it), so the controller has to be checked rather than assumed.
+            // See MediaControllerPolicy: our own UI, the platform, and media3's trusted system
+            // controllers - Auto, Wear, Assistant, the notification, Bluetooth - get in; a
+            // third-party app that bound to us does not.
+            if (!allowsController(controller)) {
+                return MediaSession.ConnectionResult.reject()
+            }
             // Advertised, not just handled: a controller asks what is available before it sends
             // anything, so an unadvertised command is one the Dart side cannot call.
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
@@ -913,8 +922,20 @@ class PlaybackService : MediaLibraryService() {
         private const val RESUME_ATTEMPTS = 2
     }
 
+    /**
+     * `null` is media3's "reject": the controller is told the session is gone and cannot read
+     * metadata or send commands. Checked here as well as in `onConnect`, because this is the
+     * call that answers "does this process get the session at all".
+     */
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
-        session
+        session.takeIf { allowsController(controllerInfo) }
+
+    private fun allowsController(controller: MediaSession.ControllerInfo): Boolean =
+        MediaControllerPolicy.allows(
+            ownUid = Process.myUid(),
+            callerUid = controller.uid,
+            trusted = controller.isTrusted,
+        )
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val result = super.onStartCommand(intent, flags, startId)
