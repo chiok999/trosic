@@ -92,8 +92,16 @@ android {
         //                  one record repeat. EPs could never appear at all before, because
         //                  `AlbumType` had no EP and only the gateway's single-valued field was
         //                  read - `record_type` is now honoured.
-        versionCode 66
-        versionName "1.10.15"
+        // 1.10.16           The UI remediation plan, phases 1-9. Ten defects that shared no
+        //                  surface: a song played by the wrong row after a list changed
+        //                  underneath it, a press that fired on a cancelled gesture, playback
+        //                  errors that outlived their track, artwork that never faded, touch
+        //                  targets under 48 dp, and lists keyed by an index that moved. Plus the
+        //                  toolchain: AGP 8.10 -> 9.5.3, Gradle 8.14.8 -> 9.6.0, Kotlin 2.1.20 ->
+        //                  2.5.0, Compose BOM 2024.09 -> 2026.12, Coil 2 -> 3. Patch, because
+        //                  none of it is new behaviour - it is the behaviour that was claimed.
+        versionCode 67
+        versionName "1.10.16"
     }
 
     signingConfigs {
