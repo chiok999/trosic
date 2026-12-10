@@ -32,7 +32,7 @@ dependencies {
     // unit tests parse exactly the same way the app does. `api` rather than `implementation`:
     // JsonObject is already in this module's public signatures, so a module that calls the
     // client needs gson to compile against it - :core:lyrics does.
-    api 'com.google.code.gson:gson:2.11.0'
+    api 'com.google.code.gson:gson:2.15.0'
     // suspend functions and the single-flight authorize(); media3 already pulls coroutines
     // into the app, so this does not add a runtime the APK does not already ship.
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0'

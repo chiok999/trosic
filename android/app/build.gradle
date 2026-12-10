@@ -175,10 +175,11 @@ dependencies {
     implementation 'io.coil-kt:coil-compose:2.7.0'
     // Dispatchers.Main for the presenter's scope. media3 and lifecycle both pull coroutines in
     // already; this only pins the Android dispatcher to the same version :core:deezer uses.
-    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
-    // Tag reading for the library scanner. 2.2.5 rather than 3.0.1: the newer one needs Java 8
-    // class files, which rules out the Android versions this app still supports.
-    implementation group: 'net.jthink', name: 'jaudiotagger', version: '2.2.5'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+    // Tag reading for the library scanner. 2.2.5 was the ceiling only because 3.0.1 ships Java 8
+    // class files; core library desugaring is on (desugar_jdk_libs 2.1.5, minSdk 26), which is
+    // exactly the mechanism that makes them usable here, so the ceiling no longer applies.
+    implementation group: 'net.jthink', name: 'jaudiotagger', version: '3.0.1'
     implementation 'androidx.documentfile:documentfile:1.1.0'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
 
