@@ -49,12 +49,16 @@ subprojects {
             def javaVersion = JavaVersion.VERSION_17
             android {
                 // 37.1 because the 2026 AndroidX line is published against it (API 37 ships
-                // minor levels, and a plain 37 is 37.0). targetSdk stays at 35 deliberately:
-                // that is the Android behaviour this app opts into, and it is a separate
-                // decision from which APIs are available to compile against.
+                // minor levels, and a plain 37 is 37.0).
                 def androidCompileMajor = 37
                 def androidCompileMinor = 1
-                def androidTargetApiVersion = 35
+                // 36 because Google Play has required it of every phone/tablet app update since
+                // 2026-08-31; a 35 build cannot be uploaded. Raising it changes three things and
+                // all three were already true here: edge-to-edge is on with no opt-out, back
+                // handling goes through Compose BackHandler rather than onBackPressed, and
+                // nothing locks orientation or aspect ratio, so the large-screen rule has
+                // nothing to override.
+                def androidTargetApiVersion = 36
                 // Same block form as :app - the core libraries are consumed by it, and AGP
                 // requires a consumer to compile against at least what a library was built with.
                 compileSdk {

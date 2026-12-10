@@ -113,6 +113,10 @@ jobs:
           echo "::notice title=lint::$summary | first: ${first:-none}"
           if [ -f build/app/reports/lint-results-debug.xml ]; then
             python3 -c 'import collections, xml.etree.ElementTree as ET; r=ET.parse("build/app/reports/lint-results-debug.xml"); c=collections.Counter((i.get("severity"), i.get("id")) for i in r.findall("issue")); print("::notice title=lint categories::" + "; ".join(f"{severity} {name}: {count}" for (severity, name), count in sorted(c.items())))'
+            # A count tells you something is wrong; the message tells you what to change. Every
+            # warning gets its first line here, once per id, so a warning is actionable from the
+            # log alone without downloading the report artifact.
+            python3 -c 'import xml.etree.ElementTree as ET; r=ET.parse("build/app/reports/lint-results-debug.xml"); seen={};[seen.setdefault(i.get("id"), (i.get("message") or "").split(chr(10))[0][:220]) for i in r.findall("issue") if i.get("severity")=="Warning"];[print(f"::warning title=lint {k}::{v}") for k, v in sorted(seen.items())]'
           fi
 
       - name: Upload lint reports
