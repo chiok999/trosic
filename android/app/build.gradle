@@ -112,8 +112,22 @@ android {
         //                  lint is clean and there is no second bump to do. What 37 opts into is
         //                  audited in android/build.gradle - none of it bites here. Also removed
         //                  a redundant hardwareAccelerated on MainActivity (API 14's default).
-        versionCode 68
-        versionName "1.10.17"
+        // 1.10.18           The app could not be opened. Pasting an ARL into the sign-in field
+        //                  crashed it, and because the ARL was already on disk by then, the next
+        //                  launch died the same way - clear storage and it opened again, paste and
+        //                  it died again. The field kept the text twice, in a Compose state and in
+        //                  its own TextFieldState, and a snapshotFlow collector moved text from
+        //                  the field into the state from the field's coroutine. Compose throws
+        //                  when a composition reads state written by a snapshot it did not take;
+        //                  a 192-character paste hits it every time, slow typing sometimes does
+        //                  not. The same mirror was on both search fields. Each field now owns its
+        //                  text and is read where it is used. Also: a launch that dies before its
+        //                  first frame now says so on the next launch instead of closing silently,
+        //                  the metadata cache parse is inside its guard, a failed media session no
+        //                  longer throws out of the service's onCreate, and the artwork fade
+        //                  duration is clamped so reduce-motion cannot hand Animatable a zero.
+        versionCode 69
+        versionName "1.10.18"
     }
 
     signingConfigs {
