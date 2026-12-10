@@ -50,9 +50,15 @@ class BottomChromeHeightTest {
     @Test
     fun `the mini player is capped, not only floored`() {
         val text = source()
-        val mini = text.substringAfter("internal fun TrosicMiniPlayer(")
-            .substringBefore("internal fun TrosicFloatingMiniPlayer(")
+        // From the DECLARATION, not the first mention - the floating wrapper calls this
+        // composable, so substringAfter caught the call site and ran on to the next function.
+        val mini = text.substringAfter("\ninternal fun TrosicMiniPlayer(")
+            .substringBefore("\ninternal fun TrosicChip(")
         assertTrue("could not find TrosicMiniPlayer", mini.isNotBlank())
+        assertTrue(
+            "the slice must start at the composable's own body, or it measures the wrong code",
+            mini.contains("val animatedProgress by animateFloatAsState"),
+        )
 
         // A floor alone is the bug: the row inside fills and the card covers the page.
         val floored = Regex("""heightIn\s*\(\s*min\s*=\s*BottomChrome\.MiniPlayer\s*\)""")
@@ -65,6 +71,20 @@ class BottomChromeHeightTest {
             "expected a bounded heightIn on the mini player",
             Regex("""heightIn\s*\(\s*min\s*=\s*BottomChrome\.MiniPlayer\s*,[^)]*max\s*=""")
                 .containsMatchIn(mini),
+        )
+    }
+
+    @Test
+    fun `the floating wrapper also caps its height`() {
+        val text = source()
+        val wrapper = text.substringAfter("\ninternal fun BoxScope.TrosicFloatingMiniPlayer(")
+            .substringBefore("\ninternal fun TrosicChip(")
+        assertTrue("could not find TrosicFloatingMiniPlayer", wrapper.isNotBlank())
+        assertTrue(
+            "the wrapper is the parent that hands down the maximum; a bare floor here lets the " +
+                "mini player inside grow to the window",
+            !Regex("""heightIn\s*\(\s*min\s*=\s*BottomChrome\.MiniPlayer\s*\)""")
+                .containsMatchIn(wrapper),
         )
     }
 

@@ -554,7 +554,11 @@ internal fun BoxScope.TrosicFloatingMiniPlayer(
             .padding(horizontal = 10.dp)
             .padding(bottom = BottomChrome.MiniPlayerOffset + safeBottom)
             .widthIn(max = 410.dp)
-            .heightIn(min = BottomChrome.MiniPlayer),
+            // A maximum is the point of this Box: it is the parent that hands the mini player its
+            // constraints, so a bare floor here lets the child inside grow to the window. The card
+            // inside caps itself too - belt and braces, because this pairing is what shipped a
+            // full-screen tab bar.
+            .heightIn(min = BottomChrome.MiniPlayer, max = BottomChrome.MiniPlayerTouch),
     ) {
         TrosicMiniPlayer(
             title = title,
