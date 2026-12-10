@@ -13,8 +13,13 @@ if (keystorePropertiesFile.exists()) {
 android {
     namespace 'app.trosic'
     // 37.1, not 37: Compose 1.13's AAR metadata asks for a consumer on at least API 37.1, and
-    // Android now publishes minor SDK levels. AGP 9.3.1 is the minimum for 37.1.
-    compileSdk "android-37.1"
+    // Android now publishes minor SDK levels. A minor level cannot be written as a plain number
+    // or as "android-37.1" (AGP reads both as null); this block is the only form it accepts.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
     ndkVersion "27.0.12077973"
     buildFeatures {
         buildConfig = true

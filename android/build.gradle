@@ -38,9 +38,16 @@ subprojects {
                 // the plugin that supports that level. targetSdk stays at 35 deliberately - that is the
                 // Android behaviour this app opts into, and it is a separate decision from which
                 // APIs are available to compile against.
-                def androidCompileApiVersion = "android-37.1"
+                def androidCompileMajor = 37
+                def androidCompileMinor = 1
                 def androidTargetApiVersion = 35
-                compileSdk androidCompileApiVersion
+                // Same block form as :app - the core libraries are consumed by it, and AGP
+                // requires a consumer to compile against at least what a library was built with.
+                compileSdk {
+                    version = release(androidCompileMajor) {
+                        minorApiLevel = androidCompileMinor
+                    }
+                }
                 // targetSdk is an application concern; library modules (core:*) only need a
                 // compileSdk and would otherwise log a deprecation warning on every build.
                 if (subproject.plugins.hasPlugin('com.android.application')) {
@@ -58,7 +65,7 @@ subprojects {
                     }
                 }
                 println("Setting java version to ${javaVersion.toString()} which is $javaVersion")
-                println("Setting compileSdk to $androidCompileApiVersion and targetSdk to $androidTargetApiVersion")
+                println("Setting compileSdk to $androidCompileMajor.$androidCompileMinor and targetSdk to $androidTargetApiVersion")
             }
         }
     }
