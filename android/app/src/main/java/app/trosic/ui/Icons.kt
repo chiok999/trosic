@@ -20,8 +20,11 @@ import app.trosic.R
 @Composable
 internal fun TrosicIcon(
     name: String,
-    size: Dp = 20.dp,
+    // Modifier first after the required argument, which is the convention ModifierParameter
+    // checks for. Every caller that passes a modifier already does so by name, so the order is
+    // the only thing that changes.
     modifier: Modifier = Modifier,
+    size: Dp = 20.dp,
     tint: Color = T.c.t1,
     filled: Boolean = false,
     contentDescription: String? = null,
