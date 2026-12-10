@@ -141,6 +141,24 @@ tap_node() {
 
 alive() { adb shell pidof "$PKG" >/dev/null 2>&1; }
 
+# Taps a system dialog's button if one is showing, and reports nothing otherwise.
+#
+# Post-launch dialogs are not the app's layout: a permission prompt does not mean the control the
+# step wanted is missing, and failing on it reports the wrong cause. This clears the way instead,
+# and each dismissal is logged so the run's history is not silently rewritten.
+dismiss_dialog() {
+    local centre
+    for label in "Allow" "Don’t allow" "Don't allow" "OK" "Got it" "Close app" "Wait"; do
+        if centre=$(node_centre "$label" 2>/dev/null); then
+            adb shell input tap $centre
+            say "dismissed system dialog: \"$label\""
+            sleep 1
+            return 0
+        fi
+    done
+    return 0
+}
+
 shot() {
     adb shell screencap -p "/sdcard/$1.png" 2>/dev/null &&
         adb pull "/sdcard/$1.png" "$OUT/$1.png" >/dev/null 2>&1 &&
@@ -164,6 +182,16 @@ say "$install_output"
 adb logcat -c || true
 adb shell am force-stop "$PKG" || true
 
+# Grant POST_NOTIFICATIONS up front.
+#
+# MainActivity asks for it from onCreate on API 33+, so the very first frame is behind a system
+# dialog reading "Allow Trosic to send you notifications?" - the run failed here, on a screen where
+# "Paste cookies manually" was genuinely not visible because the dialog was on top of it. Pre-
+# granting is the same end state as tapping Allow, and the app already treats the answer as one it
+# may not get. minSdk is 26, where the permission does not exist and this is a harmless no-op.
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 ||
+    say "POST_NOTIFICATIONS not granted (expected below API 33)"
+
 # monkey resolves the launcher activity rather than naming it: the launcher entry is an
 # activity-alias whose component differs between the release and debug application ids, and
 # hardcoding either form is exactly the kind of guess that rots.
@@ -174,10 +202,12 @@ adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/tmp/monkey.lo
 sleep 5
 alive || fail "the process died within seconds of launch"
 say "app is running after launch"
+dismiss_dialog
 shot "01-signed-out"
 
 # The signed-out screen is what a fresh install shows. Walk into the manual ARL field. These are
 # the strings the login screen actually renders (DesignScreens.kt, DesignLoginScreen).
+dismiss_dialog
 tap_node "Paste cookies manually" "open the ARL field"
 sleep 1
 alive || fail "the process died opening the ARL field"
