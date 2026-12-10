@@ -494,6 +494,14 @@ jobs:
       - name: Build the debug APK
         run: cd android && ./gradlew :app:assembleDebug --console=plain
 
+      # Diag: the previous two attempts each guessed at the working directory and the path.
+      # Print both instead.
+      - name: Show the working directory and whether the APK exists
+        run: |
+          echo "pwd: $(pwd)"
+          echo "listing android/app/build/outputs/apk/debug:"; ls -la android/app/build/outputs/apk/debug 2>&1 | head
+          echo "listing app/build/outputs/apk/debug:"; ls -la app/build/outputs/apk/debug 2>&1 | head
+
       - name: Launch it and sign in
         # Pinned to an exact tag, not a moving major. Action references are case-sensitive and
         # `reactivecircuit/...` did not resolve at all; an unpinned major can also change the
