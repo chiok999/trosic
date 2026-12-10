@@ -34,8 +34,6 @@ import androidx.core.app.NotificationManagerCompat
 import app.trosic.R
 import app.trosic.DeezerDataSource
 import app.trosic.DeezerStreaming
-import app.trosic.QueueStore
-import app.trosic.SettingsStore
 import app.trosic.TrosicSession
 import app.trosic.core.deezer.AutoLibrary
 import app.trosic.core.deezer.AutoTarget
@@ -87,7 +85,7 @@ class PlaybackService : MediaLibraryService() {
      */
     private val api: DeezerApi get() = TrosicSession.api
 
-    private val settings by lazy { SettingsStore(filesDir, this) }
+    private val settings get() = TrosicSession.settings
 
     /**
      * Where the library's network calls run.
@@ -102,7 +100,7 @@ class PlaybackService : MediaLibraryService() {
         },
     )
 
-    private val queueStore by lazy { QueueStore(filesDir) }
+    private val queueStore get() = TrosicSession.queueStore
 
     /** The write in flight, so ten track skips in a row cost one trip to flash storage. */
     private var saveJob: Job? = null

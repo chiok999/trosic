@@ -25,6 +25,29 @@ object TrosicSession {
     val api: DeezerApi = DeezerApi()
 
     /**
+     * The one `settings.json` owner in this process.
+     *
+     * There used to be two `SettingsStore` instances - one in the activity, one in the playback
+     * service - each with its own `writeLock`. Both wrote the same file, so the lock guarded
+     * nothing: an ARL rotation from the activity could interleave with a queue-owner write from
+     * the service and one of them would be lost. Same store, same lock, one writer at a time.
+     *
+     * The context is kept because the store needs it to tell a metered network from wifi.
+     */
+    lateinit var settings: SettingsStore
+        private set
+
+    /** The one `playback.json` owner in this process, for the same reason as [settings]. */
+    lateinit var queueStore: QueueStore
+        private set
+
+    /** Called from [TrosicApp.onCreate], before any activity or service touches either store. */
+    fun installStorage(filesDir: java.io.File, context: android.content.Context) {
+        settings = SettingsStore(filesDir, context)
+        queueStore = QueueStore(filesDir)
+    }
+
+    /**
      * Application-scoped coroutine for persistence that must outlive any single activity:
      * credential rotation can fire while the activity is destroyed or being recreated, and the
      * save must not be cancelled with the activity's `uiScope`.

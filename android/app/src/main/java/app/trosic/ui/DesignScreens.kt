@@ -485,7 +485,11 @@ internal fun TrosicDesignApp(
                     // does (api.track(id)), cache them, then play. The hero never falls back to
                     // a different mix - if nothing resolves, say so honestly.
                     toast("Loading your library…")
-                    modeScope.launch {
+                    // withContext(IO), not a bare launch: DeezerApi is a blocking
+                    // HttpURLConnection client and modeScope is Dispatchers.Main, so these calls
+                    // threw NetworkOnMainThreadException and `runCatching` turned that into
+                    // "You have not liked anything yet" - a feature that silently never worked.
+                    modeScope.launch(Dispatchers.IO) {
                         val loaded = missing.mapNotNull { id ->
                             runCatching { TrosicSession.api.track(id) }.getOrNull()
                         }
@@ -493,7 +497,10 @@ internal fun TrosicDesignApp(
                             track.id?.let { knownTracks[it] = track }
                         }
                         val tracks = likedIds.mapNotNull(knownTracks::get)
-                        if (tracks.isNotEmpty()) playTrackList(tracks) else toast("You have not liked anything yet")
+                        withContext(Dispatchers.Main) {
+                            if (tracks.isNotEmpty()) playTrackList(tracks)
+                            else toast("You have not liked anything yet")
+                        }
                     }
                 } else {
                     val tracks = likedIds.mapNotNull(knownTracks::get)
@@ -504,7 +511,7 @@ internal fun TrosicDesignApp(
                 val missing = recentHistory.filter { it.id !in knownTracks }.map { it.id }
                 if (missing.isNotEmpty()) {
                     toast("Loading your library…")
-                    modeScope.launch {
+                    modeScope.launch(Dispatchers.IO) {
                         val loaded = missing.mapNotNull { id ->
                             runCatching { TrosicSession.api.track(id) }.getOrNull()
                         }
@@ -512,7 +519,10 @@ internal fun TrosicDesignApp(
                             track.id?.let { knownTracks[it] = track }
                         }
                         val tracks = recentHistory.mapNotNull { knownTracks[it.id] }
-                        if (tracks.isNotEmpty()) playTrackList(tracks) else toast("Nothing listened to yet")
+                        withContext(Dispatchers.Main) {
+                            if (tracks.isNotEmpty()) playTrackList(tracks)
+                            else toast("Nothing listened to yet")
+                        }
                     }
                 } else {
                     val tracks = recentHistory.mapNotNull { knownTracks[it.id] }
@@ -525,9 +535,12 @@ internal fun TrosicDesignApp(
                 // means no config: the chip never falls back to a different mix.
                 val config = flowItemFor(home?.sections.orEmpty(), mode)?.let(::flowConfigId)
                 if (config != null) {
-                    modeScope.launch {
+                    modeScope.launch(Dispatchers.IO) {
                         val loaded = runCatching { TrosicSession.api.flow(config) }.getOrNull().orEmpty()
-                        if (loaded.isNotEmpty()) playTrackList(loaded) else toast("That mix is not ready yet")
+                        withContext(Dispatchers.Main) {
+                            if (loaded.isNotEmpty()) playTrackList(loaded)
+                            else toast("That mix is not ready yet")
+                        }
                     }
                 } else {
                     // The chip names a Flow card that is no longer in the feed (it refreshed under

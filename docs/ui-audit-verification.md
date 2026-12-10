@@ -1,6 +1,21 @@
 # Weapon check — verifying the three UI audits
 
 Date: 2026-12-09 · Branch `arena/d6457603-trosic` · `main` @ `703cea3`
+---
+
+> **Correction, added 2026-12-10.** This document describes a remediation that introduced the
+> worst regression in the project's history. It is left as written because rewriting it would
+> erase the record, but nothing here should be read as "the UI is fixed".
+>
+> The remediation added seventeen `Modifier.padding(-N.dp)` calls. Compose throws
+> `IllegalArgumentException: Padding must be non-negative` at draw time, so **every signed-in
+> screen crashed on its first frame** in 1.10.17 and 1.10.18 — the login screen was fine, which is
+> exactly the shape of the bug users reported. The guard test added alongside it could not match
+> the syntax the code used, so CI stayed green. Both are fixed in 1.10.19 (commit `d8a1db0`), and
+> `NoNegativePaddingTest` now walks each call's argument list rather than using one regex.
+>
+> Read this document as "what I intended", not "what shipped".
+
 
 The three attached audits were read in full, then every testable claim was checked against the
 code in this checkout. **Verdict: the audits are substantially correct.** Of the findings I could

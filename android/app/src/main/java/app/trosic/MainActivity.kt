@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
     private val notificationsPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
-    private val settings by lazy { SettingsStore(filesDir, this) }
+    private val settings get() = TrosicSession.settings
 
     /**
      * Loaded off Main from the shared settings file and passed to the Settings composables.
@@ -178,7 +178,7 @@ class MainActivity : ComponentActivity() {
      */
     private var userSettings by mutableStateOf(SettingsPreferences())
 
-    private val queueStore by lazy { QueueStore(filesDir) }
+    private val queueStore get() = TrosicSession.queueStore
 
     private val presenter: BrowsePresenter by lazy {
         BrowsePresenter(
@@ -215,10 +215,16 @@ class MainActivity : ComponentActivity() {
         // working and the *next* launch failing on an ARL that was good yesterday - which reads
         // exactly like an expired login and sends the user to mint another for no reason.
         api.onArlRotated = { rotated ->
-            // Use the application-scoped persistence scope so an ARL rotation that lands while
-            // the activity is destroyed or recreated still gets saved - uiScope is cancelled in
-            // onDestroy() and would drop the credential.
-            TrosicSession.persistenceScope.launch { settings.saveArl(rotated) }
+            // Signed out between the response leaving and this landing: the credential that just
+            // rotated belongs to an account nobody is signed into any more. Writing it would
+            // resurrect the session on the next launch. `signOut` detaches this callback for the
+            // same reason; this check catches the interleaving it cannot cover.
+            if (api.arl != null) {
+                // Use the application-scoped persistence scope so an ARL rotation that lands
+                // while the activity is destroyed or recreated still gets saved - uiScope is
+                // cancelled in onDestroy() and would drop the credential.
+                TrosicSession.persistenceScope.launch { settings.saveArl(rotated) }
+            }
         }
 
         // Point playback at the same session. Until this existed the resolver was installed by
@@ -398,7 +404,10 @@ class MainActivity : ComponentActivity() {
         }
         val saved = withContext(Dispatchers.IO) { queueStore.read() } ?: return
 
+        // Bounded, like the deep-link path. Without a timeout a hung socket (15 s connect + 30 s
+        // read, per hop) left the player empty with nothing on screen to explain it.
         val (resolved, index) = withContext(Dispatchers.IO) {
+          withTimeoutOrNull(QUEUE_RESTORE_TIMEOUT_MS) {
             // One shared authorization: the client single-flights it, so this and the
             // presenter's sign-in cannot end up invalidating each other's token.
             settings.arl?.let { arl ->
@@ -427,7 +436,8 @@ class MainActivity : ComponentActivity() {
                 items.add(item)
             }
             items to at
-        }
+          }
+        } ?: return
 
         if (resolved.isEmpty()) return
         connected.repeatMode = saved.repeatMode
@@ -557,4 +567,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+
+    /**
+     * How long restoring the saved queue may take before it is abandoned.
+     *
+     * The restore resolves every saved track against the gateway, and a dead socket is 15 s to
+     * connect plus 30 s to read per hop. Unbounded, that is minutes of a player that shows a
+     * saved track and never plays it, with nothing on screen saying why.
+     */
+    private companion object {
+        const val QUEUE_RESTORE_TIMEOUT_MS = 20_000L
+    }
 }

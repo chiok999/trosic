@@ -569,6 +569,11 @@ class BrowsePresenter(
         cancelNavigation()
         settings.saveArl(null)
         api.arl = null
+        // Detach before clearing the session, not after. A response already in flight can land
+        // between the two, and `adoptCookies` invokes this callback for any rotation it sees -
+        // which would write the signed-out account's fresh ARL straight back to disk and
+        // resurrect the session on the next launch. Reinstalled on the next sign-in.
+        api.onArlRotated = null
         api.clearSession()
         // The recorded queue owner is deliberately NOT cleared here. It describes the queue
         // sitting on disk, not the session: clearing it would make the same person's queue
@@ -583,6 +588,11 @@ class BrowsePresenter(
         stack.clear()
         libraryCache.clear()
         lastSearch = null
+        // The private favourite-id set belongs to the account that was signed in. It survived
+        // sign-out, so the next account's first `loadHome()` wrote this account's ids into the
+        // metadata snapshot - and with them into the liked state of tracks the new account has
+        // never hearted. `signOut` cleared every other per-account cache and missed this one.
+        favouriteIds.clear()
         _state.value = BrowseState.SignedOut()
     }
 
@@ -1791,6 +1801,11 @@ class BrowsePresenter(
                     libraryArtists = emptyList(),
                     libraryPlaylists = emptyList(),
                     favouriteIds = favouriteIds.toList(),
+                    // Without this the field keeps its default 0, `isStale` compares now against
+                    // the epoch, and every read is "stale" - so the instant-on cache this whole
+                    // file exists for was never once used. Found by audit, not by a test: nothing
+                    // asserted that a snapshot the presenter writes is fresh.
+                    savedAt = System.currentTimeMillis(),
                 )
                 cache.save(snapshot)
             }

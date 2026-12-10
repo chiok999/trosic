@@ -136,8 +136,19 @@ android {
         //                  now checked against the real syntax.
         //                  Also: no text field is created from an outside value any more, and Coil
         //                  3's network fetcher is back, so covers load.
-        versionCode 70
-        versionName "1.10.19"
+        // 1.10.20           The audit's P1/P2 list, checked and fixed where it was real.
+        //                  MetadataSnapshot never got a savedAt, so every disk-cache read was
+        //                  "stale" and instant-on launch had never once run. signOut left the
+        //                  previous account's favourite ids in the presenter, left onArlRotated
+        //                  installed, and the rotation callback had no signed-out check - a
+        //                  rotation landing after sign-out wrote the credential back to disk.
+        //                  playHomeMode called a blocking HTTP client from Dispatchers.Main and
+        //                  swallowed NetworkOnMainThreadException, so two library modes silently
+        //                  never loaded. The activity and the service each owned a SettingsStore
+        //                  and a QueueStore, so both file locks guarded nothing; one of each now,
+        //                  in TrosicSession. Queue restore is bounded like the deep-link path.
+        versionCode 71
+        versionName "1.10.20"
     }
 
     signingConfigs {
