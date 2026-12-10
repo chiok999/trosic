@@ -515,6 +515,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: smoke-screens
-          path: /tmp/screens
+          # Both directories, and both are created by the script before anything can fail, so a
+          # run that dies in two seconds still leaves its log behind.
+          path: |
+            /tmp/screens
+            /tmp/smoke-logs
           if-no-files-found: warn
           retention-days: 14

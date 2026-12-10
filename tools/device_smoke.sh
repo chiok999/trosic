@@ -15,13 +15,26 @@ set -uo pipefail
 APK=${1:-app/build/outputs/apk/debug/app-debug.apk}
 PKG=${PKG:-app.trosic.debug}
 OUT=${OUT:-/tmp/screens}
+# A separate directory the workflow can always find. Uploading `$OUT` failed on the run where the
+# script died before taking a screenshot, so the one artefact that would have explained the failure
+# was the one thing not kept.
+LOG_DIR=${LOG_DIR:-/tmp/smoke-logs}
 
-mkdir -p "$OUT"
+mkdir -p "$OUT" "$LOG_DIR"
 
 say() { echo "[smoke] $*"; }
 
 fail() {
     echo "::error title=device smoke::$1"
+    {
+        echo "step failed: $1"
+        echo "--- crash buffer ---"
+        adb logcat -b crash -d 2>/dev/null | tail -n 120
+        echo "--- app log ---"
+        adb logcat -d 2>/dev/null | grep -iE "trosic|AndroidRuntime|FATAL" | tail -n 200
+        echo "--- ui tree ---"
+        adb exec-out uiautomator dump /dev/tty 2>/dev/null | head -c 8000
+    } > "$LOG_DIR/failure.txt" 2>&1 || true
     echo "--- crash buffer ---" >&2
     adb logcat -b crash -d 2>/dev/null | tail -n 120 >&2 || true
     echo "--- app log ---" >&2
@@ -95,8 +108,13 @@ say "waiting for device"
 adb wait-for-device || fail "no device"
 adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done' || true
 
-say "installing $APK"
-adb install -r -t "$APK" >/dev/null || fail "the APK would not install"
+say "installing $(realpath "$APK" 2>/dev/null || echo "$APK")"
+[ -f "$APK" ] || fail "no APK at $APK - the build step did not produce one, or the path is wrong"
+install_output=$(adb install -r -t "$APK" 2>&1) || {
+    echo "$install_output" >&2
+    fail "the APK would not install"
+}
+say "$install_output"
 
 adb logcat -c || true
 adb shell am force-stop "$PKG" || true
