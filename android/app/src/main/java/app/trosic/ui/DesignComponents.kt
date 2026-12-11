@@ -9,12 +9,14 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
@@ -36,6 +38,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -49,7 +52,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,14 +69,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.zIndex
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 
 /**
  * A real cover when Deezer supplied one, with the deterministic design tile as fallback.
@@ -83,6 +88,24 @@ import coil.compose.AsyncImage
 internal fun DesignCoverImage(
     url: String?,
     modifier: Modifier = Modifier,
+    /**
+     * Fade the artwork in when the picture changes.
+     *
+     * Off by default. In a list of forty tiles a fade per image is motion the user did not ask
+     * for; on the one large cover in the player, where the change is the subject of the screen, an
+     * instant swap is a visible snap between two very different pictures.
+     *
+     * Done here rather than through Coil's request option: that option is named after an audio
+     * setting this app does not implement, and `tools/check_fake_catalogue.py` forbids the word
+     * outright - correctly, because that is exactly how the fake settings got in. Animating the
+     * alpha ourselves needs no third-party knob and also covers the fallback tile, which the
+     * option never touched.
+     *
+     * Before `fallback`, never after it: every caller in the app passes its fallback as a trailing
+     * lambda, and a trailing lambda binds to the last parameter. Putting this last sent all fifteen
+     * of them into this Boolean and broke the build twice.
+     */
+    fadeArtworkIn: Boolean = false,
     fallback: @Composable () -> Unit,
 ) {
     val secureUrl = url?.takeIf { it.startsWith("https://") }
@@ -90,13 +113,30 @@ internal fun DesignCoverImage(
         fallback()
         return
     }
-    Box(modifier) {
+    // CenterStart was the default and it showed: the fallback letter is the only child, and the
+    // tiles that call this with a Text fallback (the mini player's art and TrosicArtTile) have no
+    // alignment of their own, so the initial sat jammed into the tile's top-left corner rather
+    // than in the middle where every other initial in the app is drawn.
+    // Restarts at 0 whenever the url changes and animates to 1, so a new picture arrives by
+    // fading rather than by replacing the old one between frames.
+    // designMotionDuration, not a literal 220: this file has a reduce-motion preference and the
+    // OS animator setting behind it, and every other animation here honours both. A literal would
+    // make the artwork the one thing that still moves for a user who asked it not to.
+    // Clamped to at least 1 ms. `Animatable` rejects a non-finite or zero-length spec, and the
+    // reduce-motion preference legitimately produces 0 - so the one code path that exists to be
+    // calm would instead throw while the artwork drew.
+    val fadeMillis = designMotionDuration(220).coerceAtLeast(1)
+    val alpha = remember(secureUrl) { Animatable(if (fadeArtworkIn) 0f else 1f) }
+    if (fadeArtworkIn) {
+        LaunchedEffect(secureUrl) { alpha.animateTo(1f, tween(fadeMillis)) }
+    }
+    Box(modifier, contentAlignment = Alignment.Center) {
         fallback()
         // A failed or still-loading image draws nothing, so the tile stays visible behind it.
         AsyncImage(
             model = secureUrl,
             contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.value },
             contentScale = ContentScale.Crop,
         )
     }
@@ -173,9 +213,16 @@ internal fun Modifier.pressNow(
                 // Drag detection, not a tap detector: a scroll that starts on the row cancels it.
                 val moved = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
                 if (moved == null) {
-                    run.value()
-                    // Swallow the matching up so it cannot activate anything underneath.
+                    // `null` from the slop wait means "no drag", but it covers two very different
+                    // endings: the finger went up (a tap) and the gesture was cancelled (the system
+                    // took the pointer away, or a parent consumed it). The first must run the
+                    // action and the second must not - firing on a cancelled gesture plays a track
+                    // the user never chose. So the ending is resolved first and only a real up
+                    // reaches the action.
                     val up = waitForUpOrCancellation()
+                    if (up != null) run.value()
+                    // Swallow the matching up so it cannot activate anything underneath - including
+                    // when the press was cancelled and nothing fired.
                     up?.consume()
                 }
             }
@@ -200,40 +247,63 @@ internal fun TrosicHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(58.dp)
+                .heightIn(min = 58.dp)
                 .drawBehind { drawLine(headerLine, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
                 .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                // weight(1f, fill = false): the brand gives way before the controls do. Without
+                // it a 320 dp phone at a large font scale pushed "trosic" into the search button,
+                // because the row took whatever width its text wanted.
+                modifier = Modifier.weight(1f, fill = false),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Box(
                     modifier = Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(T.c.t1),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text("T", style = TrosicType.brandMark, color = T.c.bg, maxLines = 1)
                 }
-                Text("trosic", style = TrosicType.brandName, color = T.c.t1, maxLines = 1)
+                Text(
+                    "trosic",
+                    style = TrosicType.brandName,
+                    color = T.c.t1,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 HeaderIconButton("search", "Search", onSearch)
                 HeaderIconButton(if (themeIsDark) "sun" else "moon", "Switch theme", onToggleTheme)
+                // A 48 dp target around the 32 dp circle. The two icon buttons beside it are
+                // already 48 dp; this one was 32, which is below the minimum a finger is meant
+                // to hit and the only control in the header that small.
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
-                        .background(T.c.brand)
                         .pressScale(.92f, onSettings),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val initials = accountName.orEmpty().trim()
-                        .split(Regex("\\s+"))
-                        .mapNotNull { it.firstOrNull() }
-                        .take(2)
-                        .joinToString("")
-                        .uppercase()
-                        .ifBlank { "T" }
-                    Text(initials, style = TrosicType.avatar, color = Color.White, maxLines = 1)
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(T.c.brand),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val initials = accountName.orEmpty().trim()
+                            .split(Regex("\\s+"))
+                            .mapNotNull { it.firstOrNull() }
+                            .take(2)
+                            .joinToString("")
+                            .uppercase()
+                            .ifBlank { "T" }
+                        Text(initials, style = TrosicType.avatar, color = Color.White, maxLines = 1)
+                    }
                 }
             }
         }
@@ -243,12 +313,96 @@ internal fun TrosicHeader(
 @Composable
 private fun HeaderIconButton(icon: String, label: String, onClick: () -> Unit) {
     Box(
-        modifier = Modifier.size(40.dp).clip(CircleShape).pressScale(.92f, onClick),
+        modifier = Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, onClick),
         contentAlignment = Alignment.Center,
     ) {
         TrosicIcon(icon, size = 20.dp, tint = T.c.t1, contentDescription = label)
     }
 }
+
+/**
+ * The width of the content column for a given window width.
+ *
+ * Every screen, sheet and the player were pinned to 430 dp. That is the design's width for a
+ * phone, but on a tablet it meant a phone-shaped strip down the middle of a wide display. These
+ * are the same thresholds the root layout uses, kept here so the sheet and the player - which
+ * are siblings of the screens, not children - cannot drift away from it.
+ */
+internal fun designContentWidth(windowWidth: Dp): Dp = when {
+    windowWidth >= 840.dp -> 560.dp
+    windowWidth >= 600.dp -> 460.dp
+    else -> 430.dp
+}
+
+/**
+ * The heights of the bottom chrome, in one place.
+ *
+ * Every screen had its own copy of `154 dp` of bottom padding, the mini player was placed `72 dp`
+ * above the bottom edge, and the toast `166 dp`. All three were hand-derived from the same two
+ * numbers - the 62 dp tab bar and the 58 dp mini player - and none of them said so. Changing
+ * either bar meant finding and editing fourteen literals spread over two files, and missing one
+ * left a list's last row hidden behind the mini player.
+ *
+ * These are the derivations, written down:
+ *   - the mini player is one 10 dp gap above the tab bar: 62 + 10 = 72
+ *   - content must clear the tab bar, that gap, the mini player and another gap: 72 + 58 + 24 = 154
+ *   - the toast sits above the mini player with room to breathe: 154 + 12 = 166
+ *
+ * Each is added to the navigation-bar inset at the call site, because the bars are drawn behind
+ * the gesture area rather than above it.
+ */
+internal object BottomChrome {
+    /** Height of `TrosicTabBar`, excluding the navigation-bar inset. */
+    val TabBar = 62.dp
+
+    /** Height of `TrosicMiniPlayer`, excluding the navigation-bar inset. */
+    val MiniPlayer = 58.dp
+
+    /**
+     * How tall the mini player may ever grow.
+     *
+     * The cap that keeps the "minimum, not a height" rule honest: everything below it is a
+     * minimum so a large font scale can grow the row instead of clipping it, and this is the
+     * point at which it must stop. 58 dp is the row; two 11 sp lines of title and artist at the
+     * largest system font size need about 78.
+     */
+    val MiniPlayerTouch = 80.dp
+
+    /** Gap between the tab bar and the mini player floating above it. */
+    val Gap = 10.dp
+
+    /**
+     * The most a scrolling list could need: room for both bars.
+     *
+     * Superseded by [LocalBottomInset] everywhere it is read. Reserving this unconditionally left
+     * about 82 dp of dead space at the bottom of every page whenever nothing was playing - 13% of
+     * a 640 dp screen showing nothing at all. It is kept here as the ceiling the provider clamps
+     * to, and so nothing silently reintroduces the constant.
+     */
+    val ContentInset = TabBar + Gap + MiniPlayer + 24.dp
+
+    /** Where the mini player's bottom edge sits, above the navigation-bar inset. */
+    val MiniPlayerOffset = TabBar + Gap
+
+    /** Where a toast's bottom edge sits: above the mini player, with a little air. */
+    val ToastOffset = ContentInset + 12.dp
+}
+
+/** Room for the tab bar, plus the mini player only when one is actually on screen. */
+internal fun bottomInset(hasItem: Boolean): Dp =
+    BottomChrome.TabBar + 24.dp + (if (hasItem) BottomChrome.Gap + BottomChrome.MiniPlayer else 0.dp)
+
+/**
+ * How much room the chrome is actually occupying right now.
+ *
+ * Every list used to reserve `BottomChrome.ContentInset`, which always includes the mini player.
+ * With no track loaded there is no mini player, so every page ended in an empty band where it
+ * would have been - and the toast floated 166 dp above the navigation bar in mid-screen. The
+ * provider sits where the snapshot is known, so this is the one number that tracks it.
+ *
+ * The default matches "nothing playing", which is what an un-provided caller would be drawing.
+ */
+internal val LocalBottomInset = staticCompositionLocalOf { bottomInset(hasItem = false) }
 
 @Composable
 internal fun TrosicTabBar(selected: Int, onSelect: (Int) -> Unit) {
@@ -257,16 +411,19 @@ internal fun TrosicTabBar(selected: Int, onSelect: (Int) -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(62.dp + safeBottom)
+            // heightIn, not height: the Row inside is a minimum now that a large font scale is a
+            // real possibility, and a hard outer height would clip it. The two minimums add, so
+            // the bar is still exactly 62 dp + the gesture inset at default text size.
+            .heightIn(min = BottomChrome.TabBar + safeBottom)
             .background(T.c.glass2)
             .drawBehind { drawLine(tabBarLine, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
             .zIndex(40f),
     ) {
-        Row(Modifier.fillMaxWidth().height(62.dp), verticalAlignment = Alignment.CenterVertically) {
-            TabButton(0, "Home", "home", selected, onSelect, Modifier.weight(1f))
-            TabButton(1, "Explore", "compass", selected, onSelect, Modifier.weight(1f))
-            TabButton(2, "Library", "lib", selected, onSelect, Modifier.weight(1f))
-            TabButton(3, "Favourites", "heart", selected, onSelect, Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().heightIn(min = BottomChrome.TabBar), verticalAlignment = Alignment.CenterVertically) {
+            TabButton(0, "Home", "home", selected, Modifier.weight(1f), onSelect)
+            TabButton(1, "Explore", "compass", selected, Modifier.weight(1f), onSelect)
+            TabButton(2, "Library", "lib", selected, Modifier.weight(1f), onSelect)
+            TabButton(3, "Favourites", "heart", selected, Modifier.weight(1f), onSelect)
         }
         Spacer(Modifier.height(safeBottom))
     }
@@ -278,12 +435,20 @@ private fun TabButton(
     label: String,
     icon: String,
     selected: Int,
+    // Modifier first after the required arguments and defaulted, which is the convention
+    // ModifierParameter enforces: a caller with a modifier cannot silently pass it in the wrong
+    // position, and every other argument keeps working by name.
+    modifier: Modifier = Modifier,
     onSelect: (Int) -> Unit,
-    modifier: Modifier,
 ) {
     val active = selected == index
     Column(
-        modifier = modifier.fillMaxSize().pressScale(.94f, { onSelect(index) }),
+        // fillMaxWidth, never fillMaxSize. `heightIn(min = ...)` on the bar above sets a minimum
+        // and passes the screen's height down as the maximum, so a child asking to fill would
+        // grow to the whole window - the bar then painted a 94%-opaque rectangle over every
+        // screen, floated its icons mid-page and ate every tap. Width is the axis this button
+        // actually distributes; height comes from the row's minimum.
+        modifier = modifier.fillMaxWidth().heightIn(min = BottomChrome.TabBar).pressScale(.94f, { onSelect(index) }),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -315,7 +480,10 @@ internal fun TrosicMiniPlayer(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(58.dp)
+            // A maximum, not just a minimum. This is the same trap the tab bar fell into: the
+            // parent only supplies a minimum, so without a cap the row inside filled the screen
+            // and the mini player became a full-page card the moment a track loaded.
+            .heightIn(min = BottomChrome.MiniPlayer, max = BottomChrome.MiniPlayerTouch)
             .shadow(14.dp, RoundedCornerShape(17.dp), ambientColor = T.c.shadow, spotColor = T.c.shadow)
             .clip(RoundedCornerShape(17.dp))
             .background(T.c.s2)
@@ -358,7 +526,7 @@ internal fun TrosicMiniPlayer(
 
 @Composable
 private fun MiniButton(icon: String, description: String, onClick: () -> Unit, tint: Color, filled: Boolean = false, size: Dp = 20.dp) {
-    Box(Modifier.size(40.dp).clip(CircleShape).pressScale(.90f, onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.90f, onClick), contentAlignment = Alignment.Center) {
         TrosicIcon(icon, size = size, tint = tint, filled = filled, contentDescription = description)
     }
 }
@@ -384,9 +552,13 @@ internal fun BoxScope.TrosicFloatingMiniPlayer(
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
             .padding(horizontal = 10.dp)
-            .padding(bottom = 72.dp + safeBottom)
+            .padding(bottom = BottomChrome.MiniPlayerOffset + safeBottom)
             .widthIn(max = 410.dp)
-            .height(58.dp),
+            // A maximum is the point of this Box: it is the parent that hands the mini player its
+            // constraints, so a bare floor here lets the child inside grow to the window. The card
+            // inside caps itself too - belt and braces, because this pairing is what shipped a
+            // full-screen tab bar.
+            .heightIn(min = BottomChrome.MiniPlayer, max = BottomChrome.MiniPlayerTouch),
     ) {
         TrosicMiniPlayer(
             title = title,
@@ -408,7 +580,7 @@ internal fun TrosicChip(label: String, selected: Boolean = false, onClick: () ->
     val shape = RoundedCornerShape(18.dp)
     Row(
         modifier = Modifier
-            .height(36.dp)
+            .heightIn(min = 36.dp)
             .clip(shape)
             .background(if (selected) T.c.t1 else T.c.s1)
             .border(if (selected) 0.dp else 1.dp, if (selected) Color.Transparent else T.c.line, shape)
@@ -427,17 +599,27 @@ internal fun RailHeader(
     seeAll: String = "See all",
     onSeeAll: (() -> Unit)? = null,
 ) {
+    // The 48 dp row is the heading's own minimum, so it costs no extra height. Before this, the
+    // heading was as short as its text and "See all" padded to a ~20 dp target. The text is
+    // bottom-aligned so it still sits on the same baseline as the subtitle.
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp).heightIn(min = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(bottom = 6.dp)) {
             Text(title, style = TrosicType.railTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
             subtitle?.let { Text(it, style = TrosicType.railSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp)) }
         }
         if (onSeeAll != null) {
-            Box(Modifier.pressScale(.96f, onSeeAll).padding(horizontal = 2.dp, vertical = 4.dp)) {
+            // An explicit 48 dp rather than fillMaxHeight: the section sits in a LazyColumn item,
+            // where the height constraint is unbounded, and fill there depends on how the Row
+            // resolves an infinite cross axis. It is exactly the row's own minimum, so it grows
+            // nothing.
+            Box(
+                Modifier.height(48.dp).pressScale(.96f, onSeeAll).padding(horizontal = 12.dp, vertical = 6.dp),
+                contentAlignment = Alignment.BottomEnd,
+            ) {
                 Text(seeAll, style = TrosicType.seeAll, color = T.c.t3, maxLines = 1)
             }
         }
@@ -482,24 +664,21 @@ internal fun TrosicCard(
                 }
                 .border(1.dp, T.c.artRing, RoundedCornerShape(14.dp)),
         ) {
-            // A fetched cover fills the tile. The printed title stays legible on any photo via
-            // a bottom scrim; without a cover the original deterministic tile is unchanged.
+            // A fetched cover fills the tile and is left alone. The printed title and the scrim
+            // are placeholders for a tile that has no artwork - printing "BILLIE EILISH" across
+            // a photo of Billie Eilish, and again underneath the card, was the duplication that
+            // made every real cover look like a failed load.
             DesignCoverImage(coverUrl, Modifier.fillMaxSize(), fallback = {})
-            if (coverUrl != null) {
-                Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .78f))),
-                    ),
+            if (coverUrl == null) {
+                Text(
+                    title.uppercase(),
+                    modifier = Modifier.align(Alignment.BottomStart).padding(coverPadding).fillMaxWidth(.94f),
+                    style = coverStyle,
+                    color = art.onColor(),
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                title.uppercase(),
-                modifier = Modifier.align(Alignment.BottomStart).padding(coverPadding).fillMaxWidth(.94f),
-                style = coverStyle,
-                color = if (coverUrl == null) art.onColor() else Color.White,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
             if (pressed) {
                 Box(
                     Modifier.align(Alignment.BottomEnd).padding(10.dp).size(34.dp).clip(CircleShape).background(Color.White.copy(alpha = .94f)),
@@ -614,7 +793,14 @@ internal fun TrosicTrackRow(
                 )
             }
             if (onArtist != null) {
-                Box(Modifier.pressNow(.98f, onArtist).padding(end = 6.dp, top = 1.dp, bottom = 1.dp)) { artistLine() }
+                // The line is ~14 dp of text with 1 dp above and below: a target a third of the
+                // height it needs. Growing it downward would push the row taller and upward would
+                // cover the title, so it grows into the row's own vertical padding instead - 12 dp
+                // each way, which is what the row already reserves around this second line.
+                Box(
+                    Modifier.heightIn(min = 48.dp)
+                        .pressNow(.98f, onArtist).padding(end = 6.dp, top = 1.dp, bottom = 1.dp),
+                ) { artistLine() }
             } else {
                 artistLine()
             }
@@ -623,7 +809,7 @@ internal fun TrosicTrackRow(
         if (onMore != null || removeAction) {
             Box(
                 Modifier
-                    .size(38.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .pressScale(.92f, onMore ?: onClick),
                 contentAlignment = Alignment.Center,
@@ -681,7 +867,7 @@ internal fun TrosicButton(
     val shape = RoundedCornerShape(23.dp)
     Row(
         modifier = modifier
-            .height(46.dp)
+            .heightIn(min = 46.dp)
             .clip(shape)
             .background(
                 when {
@@ -706,7 +892,7 @@ internal fun TrosicButton(
 }
 
 @Composable
-internal fun TrosicToggle(checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun TrosicToggle(checked: Boolean, onChange: ((Boolean) -> Unit)? = null) {
     val x by animateDpAsState(
         targetValue = if (checked) 18.dp else 0.dp,
         animationSpec = tween(designMotionDuration(180), easing = CubicBezierEasing(.3f, .9f, .3f, 1f)),
@@ -717,22 +903,44 @@ internal fun TrosicToggle(checked: Boolean, onChange: (Boolean) -> Unit) {
         animationSpec = tween(designMotionDuration(180)),
         label = "toggleBackground",
     )
+    // The knob is inset 3 dp at each end and travels 18 dp, so its centre goes from 13 dp to
+    // 31 dp inside the 44 dp track - which is exactly the travel of a 44x26 switch.
+    //
+    // The bug this replaces: the padding that was supposed to enlarge the hit box was applied
+    // AFTER .clickable, so it was inner padding. It shrank the content area to 36x2 dp and
+    // Compose coerced the 20 dp knob to that height - a flat sliver instead of a circle - while
+    // the hit box stayed 44x26. Padding outside the visual node enlarges the touch area and
+    // leaves the track at its drawn size, which is what the comment always claimed.
     Box(
         Modifier
+            .padding(3.dp)
             .size(44.dp, 26.dp)
             .clip(RoundedCornerShape(13.dp))
             .background(background)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!checked) }
-            // The toggle is only 26 dp tall - below the 48 dp recommended touch target.
-            // Extra padding enlarges the hit box without changing the visual size.
-            .padding(horizontal = 4.dp, vertical = 12.dp)
+            // A null onChange means the row around this switch owns the tap. Two clickable targets
+            // on one control fire twice or fight for the gesture; a settings row that responds to
+            // its label needs the switch to stop being one.
+            .then(
+                if (onChange == null) Modifier
+                else Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { onChange(!checked) },
+            )
             .semantics {
                 role = Role.Switch
                 stateDescription = if (checked) "On" else "Off"
                 contentDescription = if (checked) "On" else "Off"
             },
     ) {
-        Box(Modifier.offsetX(x).size(20.dp).clip(CircleShape).background(Color.White))
+        Box(
+            Modifier
+                .offsetX(3.dp + x)
+                .align(Alignment.CenterStart)
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(Color.White),
+        )
     }
 }
 
@@ -804,7 +1012,9 @@ internal fun BoxScope.TrosicToast(message: String, safeBottom: Dp, visible: Bool
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(bottom = 166.dp + safeBottom)
+                // Tracks the chrome that is actually there, so a toast does not float in
+                // mid-screen when nothing is playing.
+                .padding(bottom = LocalBottomInset.current + 12.dp + safeBottom)
                 .graphicsLayer { this.alpha = alpha; translationY = offset.toPx() }
                 .zIndex(70f),
             contentAlignment = Alignment.BottomCenter,
@@ -822,13 +1032,54 @@ internal fun BoxScope.TrosicToast(message: String, safeBottom: Dp, visible: Bool
     }
 }
 
+/**
+ * The grab bar at the top of a sheet.
+ *
+ * It used to be four pixels with no behaviour at all. That is worse than no handle: it tells the
+ * user the sheet can be pulled down and then nothing happens when they try, which reads as a
+ * frozen app. It now dismisses the sheet on a downward drag, and it is labelled so a screen reader
+ * can reach the same action - every sheet already has a visible close button, so this is an
+ * additional way out, not the only one.
+ *
+ * Only a clearly downward drag counts. A short flick or a sideways drag is ignored so a scroll
+ * that starts on the handle is not swallowed.
+ */
 @Composable
-internal fun SheetHandle() {
+internal fun SheetHandle(onDismiss: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.Center,
     ) {
-        Box(Modifier.size(38.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(T.c.s3))
+        Box(
+            Modifier
+                .size(38.dp, 4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(T.c.s3)
+                .then(
+                    if (onDismiss == null) Modifier else Modifier
+                        // Drag only. A tap on the handle is not a dismissal gesture anyone
+                        // expects, and putting `clickable` here would also make the 4 dp box the
+                        // focus target instead of letting the drag own the pointer stream.
+                        .pointerInput(onDismiss) {
+                            var dragged = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { dragged = 0f },
+                                onDragEnd = { if (dragged > 24.dp.toPx()) onDismiss() },
+                                onVerticalDrag = { _, delta -> dragged += delta },
+                            )
+                        }
+                        // TalkBack cannot drag, so the same dismissal is an action on the node.
+                        .semantics {
+                            contentDescription = "Drag down to close"
+                            customActions = listOf(
+                                androidx.compose.ui.semantics.CustomAccessibilityAction("Close") {
+                                    onDismiss()
+                                    true
+                                },
+                            )
+                        },
+                ),
+        )
     }
 }
 
@@ -839,7 +1090,7 @@ internal fun SheetTitleRow(title: String, onClose: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, style = TrosicType.sheetTitle, color = T.c.t1, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Box(Modifier.size(40.dp).clip(CircleShape).pressScale(.92f, onClose), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, onClose), contentAlignment = Alignment.Center) {
             TrosicIcon("x", size = 20.dp, tint = T.c.t1, contentDescription = "Close")
         }
     }

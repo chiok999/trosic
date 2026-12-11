@@ -9,6 +9,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Bundle
+import android.os.Process
 import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.media3.common.AudioAttributes
@@ -33,9 +34,8 @@ import androidx.core.app.NotificationManagerCompat
 import app.trosic.R
 import app.trosic.DeezerDataSource
 import app.trosic.DeezerStreaming
-import app.trosic.QueueStore
-import app.trosic.SettingsStore
 import app.trosic.TrosicSession
+import app.trosic.QueueStore
 import app.trosic.core.deezer.AutoLibrary
 import app.trosic.core.deezer.AutoTarget
 import app.trosic.core.deezer.BrowseRow
@@ -86,7 +86,7 @@ class PlaybackService : MediaLibraryService() {
      */
     private val api: DeezerApi get() = TrosicSession.api
 
-    private val settings by lazy { SettingsStore(filesDir, this) }
+    private val settings get() = TrosicSession.settings
 
     /**
      * Where the library's network calls run.
@@ -101,7 +101,7 @@ class PlaybackService : MediaLibraryService() {
         },
     )
 
-    private val queueStore by lazy { QueueStore(filesDir) }
+    private val queueStore get() = TrosicSession.queueStore
 
     /** The write in flight, so ten track skips in a row cost one trip to flash storage. */
     private var saveJob: Job? = null
@@ -542,7 +542,14 @@ class PlaybackService : MediaLibraryService() {
         // dispatcher routes only those into the decrypting source. There is no localhost proxy
         // and no catch-all base factory, so http URLs can never reach the Deezer-only parser.
         val mediaSourceFactory = DefaultMediaSourceFactory(
-            DeezerDataSource.Factory(this, resolverProvider = { DeezerStreaming.resolver }),
+            DeezerDataSource.Factory(
+                this,
+                resolverProvider = { DeezerStreaming.resolver },
+                // The vault's budget comes from the cache size the listener picked, at the moment
+                // playback first opens the vault. Read here rather than held, because the
+                // setting can change between launches and this factory is built once per service.
+                vaultMaxBytes = settings.readPreferences().cacheSizeMb * 1024L * 1024L,
+            ),
         )
             .setLoadErrorHandlingPolicy(SonoraLoadPolicy())
 
@@ -566,9 +573,17 @@ class PlaybackService : MediaLibraryService() {
         player.addListener(queueListener)
         player.addListener(errorListener)
 
-        session = MediaLibrarySession.Builder(this, player, LibraryCallback())
-            .setId(SESSION_ID)
-            .build()
+        // Guarded: a session that fails to build used to throw out of onCreate, which kills the
+        // whole process during startup - and because the UI waits for this session before it
+        // draws anything, the visible result is an app that closes instead of opening. Without a
+        // session there is no playback, but there is still a screen that can say so.
+        session = runCatching {
+            MediaLibrarySession.Builder(this, player, LibraryCallback())
+                .setId(SESSION_ID)
+                .build()
+        }.onFailure {
+            android.util.Log.e("TrosicPlayback", "media session could not be built", it)
+        }.getOrNull()
     }
 
     /**
@@ -659,6 +674,14 @@ class PlaybackService : MediaLibraryService() {
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): MediaSession.ConnectionResult {
+            // The service is exported (a media session has to be, or nothing outside this
+            // process can find it), so the controller has to be checked rather than assumed.
+            // See MediaControllerPolicy: our own UI, the platform, and media3's trusted system
+            // controllers - Auto, Wear, Assistant, the notification, Bluetooth - get in; a
+            // third-party app that bound to us does not.
+            if (!allowsController(controller)) {
+                return MediaSession.ConnectionResult.reject()
+            }
             // Advertised, not just handled: a controller asks what is available before it sends
             // anything, so an unadvertised command is one the Dart side cannot call.
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
@@ -906,8 +929,20 @@ class PlaybackService : MediaLibraryService() {
         private const val RESUME_ATTEMPTS = 2
     }
 
+    /**
+     * `null` is media3's "reject": the controller is told the session is gone and cannot read
+     * metadata or send commands. Checked here as well as in `onConnect`, because this is the
+     * call that answers "does this process get the session at all".
+     */
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
-        session
+        session.takeIf { allowsController(controllerInfo) }
+
+    private fun allowsController(controller: MediaSession.ControllerInfo): Boolean =
+        MediaControllerPolicy.allows(
+            ownUid = Process.myUid(),
+            callerUid = controller.uid,
+            trusted = controller.isTrusted,
+        )
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val result = super.onStartCommand(intent, flags, startId)

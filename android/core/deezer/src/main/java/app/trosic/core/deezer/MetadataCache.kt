@@ -201,9 +201,15 @@ public class MetadataCache(private val file: File) {
 
     /** The last snapshot read from disk, or null when there is none. */
     public fun load(): MetadataSnapshot? = synchronized(lock) {
+        // The whole read is guarded, not just the file read. `readSnapshot` is what turns the
+        // JSON into objects, and it is the half that meets data written by an *older* build -
+        // the one file on disk a version bump cannot re-generate. A throw there used to escape
+        // into the caller's coroutine and take the process with it, which is a crash a user can
+        // only escape by clearing app storage.
         runCatching {
-            if (!file.exists()) null else file.readText().parseJson() as? JsonObject
-        }.getOrNull()?.let(::readSnapshot)
+            val root = if (!file.exists()) null else file.readText().parseJson() as? JsonObject
+            root?.let(::readSnapshot)
+        }.getOrNull()
     }
 
     /** Replaces the on-disk snapshot with [snapshot]. */
@@ -260,9 +266,7 @@ public class MetadataCache(private val file: File) {
         val libraryArtists = library?.optArray("artists")?.let { readArtists(it) } ?: emptyList()
         val libraryPlaylists = library?.optArray("playlists")?.let { readPlaylists(it) } ?: emptyList()
 
-        val favourites = root.optArray("fav")?.let { arr ->
-            arr.mapNotNull { element -> (element as? com.google.gson.JsonPrimitive)?.asString }
-        } ?: emptyList()
+        val favourites = root.optArray("fav").texts()
 
         val savedAt = optLong(root, "savedAt") ?: 0L
 

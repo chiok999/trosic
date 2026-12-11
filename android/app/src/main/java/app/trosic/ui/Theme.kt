@@ -184,11 +184,17 @@ object TrosicType {
     val rowSub = specText(Manrope, FontWeight.W400, 11.5.sp, 16.675.sp)
     val duration = specText(Manrope, FontWeight.W400, 11.5.sp, features = "tnum")
     val chartNumber = specText(Outfit, FontWeight.W800, 15.sp)
-    val detailKicker = specText(Manrope, FontWeight.W800, 10.5.sp, spacing = 1.47.sp)
+    // The design brief sets an 11 sp floor and says "never below 11 sp" (trosic-2026-design-
+    // direction.md:85). Five tokens in this file were under it. Raising the size alone would have
+    // made each all-caps label wider, so the tracking comes down by the same proportion and the
+    // optical width on screen stays where it was.
+    //
+    // 1.47 at 10.5 sp -> 1.40 at 11 sp (1.47 x 10.5 / 11)
+    val detailKicker = specText(Manrope, FontWeight.W800, 11.sp, spacing = 1.40.sp)
     val detailTitle = specText(Outfit, FontWeight.W800, 21.sp, 23.52.sp, (-0.42).sp)
     val fullTitle = specText(Outfit, FontWeight.W800, 22.sp, 25.3.sp, (-0.44).sp)
     val fullArtist = specText(Manrope, FontWeight.W400, 13.sp)
-    val fullLabel = specText(Manrope, FontWeight.W800, 10.5.sp, spacing = 1.89.sp)
+    val fullLabel = specText(Manrope, FontWeight.W800, 11.sp, spacing = 1.80.sp)
     // Lyrics do not trim their line box. Every other token in this file is fine with
     // LineHeightStyle.Trim.Both, because a trimmed box is invisible for text that never
     // overshoots its font metrics. Lyrics do overshoot: a "j" hook or a "g" tail descends past
@@ -206,15 +212,19 @@ object TrosicType {
     val sheetTitle = specText(Outfit, FontWeight.W800, 16.sp, spacing = (-0.32).sp)
     val settingTitle = specText(Manrope, FontWeight.W600, 13.5.sp, 19.575.sp)
     val settingSub = specText(Manrope, FontWeight.W400, 11.5.sp, 16.675.sp)
-    val tabLabel = specText(Manrope, FontWeight.W700, 10.sp)
+    // 11 sp, not 10. A tab label is the only word naming a destination, and 10 sp light grey
+    // on the dark background is below what Material considers readable at a glance.
+    val tabLabel = specText(Manrope, FontWeight.W700, 11.sp)
     val miniTitle = specText(Manrope, FontWeight.W700, 12.5.sp, 16.25.sp)
     val miniSub = specText(Manrope, FontWeight.W400, 11.sp, 14.3.sp)
     val miniArt = specText(Outfit, FontWeight.W800, 13.sp)
     val toast = specText(Manrope, FontWeight.W700, 12.5.sp, 18.125.sp)
-    val explicit = specText(Manrope, FontWeight.W800, 9.sp, 13.sp)
+    // 9 sp, the worst violation in the file, and it labels explicit content. Raised to the floor
+    // with the line height moved with it (13 x 11 / 9) so the row it sits in does not change shape.
+    val explicit = specText(Manrope, FontWeight.W800, 11.sp, 15.sp)
     val avatar = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.22.sp)
     val artistName = specText(Manrope, FontWeight.W700, 11.5.sp)
-    val artistFans = specText(Manrope, FontWeight.W400, 10.sp)
+    val artistFans = specText(Manrope, FontWeight.W400, 11.sp)
     val artistInitials = specText(Outfit, FontWeight.W800, 16.sp)
     val rowArtInitial = specText(Outfit, FontWeight.W800, 14.sp)
     val chartArtInitial = specText(Outfit, FontWeight.W800, 15.sp)
@@ -224,17 +234,17 @@ object TrosicType {
     val solidButton = specText(Manrope, FontWeight.W800, 13.5.sp)
     val ghostButton = specText(Manrope, FontWeight.W700, 13.5.sp)
     val segment = specText(Manrope, FontWeight.W700, 11.5.sp)
-    val groupTitle = specText(Manrope, FontWeight.W800, 10.5.sp, spacing = 1.47.sp)
+    val groupTitle = specText(Manrope, FontWeight.W800, 11.sp, spacing = 1.40.sp)
     val searchBody = specText(Manrope, FontWeight.W400, 14.sp)
     val searchHint = specText(Manrope, FontWeight.W400, 12.5.sp)
     val action = specText(Manrope, FontWeight.W600, 14.sp)
     val detailMeta = specText(Manrope, FontWeight.W400, 11.5.sp)
-    val queueTitle = specText(Manrope, FontWeight.W800, 10.5.sp, spacing = 1.47.sp)
+    val queueTitle = specText(Manrope, FontWeight.W800, 11.sp, spacing = 1.40.sp)
     val fullTime = specText(Manrope, FontWeight.W600, 11.sp, features = "tnum")
     val libraryCount = specText(Manrope, FontWeight.W700, 13.sp)
     val libraryTitle = specText(Manrope, FontWeight.W700, 13.sp)
     val librarySub = specText(Manrope, FontWeight.W400, 11.sp)
-    val libraryNote = specText(Manrope, FontWeight.W400, 10.sp)
+    val libraryNote = specText(Manrope, FontWeight.W400, 11.sp)
     val sortButton = specText(Manrope, FontWeight.W700, 12.sp)
     val emptyText = specText(Manrope, FontWeight.W400, 13.sp)
     val emptyTitle = specText(Outfit, FontWeight.W700, 17.sp)
@@ -328,8 +338,24 @@ fun TrosicTheme(
     }
     CompositionLocalProvider(
         LocalTrosicColors provides if (dark) DarkTokens else LightTokens,
+        // Left at 0 dp on purpose. The design is compact and every control that needs a bigger
+        // target now grows its own press area with a real 48 dp box.
+        // Raising this global floor would instead inflate the painted size of every Material
+        // component at once - a visual redesign, not a fix, and it would fight the explicit
+        // sizing the rest of this file does.
         LocalMinimumInteractiveComponentSize provides 0.dp,
-        LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.15f)),
+        // The user's font scale is passed through untouched.
+        //
+        // It used to be coerced to 1.15f. Anyone who had set 1.3x or 2.0x in Android settings -
+        // which is the whole point of that setting, and often the only way someone with low
+        // vision can read the app at all - silently got 1.15x and had no way to tell why their
+        // phone setting was being ignored.
+        //
+        // This is safe to lift now only because the fixed .height(N.dp) rows that held text
+        // became .heightIn(min = N.dp) in the same change. A hard height clips at large scales;
+        // a minimum grows. Bounded rows that contain no text (bare Spacers, 1-2 dp dividers) are
+        // deliberately left fixed.
+        LocalDensity provides Density(density.density, density.fontScale),
     ) {
         MaterialTheme(
             colorScheme = if (dark) MaterialDark else MaterialLight,

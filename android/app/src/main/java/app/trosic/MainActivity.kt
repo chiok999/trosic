@@ -6,16 +6,26 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,16 +33,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import app.trosic.SleepTimer
 import app.trosic.SettingsPreferences
+import app.trosic.SleepTimer
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
-import app.trosic.core.deezer.DeezerLinkType
 import app.trosic.core.deezer.DeezerApi
+import app.trosic.core.deezer.DeezerLinkType
 import app.trosic.core.deezer.LOW_STORAGE_THRESHOLD_BYTES
 import app.trosic.core.deezer.METADATA_CACHE_FILE_NAME
 import app.trosic.core.deezer.MetadataCache
@@ -42,17 +53,17 @@ import app.trosic.core.deezer.UrlConnectionHttp
 import app.trosic.core.lyrics.LyricsCache
 import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.playback.PlaybackService
-import app.trosic.updates.AppUpdateNotifier
-import app.trosic.ui.TrosicDesignApp
 import app.trosic.ui.FileLyricsCacheStore
 import app.trosic.ui.PlayerActions
 import app.trosic.ui.StreamQuality
+import app.trosic.ui.TrosicDesignApp
 import app.trosic.ui.TrosicTheme
 import app.trosic.ui.mediaItemFor
 import app.trosic.ui.rememberPlayerSnapshot
-import java.io.File
+import app.trosic.updates.AppUpdateNotifier
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import java.io.File
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -105,6 +116,9 @@ class MainActivity : ComponentActivity() {
     /** A failed connection is an error with a retry, never an endless spinner. */
     private var controllerError by mutableStateOf<String?>(null)
 
+    /** Set once the "last launch died" notice has been read, so it is shown once only. */
+    private var crashNoticeDismissed by mutableStateOf(false)
+
     private lateinit var controllerFuture: ListenableFuture<MediaController>
 
     /**
@@ -152,7 +166,7 @@ class MainActivity : ComponentActivity() {
     private val notificationsPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
-    private val settings by lazy { SettingsStore(filesDir, this) }
+    private val settings get() = TrosicSession.settings
 
     /**
      * Loaded off Main from the shared settings file and passed to the Settings composables.
@@ -164,7 +178,7 @@ class MainActivity : ComponentActivity() {
      */
     private var userSettings by mutableStateOf(SettingsPreferences())
 
-    private val queueStore by lazy { QueueStore(filesDir) }
+    private val queueStore get() = TrosicSession.queueStore
 
     private val presenter: BrowsePresenter by lazy {
         BrowsePresenter(
@@ -185,6 +199,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Written before anything that can fail, and deleted by the first frame below. If the
+        // next launch finds it still here, the previous one died before it ever drew - which is
+        // exactly the failure that reads as "it just closes" and leaves nothing to report.
+        val interruptedLaunch = TrosicApp.bootMarker(this).let { marker ->
+            val interrupted = marker.isFile
+            runCatching { marker.writeText(java.time.LocalDateTime.now().toString()) }
+            interrupted
+        }
         TrosicSession.primeStreamSecret(uiScope)
         enableEdgeToEdge()
 
@@ -193,10 +215,16 @@ class MainActivity : ComponentActivity() {
         // working and the *next* launch failing on an ARL that was good yesterday - which reads
         // exactly like an expired login and sends the user to mint another for no reason.
         api.onArlRotated = { rotated ->
-            // Use the application-scoped persistence scope so an ARL rotation that lands while
-            // the activity is destroyed or recreated still gets saved - uiScope is cancelled in
-            // onDestroy() and would drop the credential.
-            TrosicSession.persistenceScope.launch { settings.saveArl(rotated) }
+            // Signed out between the response leaving and this landing: the credential that just
+            // rotated belongs to an account nobody is signed into any more. Writing it would
+            // resurrect the session on the next launch. `signOut` detaches this callback for the
+            // same reason; this check catches the interleaving it cannot cover.
+            if (api.arl != null) {
+                // Use the application-scoped persistence scope so an ARL rotation that lands
+                // while the activity is destroyed or recreated still gets saved - uiScope is
+                // cancelled in onDestroy() and would drop the credential.
+                TrosicSession.persistenceScope.launch { settings.saveArl(rotated) }
+            }
         }
 
         // Point playback at the same session. Until this existed the resolver was installed by
@@ -221,8 +249,17 @@ class MainActivity : ComponentActivity() {
         openDeepLink(intent)
         scheduleUpdateCheck()
 
+        val lastCrash = if (interruptedLaunch) TrosicApp.lastCrash(this) else null
         setContent {
+            // The first frame is up, so the next launch must not report this one.
+            LaunchedEffect(Unit) { TrosicApp.markBootComplete(this@MainActivity) }
             LaunchedEffect(Unit) { refreshUserSettings() }
+            // A previous launch died before drawing. Say so, with whatever the crash handler
+            // wrote, rather than landing straight back on the screen that killed it.
+            if (lastCrash != null && !crashNoticeDismissed) {
+                InterruptedLaunchNotice(lastCrash) { crashNoticeDismissed = true }
+                return@setContent
+            }
             TrosicTheme(theme = userSettings.theme) {
                 val connected = controller
                 if (connected == null) {
@@ -367,7 +404,10 @@ class MainActivity : ComponentActivity() {
         }
         val saved = withContext(Dispatchers.IO) { queueStore.read() } ?: return
 
+        // Bounded, like the deep-link path. Without a timeout a hung socket (15 s connect + 30 s
+        // read, per hop) left the player empty with nothing on screen to explain it.
         val (resolved, index) = withContext(Dispatchers.IO) {
+          withTimeoutOrNull(QUEUE_RESTORE_TIMEOUT_MS) {
             // One shared authorization: the client single-flights it, so this and the
             // presenter's sign-in cannot end up invalidating each other's token.
             settings.arl?.let { arl ->
@@ -396,7 +436,8 @@ class MainActivity : ComponentActivity() {
                 items.add(item)
             }
             items to at
-        }
+          }
+        } ?: return
 
         if (resolved.isEmpty()) return
         connected.repeatMode = saved.repeatMode
@@ -481,5 +522,60 @@ class MainActivity : ComponentActivity() {
         lyricsScope.cancel()
         uiScope.cancel()
         super.onDestroy()
+    }
+    /**
+     * What the previous launch left behind, shown instead of the screen that killed it.
+     *
+     * Deliberately plain and dismissible: it is a diagnostic, not a feature. The alternative -
+     * what actually happened - is an app that closes itself and says nothing, so the only
+     * available report is "it does not open".
+     */
+    @Composable
+    private fun InterruptedLaunchNotice(detail: String, onDismiss: () -> Unit) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF111114))
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                "Trosic closed before it could start",
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                "This is what the last launch reported. Settings > Diagnostics can share the " +
+                    "full log once the app is open.",
+                color = Color(0xFFB9B9C4),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Text(
+                detail,
+                color = Color(0xFFFFAFAF),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .padding(top = 16.dp)
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+            )
+            Button(onClick = onDismiss, modifier = Modifier.padding(top = 20.dp)) {
+                Text("Continue")
+            }
+        }
+    }
+
+
+    /**
+     * How long restoring the saved queue may take before it is abandoned.
+     *
+     * The restore resolves every saved track against the gateway, and a dead socket is 15 s to
+     * connect plus 30 s to read per hop. Unbounded, that is minutes of a player that shows a
+     * saved track and never plays it, with nothing on screen saying why.
+     */
+    private companion object {
+        const val QUEUE_RESTORE_TIMEOUT_MS = 20_000L
     }
 }

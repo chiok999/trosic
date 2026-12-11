@@ -15,7 +15,7 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.trosic.core.crypto.DeezerCrypto
 import app.trosic.core.deezer.DeezerApi
-import app.trosic.core.deezer.planQualityCap
+import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.stream.ByteSource
 import app.trosic.core.stream.ChunkAlignment
 import app.trosic.core.stream.ChunkedDecryptingStream
@@ -39,6 +39,13 @@ data class ResolvedStream(
     val quality: Int = 0,
     /** The id the CDN actually serves. Deezer's FALLBACK can differ from the requested id. */
     val effectiveTrackId: String,
+    /**
+     * The format the broker licensed, e.g. `MP3_320`, or null when the resolver did not say.
+     *
+     * This, not the requested setting, is what the stream vault keys on: a listener who
+     * lowers their quality mid-library must not be served a cached copy at the old one.
+     */
+    val format: String? = null,
 )
 
 /** Turns a `trosic-stream://` URI into a CDN URL. Exists so tests and P4 can replace [Deezer]. */
@@ -56,10 +63,11 @@ interface StreamUrlResolver {
 /**
  * The [StreamUrlResolver] backed by the existing Java [Deezer] client.
  *
- * `QualityInfo` walks the quality ladder
- * (9 -> 3 -> 1), then falls back to Deezer's own suggested track id, and records whether the
- * answer is encrypted. Keeping it here means the fallback logic is not duplicated while the
- * API client is still Java; P4 moves it to `:core:api` with the rest of the network layer.
+ * `QualityInfo` walks the format ladder (FLAC_24, FLAC, MP3_320, MP3_128, capped by the
+ * account's plan), then falls back to Deezer's own suggested track id, and records both which
+ * format won and whether the answer is encrypted. Keeping it here means the fallback logic is
+ * not duplicated while the API client is still Java; a later move takes it to `:core:api`
+ * with the rest of the network layer.
  */
 class DeezerUrlResolver(private val api: DeezerApi) : StreamUrlResolver {
 
@@ -100,21 +108,23 @@ class DeezerUrlResolver(private val api: DeezerApi) : StreamUrlResolver {
         // the browse client, and a stale copy here surfaces as a CSRF error rather than
         // anything that names the real cause.
         deezer.adoptSession(api.arl, api.sid, api.token, api.licenseToken)
-        // The account decides the ceiling, the user only decides where on the ladder to start.
-        // Asking above the plan just wastes a get_url round trip on a format Deezer will refuse.
-        val requested = if (uri.quality > 0) uri.quality else 1
-        val capped = minOf(requested, planQualityCap(api.planIndex)).coerceAtLeast(1)
+        // The account decides the ceiling, the listener only decides where on the ladder to
+        // start. The plan index is passed straight through as the FORMATS index rather than
+        // being folded into a 9/3/1 number first: that translation is what made FLAC_24
+        // unreachable, so a lossless account never asked for it.
+        val requested = if (uri.quality > 0) uri.quality else SettingsFile.QUALITY_ASK
         val info = Deezer.QualityInfo(
-            capped,
+            requested,
             uri.streamTrackId,
             uri.trackToken,
             uri.md5Origin,
             uri.mediaVersion,
+            api.planIndex,
             logger,
         )
         val url = info.fallback(deezer)
             ?: throw IOException("no playable quality for track ${uri.trackId}")
-        return ResolvedStream(url, info.encrypted, info.quality, info.trackId)
+        return ResolvedStream(url, info.encrypted, info.quality, info.trackId, info.format)
     }
 }
 
@@ -202,7 +212,11 @@ class DeezerDataSource(
 
         listeners.forEach { it.onTransferInitializing(this, dataSpec, /* isNetwork = */ true) }
 
-        val served = try {
+        // A kept track plays with no network at all: the vault records the id the CDN served, and
+        // the decryption key is derived from that id and the fallback secret, which needs no
+        // session. Only when the vault cannot answer is the CDN asked.
+        val offline = vault?.let { cache -> runCatching { OfflineLookup.hit(cache, parsed) }.getOrNull() }
+        val served = offline?.stream ?: try {
             resolver.resolve(parsed)
         } catch (e: IOException) {
             throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
@@ -223,11 +237,14 @@ class DeezerDataSource(
         // not smart-cast inside a lambda - `runCatching { vault.read(...) }` is a hard compile
         // error without this line. CI caught exactly that.
         val vault = this.vault
-        val cached = if (served.encrypted && vault != null) {
-            runCatching {
-                vault.read(vault.fileFor(parsed.trackId, StreamInfoLog.formatFor(served.quality)))
+        val cached = when {
+            // Read through the entry the index named, not by recomputing a name from a format.
+            offline != null -> runCatching { vault!!.read(offline.file) }.getOrNull()
+            served.encrypted && vault != null -> runCatching {
+                vault.read(vault.fileFor(parsed.trackId, served.format ?: StreamInfoLog.formatFor(served.quality)))
             }.getOrNull()
-        } else null
+            else -> null
+        }
 
         // This is Sonora's ranged reader: one signed URL until the CDN refuses it, then a
         // bounded renewal, and every dropped read resumes at the first missing byte. It lives
@@ -242,11 +259,14 @@ class DeezerDataSource(
 
         // Only a whole-file, from-the-start request may populate the cache. A seek is a fragment
         // and must never become a "complete" entry that later plays short.
-        val cacheEntry = if (cached == null && vault != null && served.encrypted) {
-            runCatching {
-                vault.fileFor(parsed.trackId, StreamInfoLog.formatFor(served.quality))
+        val cacheEntry = when {
+            // Reading through an offline hit needs no write; the entry already exists.
+            offline != null -> null
+            cached == null && vault != null && served.encrypted -> runCatching {
+                vault.fileFor(parsed.trackId, served.format ?: StreamInfoLog.formatFor(served.quality))
             }.getOrNull()
-        } else null
+            else -> null
+        }
         val partial = cacheEntry?.let { File(it.parentFile, "${it.name}.${System.nanoTime()}.part") }
         val cacheWriter = if (cached == null && vault != null && cacheEntry != null &&
             upstreamPosition == 0L && dataSpec.length == C.LENGTH_UNSET.toLong()
@@ -267,6 +287,11 @@ class DeezerDataSource(
                 cached != null -> ByteArrayByteSource(cached, upstreamPosition)
                 network != null && cacheWriter != null -> TeeByteSource(
                     network, cacheWriter, vault!!, cacheEntry!!, served.effectiveTrackId,
+                    index = TeeByteSource.Kept(
+                        uiTrackId = parsed.trackId,
+                        format = served.format,
+                        quality = served.quality,
+                    ),
                 )
                 else -> network!!
             }
@@ -511,6 +536,13 @@ class DeezerDataSource(
         context: Context,
         private val resolverProvider: () -> StreamUrlResolver?,
         private val vault: SealedStreamCache? = null,
+        /**
+         * The vault's budget, when this factory is the one opening it.
+         *
+         * Read at open time from the listener's cache setting, so a chosen limit actually limits
+         * the vault rather than the metadata tier.
+         */
+        private val vaultMaxBytes: Long? = null,
     ) : DataSource.Factory {
         // Resolved lazily so the Android KeyStore is not touched on the main thread at
         // construction time (and never in a JVM unit test that supplies its own cache).
@@ -520,7 +552,13 @@ class DeezerDataSource(
         // instant-replay cache, never playback itself. Before this, opening the vault threw out
         // of the data source factory and every stream failed at once.
         private val streamVault: SealedStreamCache? by lazy {
-            vault ?: runCatching { SealedStreamCache.get(context) }.getOrNull()
+            vault ?: runCatching {
+                if (vaultMaxBytes != null) {
+                    SealedStreamCache.get(context, vaultMaxBytes)
+                } else {
+                    SealedStreamCache.get(context)
+                }
+            }.getOrNull()
         }
 
         private val httpFactory = DefaultHttpDataSource.Factory()
@@ -641,8 +679,18 @@ private class SchemeDispatchDataSource(
         private val partial: File,
         private val vault: SealedStreamCache,
         private val entry: File,
+        /** The id the CDN served; the decryption key is derived from it, so offline play needs it. */
         private val trackId: String,
+        /** What the vault records so the next play can find this entry with no resolve. */
+        private val index: Kept? = null,
     ) : ByteSource {
+
+        /** The two facts the index needs, filled in by the caller that knows them. */
+        data class Kept(
+            val uiTrackId: String,
+            val format: String?,
+            val quality: Int,
+        )
         private var output: java.io.OutputStream? = runCatching {
             partial.parentFile?.mkdirs()
             partial.outputStream()
@@ -669,8 +717,24 @@ private class SchemeDispatchDataSource(
                 output = null
                 runCatching { sink?.close() }
                 if (sink != null) {
-                    runCatching {
+                    val wrote = runCatching {
                         vault.write(entry, partial, SealedStreamCache.Facts(effectiveId = trackId))
+                    }.isSuccess
+                    // Only index what was actually written: an index line for a failed write
+                    // would point at nothing, and the vault would drop it on the next lookup.
+                    if (wrote) {
+                        index?.let { kept ->
+                            runCatching {
+                                vault.remember(
+                                    trackId = kept.uiTrackId,
+                                    entry = entry,
+                                    effectiveId = trackId,
+                                    encrypted = true,
+                                    format = kept.format,
+                                    quality = kept.quality,
+                                )
+                            }
+                        }
                     }
                 }
                 runCatching { partial.delete() }

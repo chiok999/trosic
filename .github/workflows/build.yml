@@ -77,12 +77,16 @@ jobs:
           # "The task succeeded" also happens when zero tests run, which would make this step
           # decorative. Count the JUnit results and fail if the suite shrank unexpectedly.
           # Per module, so a module that disappears from the build cannot be hidden by the other.
+          #
+          # The signed-URL builder went with the AES-ECB scheme Deezer retired, taking its four
+          # url.* tests. Four chunking tests replaced them, so core:crypto is back to 17 and the
+          # floor did not have to move at all.
           count_crypto=$(cat $(find build -name 'TEST-*.xml' -path '*/crypto/*') 2>/dev/null | grep -c '<testcase')
           count_stream=$(cat $(find build -name 'TEST-*.xml' -path '*/stream/*') 2>/dev/null | grep -c '<testcase')
           count_deezer=$(cat $(find build -name 'TEST-*.xml' -path '*/deezer/*') 2>/dev/null | grep -c '<testcase')
           count_lyrics=$(cat $(find build -name 'TEST-*.xml' -path '*/lyrics/*') 2>/dev/null | grep -c '<testcase')
           count_app=$(cat $(find build -name 'TEST-*.xml' -path '*/app/*') 2>/dev/null | grep -c '<testcase')
-          for pair in "core:crypto|${count_crypto:-0}|17" "core:stream|${count_stream:-0}|36" "core:deezer|${count_deezer:-0}|171" "core:lyrics|${count_lyrics:-0}|104" "app|${count_app:-0}|64"; do
+          for pair in "core:crypto|${count_crypto:-0}|17" "core:stream|${count_stream:-0}|36" "core:deezer|${count_deezer:-0}|415" "core:lyrics|${count_lyrics:-0}|104" "app|${count_app:-0}|83"; do
             IFS='|' read -r module found least <<< "$pair"
             if [ "$found" -lt "$least" ]; then
               echo "::error title=kotlin tests::expected at least $least $module tests, found $found"
@@ -109,6 +113,10 @@ jobs:
           echo "::notice title=lint::$summary | first: ${first:-none}"
           if [ -f build/app/reports/lint-results-debug.xml ]; then
             python3 -c 'import collections, xml.etree.ElementTree as ET; r=ET.parse("build/app/reports/lint-results-debug.xml"); c=collections.Counter((i.get("severity"), i.get("id")) for i in r.findall("issue")); print("::notice title=lint categories::" + "; ".join(f"{severity} {name}: {count}" for (severity, name), count in sorted(c.items())))'
+            # A count tells you something is wrong; the message tells you what to change. Every
+            # warning gets its first line here, once per id, so a warning is actionable from the
+            # log alone without downloading the report artifact.
+            python3 -c 'import xml.etree.ElementTree as ET; r=ET.parse("build/app/reports/lint-results-debug.xml"); seen={};[seen.setdefault(i.get("id"), (i.get("message") or "").split(chr(10))[0][:220]) for i in r.findall("issue") if i.get("severity")=="Warning"];[print(f"::warning title=lint {k}::{v}") for k, v in sorted(seen.items())]'
           fi
 
       - name: Upload lint reports
@@ -220,7 +228,7 @@ jobs:
   release:
     name: Release APK (tag push)
     if: startsWith(github.ref, 'refs/tags/')
-    needs: apk
+    needs: [apk, smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -450,3 +458,85 @@ jobs:
             which.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # The gate that did not exist, and the reason 1.10.17 and 1.10.18 shipped broken.
+  #
+  # Every other job here is static: JVM tests, lint, compiling, R8 linking. None of them ever ran
+  # the app, so a draw-time exception on the first signed-in frame passed all of them. This job
+  # installs the debug APK on an emulator, launches it, walks into the manual ARL field, pastes a
+  # 192-character token and submits it, failing if the process dies at any step.
+  #
+  # It asserts survival, not correctness: the token is not a real ARL, so Deezer refusing it is a
+  # pass. A FATAL in the crash buffer is a fail regardless of what `pidof` says.
+  smoke:
+    name: Device smoke test
+    runs-on: ubuntu-latest
+    needs: apk
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      # The emulator needs hardware acceleration; without this it boots on a software renderer and
+      # the job times out rather than failing usefully.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The apk job already builds and uploads this; downloading it keeps the smoke test installing
+      # exactly the artefact CI produced, and removes a second build that had its own ways to fail.
+      - name: Fetch the debug APK the build job produced
+        uses: actions/download-artifact@v4
+        with:
+          name: trosic-debug-apk
+          path: /tmp/smoke-apk
+
+      # Absolute, so no assumption about the working directory can be wrong - three assertions about
+      # the relative path were wrong in a row. The real location is build/app/outputs/... because the
+      # Gradle root is android/, not android/app/; the download makes that irrelevant.
+      - name: Confirm the APK the smoke test will install
+        run: |
+          APK=$(find /tmp/smoke-apk -name '*.apk' | head -n 1)
+          test -n "$APK" || { echo "::error::no APK in the downloaded artifact"; exit 1; }
+          ls -la "$APK"
+          cp "$APK" /tmp/trosic-smoke.apk
+
+      - name: Launch it and sign in
+        # Pinned to an exact tag, not a moving major. Action references are case-sensitive and
+        # `reactivecircuit/...` did not resolve at all; an unpinned major can also change the
+        # inputs a workflow passes. v2.38.0 is the current release of that tag line.
+        uses: ReactiveCircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          working-directory: android
+          # The script is the assertion. See tools/device_smoke.sh.
+          # android-relative, because `working-directory: android` applies to every step in this
+          # job, not only this one. Absolute would work too; an assumption that the script starts
+          # at the repository root is what failed the first attempt.
+          script: bash ../tools/device_smoke.sh /tmp/trosic-smoke.apk
+
+      # Screenshots are the only artefact a human can check a layout with. Kept even when the run
+      # fails, because a failure screenshot is the most useful one.
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-screens
+          # Both directories, and both are created by the script before anything can fail, so a
+          # run that dies in two seconds still leaves its log behind.
+          path: |
+            /tmp/screens
+            /tmp/smoke-logs
+          if-no-files-found: warn
+          retention-days: 14

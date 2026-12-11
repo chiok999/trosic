@@ -2,6 +2,8 @@ package app.trosic
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import app.trosic.core.deezer.optBoolean
+import app.trosic.core.deezer.optInt
 import app.trosic.core.deezer.optString
 import app.trosic.core.deezer.walk
 import android.security.keystore.KeyProperties
@@ -47,6 +49,9 @@ class SealedStreamCache(
         // in write() meant a fresh install had no directory, so the very first open() threw
         // FileNotFoundException and not one track could play. mkdirs() is idempotent.
         runCatching { directory.mkdirs() }
+        // Once per vault open, so a crash's leftovers are dropped on the next launch rather
+        // than sitting there until the budget is next exceeded. Cheap: one listing.
+        runCatching { sweep() }
     }
 
     data class Facts(
@@ -102,7 +107,57 @@ class SealedStreamCache(
         } finally {
             temp.delete()
         }
-        evict()
+        // The entry just sealed is never its own eviction victim.
+        sweep(keep = entry)
+    }
+
+    /**
+     * Whether [file] is a partial - a download still arriving, or one a crash left behind.
+     *
+     * A partial is never a cache entry: it is not counted toward the budget and it is never
+     * evicted as if it were music. The reference makes the same distinction by naming
+     * (`vault.rs:1431`, a name starting with `.`), because a partial that is counted is a budget
+     * spent on bytes that will never play, and a partial that is evicted can be deleted while a
+     * track is still being written into it.
+     */
+    private fun isPartial(file: File): Boolean =
+        file.name.endsWith(".part") || file.name.endsWith(".tmp")
+
+    /**
+     * Whether [file] is the vault's own bookkeeping rather than music.
+     *
+     * A leading `.` is metadata, the same convention the reference uses to keep its own files
+     * apart from entries (`vault.rs:1431`). Metadata is never counted toward the budget, never
+     * evicted and never swept: deleting the index would lose only what makes a kept track
+     * playable offline, which is precisely the thing worth keeping.
+     */
+    private fun isMetadata(file: File): Boolean = file.name.startsWith(".")
+
+    /** The whole entries: the only files that count toward the budget or can be evicted. */
+    private fun wholeEntries(): List<File> =
+        directory.listFiles()?.filter { it.isFile && !isPartial(it) && !isMetadata(it) } ?: emptyList()
+
+    /**
+     * Drops what a crash left half-written, then evicts whole entries down to the budget.
+     *
+     * Called after every write and once when the vault opens, so a crash's leftovers go on the
+     * next launch rather than never. Sonora's `sweep` (`vault.rs:312`) does the same two things
+     * in the same order, and for the same reason: a partial is judged by age, not by the size
+     * budget, because it is on its way in rather than at rest.
+     *
+     * @param keep the entry just written, which is never evicted. Without this, a budget smaller
+     *     than one track would delete the track that was just fetched and had just played.
+     */
+    fun sweep(keep: File? = null) {
+        val now = clock()
+        directory.listFiles()?.forEach { file ->
+            if (file.isFile && !isMetadata(file) && isPartial(file) &&
+                now - file.lastModified() > ABANDONED_MS
+            ) {
+                file.delete()
+            }
+        }
+        evict(keep)
     }
 
     /**
@@ -140,17 +195,131 @@ class SealedStreamCache(
         directory.listFiles()?.forEach { it.delete() }
     }
 
-    /** Last-played LRU, using mtime: reading an entry refreshes it. */
-    fun evict() {
-        val files = directory.listFiles()?.filter { it.isFile } ?: return
-        var total = files.sumOf { it.length() }
-        var remaining = files.toMutableList()
-        while (total > maxBytes && remaining.isNotEmpty()) {
-            val oldest = remaining.minByOrNull { it.lastModified() } ?: break
+    /**
+     * Last-played LRU, using mtime: reading an entry refreshes it.
+     *
+     * Only whole entries are candidates. [keep] is skipped even when it is the oldest, so the
+     * entry that just finished writing survives its own write - otherwise a budget smaller than
+     * one track means the cache is emptied every time it is filled.
+     */
+    fun evict(keep: File? = null) {
+        val candidates = wholeEntries().toMutableList()
+        var total = candidates.sumOf { it.length() }
+        while (total > maxBytes && candidates.isNotEmpty()) {
+            val oldest = candidates
+                .filter { keep == null || it.name != keep.name }
+                .minByOrNull { it.lastModified() }
+                ?: break
             total -= oldest.length()
             oldest.delete()
-            remaining = remaining.filter { it !== oldest }.toMutableList()
+            candidates.removeAll { it.name == oldest.name }
         }
+    }
+
+    /** What the whole entries take on disk, in bytes - the number the settings screen shows. */
+    fun used(): Long = wholeEntries().sumOf { it.length() }
+
+    /** The budget this vault was opened with, for the same readout. */
+    fun limit(): Long = maxBytes
+
+    /**
+     * What the vault knows about one kept track, enough to open it with no network.
+     *
+     * [encrypted] is stored as a field so a future plain entry cannot be read as a sealed one by
+     * an older build, and so the data source does not have to guess from the format alone.
+     */
+    data class IndexEntry(
+        val name: String,
+        val effectiveId: String,
+        val encrypted: Boolean = true,
+        val format: String? = null,
+        val quality: Int = 0,
+    )
+
+    private val indexFile: File get() = File(directory, INDEX_NAME)
+
+    @Synchronized
+    private fun readIndex(): MutableMap<String, IndexEntry> {
+        val text = runCatching { indexFile.readText(Charsets.UTF_8) }.getOrNull() ?: return mutableMapOf()
+        val root = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
+            ?: return mutableMapOf()
+        val index = mutableMapOf<String, IndexEntry>()
+        for ((trackId, value) in root.entrySet()) {
+            // `object` is a Kotlin keyword and cannot name a local; CI caught that.
+            val line = value as? JsonObject ?: continue
+            val name = line.optString("name")?.takeIf { it.isNotBlank() } ?: continue
+            index[trackId] = IndexEntry(
+                name = name,
+                effectiveId = line.optString("effectiveId")?.takeIf { it.isNotBlank() } ?: trackId,
+                encrypted = line.optBoolean("encrypted") ?: true,
+                format = line.optString("format")?.takeIf { it.isNotBlank() },
+                quality = line.optInt("quality") ?: 0,
+            )
+        }
+        return index
+    }
+
+    /**
+     * Writes the index atomically, the way entries are written: a crash leaves the previous
+     * index rather than half of one, which would lose every kept track's offline entry at once.
+     */
+    @Synchronized
+    private fun writeIndex(index: Map<String, IndexEntry>) {
+        val root = JsonObject()
+        for ((trackId, entry) in index) {
+            root.add(trackId, JsonObject().apply {
+                addProperty("name", entry.name)
+                addProperty("effectiveId", entry.effectiveId)
+                addProperty("encrypted", entry.encrypted)
+                entry.format?.let { addProperty("format", it) }
+                addProperty("quality", entry.quality)
+            })
+        }
+        val temp = File(directory, "$INDEX_NAME.${System.nanoTime()}.tmp")
+        runCatching {
+            temp.writeText(root.toString(), Charsets.UTF_8)
+            if (!temp.renameTo(indexFile)) {
+                indexFile.delete()
+                temp.renameTo(indexFile)
+            }
+        }.onFailure { temp.delete() }
+    }
+
+    /** Records a kept track in the index, so it can be found without a resolve next time. */
+    @Synchronized
+    fun remember(
+        trackId: String,
+        entry: File,
+        effectiveId: String,
+        encrypted: Boolean = true,
+        format: String? = null,
+        quality: Int = 0,
+    ) {
+        if (trackId.isBlank()) return
+        val index = readIndex()
+        index[trackId] = IndexEntry(entry.name, effectiveId, encrypted, format, quality)
+        writeIndex(index)
+    }
+
+    /** Forgets a track, when its entry was deleted or found damaged. */
+    @Synchronized
+    fun forget(trackId: String) {
+        val index = readIndex()
+        if (index.remove(trackId) != null) writeIndex(index)
+    }
+
+    /** What the vault knows about [trackId] and the file behind it, or null when it has none. */
+    @Synchronized
+    fun lookup(trackId: String): Pair<IndexEntry, File>? {
+        val entry = readIndex()[trackId] ?: return null
+        val file = File(directory, entry.name)
+        if (!file.isFile) {
+            // The index outlived the entry it names - evicted, cleared, or deleted as damaged.
+            // Drop the line rather than answer with a file that is not there.
+            forget(trackId)
+            return null
+        }
+        return entry to file
     }
 
     private fun seal(input: InputStream, output: OutputStream, facts: Facts) {
@@ -221,6 +390,12 @@ class SealedStreamCache(
         private const val BLOCK_TAG_BYTES = 4
         private const val MAX_FACTS_BYTES = 4096
         private const val DEFAULT_MAX_BYTES = 512L * 1024 * 1024
+
+        /** How long a half-written entry is left before it is presumed abandoned; `ABANDONED`. */
+        private const val ABANDONED_MS = 24L * 60 * 60 * 1000
+
+        /** The vault's own index. A leading dot keeps it out of eviction; see [isMetadata]. */
+        private const val INDEX_NAME = ".vault-index.json"
         private val MAGIC = "TROSICV1".toByteArray(Charsets.US_ASCII)
         private val NAME_KEY: SecretKey = SecretKeySpec(
             "trosic stream vault names 1".toByteArray(Charsets.UTF_8),
@@ -231,12 +406,27 @@ class SealedStreamCache(
         @Volatile
         private var instance: SealedStreamCache? = null
 
-        fun get(context: Context): SealedStreamCache = instance ?: synchronized(this) {
-            instance ?: SealedStreamCache(
-                directory = File(context.filesDir, "stream-vault"),
-                key = StreamVaultKey.get(),
-            ).also { instance = it }
-        }
+        /**
+         * The cache, opened with the limit the listener chose.
+         *
+         * [maxBytes] is the vault's own budget, which is not the same number as the metadata
+         * cache tier in settings: the 512 MB default was a constant no setting could reach, so
+         * "Low (50 MB)" limited the wrong thing. Passing it in takes the size from what the
+         * listener picked instead of from the code.
+         *
+         * The instance is a process singleton, so the limit is fixed when the vault is first
+         * opened. A change to the setting therefore applies from the next launch rather than
+         * mid-session - deliberately, because evicting against a smaller budget while a track
+         * is being written is how a stream loses its own entry.
+         */
+        fun get(context: Context, maxBytes: Long = DEFAULT_MAX_BYTES): SealedStreamCache =
+            instance ?: synchronized(this) {
+                instance ?: SealedStreamCache(
+                    directory = File(context.filesDir, "stream-vault"),
+                    key = StreamVaultKey.get(),
+                    maxBytes = maxBytes,
+                ).also { instance = it }
+            }
     }
 }
 

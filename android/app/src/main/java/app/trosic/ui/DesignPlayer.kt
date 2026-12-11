@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -15,6 +16,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -22,16 +24,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -69,11 +70,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -136,8 +141,11 @@ private fun lowerPalette(): LowerPalette {
 
 private val LowerTitle = TrosicType.fullTitle.copy(fontSize = 23.sp)
 private val LowerArtist = TrosicType.fullArtist.copy(fontSize = 14.sp)
-private val LowerPill = TrosicType.fullTime.copy(fontSize = 10.sp)
-private val LowerToolLabel = TrosicType.settingSub.copy(fontSize = 10.sp)
+// The brief names these two: "the player time is forced to 10 sp (DesignPlayer.kt:238-242)"
+// (trosic-2026-design-direction.md:69), and sets an 11 sp floor with no exceptions (:85). The pill
+// is a time, so it keeps tabular figures from fullTime; only the size changes.
+private val LowerPill = TrosicType.fullTime.copy(fontSize = 11.sp)
+private val LowerToolLabel = TrosicType.settingSub.copy(fontSize = 11.sp)
 
 /** Full-screen overlay matching the prototype's constrained, shrinking artwork player. */
 @Composable
@@ -156,17 +164,28 @@ internal fun BoxScope.TrosicFullPlayer(
     onPrevious: () -> Unit = {},
     onPlayPause: () -> Unit = {},
     onNext: () -> Unit = {},
+    /**
+     * What Devices does instead of nothing. Null only where there is no way to say anything -
+     * `onCast` is already the caller's channel for that, so this defaults to it.
+     */
+    onDevicesUnavailable: (() -> Unit)? = null,
     /** Tapped artist name → artist id to open. Null when artist names are not tappable. */
     onArtistTap: ((String) -> Unit)? = null,
     /** (artist id, artist name) pairs for the currently playing track, from Deezer data. */
     artists: List<Pair<String, String>> = emptyList(),
 ) {
+        // The width of the *window*, not of the device: `screenWidthDp` counts the whole physical
+        // display, so in split-screen the player was capped for a panel it was not drawn in, and
+        // on a tablet the cap described the screen rather than the space the player got.
+        val windowWidth = with(LocalDensity.current) {
+            LocalWindowInfo.current.containerSize.width.toDp()
+        }
         AnimatedVisibility(
         visible = visible,
         modifier = Modifier
             .align(Alignment.Center)
+            .widthIn(max = designContentWidth(windowWidth))
             .fillMaxSize()
-            .widthIn(max = 430.dp)
             .zIndex(60f),
         enter = slideInVertically(
             initialOffsetY = { it },
@@ -177,7 +196,11 @@ internal fun BoxScope.TrosicFullPlayer(
             animationSpec = tween(designMotionDuration(420), easing = CubicBezierEasing(.22f, .9f, .24f, 1f)),
         ),
     ) {
-        val tickingPositionMs = rememberTickingPosition(actions?.controller, snapshot.playing)
+        val tickingPositionMs = rememberTickingPosition(
+            controller = actions?.controller,
+            active = snapshot.playing,
+            trackId = snapshot.nowPlaying.trackId,
+        )
         // While paused the 500 ms ticker is stopped, so the ticking value would go stale after a
         // seek and the thumb would snap back. The snapshot is rebuilt on player events, so it is
         // the live value when the engine is not advancing the position.
@@ -216,29 +239,55 @@ internal fun BoxScope.TrosicFullPlayer(
         )
         val density = LocalDensity.current
         val palette = lowerPalette()
-        val timeStyle = if (LocalConfiguration.current.fontScale > 1.01f) {
-            TrosicType.fullTime.copy(fontSize = 12.sp)
-        } else {
-            TrosicType.fullTime.copy(fontSize = 10.sp)
-        }
+        // 12 sp at every font scale. The old code shrank the timestamp to 10 sp specifically when
+        // the user had NOT asked for larger text, which is the wrong direction: 10 sp light grey
+        // on a dark background is hard to read on a budget screen, and a timestamp is exactly the
+        // thing someone squints at while deciding whether to skip.
+        val timeStyle = TrosicType.fullTime.copy(fontSize = 12.sp)
         val art = designArt(snapshot.nowPlaying.title)
         val currentId = snapshot.nowPlaying.trackId
         val active = actions != null && snapshot.hasItem
+        val landscape = LocalConfiguration.current.orientation ==
+            Configuration.ORIENTATION_LANDSCAPE
+        // Roughly the height six fixed blocks plus a usable artwork need. Below it, portrait has
+        // to scroll or the cover collapses to nothing.
+        val windowHeightDp = with(LocalDensity.current) {
+            LocalWindowInfo.current.containerSize.height.toDp()
+        }
+        val fitsPortrait = windowHeightDp >= 700.dp
+        val playerScroll = rememberScrollState()
 
         Column(
             Modifier
                 // Consume every touch so nothing leaks through to the page underneath while the
                 // player is open. Child controls still handle their own taps first; only
                 // unreached events (side gaps, safe areas, artwork, empty space) are blocked here.
-                .clickable { }
+                //
+                // No indication: this is a barrier, not a button. With the default ripple, every
+                // tap on the artwork margin flashed a grey rectangle across the whole player,
+                // which reads as the screen being pressed rather than as blocking.
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { }
                 .fillMaxSize()
+                // The player is a fixed stack of six blocks and a landscape phone is only about
+                // 360 dp tall, so the transport row and the tool row used to be drawn past the
+                // bottom edge with no way to reach them - the artwork comes first and a
+                // `weight(1f)` child may take zero, which is what collapsed it. "Portrait always
+                // fits" was an assumption, not a measurement: a 640 dp phone at font scale 1.3
+                // does not fit either, and it fails the same way, silently.
+                .then(if (landscape || !fitsPortrait) Modifier.verticalScroll(playerScroll) else Modifier)
                 .background(T.c.bg)
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .windowInsetsPadding(WindowInsets.navigationBars)
+                // safeDrawing rather than status+nav assembled by hand: it also carries the
+                // display cutout, which nothing in this app referenced. On a notched phone rotated
+                // to landscape the camera hole is on a *side*, so the transport row and the side
+                // buttons could sit in it - status and navigation insets are both zero there.
+                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 22.dp),
         ) {
             Row(
-                Modifier.fillMaxWidth().height(40.dp),
+                Modifier.fillMaxWidth().heightIn(min = 40.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -248,7 +297,12 @@ internal fun BoxScope.TrosicFullPlayer(
             }
 
             Box(
-                Modifier.fillMaxWidth().weight(1f).padding(vertical = 10.dp),
+                // Portrait: the artwork takes whatever height is left over. Landscape: there is no
+                // "left over" to give - the window is shorter than the controls - so it keeps its
+                // real size and the column scrolls instead of squeezing it toward nothing.
+                Modifier.fillMaxWidth()
+                    .then(if (landscape) Modifier else Modifier.weight(1f))
+                    .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 val sizeModifier = Modifier.widthIn(max = 272.dp).fillMaxWidth()
@@ -269,6 +323,9 @@ internal fun BoxScope.TrosicFullPlayer(
                             snapshot.nowPlaying.coverUrl,
                             Modifier.fillMaxSize(),
                             fallback = {},
+                            // Switching tracks swaps the whole one-third-of-the-screen cover;
+                            // without this it snaps between two unrelated pictures.
+                            fadeArtworkIn = true,
                         )
                         Text(
                             snapshot.nowPlaying.title.uppercase(),
@@ -284,6 +341,9 @@ internal fun BoxScope.TrosicFullPlayer(
                         positionMs = elapsedMs,
                         onSeek = { actions?.seekTo(it) },
                         art = art,
+                        // Past 90 degrees the lyrics are the visible side and the artwork behind
+                        // is the one that must be inert.
+                        interactive = flipDegrees > 90f,
                         modifier = Modifier.fillMaxSize().graphicsLayer {
                             rotationY = 180f
                             alpha = if (flipDegrees > 90f) 1f else 0f
@@ -366,6 +426,23 @@ internal fun BoxScope.TrosicFullPlayer(
                             )
                         }
                     }
+                    // A stream that died and a track that is paused draw exactly the same thing:
+                    // a still play button, a position that does not move, and no explanation.
+                    // `PlayerSnapshot.error` has carried the real reason - the resolver text, not
+                    // "Playback error" - since it was added, and nothing ever rendered it, so the
+                    // only way to learn why a track would not play was to guess. Two lines, not
+                    // one: the reason and the code answer different questions and the code is how
+                    // a bug gets reported.
+                    snapshot.error?.let { reason ->
+                        Text(
+                            reason,
+                            style = TrosicType.settingSub,
+                            color = T.c.danger,
+                            modifier = Modifier.padding(top = 8.dp),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 LowerIconButton(
                     description = if (liked) "Remove from favourites" else "Add to favourites",
@@ -387,9 +464,37 @@ internal fun BoxScope.TrosicFullPlayer(
             // Seek is visual-only while dragging: the thumb and the elapsed label follow the
             // finger, and the engine is asked once, on release. Committing on every move would
             // fight the 500 ms position ticker and make the thumb jump.
+            // The bar is 3 dp of ink with 10 dp of halo, in a 24 dp box, and 24 dp is also all the
+            // finger gets. `LocalMinimumInteractiveComponentSize` is 0 here, so nothing widens it
+            // behind our back: the target was the visual.
+            //
+            // The target is now 48 dp, but the box only *reserves* 24: -12 dp of padding above
+            // and below cancel the extra height in layout. A plain heightIn(min = 48.dp) would
+            // have made the player column 24 dp taller and pushed the transport row down, which
+            // on a landscape phone is the difference between the controls being on screen and
+            // not. The canvas still centres on the node, so the track does not move either.
+            //
+            // It also had no accessible way to seek at all. TalkBack could focus this node, hear
+            // "Seek", and do nothing with it - a screen-reader user cannot scrub a Canvas. The
+            // action and the adjusability live in the same semantics block so the two cannot
+            // drift; progress bar plus Arithmetic marks the gesture the hardware volume keys
+            // drive, which is how TalkBack changes a slider.
             Box(
-                Modifier.fillMaxWidth().height(24.dp).onSizeChanged { seekSize = it }
-                    .semantics { contentDescription = "Seek" }
+                Modifier.fillMaxWidth().height(48.dp)
+                    .onSizeChanged { seekSize = it }
+                    .semantics {
+                        contentDescription = "Seek"
+                        progressBarRangeInfo = ProgressBarRangeInfo(
+                            current = displayedFraction,
+                            range = 0f..1f,
+                        )
+                        setProgress {
+                            if (safeDurationMs > 0L) {
+                                actions?.seekTo((it * safeDurationMs).toLong())
+                            }
+                            true
+                        }
+                    }
                     .pointerInput(currentId, safeDurationMs, seekSize) {
                         detectTapGestures { point ->
                             if (safeDurationMs > 0L && seekSize.width > 0) {
@@ -463,10 +568,10 @@ internal fun BoxScope.TrosicFullPlayer(
             // least 48dp. Previous/next stay enabled whenever a track is loaded; there is no
             // queue-edge state in the snapshot to disable them from.
             Row(
-                Modifier.fillMaxWidth().padding(top = 8.dp).height(61.dp),
+                Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 61.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier.size(48.dp).pressScale(.92f, { actions?.toggleShuffle() }, enabled = active),
                         contentAlignment = Alignment.Center,
@@ -486,7 +591,7 @@ internal fun BoxScope.TrosicFullPlayer(
                         }
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier.size(48.dp).pressScale(.92f, onPrevious, enabled = active),
                         contentAlignment = Alignment.Center,
@@ -499,7 +604,7 @@ internal fun BoxScope.TrosicFullPlayer(
                         )
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier.size(61.dp)
                             .shadow(10.dp, CircleShape, spotColor = palette.shadow, ambientColor = palette.shadow)
@@ -533,7 +638,7 @@ internal fun BoxScope.TrosicFullPlayer(
                         }
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier.size(48.dp).pressScale(.92f, onNext, enabled = active),
                         contentAlignment = Alignment.Center,
@@ -546,7 +651,7 @@ internal fun BoxScope.TrosicFullPlayer(
                         )
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     // cycleRepeat() walks OFF -> ONE -> ALL. The glyph and tint follow the real
                     // mode: grey when off, purple for all, purple with a "1" for one.
                     val repeatDrawable = if (snapshot.repeatMode == Player.REPEAT_MODE_ONE) {
@@ -578,8 +683,13 @@ internal fun BoxScope.TrosicFullPlayer(
                 }
             }
 
-            // Four equal columns, icon above label, no divider or cards. Devices is a visible
-            // no-op stub: the app has no output/device-selection implementation to call.
+            // Four equal columns, icon above label, no divider or cards.
+            //
+            // Devices says it is not available instead of doing nothing. There is no device
+            // network to offer: Sonora, the reference for this app's feature set, defines `connect()`
+            // as returning None and only Spotify, Jellyfin and YouTube implement it - Deezer does
+            // not. So there is nothing to wire up and nothing to fake; a button that silently does
+            // nothing reads as a broken app, which is the thing worth fixing here.
             Row(
                 Modifier.fillMaxWidth().padding(top = 18.dp),
                 verticalAlignment = Alignment.Top,
@@ -608,9 +718,9 @@ internal fun BoxScope.TrosicFullPlayer(
                 LowerToolButton(
                     label = "Devices",
                     drawable = R.drawable.ic_np_devices,
-                    tint = palette.navy,
+                    tint = palette.inactive,
                     modifier = Modifier.weight(1f),
-                    onClick = {},
+                    onClick = { onDevicesUnavailable?.invoke() },
                 )
             }
         }
@@ -626,7 +736,7 @@ private fun PlayerIconButton(
     tint: Color = T.c.t1,
     filled: Boolean = false,
 ) {
-    Box(Modifier.size(size).clip(CircleShape).pressScale(.92f, onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size + 8.dp).clip(CircleShape).pressScale(.92f, onClick), contentAlignment = Alignment.Center) {
         TrosicIcon(icon, size = 20.dp, tint = tint, filled = filled, contentDescription = description)
     }
 }
@@ -686,7 +796,20 @@ private fun PlayerLyricsFace(
     positionMs: Long,
     onSeek: (Long) -> Unit,
     art: DesignArt,
+    // `modifier` stays first among the optional parameters: lint's ModifierParameter rule requires
+    // it ahead of any other defaulted parameter, and it was flagged when `interactive` went in
+    // before it.
     modifier: Modifier = Modifier,
+    /**
+     * Whether this face is the one being shown.
+     *
+     * The card flip draws both faces inside one Box, and `graphicsLayer { alpha = 0f }` hides a
+     * face from the eye without removing it from hit testing. Because the lyrics face is declared
+     * second, it sat on top: every tap on the artwork landed on an invisible, mirrored lyric line
+     * and fired a seek to that line's timestamp. Disabling the lines and the list when the face is
+     * hidden is what makes the artwork inert again.
+     */
+    interactive: Boolean = true,
 ) {
     // Relative luminance of the frame colour (WCAG definition, sRGB), used to pick text
     // colour with sufficient contrast on all 8 DESIGN_PALETTE colours.
@@ -715,8 +838,15 @@ private fun PlayerLyricsFace(
                     hit.instrumental -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("This track is instrumental", style = TrosicType.settingSub, color = activeTextColor, textAlign = TextAlign.Center)
                     }
-                    hit.synced -> SyncedPlayerLyrics(hit, positionMs, onSeek, activeTextColor, inactiveTextColor, cardColor)
-                    else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    hit.synced -> SyncedPlayerLyrics(hit, positionMs, onSeek, activeTextColor, inactiveTextColor, cardColor, interactive)
+                    // The unsynced sheet has no taps, but it is still a vertical scroller sitting
+                    // over the artwork. While hidden it must not take the drag: that was the other
+                    // half of the same bug, and the first pass fixed only the synced path.
+                    else -> Column(
+                        Modifier.fillMaxSize()
+                            .then(if (interactive) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
                         hit.plain.lines().forEach { line ->
                             Text(line, style = TrosicType.lyricLine, color = inactiveTextColor)
                         }
@@ -735,6 +865,7 @@ private fun SyncedPlayerLyrics(
     activeTextColor: Color,
     inactiveTextColor: Color,
     fadeColor: Color,
+    interactive: Boolean,
 ) {
     val active = hit.activeLineAt(positionMs)
     val listState = rememberLazyListState()
@@ -796,6 +927,9 @@ private fun SyncedPlayerLyrics(
         )
         LazyColumn(
             state = listState,
+            // While hidden, the list must not consume a vertical drag meant for the artwork side:
+            // a scroll over the cover would otherwise move an invisible list.
+            userScrollEnabled = interactive,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = inset, bottom = inset),
             verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -833,7 +967,7 @@ private fun SyncedPlayerLyrics(
                     // A lyric wraps to as many rows as it needs. An ellipsis here hid the rest of
                     // the line being sung, which is the one thing this screen exists for.
                     softWrap = true,
-                    modifier = Modifier.fillMaxWidth().pressScale(.98f, { onSeek(line.startMs) }),
+                    modifier = Modifier.fillMaxWidth().pressScale(.98f, { onSeek(line.startMs) }, enabled = interactive),
                 )
             }
         }

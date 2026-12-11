@@ -1,6 +1,6 @@
 plugins {
     id "com.android.application"
-    id "kotlin-android"
+    id "com.android.built-in-kotlin"
     id "org.jetbrains.kotlin.plugin.compose"
 }
 
@@ -12,7 +12,14 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace 'app.trosic'
-    compileSdk 36
+    // 37.1, not 37: Compose 1.13's AAR metadata asks for a consumer on at least API 37.1, and
+    // Android now publishes minor SDK levels. A minor level cannot be written as a plain number
+    // or as "android-37.1" (AGP reads both as null); this block is the only form it accepts.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
     ndkVersion "27.0.12077973"
     buildFeatures {
         buildConfig = true
@@ -25,16 +32,14 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     defaultConfig {
         applicationId "app.trosic"
         // Android 8.0. Every target we care about is 26+, and it removes the pre-O
         // notification and foreground-service branches from the support matrix.
         minSdk 26
-        targetSdk 35
+        // 37: the newest API level, so lint's OldTargetApi is clean; Play requires 36 today and
+        // 37 from mid-2027. What targeting 37 opts into is audited in android/build.gradle.
+        targetSdk 37
         // These used to be injected into local.properties by `flutter build`; pubspec is gone,
         // so the Android app version lives here now.
         // Bump versionCode for every release; it has to be strictly increasing.
@@ -89,8 +94,82 @@ android {
         //                  one record repeat. EPs could never appear at all before, because
         //                  `AlbumType` had no EP and only the gateway's single-valued field was
         //                  read - `record_type` is now honoured.
-        versionCode 65
-        versionName "1.10.14"
+        // 1.10.16           The UI remediation plan, phases 1-9. Ten defects that shared no
+        //                  surface: a song played by the wrong row after a list changed
+        //                  underneath it, a press that fired on a cancelled gesture, playback
+        //                  errors that outlived their track, artwork that never faded, touch
+        //                  targets under 48 dp, and lists keyed by an index that moved. Plus the
+        //                  toolchain: AGP 8.10 -> 9.5.3, Gradle 8.14.8 -> 9.6.0, Kotlin 2.1.20 ->
+        //                  2.5.0, Compose BOM 2024.09 -> 2026.12, Coil 2 -> 3. Patch, because
+        //                  none of it is new behaviour - it is the behaviour that was claimed.
+        // 1.10.17           Zero lint warnings and zero lint errors, and the one that mattered was
+        //                  a real hole rather than a tidy-up: PlaybackService has to be exported
+        //                  for Auto, Wear, the notification and the headset buttons, and media3
+        //                  accepts every controller by default - so any installed app could bind
+        //                  and control playback. The controller is now checked per caller
+        //                  (MediaControllerPolicy). targetSdk 35 -> 37: 36 is what Play has
+        //                  required for updates since 2026-08-31 and 37 is where it is going, so
+        //                  lint is clean and there is no second bump to do. What 37 opts into is
+        //                  audited in android/build.gradle - none of it bites here. Also removed
+        //                  a redundant hardwareAccelerated on MainActivity (API 14's default).
+        // 1.10.18           The app could not be opened. Pasting an ARL into the sign-in field
+        //                  crashed it, and because the ARL was already on disk by then, the next
+        //                  launch died the same way - clear storage and it opened again, paste and
+        //                  it died again. The field kept the text twice, in a Compose state and in
+        //                  its own TextFieldState, and a snapshotFlow collector moved text from
+        //                  the field into the state from the field's coroutine. Compose throws
+        //                  when a composition reads state written by a snapshot it did not take;
+        //                  a 192-character paste hits it every time, slow typing sometimes does
+        //                  not. The same mirror was on both search fields. Each field now owns its
+        //                  text and is read where it is used. Also: a launch that dies before its
+        //                  first frame now says so on the next launch instead of closing silently,
+        //                  the metadata cache parse is inside its guard, a failed media session no
+        //                  longer throws out of the service's onCreate, and the artwork fade
+        //                  duration is clamped so reduce-motion cannot hand Animatable a zero.
+        // 1.10.19           Seventeen negative paddings, thirteen of which shipped in 1.10.17.
+        //                  `Modifier.padding` throws at draw time on a negative value, and they sat
+        //                  in draw paths on every signed-in screen - including the full player's
+        //                  seek bar, which is on screen the moment an account exists. That is the
+        //                  difference from 1.10.14, which has none. The repo already had a test for
+        //                  this; its pattern could not match the form the code uses, and the copy
+        //                  added with the fix exempted the shape it was meant to catch. Both are
+        //                  now checked against the real syntax.
+        //                  Also: no text field is created from an outside value any more, and Coil
+        //                  3's network fetcher is back, so covers load.
+        // 1.10.20           The audit's P1/P2 list, checked and fixed where it was real.
+        //                  MetadataSnapshot never got a savedAt, so every disk-cache read was
+        //                  "stale" and instant-on launch had never once run. signOut left the
+        //                  previous account's favourite ids in the presenter, left onArlRotated
+        //                  installed, and the rotation callback had no signed-out check - a
+        //                  rotation landing after sign-out wrote the credential back to disk.
+        //                  playHomeMode called a blocking HTTP client from Dispatchers.Main and
+        //                  swallowed NetworkOnMainThreadException, so two library modes silently
+        //                  never loaded. The activity and the service each owned a SettingsStore
+        //                  and a QueueStore, so both file locks guarded nothing; one of each now,
+        //                  in TrosicSession. Queue restore is bounded like the deep-link path.
+        // 1.10.21           The app opens now, and the first screenshot of it shows a black
+        //                  curtain: the tab bar's button used fillMaxSize inside a bar that only
+        //                  declared heightIn(min), so the bar grew to the window, painted 94%
+        //                  opacity over every page, floated its icons mid-screen and swallowed
+        //                  every tap. 1.10.14 had a hard height(62.dp), which is why this only
+        //                  appeared after the heightIn pass. The mini player had the shape of the
+        //                  same bug and is capped before it could fire.
+        //                  Then the UI audit, all of it: no printed title over a real cover, no
+        //                  ripple when blocking touches, real artwork in Library, bottom inset
+        //                  that follows the chrome instead of always reserving the mini player,
+        //                  nothing below 11 sp, the player scrolls when the window is short, the
+        //                  hero decoration scales to the card, the header's brand shrinks before
+        //                  its controls, a 48 dp avatar target, keyed chips, and card widths
+        //                  derived from the window.
+        // 1.10.22           Phase 0 of docs/ui-2026-phased-plan.md. No visual change: a device
+        //                  smoke job installs this APK on an emulator, launches it, finds the ARL
+        //                  field by its text, pastes 192 characters and submits, failing the build
+        //                  if the process dies. `release` now depends on it, so a tag cannot
+        //                  publish an APK that has never been launched. The script reads the
+        //                  accessibility tree instead of tapping fixed coordinates, because a
+        //                  coordinate-driven smoke test silently stops testing after a layout change.
+        versionCode 76
+        versionName "1.10.25"
     }
 
     signingConfigs {
@@ -141,12 +220,18 @@ android {
 
     lint {
         disable 'InvalidPackage'
+        // Gradle and AGP are pinned deliberately, not by neglect. AGP is 9.5.3 - the newest
+        // stable release; the only newer build is 9.6.0-alpha08, and a release APK is not the
+        // place to prove out a preview build tool. Lint's own suggestion for this check skips
+        // previews for exactly that reason, so when no stable release exists the finding is
+        // about the pinning being intentional rather than about the version being old.
+        disable 'AndroidGradlePluginVersion'
     }
 }
 
 dependencies {
-    implementation("androidx.activity:activity-ktx:1.10.1")
-    implementation 'androidx.core:core-ktx:1.15.0'
+    implementation("androidx.activity:activity-ktx:1.13.0")
+    implementation 'androidx.core:core-ktx:1.19.1'
     // Playback: ExoPlayer behind a MediaSessionService.
     implementation "androidx.media3:media3-exoplayer:1.11.1"
     implementation "androidx.media3:media3-session:1.11.1"
@@ -156,23 +241,32 @@ dependencies {
     implementation project(':core:deezer')
     implementation project(':core:lyrics')
     // The UI.
-    implementation platform('androidx.compose:compose-bom:2024.09.03')
+    // The newest stable BOM: Compose 1.13, Material3 1.5. It is published against compileSdk
+    // 37.1 and needs AGP 9.1+, which is why the toolchain moved with it. Everything below is
+    // unversioned because the BOM decides it.
+    implementation platform('androidx.compose:compose-bom:2026.12.00')
     implementation 'androidx.compose.material3:material3'
     implementation 'androidx.compose.animation:animation'
     implementation 'androidx.compose.ui:ui'
     implementation 'androidx.compose.ui:ui-tooling-preview'
-    implementation 'androidx.activity:activity-compose:1.10.1'
-    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.7'
+    implementation 'androidx.activity:activity-compose:1.13.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.11.1'
     // Cover art. Coil rather than a hand-rolled loader: it is a few hundred KB, does the disk
     // cache and the request coalescing a grid of 150dp tiles needs, and unlike Glide it has no
     // annotation processor to run - which matters here, because this project cannot run codegen.
-    implementation 'io.coil-kt:coil-compose:2.7.0'
+    implementation 'io.coil-kt.coil3:coil-compose:3.7.0'
+    // Coil 3 split its network stack out of the core artefact. coil-core declares okio and no
+    // HTTP client at all, so coil-compose alone cannot fetch an https URL - every cover fell
+    // back to a letter tile. Coil 2 never had to say so because coil-base pulled
+    // okhttp:4.12.0 transitively; the 2 -> 3 bump dropped it silently.
+    implementation 'io.coil-kt.coil3:coil-network-okhttp:3.7.0'
     // Dispatchers.Main for the presenter's scope. media3 and lifecycle both pull coroutines in
     // already; this only pins the Android dispatcher to the same version :core:deezer uses.
-    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
-    // Tag reading for the library scanner. 2.2.5 rather than 3.0.1: the newer one needs Java 8
-    // class files, which rules out the Android versions this app still supports.
-    implementation group: 'net.jthink', name: 'jaudiotagger', version: '2.2.5'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
+    // Tag reading for the library scanner. 2.2.5 was the ceiling only because 3.0.1 ships Java 8
+    // class files; core library desugaring is on (desugar_jdk_libs 2.1.5, minSdk 26), which is
+    // exactly the mechanism that makes them usable here, so the ceiling no longer applies.
+    implementation group: 'net.jthink', name: 'jaudiotagger', version: '3.0.1'
     implementation 'androidx.documentfile:documentfile:1.1.0'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
 
