@@ -165,13 +165,23 @@ class CoverColourTest {
 
     // ------------------------------------------------------------------ cache
 
+    /**
+     * The cache contract `loadPalette` relies on: check first, compute only on a miss.
+     *
+     * `loadPalette` does `get` -> compute -> `put`, so this mirrors it rather than exercising a
+     * `getOrCompute` helper that production does not use.
+     */
     @Test
     fun `the cache remembers a palette per URL`() {
         CoverPaletteCache.clear()
-        var computed = 0
         val entry = PaletteEntry(Rgb(1, 2, 3), Rgb(4, 5, 6))
+        var computed = 0
         repeat(5) {
-            CoverPaletteCache.getOrCompute("https://example/cover.jpg") { computed++; entry }
+            val hit = CoverPaletteCache.get("https://example/cover.jpg")
+            if (hit == null) {
+                computed++
+                CoverPaletteCache.put("https://example/cover.jpg", entry)
+            }
         }
         assertEquals("computed more than once for one URL", 1, computed)
         assertEquals(entry, CoverPaletteCache.get("https://example/cover.jpg"))

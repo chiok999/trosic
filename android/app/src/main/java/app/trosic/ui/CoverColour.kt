@@ -14,10 +14,10 @@ import kotlin.math.roundToInt
  * The design brief (§2, trosic-2026-design-direction.md:52-62) asks for a palette pulled from the
  * playing cover, used for a player gradient, a mini-player tint and detail headers, with text that
  * stays readable. Its contrast rule is "if the contrast ratio between the cover colour and white is
- * under 4.5, darken by another 15%". That rule is underspecified and measurably insufficient: one
- * 15% pass leaves six of the eight palette colours under 2.35:1. So [contrastSafe] applies the
- * brief's 15% step repeatedly until the ratio is actually met, which satisfies its intent and its
- * wording at once.
+ * under 4.5, darken by another 15%". That rule is measurably insufficient: one 15% pass still
+ * leaves seven of the eight palette colours under 4.5:1, two of them under 2.30:1. So
+ * [contrastSafe] applies the brief's 15% step repeatedly until the ratio is actually met, which
+ * satisfies its intent and its wording at once.
  */
 
 /** An opaque sRGB colour. Separate from Compose's `Color` so the maths has no Android dependency. */
@@ -189,16 +189,6 @@ internal object CoverPaletteCache {
     fun put(url: String, entry: PaletteEntry) {
         entries[url] = entry
     }
-
-    /**
-     * The palette for [url], computing and storing it once.
-     *
-     * [compute] runs outside the lock's useful scope in the sense that it must not itself call back
-     * into this cache; it does not, it only reads pixels.
-     */
-    @Synchronized
-    fun getOrCompute(url: String, compute: () -> PaletteEntry): PaletteEntry =
-        entries[url] ?: compute().also { entries[url] = it }
 
     @Synchronized
     fun clear() {
