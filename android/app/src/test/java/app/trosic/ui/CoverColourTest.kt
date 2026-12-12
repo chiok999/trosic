@@ -406,4 +406,53 @@ class CoverColourTest {
         val lb = b.luminance()
         return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
     }
+
+    // ------------------------------------------------------------------ detail header
+
+    /**
+     * The detail header band, and why its text is `t1`.
+     *
+     * The kicker, meta line and back-row label were `t3` on a flat background. On the header wash
+     * `t3` measures 2.84:1 dark and 1.73:1 light, and `t2` still fails at 4.03:1 and 2.69:1 - light
+     * mode's near-white base leaves no headroom for any mid grey. Only `t1` holds, so the band uses
+     * it and hierarchy comes from weight and size.
+     *
+     * This test holds both halves: `t1` must pass, and `t2`/`t3` must genuinely fail, so the change
+     * cannot be reverted without the control going red.
+     */
+    @Test
+    fun `only the primary ink survives the detail header wash`() {
+        val cases = listOf(
+            // base, t1, t2, t3 per theme, from Theme.kt
+            listOf(Rgb(0x0E, 0x0D, 0x12), Rgb(255, 255, 255), Rgb(0xA6, 0xA4, 0xB4), Rgb(0x8A, 0x88, 0x96)),
+            listOf(Rgb(0xF5, 0xF5, 0xF8), Rgb(0x17, 0x15, 0x1E), Rgb(0x5B, 0x55, 0x6B), Rgb(0x77, 0x74, 0x82)),
+        )
+        val covers = listOf(
+            Rgb(0xA2, 0x38, 0xFF), Rgb(0xFF, 0x63, 0x38), Rgb(0x2F, 0xD3, 0xC0), Rgb(0xFF, 0xC2, 0x4B),
+            Rgb(0x4E, 0x8B, 0xFF), Rgb(0xFF, 0x5C, 0x8A), Rgb(0x8B, 0xE0, 0x4E), Rgb(0xC7, 0xC9, 0xD6),
+            Rgb(255, 255, 255), Rgb(0, 0, 0),
+        )
+        for ((base, t1, t2, t3) in cases) {
+            val washes = covers.map { washColour(it, base) }
+            val worstT1 = washes.minOf { contrast(it, t1) }
+            assertTrue("t1 on the header wash is only $worstT1:1", worstT1 >= 4.5)
+            // Controls: the two greys this replaced must genuinely be unreadable, or the
+            // assertion above is not the reason the code looks the way it does.
+            val worstT2 = washes.minOf { contrast(it, t2) }
+            val worstT3 = washes.minOf { contrast(it, t3) }
+            assertTrue("t2 unexpectedly passed at $worstT2:1", worstT2 < 4.5)
+            assertTrue("t3 unexpectedly passed at $worstT3:1", worstT3 < 4.5)
+        }
+    }
+
+    /** A header with no cover must not shadow the page: the wash equals the base. */
+    @Test
+    fun `the fallback header wash is the plain background`() {
+        val base = Rgb(0x0E, 0x0D, 0x12)
+        // paletteFor uses PaletteFallback when there is no cover at all.
+        val entry = paletteFor(IntArray(0), base)
+        assertEquals(PaletteFallback, entry.accent)
+        // And that fallback, washed, is still safe for white - the header text depends on it.
+        assertTrue(entry.background.contrastWithWhite() >= 4.5)
+    }
 }

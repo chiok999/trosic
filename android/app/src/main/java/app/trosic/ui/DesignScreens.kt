@@ -125,6 +125,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Brush
+import kotlin.math.roundToInt
 
 
 /**
@@ -2330,7 +2336,69 @@ private fun DetailDesignScreen(
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val tracks = state.tracks.filter { explicitAllowed || it.explicit != true }
-    // The status-bar inset goes on the LIST, not on its first item.
+
+    // Brief :55: "Album, playlist and artist page headers: a gradient behind the cover that fades
+    // into the page as you scroll."
+    //
+    // Drawn as a layer behind the list rather than as a background on the list, because the LazyColumn
+    // itself has to stay transparent for the wash to be visible through it - the column's parent
+    // already paints `bg` at :834, and painting it twice would hide the gradient entirely.
+    //
+    // It fades to `bg` over 40% of the viewport, so the title block and the action row sit on colour
+    // and the track list sits on the page. `washColour` is the same colour the full player uses, so
+    // the album looks the same colour whether you are looking at it or playing it.
+    val coverAccent = rememberCoverTint(state.image?.full)
+    val baseRgb = with(T.c.bg) {
+        Rgb((red * 255).roundToInt(), (green * 255).roundToInt(), (blue * 255).roundToInt())
+    }
+    // `remember`/`derivedStateOf` are not needed: these are three arithmetic ops on values that only
+    // change when the cover does, and the gradient colour below is animated so the recomposition
+    // that follows is the one that reads it.
+    val headerTop = coverAccent?.let { accent ->
+        val dominant = with(accent) {
+            Rgb((red * 255).roundToInt(), (green * 255).roundToInt(), (blue * 255).roundToInt())
+        }
+        val wash = washColour(dominant, baseRgb)
+        Color(wash.r, wash.g, wash.b)
+    }
+    val headerColour by animateColorAsState(
+        targetValue = headerTop ?: T.c.bg,
+        animationSpec = tween(designMotionDuration(600), easing = LinearEasing),
+        label = "detailHeaderWash",
+    )
+    // Ink for text drawn on the wash.
+    //
+    // The header's kicker, meta line and back-row label were `t3` against a flat `bg`, where they
+    // were legible. On a cover wash `t3` measures 2.84:1 in dark mode and 1.73:1 in light, and `t2`
+    // is not enough either: 4.03:1 and 2.69:1. Light mode is the hard case because its base
+    // #F5F5F8 is nearly white, so a white sleeve washes brighter still and every mid grey loses its
+    // headroom. `t1` is the only ink with margin in both themes - 9.86:1 and 6.84:1 - so the band
+    // uses `t1` and carries hierarchy through weight and size instead of through a fading grey.
+    //
+    // Everything below the band keeps `t3`, where it is still correct: the gradient has reached
+    // `bg` by then.
+    val onHeader = T.c.t1
+
+    // Hoisted out of the Canvas.
+    //
+    // `T.c` is a @Composable property, so reading it inside `Canvas`'s draw lambda is a composable
+    // call from a non-composable context - which is exactly what the compiler reported the first
+    // time this was written. The value does not change during a draw, so reading it here costs
+    // nothing and the lambda only closes over a plain Color.
+    val sheet = T.c.bg
+    Box(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to headerColour,
+                    0.4f to sheet,
+                    1f to sheet,
+                ),
+                size = size,
+            )
+        }
+
+        // The status-bar inset goes on the LIST, not on its first item.
     //
     // As a modifier on the first item it did two things wrong at once: the header (back button and
     // title) scrolled away with the first row, and every row after it slid under the transparent
@@ -2349,7 +2417,7 @@ private fun DetailDesignScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 CircleIconButton("back", "Back", onBack)
-                Text(state.kind.displayTitle.uppercase(), style = TrosicType.fullLabel, color = T.c.t3, maxLines = 1)
+                Text(state.kind.displayTitle.uppercase(), style = TrosicType.fullLabel, color = onHeader, maxLines = 1)
                 if (onMore != null) CircleIconButton("more", "More options", onMore) else Spacer(Modifier.size(40.dp))
             }
         }
@@ -2357,9 +2425,9 @@ private fun DetailDesignScreen(
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
                 DetailCover(state.title, state.image?.full)
                 Column(Modifier.weight(1f).padding(bottom = 4.dp)) {
-                    Text(state.kind.displayTitle.uppercase(), style = TrosicType.detailKicker, color = T.c.t3, maxLines = 1)
+                    Text(state.kind.displayTitle.uppercase(), style = TrosicType.detailKicker, color = onHeader, maxLines = 1)
                     Text(state.title, style = TrosicType.detailTitle, color = T.c.t1, modifier = Modifier.padding(top = 5.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(state.subtitle.orEmpty().ifBlank { "${state.tracks.size} tracks" }, style = TrosicType.detailMeta, color = T.c.t3, modifier = Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(state.subtitle.orEmpty().ifBlank { "${state.tracks.size} tracks" }, style = TrosicType.detailMeta, color = onHeader, modifier = Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -2392,6 +2460,7 @@ private fun DetailDesignScreen(
             )
         }
         if (tracks.isEmpty() && !state.busy) item { Text("Nothing here yet.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center) }
+    }
     }
 }
 
