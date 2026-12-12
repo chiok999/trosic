@@ -511,7 +511,17 @@ class CoverColourTest {
             offenders.isNotEmpty(),
         )
         // And the surfaces that need it actually ask for it.
-        for (screen in listOf("DesignPlayer.kt", "DesignScreens.kt", "DesignComponents.kt")) {
+        //
+        // DesignComponents.kt is deliberately absent: its one coloured surface was the mini
+        // player's cover tint, and the approved handoff (§14) replaces that with a flat
+        // `surface-player` fill precisely so text contrast cannot depend on the artwork. That file
+        // must NOT use OnColourSurface - if it starts to, something has reintroduced a coloured
+        // surface there without a measurement.
+        assertFalse(
+            "DesignComponents.kt should have no coloured surface; OnColourSurface in it means one came back",
+            File("src/main/java/app/trosic/ui/DesignComponents.kt").readText().contains("OnColourSurface {"),
+        )
+        for (screen in listOf("DesignPlayer.kt", "DesignScreens.kt")) {
             assertTrue(
                 "$screen paints a coloured surface but never uses OnColourSurface",
                 File("src/main/java/app/trosic/ui/$screen").readText().contains("OnColourSurface {"),

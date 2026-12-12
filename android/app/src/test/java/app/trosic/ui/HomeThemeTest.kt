@@ -46,19 +46,32 @@ class HomeThemeTest {
 
     @Test
     fun `dark surfaces are the document's graphite, not navy or purple-black`() {
-        // "The page is neutral graphite, not navy, purple-black, or blue-gray." A neutral surface
-        // has equal-ish channels; any real blue or purple cast shows up as a channel gap.
+        // "The page is neutral graphite, not navy, purple-black, or blue-gray."
+        //
+        // A neutral graphite surface has almost equal channels. The document's own values carry
+        // small spreads - #232128 is 7/255 and #17191D is 6/255 - so the test asserts the *rule*
+        // rather than a rounded number: no channel may be more than 10/255 from the mean, which
+        // rules out a navy or purple-black cast while accepting the approved values themselves.
         for ((name, colour) in listOf(
             "background" to darkBg, "feature" to darkFeature,
             "control" to darkControl, "player" to darkPlayer,
         )) {
-            val maxChannel = maxOf(colour.red, colour.green, colour.blue)
-            val minChannel = minOf(colour.red, colour.green, colour.blue)
+            val channels = listOf(colour.red, colour.green, colour.blue).map { it * 255f }
+            val mean = channels.average()
+            val drift = channels.maxOf { kotlin.math.abs(it - mean) }
             assertTrue(
-                "$name has a ${((maxChannel - minChannel) * 255).toInt()}/255 channel spread - that is a cast, not graphite",
-                (maxChannel - minChannel) * 255f < 6f,
+                "$name drifts ${"%.1f".format(drift)}/255 from neutral - that is a cast, not graphite",
+                drift < 10f,
             )
         }
+        // And the specific failure the sentence names: a blue-grey page. #1a2030 is navy-ish.
+        val navy = hex(0xFF1A2030)
+        val navyChannels = listOf(navy.red, navy.green, navy.blue).map { it * 255f }
+        val navyMean = navyChannels.average()
+        assertTrue(
+            "the rule must actually reject a navy surface",
+            navyChannels.maxOf { kotlin.math.abs(it - navyMean) } >= 10f,
+        )
     }
 
     @Test
