@@ -1,6 +1,8 @@
 package app.trosic.ui
 
+import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -454,5 +456,66 @@ class CoverColourTest {
         assertEquals(PaletteFallback, entry.accent)
         // And that fallback, washed, is still safe for white - the header text depends on it.
         assertTrue(entry.background.contrastWithWhite() >= 4.5)
+    }
+
+    // ------------------------------------------------------------------ ink mechanism
+
+    /**
+     * `OnColourSurface` must map every secondary token onto the verified primary ink.
+     *
+     * This is a source scan rather than a render, deliberately. The invariant is "no coloured
+     * surface inherits a token that cannot survive it" - and the failure mode this replaces was
+     * three hand-written fixes on three screens, each of which would have passed any runtime check
+     * that only looked at the screen it was written for.
+     */
+    @Test
+    fun `the ink remap covers every secondary token`() {
+        val source = File("src/main/java/app/trosic/ui/CoverPalette.kt").readText()
+        val fn = source.substringAfter("internal fun OnColourSurface(")
+            .substringBefore("/** The gradient colour")
+        for (token in listOf("t2", "t3", "brand")) {
+            assertTrue(
+                "OnColourSurface must remap $token, or a screen will inherit a colour that fails",
+                fn.contains("$token = base.t1"),
+            )
+        }
+        // `t1` must NOT be remapped: it is the ink the contrast maths was verified against.
+        assertFalse("OnColourSurface must leave t1 alone", fn.contains("t1 = base."))
+        // Surfaces are not ink and must not be touched.
+        for (surface in listOf("bg", "s1", "s2", "s3")) {
+            assertFalse("OnColourSurface must not remap surface $surface", fn.contains("$surface = base."))
+        }
+    }
+
+    /**
+     * Every screen that paints a coloured surface must use the remap, not its own token.
+     *
+     * The three local workarounds this release deleted were `onWash`, `onWashDim` and `onHeader`.
+     * If one comes back, that screen is again deciding its own contrast rules.
+     */
+    @Test
+    fun `no screen invents its own on-colour ink token`() {
+        val ui = File("src/main/java/app/trosic/ui")
+        val offenders = ui.listFiles().orEmpty().filter { it.extension == "kt" }.flatMap { file ->
+            // `onWashDim` is an opacity (`T.c.t1.copy(alpha = ...)`) and is not a colour choice:
+            // it is how "secondary" is expressed now that the greys are remapped. The pattern is
+            // therefore anchored on a *plain* `= T.c.t1`, which is the exact shape of the three
+            // workarounds this release deleted.
+            Regex("""val\s+on(?:Wash|Header)\w*\s*=\s*T\.c\.t1\s*$""", RegexOption.MULTILINE)
+                .findAll(file.readText())
+                .map { file.name }
+                .toList()
+        }
+        assertFalse(
+            "these files re-invent the on-colour ink instead of using OnColourSurface: $offenders",
+            offenders.isNotEmpty(),
+        )
+        // And the surfaces that need it actually ask for it.
+        for (screen in listOf("DesignPlayer.kt", "DesignScreens.kt", "DesignComponents.kt")) {
+            assertTrue(
+                "$screen paints a coloured surface but never uses OnColourSurface",
+                File("src/main/java/app/trosic/ui/$screen").readText().contains("OnColourSurface {"),
+            )
+        }
     }
 }

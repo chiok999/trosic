@@ -509,6 +509,11 @@ internal fun TrosicMiniPlayer(
         animationSpec = tween(designMotionDuration(250), easing = LinearEasing),
         label = "miniPlayerProgress",
     )
+    // The row sits on a cover tint, so its ink comes from OnColourSurface like every other coloured
+    // surface. The artist line's explicit T.c.t2 below is now redundant when the tint is present,
+    // and correct when it is not - a null cover falls back to plain `s2`, where t2 is the right
+    // token and t3 still would not be.
+    OnColourSurface {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -540,12 +545,15 @@ internal fun TrosicMiniPlayer(
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(title, style = TrosicType.miniTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // t2, not t3. The row is tinted with the cover colour now, and t3 on a tinted s2
-                // measured 3.05:1 at 14% and 3.28:1 at 12% - below the 4.5:1 body requirement in
-                // both themes at every strength the brief allows. t2 holds 4.67:1 at 12%.
+                // t2 here, but OnColourSurface has already remapped it onto t1 - measured 4.67:1
+                // on a 12% tint as t2 and better as t1, against t3's failing 3.05:1. The point of
+                // asking for t2 is that it stays correct if this row is ever shown untinted.
                 Text(artist, style = TrosicType.miniSub, color = T.c.t2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            MiniButton("heart", "${if (liked) "Remove from" else "Add to"} favourites", onLike, tint = if (liked) T.c.brand else T.c.t1, filled = liked)
+            // Filled vs outline carries the favourite state, not colour. The brand purple is
+            // 1.27:1 as ink on a bright wash, and inside OnColourSurface it is t1 anyway - so the
+            // two branches would compile to the same colour and only mislead the next reader.
+            MiniButton("heart", "${if (liked) "Remove from" else "Add to"} favourites", onLike, tint = T.c.t1, filled = liked)
             MiniButton(if (playing) "pause" else "play", if (playing) "Pause" else "Play", onPlayPause, tint = T.c.t1, filled = true)
             MiniButton("next", "Next track", onNext, size = 17.dp, tint = T.c.t1, filled = true)
         }
@@ -556,6 +564,7 @@ internal fun TrosicMiniPlayer(
                 .height(2.dp)
                 .background(progressColour),
         )
+    }
     }
 }
 

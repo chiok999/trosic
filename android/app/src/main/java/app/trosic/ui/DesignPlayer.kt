@@ -298,11 +298,9 @@ internal fun BoxScope.TrosicFullPlayer(
         // white in dark mode and near-black in light mode; both are what `contrastSafe` reasoned
         // about. The lyrics card keeps its own computed ink, which was already correct: it picks
         // black or white from the card's luminance.
-        val onWash = T.c.t1
-        // Inactive ink on the wash. `t3` (#8A8896) is 1.29:1 on a bright wash, so "inactive" is
-        // expressed as the same colour at reduced opacity instead - it stays legible and still
-        // reads as secondary. 0.72 of white on the darkest wash is 3.6:1, which is above the 3:1
-        // the brief allows for a graphic and, unlike a fixed grey, scales with the wash.
+        // Everything below is wrapped in OnColourSurface, so T.c.t2 / t3 / brand resolve to ink
+        // that survives the wash. `onWashDim` is the only local: it is an *opacity*, not a colour,
+        // and is what carries "secondary" now that the greys are gone.
         val onWashDim = T.c.t1.copy(alpha = 0.72f)
 
         val currentId = snapshot.nowPlaying.trackId
@@ -317,8 +315,9 @@ internal fun BoxScope.TrosicFullPlayer(
         val fitsPortrait = windowHeightDp >= 700.dp
         val playerScroll = rememberScrollState()
 
-        Column(
-            Modifier
+        OnColourSurface {
+            Column(
+                Modifier
                 // Consume every touch so nothing leaks through to the page underneath while the
                 // player is open. Child controls still handle their own taps first; only
                 // unreached events (side gaps, safe areas, artwork, empty space) are blocked here.
@@ -363,7 +362,7 @@ internal fun BoxScope.TrosicFullPlayer(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 PlayerIconButton("down", "Minimise player", onClose)
-                Text("NOW PLAYING", style = TrosicType.fullLabel, color = onWash, maxLines = 1)
+                Text("NOW PLAYING", style = TrosicType.fullLabel, color = T.c.t1, maxLines = 1)
                 PlayerIconButton("share", "Share track", onShare)
             }
 
@@ -626,11 +625,11 @@ internal fun BoxScope.TrosicFullPlayer(
                 Modifier.fillMaxWidth().padding(top = 9.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(formatClock(displayedPositionMs / 1000L), style = timeStyle, color = onWash, maxLines = 1)
+                Text(formatClock(displayedPositionMs / 1000L), style = timeStyle, color = T.c.t1, maxLines = 1)
                 Text(
                     if (safeDurationMs > 0L) formatClock(safeDurationMs / 1000L) else "0:00",
                     style = timeStyle,
-                    color = onWash,
+                    color = T.c.t1,
                     maxLines = 1,
                 )
             }
@@ -804,6 +803,7 @@ internal fun BoxScope.TrosicFullPlayer(
                     onClick = { onDevicesUnavailable?.invoke() },
                 )
             }
+        }
         }
     }
 }
