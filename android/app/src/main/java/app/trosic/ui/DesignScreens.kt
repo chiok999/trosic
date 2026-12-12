@@ -1724,7 +1724,11 @@ private fun HomeDesignScreen(
         contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
     ) {
         item {
-            Column(Modifier.fillMaxWidth().widthIn(max = HOME_CONTENT_MAX_WIDTH)) {
+            // widthIn BEFORE fillMaxWidth, the order the search surface uses and for the reason
+            // its comment gives: a fillMax modifier pins the width to the parent's, so a widthIn
+            // after it has nothing left to cap. Written the other way round first - the cap did
+            // nothing and a 900 dp window still drew a 900 dp Flow feature.
+            Column(Modifier.widthIn(max = HOME_CONTENT_MAX_WIDTH).fillMaxWidth()) {
                 HomeHero(activeMode, onPlay, stats = heroStats, flowTitle = heroFlowTitle, covers = heroCoverArt)
                 // §6: the filter row follows the feature by 10 dp, measured to the *visible pill*.
                 // Each chip carries 5 dp of its own slack for the 44 dp target, so the row's
@@ -1751,6 +1755,7 @@ private fun HomeDesignScreen(
                 HomeGridSection(
                     grid = grid,
                     gutter = gutter,
+                    maxWidth = HOME_CONTENT_MAX_WIDTH,
                     // §6: 24 between sections. The heading row is 44 tall with 10 of slack at each
                     // end, so the padding is the gap minus that slack - otherwise the extra touch
                     // target silently adds 20 dp to every section break.
@@ -1771,8 +1776,8 @@ private fun HomeDesignScreen(
             // screen shares one left edge - §6's "every main surface must share these edges".
             Column(
                 Modifier
-                    .fillMaxWidth()
                     .widthIn(max = HOME_CONTENT_MAX_WIDTH)
+                    .fillMaxWidth()
                     .padding(top = HomeSpacing.filtersToSection),
             ) {
                 if (section.title?.isNotBlank() == true) {

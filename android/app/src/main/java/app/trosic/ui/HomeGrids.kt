@@ -318,7 +318,6 @@ private fun MoodTile(card: HomeGridCard, modifier: Modifier, onClick: () -> Unit
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(start = HomeSpacing.moodTitleInset, top = HomeSpacing.moodTitleInset, end = HomeSpacing.moodTitleInset),
-
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -338,10 +337,16 @@ internal fun HomeGridSection(
     grid: HomeGrid,
     gutter: Dp,
     topPadding: Dp,
+    maxWidth: Dp,
     onSeeAll: () -> Unit,
     onOpenItem: (HomePageItem) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(top = topPadding, start = gutter, end = gutter)) {
+    Column(
+        // Capped before it fills, for the reason in the search surface: `fillMaxWidth` first
+        // pins the width to the parent and leaves a later `widthIn` nothing to cap.
+        Modifier.widthIn(max = maxWidth).fillMaxWidth()
+            .padding(top = topPadding, start = gutter, end = gutter),
+    ) {
         HomeGridHeading(grid.title) { onSeeAll() }
         // No spacer here. The heading row is 44 dp for its touch target while its text is 24 dp,
         // so it already leaves 10 dp of space below the text - which is §6's 8 dp heading-to-

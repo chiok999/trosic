@@ -271,6 +271,39 @@ class HomeGridsTest {
     }
 
     @Test
+    fun `the content column is capped before it fills`() {
+        // A `widthIn(max = ...)` written AFTER `fillMaxWidth()` caps nothing: the fill pins the
+        // width to the parent and the cap has nothing left to constrain. This shipped as a silent
+        // no-op in the first version of this screen's tablet treatment - it compiled, it ran, and
+        // a 900 dp window still drew a 900 dp feature. The order is the whole fix, so the order is
+        // what gets asserted.
+        val grid = File("src/main/java/app/trosic/ui/HomeGrids.kt").readText()
+        assertTrue(
+            "the grid section must cap before filling",
+            grid.contains("widthIn(max = maxWidth).fillMaxWidth()"),
+        )
+        assertFalse(
+            "a fill before the cap silently overrides it",
+            grid.contains("fillMaxWidth()\n            .widthIn(max = maxWidth)"),
+        )
+        val screens = File("src/main/java/app/trosic/ui/DesignScreens.kt").readText()
+        assertTrue(
+            "the home content column must cap before filling",
+            screens.contains("widthIn(max = HOME_CONTENT_MAX_WIDTH).fillMaxWidth()"),
+        )
+        assertFalse(
+            "no home column may fill before it caps",
+            screens.contains("fillMaxWidth().widthIn(max = HOME_CONTENT_MAX_WIDTH)") ||
+                screens.contains("fillMaxWidth()\n                    .widthIn(max = HOME_CONTENT_MAX_WIDTH)"),
+        )
+        // The cap is spent, not decorative: the grids, the feature row and the rails all read it.
+        assertTrue(
+            "the cap must be the document's 440, not a number the layout happens to fit",
+            HOME_CONTENT_MAX_WIDTH.value == 440f,
+        )
+    }
+
+    @Test
     fun `the filter chip keeps a fixed visible height inside a legal target`() {
         // §11: visible 34, target 44, and "a selected-state change must not alter dimensions".
         // 34 + 5 + 5 = 44 exactly, so the extra target is spent outside the pill.
