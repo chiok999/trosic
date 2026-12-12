@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalContext
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
@@ -47,16 +48,20 @@ import coil3.toBitmap
 internal fun rememberCoverPalette(url: String?): PaletteEntry? {
     if (url == null || !url.startsWith("https://")) return null
 
-    // Already known: no effect, no state, no recomposition. This is the path taken on every frame
-    // after the first for a given cover, which is what makes a scrolling list cheap.
-    remember(url) { CoverPaletteCache.get(url) }?.let { return it }
-
-    var entry by remember(url) { mutableStateOf<PaletteEntry?>(null) }
     val context = LocalContext.current
-    LaunchedEffect(url) {
-        entry = loadPalette(context, url)
+    // The wash depends on the theme background, so the cache key must too. Keying by URL alone
+    // would hand a light-mode wash to dark mode after a theme switch - the same picture, the wrong
+    // colour, and nothing on screen to explain it.
+    val base = T.c.bg
+    val baseRgb = Rgb((base.red * 255).roundToInt(), (base.green * 255).roundToInt(), (base.blue * 255).roundToInt())
+    val key = "$url|${baseRgb.r},${baseRgb.g},${baseRgb.b}"
+    remember(key) { CoverPaletteCache.get(key) }?.let { return it }
+
+    var themed by remember(key) { mutableStateOf<PaletteEntry?>(null) }
+    LaunchedEffect(key) {
+        themed = loadPalette(context, url, baseRgb)
     }
-    return entry
+    return themed
 }
 
 /**
@@ -66,8 +71,14 @@ internal fun rememberCoverPalette(url: String?): PaletteEntry? {
  * event on a poor connection, and every caller already knows how to draw without a palette - the
  * design tiles were the app's only source of colour before this existed.
  */
-internal suspend fun loadPalette(context: android.content.Context, url: String): PaletteEntry? {
-    CoverPaletteCache.get(url)?.let { return it }
+internal suspend fun loadPalette(
+    context: android.content.Context,
+    url: String,
+    /** The theme background the wash is mixed into. See [washColour]. */
+    base: Rgb,
+): PaletteEntry? {
+    val key = "$url|${base.r},${base.g},${base.b}"
+    CoverPaletteCache.get(key)?.let { return it }
 
     val request = ImageRequest.Builder(context)
         .data(url)
@@ -85,7 +96,7 @@ internal suspend fun loadPalette(context: android.content.Context, url: String):
     val bitmap = runCatching { success.image.toBitmap() }.getOrNull() ?: return null
     val pixels = runCatching { pixelsOf(bitmap) }.getOrNull() ?: return null
 
-    return paletteFor(pixels).also { CoverPaletteCache.put(url, it) }
+    return paletteFor(pixels, base).also { CoverPaletteCache.put(key, it) }
 }
 
 /**
