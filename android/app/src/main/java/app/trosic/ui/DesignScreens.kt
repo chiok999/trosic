@@ -827,7 +827,11 @@ internal fun TrosicDesignApp(
         LocalReduceMotion provides (previewSettings.reduceMotion || !systemAnimationsEnabled),
         LocalBottomInset provides bottomInset(chromeVisible),
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(T.c.bg)) {
+        // The ambient glow sits behind everything, painted on the page container rather than on any
+        // screen, so every screen gets it and none has to remember. It is drawn under the content
+        // and at 20% of the brand colour, which is light enough that no measured contrast pair on
+        // top of it moves: it darkens toward `bg` at every point the text sits on.
+        BoxWithConstraints(Modifier.fillMaxSize().background(T.c.bg).pageGlow()) {
             // One content measure, wider where there is room.
             //
             // Every screen used to be pinned to a 430 dp column centred in the window. On a phone
@@ -1874,7 +1878,11 @@ private fun HomeHero(
                             T.c.bg,
                         ),
                     ),
-                ),
+                )
+                // Grain over the gradient. A large flat colour reads as a rectangle; a large colour
+                // with texture reads as a printed surface. After `background` so it draws on top,
+                // and inside `OnColourSurface` so it cannot affect any ink.
+                .grain(GrainStrength.Hero),
         ) {
             if (fan.isNotEmpty()) {
                 // The fan sits on the right, behind the text. Sized from the card so it cannot
@@ -2550,7 +2558,7 @@ private fun DetailDesignScreen(
     // nothing and the lambda only closes over a plain Color.
     val sheet = T.c.bg
     Box(Modifier.fillMaxSize()) {
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize().grain(GrainStrength.Header)) {
             drawRect(
                 brush = Brush.verticalGradient(
                     0f to headerColour,

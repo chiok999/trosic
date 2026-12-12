@@ -349,6 +349,10 @@ internal fun BoxScope.TrosicFullPlayer(
                         1f to T.c.bg,
                     ),
                 )
+                // The same texture the hero has. The player is the other large flat colour in the
+                // app, and the two now read as the same material. Lighter here: it already carries
+                // a cover gradient and the artwork itself.
+                .grain(GrainStrength.Player)
                 // safeDrawing rather than status+nav assembled by hand: it also carries the
                 // display cutout, which nothing in this app referenced. On a notched phone rotated
                 // to landscape the camera hole is on a *side*, so the transport row and the side
