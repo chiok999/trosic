@@ -127,6 +127,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Brush
 import kotlin.math.roundToInt
@@ -2378,13 +2379,20 @@ private fun DetailDesignScreen(
     // `bg` by then.
     val onHeader = T.c.t1
 
+    // Hoisted out of the Canvas.
+    //
+    // `T.c` is a @Composable property, so reading it inside `Canvas`'s draw lambda is a composable
+    // call from a non-composable context - which is exactly what the compiler reported the first
+    // time this was written. The value does not change during a draw, so reading it here costs
+    // nothing and the lambda only closes over a plain Color.
+    val sheet = T.c.bg
     Box(Modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
             drawRect(
                 brush = Brush.verticalGradient(
                     0f to headerColour,
-                    0.4f to T.c.bg,
-                    1f to T.c.bg,
+                    0.4f to sheet,
+                    1f to sheet,
                 ),
                 size = size,
             )
