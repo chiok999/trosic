@@ -7,12 +7,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -65,7 +62,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -131,13 +127,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Brush
@@ -1794,190 +1783,162 @@ private fun HomeDesignScreen(
 }
 
 /**
- * The two circles on the flat brand hero.
+ * The Flow feature, per the approved handoff \u00a710.
  *
- * The only place in the hero that uses a colour literal, and it is correct here: this is drawn
- * only when there is no cover to paint with, so the background is `T.c.brand` - the purple the
- * white circles were designed against - in both themes. It is a separate function purely so that
- * the cover-painted hero can be asserted literal-free; a white circle on a white light-mode wash
- * is exactly the bug that check exists to prevent.
+ * Replaces the earlier cover-wash hero. Three things changed and all three are the document's:
+ *
+ *  - the surface is a **flat charcoal** (`feature`), not a wash derived from the artwork. \u00a74
+ *    forbids gradients on the page and says not to make text contrast depend on the artwork; a
+ *    wash from the cover did exactly that, which is why the previous version needed
+ *    `OnColourSurface` to rescue its ink.
+ *  - the artwork is a **bounded stack of three covers** on the right, with the sizes \u00a710 gives,
+ *    rather than a symmetric fan behind the text.
+ *  - the text column is **reserved** at 138 dp and the copy breaks on two intentional lines, so no
+ *    artwork can ever sit under a word.
+ *
+ * The section is still driven by real data: the covers are the active mode's own, and the title is
+ * the mode's own name. Nothing here is hardcoded to match the reference's placeholder content.
  */
-@Composable
-private fun BoxScope.HeroBrandDecoration(decoration: Dp) {
-    Box(Modifier.align(Alignment.TopEnd).offset(x = 58.dp, y = (-46).dp).size(decoration).clip(CircleShape).background(Color.White.copy(alpha = .14f)))
-    Box(Modifier.align(Alignment.TopEnd).offset(x = 18.dp, y = (-6).dp).size(decoration * .65f).border(1.dp, Color.White.copy(alpha = .28f), CircleShape))
-}
-
 @Composable
 private fun HomeHero(
     mode: String,
     onPlay: () -> Unit,
     stats: String? = null,
     flowTitle: String? = null,
-    /** Real covers for the fan, most personal first. Empty means the flat brand hero. */
+    /** Real covers for the stack, most personal first. Empty means no artwork zone. */
     covers: List<String> = emptyList(),
 ) {
-    // [mode] is already resolved to a real chip by the caller (including the "nothing chosen yet"
-    // fallback), so the hero never describes a mode that is not in the row above it.
+    // [mode] is already resolved to a real chip by the caller, so the feature never describes a
+    // mode that is not in the row below it.
     val copy = homeModeCopy(mode = mode, stats = stats, flowTitle = flowTitle)
+    val stack = flowCoversFor(heroCovers(covers).size)
+    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val gutter = if (windowWidth <= 359.dp) HomeSpacing.gutterNarrow else HomeSpacing.gutter
 
-    // The hero is coloured from its own cover - brief §4B - so every ink token on it has to come
-    // from OnColourSurface, and the play disc is the theme's inverse. See the note in HomeHero.kt.
-    // Filtered first, so the palette and the fan always describe the same cover. Taking the
-    // palette from an unfiltered list would let a non-https first entry produce the brand wash
-    // while the fan beside it showed a real sleeve.
-    val fan = heroCovers(covers)
-    val palette = rememberCoverPalette(fan.firstOrNull())
-    // `backgroundColour()` is already the wash: paletteFor ran washColour against the theme
-    // background and cached the result keyed by that background (CoverPalette.kt:49). Not the
-    // accent - the accent is the cover's own bright colour, for a progress bar or a fill, and was
-    // never contrast-checked for text. This is the same colour the player paints.
-    val wash by animateColorAsState(
-        targetValue = palette?.backgroundColour() ?: T.c.brand,
-        animationSpec = tween(designMotionDuration(600), easing = LinearEasing),
-        label = "heroWash",
-    )
-
-    // The 20 s drift. Reduced motion gets the resting midpoint rather than zero; see heroDrift.
-    val reduceMotion = LocalReduceMotion.current
-    val drift = if (reduceMotion) {
-        0.5f
-    } else {
-        val transition = rememberInfiniteTransition(label = "heroDrift")
-        val fraction by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(HERO_DRIFT_MS, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "heroDriftFraction",
-        )
-        heroDrift(reduced = false, fraction = fraction)
-    }
-    // Interpolated once, outside the draw call: `lerp` creates a Color, and the cover fan is a
-    // loop - doing it inline would allocate one colour per cover per frame.
-    val driftMid = lerp(wash, T.c.bg, 0.34f + 0.10f * drift)
-
-    OnColourSurface {
-        BoxWithConstraints(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 16.dp)
-                .heightIn(min = 196.dp).clip(RoundedCornerShape(Radius.hero))
-                // The cover colour, drifting very slowly across it. `lerp` toward the theme
-                // background keeps both ends of the gradient inside the same contrast envelope the
-                // wash was measured against, so the drift can never walk the ink out of range.
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            wash,
-                            driftMid,
-                            T.c.bg,
-                        ),
-                    ),
-                ),
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().padding(horizontal = gutter).padding(top = HomeSpacing.headerToFeature),
+    ) {
+        // Captured here, at BoxWithConstraints scope. Reading `maxWidth` from inside the nested
+        // `if (stack.isNotEmpty())` below is a different implicit receiver, and the compiler
+        // rejects it - which is what CI reported the first time this was written.
+        val featureWidth = maxWidth.value
+        val sideBySide = flowFitsSideBySide(featureWidth)
+        val featureHeight = if (sideBySide) FLOW_FEATURE_HEIGHT_DP.dp else 268.dp
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(featureHeight)
+                .clip(RoundedCornerShape(Radius.feature))
+                .background(T.c.feature)
+                .border(1.dp, T.c.featureLine, RoundedCornerShape(Radius.feature)),
         ) {
-            if (fan.isNotEmpty()) {
-                // The fan sits on the right, behind the text. Sized from the card so it cannot
-                // swallow the copy on a narrow phone.
-                val fanCover = (maxWidth * .30f).coerceIn(84.dp, 124.dp)
-                Row(
-                    modifier = Modifier.align(Alignment.TopEnd)
-                        .padding(top = Spacing.lg, end = Spacing.sm)
-                        .height(fanCover * 1.5f),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+            Column(
+                Modifier.fillMaxSize()
+                    .padding(horizontal = HomeSpacing.featureHorizontal)
+                    .padding(top = HomeSpacing.featureTop, bottom = HomeSpacing.featureBottom),
+            ) {
+                // The text band. A fixed width in the side-by-side arrangement so the artwork zone
+                // next to it is guaranteed the space the stack needs; full width when stacked.
+                Column(
+                    Modifier.then(if (sideBySide) Modifier.width(FLOW_TEXT_COLUMN_DP.dp) else Modifier.fillMaxWidth()),
                 ) {
-                    val geometry = heroFan(fan.size)
-                    fan.forEachIndexed { index, url ->
-                        val (rotation, offset) = geometry[index]
+                    Text("MADE FOR YOU", style = TrosicType.flowEyebrow, color = T.c.onFeatureMuted, maxLines = 1)
+                    Text(
+                        copy.title,
+                        style = TrosicType.flowTitle,
+                        color = T.c.onFeature,
+                        modifier = Modifier.padding(top = HomeSpacing.headingToArt),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    // Two intentional lines, per §10 - "No text may run behind the artwork."
+                    Text(
+                        FLOW_SUPPORT_LINES[0],
+                        style = TrosicType.flowCopy,
+                        color = T.c.onFeature,
+                        modifier = Modifier.padding(top = HomeSpacing.headingToArt),
+                        maxLines = 1,
+                    )
+                    Text(FLOW_SUPPORT_LINES[1], style = TrosicType.flowCopy, color = T.c.onFeature, maxLines = 1)
+                }
+                Spacer(Modifier.weight(1f))
+                // Daily mix, bottom left: an equaliser glyph and a label, 6 dp apart.
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(HomeSpacing.featureGlyphGap)) {
+                    TrosicIcon("music", size = 18.dp, tint = T.c.brand, contentDescription = null)
+                    Text("DAILY MIX", style = TrosicType.flowEyebrow, color = T.c.onFeatureMuted, maxLines = 1)
+                    // Real figures when the app can compute them, in the slot that is already here.
+                    // The previous hero showed nothing at all until a batch was loaded, and rather
+                    // than lose that number this row carries it - still absent when it would be
+                    // invented, which is the rule from 1.10.25.
+                    copy.stats?.let { figure ->
+                        Text("·", style = TrosicType.flowEyebrow, color = T.c.onFeatureMuted, maxLines = 1)
+                        Text(figure, style = TrosicType.flowEyebrow, color = T.c.onFeatureMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+
+            // The artwork zone, right-aligned and vertically centred. Positioned in a Box so it can
+            // be a sibling of the text column rather than a child of it - which is what stops the
+            // text's padding from ever shifting the artwork.
+            if (stack.isNotEmpty()) {
+                val artZone = flowArtZone(featureWidth)
+                val scale = flowCoverScale(artZone)
+                Box(
+                    Modifier
+                        .align(if (sideBySide) Alignment.CenterEnd else Alignment.BottomEnd)
+                        .padding(end = if (sideBySide) 12.dp else 16.dp)
+                        .width(artZone.dp)
+                        .height((FLOW_FEATURE_HEIGHT_DP * scale).dp),
+                ) {
+                    stack.forEachIndexed { index, cover ->
+                        val url = heroCovers(covers).getOrNull(index) ?: return@forEachIndexed
                         Box(
                             Modifier
-                                .offset(x = offset.dp)
-                                .rotate(rotation)
-                                .size(fanCover)
-                                .clip(RoundedCornerShape(Radius.tile))
-                                .background(T.c.s3)
-                                // The theme's own hairline, not white at 18%. A white ring on a
-                                // light-mode wash disappears; `line` is defined per theme.
-                                .border(1.dp, T.c.line2, RoundedCornerShape(Radius.tile)),
+                                // Anchored by right edge, so the front cover (largest inset) sits
+                                // nearest the panel's centre and the back cover nearest its edge.
+                                .align(Alignment.CenterEnd)
+                                .padding(end = (cover.rightInsetDp * scale).dp)
+                                .size(width = (cover.widthDp * scale).dp, height = (cover.heightDp * scale).dp)
+                                .graphicsLayer { rotationZ = cover.rotationDegrees }
+                                .clip(RoundedCornerShape(Radius.artwork))
+                                .background(T.c.s3),
                         ) {
                             DesignCoverImage(url, Modifier.fillMaxSize(), fallback = {})
                         }
                     }
                 }
-            } else {
-                // No cover to paint with: the flat brand hero, unchanged.
-                HeroBrandDecoration((maxWidth * .55f).coerceAtLeast(120.dp))
             }
 
-            Column(
-                Modifier.fillMaxWidth().heightIn(min = 196.dp).padding(22.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
+            // The one saturated control on the screen. 42 dp visible inside a 44 dp target, 12 dp
+            // from the right and bottom edges, per §10.
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(HomeSpacing.featurePlayInset)
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .pressScale(.92f, onPlay),
+                contentAlignment = Alignment.Center,
             ) {
-                Column {
-                    Text(copy.kicker.uppercase(), style = TrosicType.heroKicker, color = T.c.t1.copy(alpha = .82f), maxLines = 1)
-                    // 30 sp, not heroTitle's 44. With a fanned cover on the right of a 360 dp card
-                    // the copy has about 200 dp; 44 sp would break a Flow title mid-word, and the
-                    // brief's own Display size is 40 / 44 for a full-width hero.
-                    Text(copy.title, style = TrosicType.pageTitleHero, color = T.c.t1, modifier = Modifier.padding(top = Spacing.sm), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    // Slightly stronger than the old 86%: the wash now moves, and a description
-                    // that drifts in and out of legibility is worse than one that is always quiet.
-                    Text(copy.description, style = TrosicType.heroDescription, color = T.c.t1.copy(alpha = .92f), modifier = Modifier.padding(top = Spacing.sm).widthIn(max = 230.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                    // No figure at all until one is real: no invented "60 tracks · 3h 12m", and no
-                    // empty Text reserving the width either, which would push Play off-centre.
-                    val heroStats = copy.stats
-                    if (heroStats != null) {
-                        Text(heroStats, style = TrosicType.heroStats, color = T.c.t1.copy(alpha = .80f), modifier = Modifier.weight(1f).padding(end = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                    HeroPlayDisc(onPlay, copy.title)
+                Box(
+                    Modifier.size(FLOW_PLAY_DISC_DP.dp).clip(CircleShape).background(T.c.brand),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TrosicIcon(
+                        "play",
+                        size = 20.dp,
+                        tint = T.c.onBrand,
+                        filled = true,
+                        // "Give the button an accessible name such as `Play Flow`" (§10).
+                        modifier = Modifier.offset(x = 1.dp),
+                        contentDescription = "Play ${copy.title}",
+                    )
                 }
             }
         }
     }
 }
 
-/**
- * The brief's 64 dp play button, in the theme's inverse colour.
- *
- * A white disc, as the brief draws it, is correct on the brand purple and invisible on a light
- * theme's cover wash - it is white on nearly white. `T.c.bg` is white in dark mode and near-black
- * in light mode, so it is the same button in the same place with the contrast inverted along with
- * everything else.
- */
-@Composable
-private fun HeroPlayDisc(onPlay: () -> Unit, label: String) {
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    // Spring, per brief §4B. Under reduce-motion the button snaps instead: the spring is replaced
-    // by a zero-length tween, which still changes the scale - so the press is still acknowledged,
-    // it just does not move. (animateFloatAsState has no way to express "no animation" other than
-    // a spec whose duration is zero.)
-    val reduceMotion = LocalReduceMotion.current
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) .90f else 1f,
-        animationSpec = if (reduceMotion) {
-            tween(durationMillis = 0)
-        } else {
-            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
-        },
-        label = "heroPlaySpring",
-    )
-    Box(
-        Modifier
-            .size(HERO_PLAY_DISC_DP.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(CircleShape)
-            .background(T.c.bg)
-            .clickable(source, indication = null, onClick = onPlay),
-        contentAlignment = Alignment.Center,
-    ) {
-        TrosicIcon("play", size = 26.dp, tint = T.c.t1, filled = true, modifier = Modifier.offset(x = 3.dp), contentDescription = "Play $label")
-    }
-}
 
 @Composable
 private fun HomeCategoryGrid(

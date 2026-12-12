@@ -194,23 +194,28 @@ internal fun homeModeCopy(
     flowTitle: String? = null,
 ): HomeModeCopy = when (mode) {
     FAVOURITES_MODE -> HomeModeCopy(
-        kicker = "Made from your likes",
+        // The eyebrow is the approved handoff's `MADE FOR YOU` (\u00a710) on every mode: it labels
+        // the *slot*, which is always a mix built for this account. The mode's own name is the
+        // title underneath it, so the two lines never say the same thing twice.
+        kicker = "Made for you",
         title = "Your favourites",
         description = "All the tracks you have saved.",
         stats = stats,
     )
     RECENT_MODE -> HomeModeCopy(
-        kicker = "Pick up where you left off",
+        kicker = "Made for you",
         title = "Recently played",
         description = "Your latest listening, all in one place.",
         stats = stats,
     )
-    // A Flow config the server offered: use its own name, and say what it is rather than
-    // inventing a mood ("High-energy tracks for your next session") the app cannot verify.
+    // A Flow config the server offered: use its own name rather than inventing a mood the app
+    // cannot verify.
     else -> HomeModeCopy(
         kicker = "Made for you",
         title = flowTitle?.takeIf { it.isNotBlank() } ?: mode.ifBlank { "Flow" },
-        description = "Your personal radio, updated as you listen.",
+        // The approved copy, and the two lines the feature is laid out for (\u00a710). Kept here
+        // rather than in the composable so it stays with the rest of the mode copy.
+        description = FLOW_SUPPORT_LINES.joinToString(" "),
         stats = stats,
     )
 }
