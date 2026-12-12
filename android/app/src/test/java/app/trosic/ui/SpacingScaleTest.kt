@@ -8,7 +8,7 @@ import java.io.File
  * The spacing scale is only worth having if it can't quietly rot.
  *
  * The brief fixes a 4 dp grid and nine permitted steps: "Use only 4, 8, 12, 16, 20, 24, 32, 40 and
- * 56" (trosic-2026-design-direction.md:261). The UI sources currently hold 218 spacing literals
+ * 56" (trosic-2026-design-direction.md:261). The UI sources currently hold 213 spacing literals
  * that are not on it - 10 dp 63 times, 6 dp 37 times, 14 dp 34 times - because the scale did not
  * exist while they were written. Rewriting all of them in one release would be a 500-literal
  * visual change with nothing but a build to vouch for it, which is exactly the kind of batch the
@@ -26,9 +26,9 @@ import java.io.File
 class SpacingScaleTest {
 
     /**
-     * Off-grid spacing literals in `ui/` as of 1.10.24, after the scale was introduced.
+     * Off-grid spacing literals in `ui/` as of 1.10.34, after the home grids landed.
      *
-     * Measured, not estimated: the same scan run over the tree reports 218. Two earlier counts were wrong: 244 matched
+     * Measured, not estimated: the same scan run over the tree reports 213. Two earlier counts were wrong: 244 matched
      * `spacedBy` twice inside `Arrangement.spacedBy`, and 207 came from a `[^)]*` pattern that
      * stopped at the inner `)` of `padding(vertical = if (x) 7.dp else 6.dp)` and could not see
      * eleven off-grid values it was supposed to police.
@@ -36,7 +36,7 @@ class SpacingScaleTest {
      * Lower this when you fix some. Raise it only with a reason in the commit - and expect to be
      * asked what it was.
      */
-    private val allowedOffGrid = 218
+    private val allowedOffGrid = 213
 
     /** The nine steps the brief permits. */
     private val grid = setOf(4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 32.0, 40.0, 56.0)

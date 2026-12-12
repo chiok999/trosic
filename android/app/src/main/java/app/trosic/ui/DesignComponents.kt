@@ -627,22 +627,51 @@ internal fun BoxScope.TrosicFloatingMiniPlayer(
     }
 }
 
+/**
+ * A single-selection filter chip.
+ *
+ * The dimensions are §11's and they are deliberate in a way the previous version was not: the
+ * *visible* pill is a fixed 34 dp tall, the *target* around it is 44, and the extra 10 dp is spent
+ * as padding *outside* the pill rather than as part of it - so the chip is a comfortable touch
+ * target without the selector row growing into 44 dp tall grey rectangles. 34 + 5 + 5 = 44.
+ *
+ * The selected pill changes fill and ink only. It keeps the same border slot (a transparent 1 dp,
+ * so nothing shifts by a pixel when selection moves) and the same type, which is what §11 means by
+ * "a selected-state change must not alter dimensions".
+ *
+ * Colours come from the handoff's own two roles: pale lilac for the chosen filter, charcoal for
+ * the rest. This used to paint the selected chip in `t1` - white in dark mode - which is the one
+ * bright surface the reference never uses for a filter.
+ */
 @Composable
 internal fun TrosicChip(label: String, selected: Boolean = false, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    Row(
-        modifier = Modifier
-            .heightIn(min = 36.dp)
-            .clip(shape)
-            .background(if (selected) T.c.t1 else T.c.s1)
-            .border(if (selected) 0.dp else 1.dp, if (selected) Color.Transparent else T.c.line, shape)
-            .pressScale(.96f, onClick)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = TrosicType.chip, color = if (selected) T.c.bg else T.c.t2, maxLines = 1)
+    val shape = RoundedCornerShape(Radius.full)
+    // A transparent border on the selected pill rather than no border at all: `border` with 0 dp
+    // still allocates the same space here, but keeping the width explicit means the pill cannot
+    // change size if a theme ever gives the selected state a stroke (§11 forbids the dimension
+    // change, not the idea of a stroke).
+    val stroke = if (selected) Color.Transparent else T.c.line
+    Box(Modifier.padding(vertical = HomeSpacing.chipTargetPad)) {
+        Box(
+            modifier = Modifier
+                .height(HomeSpacing.chipHeight)
+                .clip(shape)
+                .background(if (selected) T.c.selectedFilter else T.c.s1)
+                .border(1.dp, stroke, shape)
+                .pressScale(.96f, onClick)
+                .padding(horizontal = Spacing.lg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                label,
+                style = TrosicType.moodLabel,
+                color = if (selected) T.c.onSelectedFilter else T.c.t2,
+                maxLines = 1,
+            )
+        }
     }
 }
+
 
 @Composable
 internal fun RailHeader(
