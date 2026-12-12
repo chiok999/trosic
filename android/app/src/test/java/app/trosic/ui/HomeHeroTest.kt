@@ -1,7 +1,6 @@
 package app.trosic.ui
 
 import java.io.File
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
