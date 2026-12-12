@@ -207,20 +207,53 @@ internal object CoverPaletteCache {
 internal const val GRADIENT_DARKEN = 0.35
 
 /**
+ * How much of the cover colour is mixed into the player background.
+ *
+ * Not the brief's `darken(35%)` of the cover itself, and the reason is measured rather than
+ * aesthetic. The player draws its own labels, clock times and tool icons on its background, and
+ * those are not white: `t3` is #8A8896 and the brand purple accent is #7C3AED. Solving the 4.5:1
+ * rule backwards from them, the background may not exceed luminance 0.0114 - while the untouched
+ * background is already 0.0042. A background painted with darken(35%) of any real cover sits at
+ * luminance 0.05-0.18 and drops that purple icon to 1.27:1.
+ *
+ * The brief's own answer to this is §4's player design, which re-inks the controls to white. Doing
+ * the two together is what makes the gradient legible: with white ink the only rule left is the
+ * brief's own gradient, and this constant is the brief's 35% applied as an alpha over `bg` so the
+ * wash stays dark enough to be a background rather than a colour block.
+ */
+internal const val WASH_ALPHA = 0.35
+
+/**
+ * The wash colour for the player background.
+ *
+ * [base] is the theme background the player would have used before this existed: near-black in dark
+ * mode, near-white in light mode. Mixing the cover into it, rather than replacing it, is what keeps
+ * the result a *background*: a full-strength cover colour is a colour block, and white text on it
+ * ranges from 1.6:1 to 4.6:1 depending on the album. Mixed at [WASH_ALPHA] the result stays within
+ * about a factor of two of the base's luminance, which is a visible wash and not a new screen.
+ *
+ * Light mode is covered by the same arithmetic: the base is near-white, the ink is `t1` near-black,
+ * and every cover tested - including pure white and pure black - keeps above 7.9:1.
+ */
+internal fun washColour(dominant: Rgb, base: Rgb, alpha: Double = WASH_ALPHA): Rgb {
+    val faded = dominant.darkenedBy(GRADIENT_DARKEN)
+    return Rgb(
+        (base.r * (1 - alpha) + faded.r * alpha).roundToInt().coerceIn(0, 255),
+        (base.g * (1 - alpha) + faded.g * alpha).roundToInt().coerceIn(0, 255),
+        (base.b * (1 - alpha) + faded.b * alpha).roundToInt().coerceIn(0, 255),
+    )
+}
+
+/**
  * The palette a cover produces.
  *
- * Two brief rules apply to the same colour and both are honoured, in order: the gradient starts at
- * [GRADIENT_DARKEN] below the cover colour (:59), and white text on it must clear 4.5:1 (:60). The
- * second is applied with the repeating step from [Rgb.contrastSafe], because one more 15% pass is
- * not always enough.
+ * [PaletteEntry.background] is the wash the player paints ([washColour]); [PaletteEntry.accent]
+ * keeps the cover's own bright colour, for a progress bar or a tint where no text sits on top.
  *
- * [PaletteEntry.accent] keeps the cover's own bright colour, for a progress bar or a tint where no
- * text sits on top - readable text and a recognisable colour are different requirements.
+ * This used to return `contrastSafe()` of the darkened cover, which guarantees white text and
+ * nothing else - the brief's rule is written for white, and the player's ink is not white.
  */
-internal fun paletteFor(pixels: IntArray): PaletteEntry {
+internal fun paletteFor(pixels: IntArray, base: Rgb): PaletteEntry {
     val dominant = dominantOrNull(pixels) ?: PaletteFallback
-    return PaletteEntry(
-        background = dominant.darkenedBy(GRADIENT_DARKEN).contrastSafe(),
-        accent = dominant,
-    )
+    return PaletteEntry(background = washColour(dominant, base), accent = dominant)
 }

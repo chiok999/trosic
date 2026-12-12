@@ -3,6 +3,7 @@ package app.trosic.ui
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import kotlin.math.roundToInt
 import org.junit.Test
 
 /**
@@ -90,23 +91,99 @@ class CoverColourTest {
         assertTrue("the bound must stop it short of black", safe.contrastWithWhite() < 21.0)
     }
 
-    /** The gradient colour the palette hands to the player clears 4.5:1 for every palette colour. */
+    /**
+     * The wash, and the reason it is a wash rather than the cover's own colour.
+     *
+     * The player draws white text and white tool icons on this. Before the gradient, the player's
+     * ink was `t3` grey and brand purple, and those measured 1.29:1 and 1.27:1 on a bright cover -
+     * so the ink changed with the background. This test is the other half of that change: it holds
+     * the background to a luminance where white stays unmistakably readable.
+     */
     @Test
-    fun `paletteFor produces a gradient colour safe for white text`() {
-        val palette = listOf(
-            0xFFA238FF.toInt(), 0xFFFF6338.toInt(), 0xFF2FD3C0.toInt(), 0xFFFFC24B.toInt(),
-            0xFF4E8BFF.toInt(), 0xFFFF5C8A.toInt(), 0xFF8BE04E.toInt(), 0xFFC7C9D6.toInt(),
+    fun `the wash keeps white text readable for every cover, including pure white`() {
+        val base = Rgb(0x0E, 0x0D, 0x12)
+        val covers = listOf(
+            Rgb(0xA2, 0x38, 0xFF), Rgb(0xFF, 0x63, 0x38), Rgb(0x2F, 0xD3, 0xC0), Rgb(0xFF, 0xC2, 0x4B),
+            Rgb(0x4E, 0x8B, 0xFF), Rgb(0xFF, 0x5C, 0x8A), Rgb(0x8B, 0xE0, 0x4E), Rgb(0xC7, 0xC9, 0xD6),
+            // The extremes. A white album cover is not hypothetical - greatest-hits sleeves exist -
+            // and it is the brightest thing the wash can be asked to absorb.
+            Rgb(255, 255, 255), Rgb(0, 0, 0),
         )
-        for (argb in palette) {
-            // A 64x64 block of one colour is the simplest honest cover.
-            val pixels = IntArray(64 * 64) { argb }
-            val entry = paletteFor(pixels)
+        for (cover in covers) {
+            val wash = washColour(cover, base)
             assertTrue(
-                "gradient from ${Integer.toHexString(argb)} is " +
-                    "${entry.background.contrastWithWhite()}:1",
-                entry.background.contrastWithWhite() >= 4.5,
+                "white on the wash from $cover is only ${wash.contrastWithWhite()}:1",
+                wash.contrastWithWhite() >= 4.5,
             )
         }
+    }
+
+    /**
+     * The dim ink used for inactive tool icons.
+     *
+     * 72% white over the wash. The brief allows 3:1 for a graphic, and this must clear it even on a
+     * white cover - the worst case in the table.
+     */
+    @Test
+    fun `the dim ink clears the 3 to 1 graphic threshold on every cover`() {
+        val base = Rgb(0x0E, 0x0D, 0x12)
+        for (cover in listOf(Rgb(255, 255, 255), Rgb(0xFF, 0xC2, 0x4B), Rgb(0x8B, 0xE0, 0x4E))) {
+            val wash = washColour(cover, base)
+            // White at 72% opacity composited over the wash.
+            val dim = Rgb(
+                (255 * 0.72 + wash.r * 0.28).roundToInt(),
+                (255 * 0.72 + wash.g * 0.28).roundToInt(),
+                (255 * 0.72 + wash.b * 0.28).roundToInt(),
+            )
+            val contrast = (dim.luminance() + 0.05) / (wash.luminance() + 0.05)
+            assertTrue("dim ink on the wash from $cover is only $contrast:1", contrast >= 3.0)
+        }
+    }
+
+    /**
+     * The wash must be *derived from the cover*, or the whole feature is a no-op.
+     *
+     * A regression guard: if `WASH_ALPHA` were ever set to 0 the gradient would silently disappear
+     * and every other test here would still pass.
+     */
+    @Test
+    fun `the wash actually differs from the plain background`() {
+        val base = Rgb(0x0E, 0x0D, 0x12)
+        val teal = Rgb(0x2F, 0xD3, 0xC0)
+        val wash = washColour(teal, base)
+        assertTrue("the wash is the bare background", wash != base)
+        // And it leans toward the cover: the teal's green channel must dominate in the result.
+        assertTrue("the wash lost the cover's hue: $wash", wash.g > wash.r && wash.g > wash.b)
+    }
+
+    /**
+     * Light mode: near-white base, near-black ink, brief :231's 30% gradient strength.
+     *
+     * The same proof inverted. A light-theme wash that leaves `t1` below 4.5:1 would be a bug the
+     * dark-mode tests cannot see.
+     */
+    @Test
+    fun `the light theme wash keeps near-black ink readable`() {
+        val lightBase = Rgb(0xF5, 0xF5, 0xF8)
+        val ink = Rgb(0x17, 0x15, 0x1E)
+        for (cover in listOf(Rgb(255, 255, 255), Rgb(0, 0, 0), Rgb(0x2F, 0xD3, 0xC0), Rgb(0xA2, 0x38, 0xFF))) {
+            val wash = washColour(cover, lightBase, alpha = 0.30)
+            val lighter = maxOf(wash.luminance(), ink.luminance())
+            val darker = minOf(wash.luminance(), ink.luminance())
+            val contrast = (lighter + 0.05) / (darker + 0.05)
+            assertTrue("light-mode ink on the wash from $cover is only $contrast:1", contrast >= 4.5)
+        }
+    }
+
+    /** `paletteFor` wires the wash and the accent together without re-deciding either. */
+    @Test
+    fun `paletteFor returns the wash as background and the raw cover as accent`() {
+        val base = Rgb(0x0E, 0x0D, 0x12)
+        val argb = 0xFF2FD3C0.toInt()
+        val entry = paletteFor(IntArray(64 * 64) { argb }, base)
+        assertEquals(Rgb(0x2F, 0xD3, 0xC0), entry.accent)
+        assertEquals(washColour(Rgb(0x2F, 0xD3, 0xC0), base), entry.background)
+        assertTrue(entry.background.contrastWithWhite() >= 4.5)
     }
 
     /** Transparent pixels must not contribute; iOS-style covers sometimes ship an alpha channel. */
@@ -121,13 +198,13 @@ class CoverColourTest {
     @Test
     fun `an image with no opaque pixels falls back`() {
         assertEquals(null, dominantOrNull(IntArray(100) { 0x00FFFFFF }))
-        assertEquals(PaletteFallback, paletteFor(IntArray(100) { 0x00FFFFFF }).accent)
+        assertEquals(PaletteFallback, paletteFor(IntArray(100) { 0x00FFFFFF }, Rgb(0x0E, 0x0D, 0x12)).accent)
     }
 
     /** An empty array must not throw - a failed decode produces one. */
     @Test
     fun `an empty pixel array falls back instead of throwing`() {
-        assertEquals(PaletteFallback, paletteFor(IntArray(0)).accent)
+        assertEquals(PaletteFallback, paletteFor(IntArray(0), Rgb(0x0E, 0x0D, 0x12)).accent)
         assertEquals(null, dominantOrNull(IntArray(0)))
     }
 

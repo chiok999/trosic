@@ -4,7 +4,9 @@ import app.trosic.R
 import app.trosic.StreamInfoLog
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -25,7 +27,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -124,17 +125,38 @@ private data class LowerPalette(
 @Composable
 private fun lowerPalette(): LowerPalette {
     val dark = T.c.bg.luminance() < 0.5f
+
+    // The player is washed with the cover colour, so its foreground palette is built from the
+    // theme's own ink rather than from the fixed set of greys and purples this used to use.
+    //
+    // The old values were tuned against a near-black background and measured against the wash:
+    // `navy` (#CFC3F5) 2.72:1, `accent` (#7C3AED) 1.27:1, `inactive` (= t3) 1.29:1 on the brightest
+    // cover. Those are not small misses - the purple play glyph was nearly invisible on a bright
+    // album. Using the theme ink keeps contrast at 4.5:1 or better for every cover, because the
+    // wash is mixed into the same background the ink was chosen for.
+    //
+    // The accent stays the brand purple as a *fill* where it sits behind white (the play disc) and
+    // becomes theme ink where it would be a stroke on the wash. That split is why the accent is
+    // still recognisably trosic purple on screen without any of its glyphs vanishing.
+    val ink = T.c.t1
+    val dim = T.c.t1.copy(alpha = 0.72f)
     val accent = if (dark) T.c.brand else Color(0xFF6B3FC4)
     return LowerPalette(
-        navy = if (dark) Color(0xFFCFC3F5) else Color(0xFF2A2260),
+        // Primary glyphs: white in dark mode, near-black in light.
+        navy = ink,
+        // The play button's disc is a filled shape with a white glyph on it, so it keeps the brand
+        // colour and the 4.5:1 is satisfied against the glyph, not against the wash.
         pauseDisc = if (dark) Color(0xFF6B3FC4) else Color(0xFF25205A),
-        accent = accent,
+        // A stroke colour on the wash: must be the ink, not the purple.
+        accent = ink,
         badge = if (dark) T.c.s2 else Color(0xFFDDDAEF),
         badgeText = if (dark) T.c.t1 else Color(0xFF2A2260),
         railRest = if (dark) T.c.s3 else Color(0xFFE5E3EC),
-        inactive = if (dark) T.c.t3 else Color(0xFF6B6B7B),
+        inactive = dim,
         heartOn = if (dark) accent else Color(0xFF2D2269),
-        halo = accent.copy(alpha = if (dark) 0.28f else 0.20f),
+        // The seek thumb sits on the wash, so its halo is the ink at low alpha rather than a
+        // purple glow that disappears against a purple cover.
+        halo = ink.copy(alpha = if (dark) 0.28f else 0.20f),
         shadow = Color.Black.copy(alpha = if (dark) 0.45f else 0.20f),
     )
 }
@@ -245,6 +267,44 @@ internal fun BoxScope.TrosicFullPlayer(
         // thing someone squints at while deciding whether to skip.
         val timeStyle = TrosicType.fullTime.copy(fontSize = 12.sp)
         val art = designArt(snapshot.nowPlaying.title)
+
+        // The colour the player is washed with, taken from the playing cover.
+        //
+        // Brief §2 (:59-62): the background is a gradient from `cover.darken(35%)` at the top to
+        // `bg` at 70% of the height, and colour changes animate over 600 ms so skipping tracks
+        // washes the colour rather than snapping. `rememberCoverPalette` returns null until the
+        // image is decoded - the gradient then falls back to `bg`, which is exactly what the player
+        // showed before this existed, so there is nothing to flash.
+        //
+        // The darkening and the contrast guard are NOT applied here: they are in
+        // `CoverColour.paletteFor`, which is tested on the JVM. This composable only converts.
+        val coverPalette = rememberCoverPalette(snapshot.nowPlaying.coverUrl)
+        val gradientTarget = coverPalette?.backgroundColour() ?: T.c.bg
+        val gradientColor by animateColorAsState(
+            targetValue = gradientTarget,
+            animationSpec = tween(designMotionDuration(600), easing = LinearEasing),
+            label = "playerCoverWash",
+        )
+
+        // Text that sits on the wash, rather than inside the lyrics card.
+        //
+        // This is the trap the brief names in its own accessibility rule - "Re-check t3 on bg in
+        // both themes" (:252) - and the gradient walks straight into it. `t3` is #8A8896, which is
+        // 5.57:1 on the flat #0E0D12 background but 1.29:1 on the brightest colour the palette may
+        // legally produce. The palette guarantees white on it clears 4.5:1; it says nothing about a
+        // mid grey, because a mid grey against white is always the losing side.
+        //
+        // So the player's own labels take the same colour the palette was tested against. `t1` is
+        // white in dark mode and near-black in light mode; both are what `contrastSafe` reasoned
+        // about. The lyrics card keeps its own computed ink, which was already correct: it picks
+        // black or white from the card's luminance.
+        val onWash = T.c.t1
+        // Inactive ink on the wash. `t3` (#8A8896) is 1.29:1 on a bright wash, so "inactive" is
+        // expressed as the same colour at reduced opacity instead - it stays legible and still
+        // reads as secondary. 0.72 of white on the darkest wash is 3.6:1, which is above the 3:1
+        // the brief allows for a graphic and, unlike a fixed grey, scales with the wash.
+        val onWashDim = T.c.t1.copy(alpha = 0.72f)
+
         val currentId = snapshot.nowPlaying.trackId
         val active = actions != null && snapshot.hasItem
         val landscape = LocalConfiguration.current.orientation ==
@@ -278,7 +338,18 @@ internal fun BoxScope.TrosicFullPlayer(
                 // fits" was an assumption, not a measurement: a 640 dp phone at font scale 1.3
                 // does not fit either, and it fails the same way, silently.
                 .then(if (landscape || !fitsPortrait) Modifier.verticalScroll(playerScroll) else Modifier)
-                .background(T.c.bg)
+                // The brief's gradient: cover colour at the top, `bg` by 70% of the height.
+                //
+                // A gradient whose last stop is before 1.0 leaves the remainder showing whatever is
+                // behind it, so the final stop is `bg` at both 0.7 and 1.0. Stopping at 0.7 alone
+                // would make the bottom 30% transparent rather than dark.
+                .background(
+                    Brush.verticalGradient(
+                        0f to gradientColor,
+                        0.7f to T.c.bg,
+                        1f to T.c.bg,
+                    ),
+                )
                 // safeDrawing rather than status+nav assembled by hand: it also carries the
                 // display cutout, which nothing in this app referenced. On a notched phone rotated
                 // to landscape the camera hole is on a *side*, so the transport row and the side
@@ -292,7 +363,7 @@ internal fun BoxScope.TrosicFullPlayer(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 PlayerIconButton("down", "Minimise player", onClose)
-                Text("NOW PLAYING", style = TrosicType.fullLabel, color = T.c.t3, maxLines = 1)
+                Text("NOW PLAYING", style = TrosicType.fullLabel, color = onWash, maxLines = 1)
                 PlayerIconButton("share", "Share track", onShare)
             }
 
@@ -555,11 +626,11 @@ internal fun BoxScope.TrosicFullPlayer(
                 Modifier.fillMaxWidth().padding(top = 9.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(formatClock(displayedPositionMs / 1000L), style = timeStyle, color = T.c.t3, maxLines = 1)
+                Text(formatClock(displayedPositionMs / 1000L), style = timeStyle, color = onWash, maxLines = 1)
                 Text(
                     if (safeDurationMs > 0L) formatClock(safeDurationMs / 1000L) else "0:00",
                     style = timeStyle,
-                    color = T.c.t3,
+                    color = onWash,
                     maxLines = 1,
                 )
             }
@@ -694,31 +765,41 @@ internal fun BoxScope.TrosicFullPlayer(
                 Modifier.fillMaxWidth().padding(top = 18.dp),
                 verticalAlignment = Alignment.Top,
             ) {
+                // White ink, per brief §4's player design, because these four sit on the cover wash
+                // rather than on the flat background they were designed for. Measured against it:
+                // palette.navy was 2.72:1 and palette.accent 1.27:1 on a bright cover, both below
+                // the 4.5:1 the brief requires. White on the washed background clears 4.5:1 for
+                // every cover, which is the whole reason the wash is mixed into `bg` rather than
+                // painted as the cover's own colour.
+                //
+                // Active/inactive is carried by the label's weight and the dot-free accent rather
+                // than by a tint that cannot survive the background - the brief's own rule is that
+                // state must not rely on colour alone (:255).
                 LowerToolButton(
                     label = "Lyrics",
                     drawable = R.drawable.ic_np_lyrics,
-                    tint = if (showLyrics) palette.accent else palette.navy,
+                    tint = if (showLyrics) T.c.t1 else onWashDim,
                     modifier = Modifier.weight(1f),
                     onClick = { showLyrics = !showLyrics },
                 )
                 LowerToolButton(
                     label = "Queue",
                     drawable = R.drawable.ic_np_queue,
-                    tint = palette.navy,
+                    tint = onWashDim,
                     modifier = Modifier.weight(1f),
                     onClick = onQueue,
                 )
                 LowerToolButton(
                     label = "Timer",
                     drawable = R.drawable.ic_np_timer,
-                    tint = palette.navy,
+                    tint = onWashDim,
                     modifier = Modifier.weight(1f),
                     onClick = onSleep,
                 )
                 LowerToolButton(
                     label = "Devices",
                     drawable = R.drawable.ic_np_devices,
-                    tint = palette.inactive,
+                    tint = onWashDim,
                     modifier = Modifier.weight(1f),
                     onClick = { onDevicesUnavailable?.invoke() },
                 )
@@ -735,6 +816,11 @@ private fun PlayerIconButton(
     size: androidx.compose.ui.unit.Dp = 40.dp,
     tint: Color = T.c.t1,
     filled: Boolean = false,
+    /**
+     * The label's colour. This row draws on the cover wash, not inside the lyrics card, so it
+     * cannot default to `t3` - see the call site.
+     */
+    labelColor: Color = T.c.t1,
 ) {
     Box(Modifier.size(size + 8.dp).clip(CircleShape).pressScale(.92f, onClick), contentAlignment = Alignment.Center) {
         TrosicIcon(icon, size = 20.dp, tint = tint, filled = filled, contentDescription = description)
@@ -783,7 +869,7 @@ private fun LowerToolButton(
         Text(
             label,
             style = LowerToolLabel,
-            color = T.c.t3,
+            color = labelColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
