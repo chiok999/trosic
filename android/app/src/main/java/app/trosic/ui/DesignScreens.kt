@@ -1681,7 +1681,10 @@ private fun HomeDesignScreen(
     val homeWindowWidth = with(LocalDensity.current) {
         LocalWindowInfo.current.containerSize.width.toDp()
     }
-    val homeCardWidth = ((homeWindowWidth - 40.dp - 12.dp) / 2.15f).coerceIn(140.dp, 200.dp)
+    // Derived from the content column, not the raw window: on a tablet the rails live inside the
+    // 440 dp centred column, and a card sized from the window would overflow it.
+    val homeContentWidth = minOf(homeWindowWidth, HOME_CONTENT_MAX_WIDTH)
+    val homeCardWidth = ((homeContentWidth - 40.dp - 12.dp) / 2.15f).coerceIn(140.dp, 200.dp)
     // The hero's fan, from the active mode's own items - the most personal covers on the screen.
     // A Flow chip usually has no loaded batch (it is fetched when played), so the Flow card's own
     // cover is added as the fallback; it is the one real cover that mix has. Nothing invented, and
@@ -1701,22 +1704,60 @@ private fun HomeDesignScreen(
         null
     }
     val heroCoverArt = heroCovers(heroItemCovers + listOfNotNull(heroFlowCover))
+
+    // §12 and §13, as the feed's own rows. Both are *selected*, never created: `homeGrid` returns
+    // null unless the server sent a row whose items really are artists (or really are playlists),
+    // so an account whose feed has no such row gets no such section - the document's headings are
+    // not printed over invented content. The mood grid is told which section the artists grid
+    // took, so one generous playlist row cannot fill both slots.
+    val artistGrid = homeArtistGrid(sections)
+    val moodGrid = homeMoodGrid(sections, artistGrid)
+    val grids = listOf(artistGrid, moodGrid)
+    val railSections = homeRailSections(sections, grids)
+
+    // §6/§17: one gutter for every section on this screen, 16 at <= 359 wide, and a content
+    // column capped at 440 on tablets rather than stretched artwork.
+    val gutter = if (homeWindowWidth <= 359.dp) HomeSpacing.gutterNarrow else HomeSpacing.gutter
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
         contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
     ) {
-        item { HomeHero(activeMode, onPlay, stats = heroStats, flowTitle = heroFlowTitle, covers = heroCoverArt) }
         item {
-            LazyRow(
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                // Keyed by the label, not the slot. The modes come from the server, so when the
-                // set changes a positional key lets the selection flash on the wrong chip for a
-                // frame while Compose reuses the slot.
-                items(modes, key = { it }) { label ->
-                    TrosicChip(label, selected = label == activeMode) { onMode(label) }
+            Column(Modifier.fillMaxWidth().widthIn(max = HOME_CONTENT_MAX_WIDTH)) {
+                HomeHero(activeMode, onPlay, stats = heroStats, flowTitle = heroFlowTitle, covers = heroCoverArt)
+                // §6: the filter row follows the feature by 10 dp, measured to the *visible pill*.
+                // Each chip carries 5 dp of its own slack for the 44 dp target, so the row's
+                // padding is the gap minus that slack. The first pill's left edge then sits on the
+                // page gutter like every other section, which is the edge §6 insists on.
+                LazyRow(
+                    modifier = Modifier.padding(top = HomeSpacing.featureToFilters - HomeSpacing.chipTargetPad),
+                    contentPadding = PaddingValues(horizontal = gutter - HomeSpacing.chipTargetPad),
+                    horizontalArrangement = Arrangement.spacedBy(HomeSpacing.gridGap),
+                ) {
+                    // Keyed by the label, not the slot. The modes come from the server, so when the
+                    // set changes a positional key lets the selection flash on the wrong chip for a
+                    // frame while Compose reuses the slot.
+                    items(modes, key = { it }) { label ->
+                        TrosicChip(label, selected = label == activeMode) { onMode(label) }
+                    }
                 }
+            }
+        }
+        // §12 artists, then §13 moods, then the feed's remaining rows - the document's order.
+        grids.forEachIndexed { slot, grid ->
+            if (grid == null) return@forEachIndexed
+            item(key = "grid:$slot:${grid.title}") {
+                HomeGridSection(
+                    grid = grid,
+                    gutter = gutter,
+                    // §6: 24 between sections. The heading row is 44 tall with 10 of slack at each
+                    // end, so the padding is the gap minus that slack - otherwise the extra touch
+                    // target silently adds 20 dp to every section break.
+                    topPadding = (if (slot == 0) HomeSpacing.filtersToSection else HomeSpacing.betweenSections) - HomeSpacing.headingRowSlack,
+                    onSeeAll = { onOpenSection(grid.section) },
+                    onOpenItem = onOpenItem,
+                )
             }
         }
         // The account's real home feed. The prototype rails that used to sit here showed the
@@ -1725,8 +1766,15 @@ private fun HomeDesignScreen(
         // that answer; tapping a card uses the same dispatcher as search and Explore.
         // HomePageSection carries no id, so the title is the identity it has. The index suffix keeps
         // two differently-titled-but-blank sections from colliding.
-        itemsIndexed(sections, key = { index, section -> "home:${section.title ?: ""}:$index" }) { _, section ->
-            Column(Modifier.padding(top = 30.dp)) {
+        itemsIndexed(railSections, key = { index, section -> "home:${section.title ?: ""}:$index" }) { _, section ->
+            // Centred and capped at the same column as the grids above, so every section on this
+            // screen shares one left edge - §6's "every main surface must share these edges".
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = HOME_CONTENT_MAX_WIDTH)
+                    .padding(top = HomeSpacing.filtersToSection),
+            ) {
                 if (section.title?.isNotBlank() == true) {
                     RailHeader(
                         section.title ?: "",

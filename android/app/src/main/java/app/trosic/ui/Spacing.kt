@@ -115,6 +115,38 @@ object HomeSpacing {
 
     /** The gap between the daily-mix glyph and its label, §10. */
     val featureGlyphGap = 6.dp
+
+    /** §12: the gap between a portrait and the artist's name under it. Off the 4 dp grid by design. */
+    val captionGap = 6.dp
+
+    /** §13: the mood title's inset from the tile's top and left edges. */
+    val moodTitleInset = 14.dp
+
+    /**
+     * The leading a 44 dp heading row spends above its 24 dp line of text.
+     *
+     * §12 asks for a 44 dp action target on the heading row and then says, in the same breath,
+     * "avoid letting the invisible target's height add unwanted extra section spacing; account for
+     * it deliberately". This is that accounting: the row is (44 - 24) / 2 = 10 dp taller than its
+     * text at each end, so the padding *around* a heading is the document's gap minus this.
+     */
+    val headingRowSlack = 10.dp
+
+    /**
+     * The mood filter's visible pill, §11: "Visible filter height: 34 pixels".
+     *
+     * Fixed rather than `heightIn`: a selected-state change must not alter dimensions, and a
+     * minimum would let a longer label in a larger font grow one pill past its neighbours.
+     */
+    val chipHeight = 34.dp
+
+    /**
+     * The extra height that turns the 34 dp pill into a 44 dp target: 34 + 5 + 5 = 44.
+     *
+     * Spent as padding *outside* the pill rather than by making the pill taller, which is what
+     * keeps the selector visually 34 dp while staying a legal touch target (§11 asks for both).
+     */
+    val chipTargetPad = 5.dp
 }
 
 /**
@@ -134,6 +166,15 @@ internal const val HOME_ARTIST_ASPECT = 1.14f
 
 /** §13: the mood tiles are 173 x 94 at the reference width. */
 internal const val HOME_MOOD_ASPECT = 1.84f
+
+/**
+ * The widest the home screen's content column is allowed to get, §17.
+ *
+ * "Tablet / desktop: center a restrained mobile-like content column, max-width around 440; no
+ * stretched giant artwork." Without it a tablet draws a 700 dp Flow feature with a 188 dp cover
+ * stack marooned in the middle of it.
+ */
+internal val HOME_CONTENT_MAX_WIDTH = 440.dp
 
 object Radius {
     /** 8 dp: small tiles, chips, badges. */
