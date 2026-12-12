@@ -60,7 +60,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
@@ -472,6 +471,39 @@ internal fun TrosicMiniPlayer(
     onNext: () -> Unit,
 ) {
     val art = designArt(title)
+
+    // Brief §2: "a thin tint (12-16% of the cover colour over `s2`) and the progress bar in the
+    // cover colour" (:54). Both are derived here, once, from the cover the row is already showing.
+    //
+    // The tint is 12%, not the midpoint: at any strength in the brief's range the artist line loses
+    // its 4.5:1, and 12% is where the worst cover still keeps the *raised* artist line legal. The
+    // progress bar falls back to the theme ink when the cover colour would be invisible on it - a
+    // white sleeve in light mode gave 1.13:1. See `progressBarColour`.
+    val coverAccent = rememberCoverTint(coverUrl)
+    val surfaceTarget = if (coverAccent != null) tintSurface(T.c.s2, coverAccent) else T.c.s2
+    val progressTarget = if (coverAccent != null) {
+        progressBarColour(coverAccent, surfaceTarget, T.c.t1)
+    } else {
+        T.c.brand
+    }
+
+    // Animated, not switched.
+    //
+    // The tint used to snap the instant the next track's palette arrived, which left the row's
+    // background jumping while its own progress bar animated over 250 ms and the player behind it
+    // washed over 600 ms. Same event, three different speeds. 600 ms matches the player, so a track
+    // change reads as one movement across both surfaces.
+    val surface by animateColorAsState(
+        targetValue = surfaceTarget,
+        animationSpec = tween(designMotionDuration(600), easing = LinearEasing),
+        label = "miniPlayerTint",
+    )
+    val progressColour by animateColorAsState(
+        targetValue = progressTarget,
+        animationSpec = tween(designMotionDuration(600), easing = LinearEasing),
+        label = "miniPlayerProgressColour",
+    )
+
     val animatedProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
         animationSpec = tween(designMotionDuration(250), easing = LinearEasing),
@@ -486,7 +518,7 @@ internal fun TrosicMiniPlayer(
             .heightIn(min = BottomChrome.MiniPlayer, max = BottomChrome.MiniPlayerTouch)
             .shadow(14.dp, RoundedCornerShape(17.dp), ambientColor = T.c.shadow, spotColor = T.c.shadow)
             .clip(RoundedCornerShape(17.dp))
-            .background(T.c.s2)
+            .background(surface)
             .border(1.dp, T.c.line2, RoundedCornerShape(17.dp))
             .zIndex(39f),
     ) {
@@ -508,7 +540,10 @@ internal fun TrosicMiniPlayer(
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(title, style = TrosicType.miniTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(artist, style = TrosicType.miniSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // t2, not t3. The row is tinted with the cover colour now, and t3 on a tinted s2
+                // measured 3.05:1 at 14% and 3.28:1 at 12% - below the 4.5:1 body requirement in
+                // both themes at every strength the brief allows. t2 holds 4.67:1 at 12%.
+                Text(artist, style = TrosicType.miniSub, color = T.c.t2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             MiniButton("heart", "${if (liked) "Remove from" else "Add to"} favourites", onLike, tint = if (liked) T.c.brand else T.c.t1, filled = liked)
             MiniButton(if (playing) "pause" else "play", if (playing) "Pause" else "Play", onPlayPause, tint = T.c.t1, filled = true)
@@ -519,7 +554,7 @@ internal fun TrosicMiniPlayer(
                 .align(Alignment.BottomStart)
                 .fillMaxWidth(animatedProgress)
                 .height(2.dp)
-                .background(T.c.brand),
+                .background(progressColour),
         )
     }
 }

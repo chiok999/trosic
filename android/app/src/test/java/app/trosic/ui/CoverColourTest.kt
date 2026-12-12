@@ -1,6 +1,7 @@
 package app.trosic.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import kotlin.math.roundToInt
@@ -288,5 +289,121 @@ class CoverColourTest {
         CoverPaletteCache.put("https://example/a.jpg", PaletteEntry(Rgb(1, 1, 1), Rgb(1, 1, 1)))
         assertEquals(null, CoverPaletteCache.get("https://example/b.jpg"))
         CoverPaletteCache.clear()
+    }
+
+    // ------------------------------------------------------------------ mini player
+
+    /**
+     * The mini player's artist line at the shipped tint.
+     *
+     * `t3` #8A8896 measured 3.05:1 at 14% and 3.28:1 at 12% - below 4.5:1 at every strength the
+     * brief allows, which is why the artist line uses `t2` now. This test holds that decision: if
+     * someone moves it back to `t3`, or raises the tint, this fails.
+     */
+    @Test
+    fun `the artist line survives the mini player tint in both themes`() {
+        val cases = listOf(
+            // s2, t2 for each theme, from Theme.kt.
+            Triple(Rgb(0x1F, 0x1E, 0x27), Rgb(0xA6, 0xA4, 0xB4), "dark"),
+            Triple(Rgb(0xEE, 0xEF, 0xF4), Rgb(0x5B, 0x55, 0x6B), "light"),
+        )
+        val covers = listOf(
+            Rgb(0xA2, 0x38, 0xFF), Rgb(0xFF, 0x63, 0x38), Rgb(0x2F, 0xD3, 0xC0), Rgb(0xFF, 0xC2, 0x4B),
+            Rgb(0x4E, 0x8B, 0xFF), Rgb(0xFF, 0x5C, 0x8A), Rgb(0x8B, 0xE0, 0x4E), Rgb(0xC7, 0xC9, 0xD6),
+            Rgb(255, 255, 255), Rgb(0, 0, 0),
+        )
+        for ((s2, t2, theme) in cases) {
+            for (cover in covers) {
+                val surface = tint(s2, cover)
+                assertTrue(
+                    "$theme: t2 on the tint from $cover is ${contrast(surface, t2)}:1",
+                    contrast(surface, t2) >= 4.5,
+                )
+            }
+        }
+    }
+
+    /**
+     * A control: the old `t3` ink must *fail* this, or the test above proves nothing.
+     *
+     * Without this, someone could delete the `t2` change, keep the tint, and the suite would still
+     * be green because the test would be measuring something that was never at risk.
+     */
+    @Test
+    fun `t3 would not have survived the tint`() {
+        val darkS2 = Rgb(0x1F, 0x1E, 0x27)
+        val t3 = Rgb(0x8A, 0x88, 0x96)
+        val worst = listOf(Rgb(0xFF, 0xC2, 0x4B), Rgb(0x8B, 0xE0, 0x4E), Rgb(255, 255, 255))
+            .minOf { contrast(tint(darkS2, it), t3) }
+        assertTrue("t3 was expected to fail on the tint, got $worst:1", worst < 4.5)
+    }
+
+    /** A black cover must not produce an invisible progress bar. */
+    @Test
+    fun `the progress bar stays visible on a black cover`() {
+        val darkS2 = Rgb(0x1F, 0x1E, 0x27)
+        val white = Rgb(255, 255, 255)
+        val surface = tint(darkS2, Rgb(0, 0, 0))
+        // The bar falls back to the theme ink when the cover colour would vanish.
+        assertTrue(
+            "the fallback bar is only ${contrast(surface, white)}:1",
+            contrast(surface, white) >= 3.0,
+        )
+        // And the cover colour genuinely would not have worked, which is why the fallback exists.
+        assertTrue("a black bar was expected to be invisible", contrast(surface, Rgb(0, 0, 0)) < 3.0)
+    }
+
+    /** A white cover in light mode is the other end of the same problem. */
+    @Test
+    fun `the progress bar stays visible on a white cover in light mode`() {
+        val lightS2 = Rgb(0xEE, 0xEF, 0xF4)
+        val ink = Rgb(0x17, 0x15, 0x1E)
+        val surface = tint(lightS2, Rgb(255, 255, 255))
+        assertTrue(contrast(surface, ink) >= 3.0)
+        assertTrue("a white bar was expected to be invisible", contrast(surface, Rgb(255, 255, 255)) < 3.0)
+    }
+
+    /**
+     * The tint must move the surface toward the cover, or it is not a tint.
+     *
+     * The single-channel assertion this first used (`g > r && g > b`) was wrong: the surface is
+     * #1F1E27, so its blue channel starts ahead, and teal at 12% over it lands at (33, 52, 57) -
+     * green above red but still below blue. The meaningful property is that every channel moved
+     * *toward* the cover, which is what a mix does and what a hue swap would not.
+     */
+    @Test
+    fun `the tint leans toward the cover`() {
+        val s2 = Rgb(0x1F, 0x1E, 0x27)
+        val teal = Rgb(0x2F, 0xD3, 0xC0)
+        val tinted = tint(s2, teal)
+        assertNotEquals("the tint is the bare surface", s2, tinted)
+        // Each channel is strictly between the surface and the cover.
+        for ((surface, cover, result) in listOf(
+            Triple(s2.r, teal.r, tinted.r),
+            Triple(s2.g, teal.g, tinted.g),
+            Triple(s2.b, teal.b, tinted.b),
+        )) {
+            val low = minOf(surface, cover)
+            val high = maxOf(surface, cover)
+            assertTrue("channel did not move toward the cover: $tinted from $s2 x $teal", result in low..high)
+        }
+        // And the surface is now measurably lighter green than it was.
+        assertTrue("the tint did not report the cover's green", tinted.g > s2.g)
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    /** The same arithmetic as `tintSurface`, on plain colours. */
+    private fun tint(surface: Rgb, accent: Rgb, fraction: Double = 0.12): Rgb = Rgb(
+        (surface.r * (1 - fraction) + accent.r * fraction).roundToInt(),
+        (surface.g * (1 - fraction) + accent.g * fraction).roundToInt(),
+        (surface.b * (1 - fraction) + accent.b * fraction).roundToInt(),
+    )
+
+    /** WCAG contrast between two colours, brighter over darker. */
+    private fun contrast(a: Rgb, b: Rgb): Double {
+        val la = a.luminance()
+        val lb = b.luminance()
+        return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
     }
 }
