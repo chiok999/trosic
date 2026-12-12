@@ -268,7 +268,9 @@ object TrosicType {
     // with the line height moved with it (13 x 11 / 9) so the row it sits in does not change shape.
     val explicit = specText(Manrope, FontWeight.W800, 11.sp, 15.sp)
     val avatar = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.22.sp)
-    val artistName = specText(Manrope, FontWeight.W700, 11.5.sp)
+    // The handoff's §5 artist name: 13 / 18 at weight 600, up from 11.5 sp at 700. It is the
+    // only caption under a portrait now, and at 11.5 it read as metadata rather than as a name.
+    val artistName = specText(Manrope, FontWeight.W600, 13.sp, 18.sp)
     val artistFans = specText(Manrope, FontWeight.W400, 11.sp)
     val artistInitials = specText(Outfit, FontWeight.W800, 16.sp)
     val rowArtInitial = specText(Outfit, FontWeight.W800, 14.sp)
@@ -317,7 +319,6 @@ object TrosicType {
     val moodLabel = specText(Manrope, FontWeight.W600, 13.sp, 18.sp)
     val sectionTitle = specText(Manrope, FontWeight.W700, 18.sp, 24.sp)
     val seeAllLink = specText(Manrope, FontWeight.W600, 12.sp, 18.sp)
-    val artistName = specText(Manrope, FontWeight.W600, 13.sp, 18.sp)
     val playlistTitle = specText(Manrope, FontWeight.W700, 17.sp, 21.sp)
     val playerTitle = specText(Manrope, FontWeight.W600, 13.sp, 18.sp)
     val playerArtist = specText(Manrope, FontWeight.W400, 12.sp, 17.sp)
