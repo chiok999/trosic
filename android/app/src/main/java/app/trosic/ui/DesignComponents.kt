@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,7 +42,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 
@@ -67,6 +65,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -236,60 +236,83 @@ internal fun TrosicHeader(
     onToggleTheme: () -> Unit,
     onSettings: () -> Unit,
 ) {
+    // The approved home header (handoff §8): an outlined square holding `T`, the lowercase
+    // wordmark, then search, the theme switch, and the profile circle - in that order.
+    //
+    // Two things differ from the reference on purpose, both required by the handoff's own
+    // accessibility rules:
+    //   - the visible icons are 22 dp inside 44 dp targets, not 22 dp buttons;
+    //   - the logo box is an *outline*, not the solid white tile it used to be. On the graphite
+    //     page a solid white square out-shouted the wordmark.
     val headerLine = T.c.line
+    // 16 dp of visual inset plus whatever the status bar actually occupies. One owner for the
+    // inset: this composable, not the shell above it.
+    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val gutter = if (windowWidth <= 359.dp) HomeSpacing.gutterNarrow else HomeSpacing.gutter
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(T.c.glass)
-            .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
+            .background(T.c.bg)
+            .padding(top = topInset),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 58.dp)
-                .drawBehind { drawLine(headerLine, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
-                .padding(horizontal = 20.dp),
+                // 44 dp is the interactive minimum; the visible row is 40 dp of content inside it.
+                .heightIn(min = 44.dp)
+                .padding(horizontal = gutter),
             verticalAlignment = Alignment.CenterVertically,
+            // SpaceBetween across the *two clusters* only. The tools cluster keeps its own even
+            // spacing, which is what the handoff asks for: SpaceBetween inside the tools would
+            // spread three icons to the edges and leave a hole in the middle.
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
-                // weight(1f, fill = false): the brand gives way before the controls do. Without
-                // it a 320 dp phone at a large font scale pushed "trosic" into the search button,
-                // because the row took whatever width its text wanted.
+                // weight(1f, fill = false): the brand yields before the controls do. At a large
+                // font scale on a 320 dp phone the wordmark used to push into the search button.
                 modifier = Modifier.weight(1f, fill = false),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Box(
-                    modifier = Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(T.c.t1),
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(Radius.logoBox))
+                        .border(1.dp, T.c.line2, RoundedCornerShape(Radius.logoBox)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("T", style = TrosicType.brandMark, color = T.c.bg, maxLines = 1)
+                    Text("T", style = TrosicType.hdrLogo, color = T.c.t1, maxLines = 1)
                 }
                 Text(
                     "trosic",
-                    style = TrosicType.brandName,
+                    style = TrosicType.hdrWordmark,
                     color = T.c.t1,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // No horizontal spacing between the targets: each is already 44 dp wide, and the
+                // visible 22 dp glyph inside leaves 11 dp of air on both sides. Adding a gap on top
+                // of that was what made the cluster wider than the 132 dp the handoff budgets.
                 HeaderIconButton("search", "Search", onSearch)
-                HeaderIconButton(if (themeIsDark) "sun" else "moon", "Switch theme", onToggleTheme)
-                // A 48 dp target around the 32 dp circle. The two icon buttons beside it are
-                // already 48 dp; this one was 32, which is below the minimum a finger is meant
-                // to hit and the only control in the header that small.
+                // The label describes the *next action*, per §19, so it flips with the theme.
+                HeaderIconButton(
+                    if (themeIsDark) "sun" else "moon",
+                    if (themeIsDark) "Switch to light theme" else "Switch to dark theme",
+                    onToggleTheme,
+                )
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .pressScale(.92f, onSettings),
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(28.dp)
                             .clip(CircleShape)
                             .background(T.c.brand),
                         contentAlignment = Alignment.Center,
@@ -301,7 +324,7 @@ internal fun TrosicHeader(
                             .joinToString("")
                             .uppercase()
                             .ifBlank { "T" }
-                        Text(initials, style = TrosicType.avatar, color = Color.White, maxLines = 1)
+                        Text(initials, style = TrosicType.hdrProfile, color = T.c.onBrand, maxLines = 1)
                     }
                 }
             }
@@ -312,10 +335,12 @@ internal fun TrosicHeader(
 @Composable
 private fun HeaderIconButton(icon: String, label: String, onClick: () -> Unit) {
     Box(
-        modifier = Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, onClick),
+        // 44 dp target, 22 dp visible glyph - the handoff's §8 geometry and its §23 rule that no
+        // essential target is smaller than 44.
+        modifier = Modifier.size(44.dp).clip(CircleShape).pressScale(.92f, onClick),
         contentAlignment = Alignment.Center,
     ) {
-        TrosicIcon(icon, size = 20.dp, tint = T.c.t1, contentDescription = label)
+        TrosicIcon(icon, size = 22.dp, tint = T.c.t1, contentDescription = label)
     }
 }
 
@@ -352,7 +377,7 @@ internal fun designContentWidth(windowWidth: Dp): Dp = when {
  */
 internal object BottomChrome {
     /** Height of `TrosicTabBar`, excluding the navigation-bar inset. */
-    val TabBar = 62.dp
+    val TabBar = 64.dp
 
     /** Height of `TrosicMiniPlayer`, excluding the navigation-bar inset. */
     val MiniPlayer = 58.dp
@@ -414,7 +439,9 @@ internal fun TrosicTabBar(selected: Int, onSelect: (Int) -> Unit) {
             // real possibility, and a hard outer height would clip it. The two minimums add, so
             // the bar is still exactly 62 dp + the gesture inset at default text size.
             .heightIn(min = BottomChrome.TabBar + safeBottom)
-            .background(T.c.glass2)
+            // Opaque, not the 97%-opaque glass. The handoff (§15) wants a near-black band; a glass
+            // band let the last row of content show through the navigation.
+            .background(T.c.bg)
             .drawBehind { drawLine(tabBarLine, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
             .zIndex(40f),
     ) {
@@ -451,9 +478,12 @@ private fun TabButton(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        TrosicIcon(icon, size = 20.dp, tint = if (active) T.c.brand else T.c.t3, contentDescription = label)
-        Spacer(Modifier.height(4.dp))
-        Text(label, style = TrosicType.tabLabel, color = if (active) T.c.t1 else T.c.t3, maxLines = 1)
+        // §15: a 22 dp icon and a 10/14 label, a 6 dp gap, the active destination in `primary` for
+        // both icon and label, and everything else in `muted-foreground` - not near-black, which
+        // was dim enough to read as disabled.
+        TrosicIcon(icon, size = 22.dp, tint = if (active) T.c.brand else T.c.t2, contentDescription = label)
+        Spacer(Modifier.height(6.dp))
+        Text(label, style = TrosicType.navLabel, color = if (active) T.c.brand else T.c.t2, maxLines = 1)
     }
 }
 
@@ -472,68 +502,38 @@ internal fun TrosicMiniPlayer(
 ) {
     val art = designArt(title)
 
-    // Brief §2: "a thin tint (12-16% of the cover colour over `s2`) and the progress bar in the
-    // cover colour" (:54). Both are derived here, once, from the cover the row is already showing.
+    // The approved home player (handoff §14): a compact utility surface, 58 dp, a 38 dp cover,
+    // three 44 dp controls, and a 2 dp progress hairline inset 10 dp from each side.
     //
-    // The tint is 12%, not the midpoint: at any strength in the brief's range the artist line loses
-    // its 4.5:1, and 12% is where the worst cover still keeps the *raised* artist line legal. The
-    // progress bar falls back to the theme ink when the cover colour would be invisible on it - a
-    // white sleeve in light mode gave 1.13:1. See `progressBarColour`.
-    val coverAccent = rememberCoverTint(coverUrl)
-    val surfaceTarget = if (coverAccent != null) tintSurface(T.c.s2, coverAccent) else T.c.s2
-    val progressTarget = if (coverAccent != null) {
-        progressBarColour(coverAccent, surfaceTarget, T.c.t1)
-    } else {
-        T.c.brand
-    }
-
-    // Animated, not switched.
-    //
-    // The tint used to snap the instant the next track's palette arrived, which left the row's
-    // background jumping while its own progress bar animated over 250 ms and the player behind it
-    // washed over 600 ms. Same event, three different speeds. 600 ms matches the player, so a track
-    // change reads as one movement across both surfaces.
-    val surface by animateColorAsState(
-        targetValue = surfaceTarget,
-        animationSpec = tween(designMotionDuration(600), easing = LinearEasing),
-        label = "miniPlayerTint",
-    )
-    val progressColour by animateColorAsState(
-        targetValue = progressTarget,
-        animationSpec = tween(designMotionDuration(600), easing = LinearEasing),
-        label = "miniPlayerProgressColour",
-    )
-
+    // The cover tint is gone. §14 specifies a flat `surface-player` fill, and §4 says not to
+    // make text contrast depend on the artwork underneath - which is exactly what a tint does.
+    // The progress colour is the spec's `primary`.
     val animatedProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
         animationSpec = tween(designMotionDuration(250), easing = LinearEasing),
         label = "miniPlayerProgress",
     )
-    // The row sits on a cover tint, so its ink comes from OnColourSurface like every other coloured
-    // surface. The artist line's explicit T.c.t2 below is now redundant when the tint is present,
-    // and correct when it is not - a null cover falls back to plain `s2`, where t2 is the right
-    // token and t3 still would not be.
-    OnColourSurface {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            // A maximum, not just a minimum. This is the same trap the tab bar fell into: the
-            // parent only supplies a minimum, so without a cap the row inside filled the screen
-            // and the mini player became a full-page card the moment a track loaded.
+            // A maximum as well as a minimum: the parent supplies only a minimum, and without the
+            // cap the row filled the screen and the player became a full-page card.
             .heightIn(min = BottomChrome.MiniPlayer, max = BottomChrome.MiniPlayerTouch)
-            .shadow(14.dp, RoundedCornerShape(17.dp), ambientColor = T.c.shadow, spotColor = T.c.shadow)
-            .clip(RoundedCornerShape(17.dp))
-            .background(surface)
-            .border(1.dp, T.c.line2, RoundedCornerShape(17.dp))
+            .clip(RoundedCornerShape(Radius.player))
+            .background(T.c.s1)
+            .border(1.dp, T.c.line2, RoundedCornerShape(Radius.player))
             .zIndex(39f),
     ) {
+        // The width budget from §14: 354 total (at a 390 page) - 20 padding - 38 cover - 10 gap
+        // - 132 for three 44 dp targets = 154 for the title column. `weight(1f)` on the text and
+        // nothing on the controls is that budget expressed structurally, so it cannot drift.
         Row(
-            modifier = Modifier.fillMaxSize().padding(start = 9.dp, end = 8.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = HomeSpacing.playerPadding),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(11.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(
-                Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(art.color),
+                Modifier.size(38.dp).clip(RoundedCornerShape(4.dp)).background(art.color),
                 contentAlignment = Alignment.Center,
             ) {
                 DesignCoverImage(coverUrl, Modifier.fillMaxSize()) {
@@ -541,36 +541,44 @@ internal fun TrosicMiniPlayer(
                 }
             }
             Column(
+                // min-width: 0 is a web idiom; in Compose it is `weight(1f)` with no fillMaxWidth
+                // on the texts, which is what lets a long title ellipsize instead of pushing the
+                // controls off the row.
                 modifier = Modifier.weight(1f).pressScale(.96f, onOpen),
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text(title, style = TrosicType.miniTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // t2 here, but OnColourSurface has already remapped it onto t1 - measured 4.67:1
-                // on a 12% tint as t2 and better as t1, against t3's failing 3.05:1. The point of
-                // asking for t2 is that it stays correct if this row is ever shown untinted.
-                Text(artist, style = TrosicType.miniSub, color = T.c.t2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = TrosicType.playerTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(artist, style = TrosicType.playerArtist, color = T.c.t2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            // Filled vs outline carries the favourite state, not colour. The brand purple is
-            // 1.27:1 as ink on a bright wash, and inside OnColourSurface it is t1 anyway - so the
-            // two branches would compile to the same colour and only mislead the next reader.
-            MiniButton("heart", "${if (liked) "Remove from" else "Add to"} favourites", onLike, tint = T.c.t1, filled = liked)
+            MiniButton("heart", if (liked) "Remove from favourites" else "Add to favourites", onLike, tint = T.c.t1, filled = liked)
             MiniButton(if (playing) "pause" else "play", if (playing) "Pause" else "Play", onPlayPause, tint = T.c.t1, filled = true)
-            MiniButton("next", "Next track", onNext, size = 17.dp, tint = T.c.t1, filled = true)
+            MiniButton("next", "Next track", onNext, tint = T.c.t1, filled = true)
         }
+        // The hairline: an inactive track across the full inner width, and the played part in
+        // `primary` on top of it. Both inset 10 dp, per §14.
         Box(
             Modifier
                 .align(Alignment.BottomStart)
+                .padding(horizontal = HomeSpacing.progressInset)
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(T.c.progressTrack),
+        )
+        Box(
+            Modifier
+                .align(Alignment.BottomStart)
+                .padding(horizontal = HomeSpacing.progressInset)
                 .fillMaxWidth(animatedProgress)
                 .height(2.dp)
-                .background(progressColour),
+                .background(T.c.brand),
         )
-    }
     }
 }
 
+/** 44 dp target, 20 dp visible symbol - the handoff's §14 control geometry. */
 @Composable
 private fun MiniButton(icon: String, description: String, onClick: () -> Unit, tint: Color, filled: Boolean = false, size: Dp = 20.dp) {
-    Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.90f, onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(44.dp).clip(CircleShape).pressScale(.90f, onClick), contentAlignment = Alignment.Center) {
         TrosicIcon(icon, size = size, tint = tint, filled = filled, contentDescription = description)
     }
 }
