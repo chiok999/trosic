@@ -2350,6 +2350,9 @@ private fun DetailDesignScreen(
     val baseRgb = with(T.c.bg) {
         Rgb((red * 255).roundToInt(), (green * 255).roundToInt(), (blue * 255).roundToInt())
     }
+    // `remember`/`derivedStateOf` are not needed: these are three arithmetic ops on values that only
+    // change when the cover does, and the gradient colour below is animated so the recomposition
+    // that follows is the one that reads it.
     val headerTop = coverAccent?.let { accent ->
         val dominant = with(accent) {
             Rgb((red * 255).roundToInt(), (green * 255).roundToInt(), (blue * 255).roundToInt())
@@ -2386,7 +2389,8 @@ private fun DetailDesignScreen(
                 size = size,
             )
         }
-    // The status-bar inset goes on the LIST, not on its first item.
+
+        // The status-bar inset goes on the LIST, not on its first item.
     //
     // As a modifier on the first item it did two things wrong at once: the header (back button and
     // title) scrolled away with the first row, and every row after it slid under the transparent
