@@ -104,6 +104,17 @@ object HomeSpacing {
 
     /** The progress hairline's inset, also 10, per §14. */
     val progressInset = 10.dp
+
+    /** The Flow feature's internal padding, from §10: 16 horizontal, 18 top, 14 bottom. */
+    val featureHorizontal = 16.dp
+    val featureTop = 18.dp
+    val featureBottom = 14.dp
+
+    /** The play control's inset from the feature's right and bottom edges, §10. */
+    val featurePlayInset = 12.dp
+
+    /** The gap between the daily-mix glyph and its label, §10. */
+    val featureGlyphGap = 6.dp
 }
 
 /**
