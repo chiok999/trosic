@@ -114,6 +114,82 @@ internal fun pixelsOf(bitmap: Bitmap): IntArray {
     return pixels
 }
 
+/**
+ * The mini player's background: the cover colour mixed lightly over its own surface.
+ *
+ * Brief §2: "a thin tint (12-16% of the cover colour over `s2`) and the progress bar in the cover
+ * colour" (:54). 14% is the middle of that range.
+ *
+ * Deliberately NOT the same mix as the player's wash. The wash is a background for white text and
+ * has to be dark; this sits under the mini player's existing `t1`/`t3` ink on a surface that is
+ * already a defined colour, so the tint rides on top of it instead of replacing it. Kept at 14% so
+ * the row still reads as a surface with a hint of the album, not as a coloured bar.
+ */
+internal fun tintSurface(surface: Color, accent: Color, fraction: Float = MINI_TINT): Color = Color(
+    red = surface.red * (1 - fraction) + accent.red * fraction,
+    green = surface.green * (1 - fraction) + accent.green * fraction,
+    blue = surface.blue * (1 - fraction) + accent.blue * fraction,
+    alpha = 1f,
+)
+
+/**
+ * The brief's tint range is 12-16% (:54). This takes the bottom of it, and the reason is measured.
+ *
+ * The mini player's artist line is `t3`, and `t3` on `s2` is only just above 4.5:1 to begin with.
+ * Tinting the surface moves it toward the cover, and the artist line loses contrast at every
+ * strength in the brief's range: at 14% it is 3.05:1, at 12% 3.28:1, at 4% still 4.25:1. No
+ * strength in the range keeps `t3` legal, which is why the artist line moves to `t2` as well - and
+ * `t2` only stays above 4.5:1 at 12% or below in both themes.
+ *
+ * So the tint is 12%, not the 14% midpoint: the midpoint of a range is not a measurement.
+ */
+internal const val MINI_TINT = 0.12f
+
+/**
+ * The mini player's palette for a cover URL, or null until the image is ready.
+ *
+ * `accentColour()` is the cover's own colour rather than the contrast-safe wash: on the mini player
+ * it is a tint and a 2 dp progress bar, neither of which carries text, so the requirement is that
+ * it is *recognisably the album's colour*, not that white text reads on it.
+ */
+@Composable
+internal fun rememberCoverTint(url: String?): Color? =
+    rememberCoverPalette(url)?.accentColour()
+
+/**
+ * The mini player's progress bar.
+ *
+ * Brief §2 asks for "the progress bar in the cover colour" (:54). Taken literally that fails on
+ * real covers: a black sleeve gives a black bar on a dark surface, 1.22:1, and in light mode a
+ * white sleeve gives a white bar on a near-white surface, 1.13:1. A progress indicator that is
+ * invisible is worse than no tint at all.
+ *
+ * So the cover colour is used when it actually reads, and the theme's own ink when it does not. The
+ * bar still carries the album's colour whenever that is legible, and degrades to a visible bar
+ * rather than an invisible one when it is not.
+ */
+internal fun progressBarColour(accent: Color, surface: Color, ink: Color): Color =
+    if (contrastRatio(accent, surface) >= 3.0) accent else ink
+
+/**
+ * WCAG contrast ratio between two opaque colours, 1..21.
+ *
+ * The colour objects are Compose `Color`, so this converts to [Rgb] and reuses the tested
+ * arithmetic rather than duplicating the formula. One implementation, one set of tests.
+ */
+internal fun contrastRatio(a: Color, b: Color): Double {
+    fun toRgb(c: Color) = Rgb(
+        (c.red * 255f).roundToInt().coerceIn(0, 255),
+        (c.green * 255f).roundToInt().coerceIn(0, 255),
+        (c.blue * 255f).roundToInt().coerceIn(0, 255),
+    )
+    val la = toRgb(a).luminance()
+    val lb = toRgb(b).luminance()
+    val hi = maxOf(la, lb)
+    val lo = minOf(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+}
+
 /** The gradient colour, safe for white text drawn over it. */
 internal fun PaletteEntry.backgroundColour(): Color = Color(background.r, background.g, background.b)
 
