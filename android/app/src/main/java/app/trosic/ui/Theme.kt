@@ -162,10 +162,23 @@ private fun specText(
 )
 
 /** Named type tokens from the mobile specification; screens should not invent one-off styles. */
+/**
+ * The letter-spacing every all-caps eyebrow shares, in sp.
+ *
+ * The design system asks for 0.2em on eyebrow labels. At the 11 sp floor that is 2.2 sp, and the
+ * five tokens below were set between 1.40 and 1.80 - 0.127 to 0.164 em. Wide tracking is most of
+ * what makes a small caps label look *drawn* rather than like shrunken body text, and it costs no
+ * vertical space, which is why it is worth doing across all of them rather than per screen.
+ *
+ * A constant rather than five literals so they cannot drift apart again: five labels that are
+ * meant to look identical and differ by 0.04em is the kind of thing only a screenshot shows.
+ */
+private const val EYEBROW_TRACKING_SP = 2.2f
+
 object TrosicType {
     val brandName = specText(Outfit, FontWeight.W700, 17.sp, spacing = (-0.34).sp)
     val brandMark = specText(Outfit, FontWeight.W800, 15.sp)
-    val heroKicker = specText(Manrope, FontWeight.W800, 11.sp, spacing = 1.54.sp)
+    val heroKicker = specText(Manrope, FontWeight.W800, 11.sp, spacing = EYEBROW_TRACKING_SP.sp)
     val heroTitle = specText(Outfit, FontWeight.W800, 44.sp, 44.sp, (-0.88).sp)
     val heroDescription = specText(Manrope, FontWeight.W400, 13.sp, 19.sp)
     val heroStats = specText(Manrope, FontWeight.W700, 11.5.sp)
@@ -196,11 +209,11 @@ object TrosicType {
     // optical width on screen stays where it was.
     //
     // 1.47 at 10.5 sp -> 1.40 at 11 sp (1.47 x 10.5 / 11)
-    val detailKicker = specText(Manrope, FontWeight.W800, 11.sp, spacing = 1.40.sp)
+    val detailKicker = specText(Manrope, FontWeight.W800, 11.sp, spacing = EYEBROW_TRACKING_SP.sp)
     val detailTitle = specText(Outfit, FontWeight.W800, 21.sp, 23.52.sp, (-0.42).sp)
     val fullTitle = specText(Outfit, FontWeight.W800, 22.sp, 25.3.sp, (-0.44).sp)
     val fullArtist = specText(Manrope, FontWeight.W400, 13.sp)
-    val fullLabel = specText(Manrope, FontWeight.W800, 11.sp, spacing = 1.80.sp)
+    val fullLabel = specText(Manrope, FontWeight.W800, 11.sp, spacing = EYEBROW_TRACKING_SP.sp)
     // Lyrics do not trim their line box. Every other token in this file is fine with
     // LineHeightStyle.Trim.Both, because a trimmed box is invisible for text that never
     // overshoots its font metrics. Lyrics do overshoot: a "j" hook or a "g" tail descends past
@@ -240,12 +253,12 @@ object TrosicType {
     val solidButton = specText(Manrope, FontWeight.W800, 13.5.sp)
     val ghostButton = specText(Manrope, FontWeight.W700, 13.5.sp)
     val segment = specText(Manrope, FontWeight.W700, 11.5.sp)
-    val groupTitle = specText(Manrope, FontWeight.W800, 11.sp, spacing = 1.40.sp)
+    val groupTitle = specText(Manrope, FontWeight.W800, 11.sp, spacing = EYEBROW_TRACKING_SP.sp)
     val searchBody = specText(Manrope, FontWeight.W400, 14.sp)
     val searchHint = specText(Manrope, FontWeight.W400, 12.5.sp)
     val action = specText(Manrope, FontWeight.W600, 14.sp)
     val detailMeta = specText(Manrope, FontWeight.W400, 11.5.sp)
-    val queueTitle = specText(Manrope, FontWeight.W800, 11.sp, spacing = 1.40.sp)
+    val queueTitle = specText(Manrope, FontWeight.W800, 11.sp, spacing = EYEBROW_TRACKING_SP.sp)
     val fullTime = specText(Manrope, FontWeight.W600, 11.sp, features = "tnum")
     val libraryCount = specText(Manrope, FontWeight.W700, 13.sp)
     val libraryTitle = specText(Manrope, FontWeight.W700, 13.sp)
