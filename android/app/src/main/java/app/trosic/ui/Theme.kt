@@ -170,6 +170,12 @@ object TrosicType {
     val heroDescription = specText(Manrope, FontWeight.W400, 13.sp, 19.sp)
     val heroStats = specText(Manrope, FontWeight.W700, 11.5.sp)
     val pageTitle = specText(Outfit, FontWeight.W800, 24.sp, spacing = (-0.48).sp)
+    // The hero's own title. The brief's Display size is 40 / 44 sp for a *full-width* hero;
+    // this hero shares its card with a fanned cover on the right (~200 dp of copy left on a
+    // 360 dp phone), and heroTitle's 44 sp broke a Flow title mid-word at that width. 30 sp is
+    // the largest size that holds a two-word title on one line there, and it still dominates
+    // pageTitle's 24 sp, so the hierarchy the brief asks for is intact.
+    val pageTitleHero = specText(Outfit, FontWeight.W800, 30.sp, 34.sp, (-0.60).sp)
     val railTitle = specText(Outfit, FontWeight.W700, 17.sp, spacing = (-0.34).sp)
     val railSub = specText(Manrope, FontWeight.W500, 11.5.sp)
     val seeAll = specText(Manrope, FontWeight.W700, 12.sp)
