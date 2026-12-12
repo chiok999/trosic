@@ -4,7 +4,7 @@ import app.trosic.R
 import app.trosic.StreamInfoLog
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -816,11 +816,6 @@ private fun PlayerIconButton(
     size: androidx.compose.ui.unit.Dp = 40.dp,
     tint: Color = T.c.t1,
     filled: Boolean = false,
-    /**
-     * The label's colour. This row draws on the cover wash, not inside the lyrics card, so it
-     * cannot default to `t3` - see the call site.
-     */
-    labelColor: Color = T.c.t1,
 ) {
     Box(Modifier.size(size + 8.dp).clip(CircleShape).pressScale(.92f, onClick), contentAlignment = Alignment.Center) {
         TrosicIcon(icon, size = 20.dp, tint = tint, filled = filled, contentDescription = description)
@@ -851,6 +846,11 @@ private fun LowerToolButton(
     tint: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    /**
+     * The label's colour. This row draws on the cover wash, not inside the lyrics card, so it
+     * cannot default to `t3` - see the call site.
+     */
+    labelColor: Color = T.c.t1,
 ) {
     Column(
         modifier
