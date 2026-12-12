@@ -913,7 +913,18 @@ private fun PlayerLyricsFace(
     ) {
         when (state) {
             LyricsUi.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(22.dp), color = T.c.brand, strokeWidth = 2.dp)
+                // activeTextColor, not T.c.brand.
+                //
+                // The spinner sits on `cardColor`, which is the design palette's colour for this
+                // track - and the brand purple measures 1.23:1 on #A238FF and 1.75:1 on #4E8BFF.
+                // A loading indicator that disappears is worse than none: the screen looks stuck.
+                // activeTextColor is the same black-or-white this card already computed for its
+                // text, so the spinner can never be the one element that fails to show.
+                CircularProgressIndicator(
+                    Modifier.size(22.dp),
+                    color = activeTextColor,
+                    strokeWidth = 2.dp,
+                )
             }
             LyricsUi.None -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("No lyrics found for this track", style = TrosicType.settingSub, color = activeTextColor, textAlign = TextAlign.Center)
