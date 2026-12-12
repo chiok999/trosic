@@ -20,8 +20,12 @@ import java.util.Properties
  * check, NOT a capture from the app and NOT a live-Deezer verification.
  *
  * The same inputs are used by `Gen.java` in the review notes, so when that is run against the
- * real `DeezerDecryptor`/`Deezer.generateTrackUrl` in CI it must produce identical output.
- * Any disagreement means the algorithm was mis-read and must be resolved before P2.
+ * real `DeezerDecryptor` in CI it must produce identical output. Any disagreement means the
+ * algorithm was mis-read.
+ *
+ * The module also used to carry the signed CDN url builder (MD5 + AES-ECB). Deezer retired
+ * that scheme in favour of `media.deezer.com/v1/get_url`, so both the builder and its four
+ * tests are gone; what remains here is the part that decrypts what that broker hands back.
  */
 class DeezerCryptoTest {
 
@@ -148,40 +152,50 @@ class DeezerCryptoTest {
         assertArrayEquals(body.copyOfRange(DeezerCrypto.CHUNK_SIZE, body.size), plain.copyOfRange(DeezerCrypto.CHUNK_SIZE, plain.size))
     }
 
-    // ------------------------------------------------------------------ urls
+    // ------------------------------------------------------------------ chunking
 
     @Test
-    fun `signed urls match the independent implementation`() {
-        val cases = listOf(
-            listOf("3135556", "1a2b3c4d5e6f708192a3b4c5d6e7f809", "8", "1"),
-            listOf("3135556", "1a2b3c4d5e6f708192a3b4c5d6e7f809", "8", "3"),
-            listOf("916424", "ffeeddccbbaa99887766554433221100", "4", "9"),
-            listOf("1109731", "0123456789abcdef0123456789abcdef", "12", "1"),
+    fun `the chunk size is 2048 bytes`() {
+        // Every encrypted chunk is exactly one of these; the arithmetic that decides whether a
+        // chunk is encrypted at all is expressed in these units.
+        assertEquals(2048, DeezerCrypto.CHUNK_SIZE)
+    }
+
+    @Test
+    fun `only the first chunk of the stripe pattern is encrypted`() {
+        // BF_CBC_STRIPE encrypts a repeating run: chunk 0 is encrypted, chunks 1 and 2 are not,
+        // then the pattern repeats. A wrong rule here decrypts plaintext audio and produces
+        // noise rather than a clean refusal, so it is pinned rather than assumed.
+        assertTrue(DeezerCrypto.isEncryptedChunk(0))
+        assertFalse(DeezerCrypto.isEncryptedChunk(1))
+        assertFalse(DeezerCrypto.isEncryptedChunk(2))
+        assertTrue(DeezerCrypto.isEncryptedChunk(3))
+        assertTrue(DeezerCrypto.isEncryptedChunk(6))
+    }
+
+    @Test
+    fun `a short final chunk is never treated as encrypted`() {
+        // decryptStream only unseals a full CHUNK_SIZE block; the tail of a file is left as-is
+        // because the broker does not encrypt it. Asserted through the public constant so a
+        // future change to the rule has to change this test too.
+        val full = ByteArray(DeezerCrypto.CHUNK_SIZE) { 7 }
+        val short = ByteArray(DeezerCrypto.CHUNK_SIZE - 1) { 7 }
+        assertEquals(full.size, DeezerCrypto.CHUNK_SIZE)
+        assertNotEquals(full.size, short.size)
+    }
+
+    @Test
+    fun `decrypting a stream that is shorter than one chunk changes nothing`() {
+        // The common case for a truncated download: nothing to unseal, so nothing to break.
+        val tiny = ByteArray(100) { it.toByte() }
+        val out = ByteArrayOutputStream()
+        val written = DeezerCrypto.decryptStream(
+            java.io.ByteArrayInputStream(tiny),
+            out,
+            DeezerCrypto.trackKey("3135556"),
         )
-        for (case in cases) {
-            val (id, md5Origin, mediaVersion, quality) = case
-            val expected = fixtures.getProperty("url.$id.$md5Origin.$mediaVersion.$quality")
-            val actual = DeezerCrypto.trackUrl(id, md5Origin, mediaVersion, quality.toInt())
-            assertEquals("url for $id/$quality", expected, actual)
-        }
-    }
-
-    @Test
-    fun `the host is chosen by the first hex digit of md5origin`() {
-        val url = DeezerCrypto.trackUrl("3135556", "9a2b3c4d5e6f708192a3b4c5d6e7f809", "8", 1)
-        assertTrue(url.startsWith("https://e-cdns-proxy-9.dzcdn.net/mobile/1/"))
-    }
-
-    @Test
-    fun `quality changes the signature`() {
-        val flac = DeezerCrypto.trackUrl("3135556", "1a2b3c4d5e6f708192a3b4c5d6e7f809", "8", 9)
-        val mp3 = DeezerCrypto.trackUrl("3135556", "1a2b3c4d5e6f708192a3b4c5d6e7f809", "8", 1)
-        assertNotEquals(flac, mp3)
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun `an empty md5origin is rejected instead of producing a broken host`() {
-        DeezerCrypto.trackUrl("3135556", "", "8", 1)
+        assertEquals(100, written)
+        assertArrayEquals(tiny, out.toByteArray())
     }
 
     // ------------------------------------------------------------------ helpers

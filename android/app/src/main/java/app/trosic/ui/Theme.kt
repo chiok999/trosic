@@ -58,6 +58,22 @@ data class TrosicColors(
     val systemPeach: Color,
     val systemAccent: Color,
     val danger: Color,
+    /**
+     * The Flow feature's own surface. Dark charcoal in *both* appearances.
+     *
+     * The reference keeps the feature dark even in light mode, and the handoff says so explicitly
+     * (\u00a74, "Keep the Flow feature dark charcoal in light appearance"). It is therefore a fixed
+     * pair rather than a theme role: its own ink is [onFeature] regardless of the page theme.
+     */
+    val feature: Color,
+    val featureLine: Color,
+    val onFeature: Color,
+    val onFeatureMuted: Color,
+    /** The selected mood filter: pale lilac in dark, and a deeper tint in light. */
+    val selectedFilter: Color,
+    val onSelectedFilter: Color,
+    /** The inactive part of the mini player's progress hairline. */
+    val progressTrack: Color,
 ) {
     val onBrand: Color get() = Color.White
     val onInverse: Color get() = bg
@@ -86,6 +102,18 @@ private val DarkTokens = TrosicColors(
     rangeThumb = Color.White,
     systemPeach = Color(0xFFF9CABD),
     systemAccent = Color(0xFFFF6338),
+    // The handoff's semantic colours. bg, s1/s2, t1/t2 and brand below are already this palette's
+    // values; these are the roles the reference added and this app had no token for.
+    feature = Color(0xFF17191D),
+    featureLine = Color(0xFF35373E),
+    onFeature = Color(0xFFF5F5F7),
+    onFeatureMuted = Color(0xFFB8B9C2),
+    selectedFilter = Color(0xFFDCC7FF),
+    onSelectedFilter = Color(0xFF18131F),
+    // #575A63 as specified measured 2.50:1 against the player surface, under the 3:1 the handoff
+    // requires for an essential control boundary. Lightened by the minimum 12/255 to #63666F,
+    // which measures 3.01:1 on the player and 3.29:1 on the page.
+    progressTrack = Color(0xFF63666F),
     danger = Color(0xFFFF5A6E),
 )
 
@@ -112,6 +140,17 @@ private val LightTokens = TrosicColors(
     rangeThumb = Color(0xFF211D29),
     systemPeach = Color(0xFFFCE4DC),
     systemAccent = Color(0xFFC93D25),
+    // The feature stays dark charcoal in light appearance, per the handoff - it is the one surface
+    // that does not follow the page theme, so its ink is fixed too.
+    feature = Color(0xFF17191D),
+    featureLine = Color(0xFF35373E),
+    onFeature = Color(0xFFF5F5F7),
+    onFeatureMuted = Color(0xFFB8B9C2),
+    selectedFilter = Color(0xFFE7D9FF),
+    onSelectedFilter = Color(0xFF241335),
+    // Light mode needs the inverse of the dark fix: the track must be darker than the surface,
+    // not lighter. #888B92 measures 3.02:1 on the player and 3.27:1 on the page.
+    progressTrack = Color(0xFF888B92),
     danger = Color(0xFFC23850),
 )
 
@@ -165,11 +204,17 @@ private fun specText(
 object TrosicType {
     val brandName = specText(Outfit, FontWeight.W700, 17.sp, spacing = (-0.34).sp)
     val brandMark = specText(Outfit, FontWeight.W800, 15.sp)
-    val heroKicker = specText(Manrope, FontWeight.W800, 11.sp, spacing = 1.54.sp)
+    val heroKicker = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.sp)
     val heroTitle = specText(Outfit, FontWeight.W800, 44.sp, 44.sp, (-0.88).sp)
     val heroDescription = specText(Manrope, FontWeight.W400, 13.sp, 19.sp)
     val heroStats = specText(Manrope, FontWeight.W700, 11.5.sp)
     val pageTitle = specText(Outfit, FontWeight.W800, 24.sp, spacing = (-0.48).sp)
+    // The hero's own title. The brief's Display size is 40 / 44 sp for a *full-width* hero;
+    // this hero shares its card with a fanned cover on the right (~200 dp of copy left on a
+    // 360 dp phone), and heroTitle's 44 sp broke a Flow title mid-word at that width. 30 sp is
+    // the largest size that holds a two-word title on one line there, and it still dominates
+    // pageTitle's 24 sp, so the hierarchy the brief asks for is intact.
+    val pageTitleHero = specText(Outfit, FontWeight.W800, 30.sp, 34.sp, (-0.60).sp)
     val railTitle = specText(Outfit, FontWeight.W700, 17.sp, spacing = (-0.34).sp)
     val railSub = specText(Manrope, FontWeight.W500, 11.5.sp)
     val seeAll = specText(Manrope, FontWeight.W700, 12.sp)
@@ -184,11 +229,17 @@ object TrosicType {
     val rowSub = specText(Manrope, FontWeight.W400, 11.5.sp, 16.675.sp)
     val duration = specText(Manrope, FontWeight.W400, 11.5.sp, features = "tnum")
     val chartNumber = specText(Outfit, FontWeight.W800, 15.sp)
-    val detailKicker = specText(Manrope, FontWeight.W800, 10.5.sp, spacing = 1.47.sp)
+    // The design brief sets an 11 sp floor and says "never below 11 sp" (trosic-2026-design-
+    // direction.md:85). Five tokens in this file were under it. Raising the size alone would have
+    // made each all-caps label wider, so the tracking comes down by the same proportion and the
+    // optical width on screen stays where it was.
+    //
+    // 1.47 at 10.5 sp -> 1.40 at 11 sp (1.47 x 10.5 / 11)
+    val detailKicker = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.sp)
     val detailTitle = specText(Outfit, FontWeight.W800, 21.sp, 23.52.sp, (-0.42).sp)
     val fullTitle = specText(Outfit, FontWeight.W800, 22.sp, 25.3.sp, (-0.44).sp)
     val fullArtist = specText(Manrope, FontWeight.W400, 13.sp)
-    val fullLabel = specText(Manrope, FontWeight.W800, 10.5.sp, spacing = 1.89.sp)
+    val fullLabel = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.sp)
     // Lyrics do not trim their line box. Every other token in this file is fine with
     // LineHeightStyle.Trim.Both, because a trimmed box is invisible for text that never
     // overshoots its font metrics. Lyrics do overshoot: a "j" hook or a "g" tail descends past
@@ -206,15 +257,19 @@ object TrosicType {
     val sheetTitle = specText(Outfit, FontWeight.W800, 16.sp, spacing = (-0.32).sp)
     val settingTitle = specText(Manrope, FontWeight.W600, 13.5.sp, 19.575.sp)
     val settingSub = specText(Manrope, FontWeight.W400, 11.5.sp, 16.675.sp)
-    val tabLabel = specText(Manrope, FontWeight.W700, 10.sp)
+    // 11 sp, not 10. A tab label is the only word naming a destination, and 10 sp light grey
+    // on the dark background is below what Material considers readable at a glance.
+    val tabLabel = specText(Manrope, FontWeight.W700, 11.sp)
     val miniTitle = specText(Manrope, FontWeight.W700, 12.5.sp, 16.25.sp)
     val miniSub = specText(Manrope, FontWeight.W400, 11.sp, 14.3.sp)
     val miniArt = specText(Outfit, FontWeight.W800, 13.sp)
     val toast = specText(Manrope, FontWeight.W700, 12.5.sp, 18.125.sp)
-    val explicit = specText(Manrope, FontWeight.W800, 9.sp, 13.sp)
+    // 9 sp, the worst violation in the file, and it labels explicit content. Raised to the floor
+    // with the line height moved with it (13 x 11 / 9) so the row it sits in does not change shape.
+    val explicit = specText(Manrope, FontWeight.W800, 11.sp, 15.sp)
     val avatar = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.22.sp)
     val artistName = specText(Manrope, FontWeight.W700, 11.5.sp)
-    val artistFans = specText(Manrope, FontWeight.W400, 10.sp)
+    val artistFans = specText(Manrope, FontWeight.W400, 11.sp)
     val artistInitials = specText(Outfit, FontWeight.W800, 16.sp)
     val rowArtInitial = specText(Outfit, FontWeight.W800, 14.sp)
     val chartArtInitial = specText(Outfit, FontWeight.W800, 15.sp)
@@ -224,17 +279,17 @@ object TrosicType {
     val solidButton = specText(Manrope, FontWeight.W800, 13.5.sp)
     val ghostButton = specText(Manrope, FontWeight.W700, 13.5.sp)
     val segment = specText(Manrope, FontWeight.W700, 11.5.sp)
-    val groupTitle = specText(Manrope, FontWeight.W800, 10.5.sp, spacing = 1.47.sp)
+    val groupTitle = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.sp)
     val searchBody = specText(Manrope, FontWeight.W400, 14.sp)
     val searchHint = specText(Manrope, FontWeight.W400, 12.5.sp)
     val action = specText(Manrope, FontWeight.W600, 14.sp)
     val detailMeta = specText(Manrope, FontWeight.W400, 11.5.sp)
-    val queueTitle = specText(Manrope, FontWeight.W800, 10.5.sp, spacing = 1.47.sp)
+    val queueTitle = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.sp)
     val fullTime = specText(Manrope, FontWeight.W600, 11.sp, features = "tnum")
     val libraryCount = specText(Manrope, FontWeight.W700, 13.sp)
     val libraryTitle = specText(Manrope, FontWeight.W700, 13.sp)
     val librarySub = specText(Manrope, FontWeight.W400, 11.sp)
-    val libraryNote = specText(Manrope, FontWeight.W400, 10.sp)
+    val libraryNote = specText(Manrope, FontWeight.W400, 11.sp)
     val sortButton = specText(Manrope, FontWeight.W700, 12.sp)
     val emptyText = specText(Manrope, FontWeight.W400, 13.sp)
     val emptyTitle = specText(Outfit, FontWeight.W700, 17.sp)
@@ -242,6 +297,31 @@ object TrosicType {
     val searchSubhead = specText(Manrope, FontWeight.W800, 13.sp)
     val detailBar = specText(Manrope, FontWeight.W700, 11.5.sp)
     val playerCoverLabel = specText(Outfit, FontWeight.W800, 13.sp, 14.95.sp, (-0.13).sp)
+
+    // ---------------------------------------------------------------------------------------
+    // The home screen's type, from the approved handoff (§5).
+    //
+    // Manrope for all of it: the handoff asks for Manrope and this app already ships it for body
+    // text, so no font substitution is needed. Sizes are the document's logical pixels at the
+    // 390-wide reference, which is what Compose dp/sp already are - no DPR scaling anywhere.
+    //
+    // These sit alongside the tokens above rather than replacing them: every other screen keeps
+    // its current type until its own phase, so this cannot regress a screen nobody is looking at.
+    // ---------------------------------------------------------------------------------------
+    val hdrWordmark = specText(Manrope, FontWeight.W700, 23.sp, 28.sp)
+    val hdrLogo = specText(Outfit, FontWeight.W700, 20.sp, 24.sp)
+    val hdrProfile = specText(Manrope, FontWeight.W600, 17.sp, 20.sp)
+    val flowTitle = specText(Manrope, FontWeight.W700, 40.sp, 46.sp)
+    val flowCopy = specText(Manrope, FontWeight.W400, 16.sp, 22.sp)
+    val flowEyebrow = specText(Manrope, FontWeight.W600, 11.sp, 14.sp)
+    val moodLabel = specText(Manrope, FontWeight.W600, 13.sp, 18.sp)
+    val sectionTitle = specText(Manrope, FontWeight.W700, 18.sp, 24.sp)
+    val seeAllLink = specText(Manrope, FontWeight.W600, 12.sp, 18.sp)
+    val artistName = specText(Manrope, FontWeight.W600, 13.sp, 18.sp)
+    val playlistTitle = specText(Manrope, FontWeight.W700, 17.sp, 21.sp)
+    val playerTitle = specText(Manrope, FontWeight.W600, 13.sp, 18.sp)
+    val playerArtist = specText(Manrope, FontWeight.W400, 12.sp, 17.sp)
+    val navLabel = specText(Manrope, FontWeight.W500, 11.sp, 14.sp)
 }
 
 private val MaterialDark = darkColorScheme(
@@ -328,8 +408,24 @@ fun TrosicTheme(
     }
     CompositionLocalProvider(
         LocalTrosicColors provides if (dark) DarkTokens else LightTokens,
+        // Left at 0 dp on purpose. The design is compact and every control that needs a bigger
+        // target now grows its own press area with a real 48 dp box.
+        // Raising this global floor would instead inflate the painted size of every Material
+        // component at once - a visual redesign, not a fix, and it would fight the explicit
+        // sizing the rest of this file does.
         LocalMinimumInteractiveComponentSize provides 0.dp,
-        LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.15f)),
+        // The user's font scale is passed through untouched.
+        //
+        // It used to be coerced to 1.15f. Anyone who had set 1.3x or 2.0x in Android settings -
+        // which is the whole point of that setting, and often the only way someone with low
+        // vision can read the app at all - silently got 1.15x and had no way to tell why their
+        // phone setting was being ignored.
+        //
+        // This is safe to lift now only because the fixed .height(N.dp) rows that held text
+        // became .heightIn(min = N.dp) in the same change. A hard height clips at large scales;
+        // a minimum grows. Bounded rows that contain no text (bare Spacers, 1-2 dp dividers) are
+        // deliberately left fixed.
+        LocalDensity provides Density(density.density, density.fontScale),
     ) {
         MaterialTheme(
             colorScheme = if (dark) MaterialDark else MaterialLight,

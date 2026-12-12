@@ -32,8 +32,6 @@ import pathlib
 
 SECRET = "g4el58wc0zvf9na1"
 IV_HEX = "0001020304050607"           # {0,1,2,3,4,5,6,7}
-AES_KEY_HEX = b"jo6aey6haid2Teih".hex()  # the constant in Deezer.java, 16 bytes
-MAGIC = 164
 CHUNK = 2048
 
 DEFAULT_OUT = "android/core/crypto/src/test/resources/fixtures.properties"
@@ -43,12 +41,6 @@ KEY_IDS = ["3135556", "1109731", "916424", "0", "-12345", "2147483647", "9007199
 CHUNK_IDS = ["3135556", "916424"]
 FILE_SIZE_ID = "3135556"
 FILE_SIZES = [0, 100, 2048, 4096, 6144, 6145, 10000, 20480, 65536, 100003]
-URL_CASES = [
-    ("3135556", "1a2b3c4d5e6f708192a3b4c5d6e7f809", "8", 1),
-    ("3135556", "1a2b3c4d5e6f708192a3b4c5d6e7f809", "8", 3),
-    ("916424", "ffeeddccbbaa99887766554433221100", "4", 9),
-    ("1109731", "0123456789abcdef0123456789abcdef", "12", 1),
-]
 
 
 def prng(seed: int, n: int) -> bytes:
@@ -102,13 +94,6 @@ def blowfish_cbc_decrypt(key: bytes, block: bytes) -> bytes:
     )
 
 
-def aes_ecb_encrypt(key: bytes, block: bytes) -> bytes:
-    return _openssl(
-        ["openssl", "enc", "-aes-128-ecb", "-e", "-K", key.hex(), "-nopad"],
-        block,
-    )
-
-
 def decrypt_chunk(track_id: str, chunk: bytes) -> bytes:
     """A 2048-byte chunk of an encrypted stream that the app would decrypt."""
     return blowfish_cbc_decrypt(track_key(track_id), chunk)
@@ -127,28 +112,6 @@ def decrypt_file(track_id: str, data: bytes) -> bytes:
             out += chunk
         index += 1
     return bytes(out)
-
-
-def generate_track_url(track_id: str, md5_origin: str, media_version: str, quality: int) -> str:
-    """Mirror of Deezer.generateTrackUrl: md5 + AES-ECB(no padding), hex, CDN host."""
-    magic = bytes([MAGIC])
-    step1 = (
-        md5_origin.encode() + magic + str(quality).encode() + magic
-        + track_id.encode() + magic + media_version.encode()
-    )
-    md5_hex = hashlib.md5(step1).hexdigest()
-
-    step2 = bytearray(md5_hex.encode() + magic + step1 + magic)
-    while len(step2) % 16:
-        step2.append(0x2E)  # '.'
-
-    encrypted = bytearray()
-    for i in range(len(step2) // 16):
-        encrypted += aes_ecb_encrypt(bytes.fromhex(AES_KEY_HEX), bytes(step2[i * 16:(i + 1) * 16]))
-
-    return (
-        "https://e-cdns-proxy-" + md5_origin[0] + ".dzcdn.net/mobile/1/" + encrypted.hex()
-    )
 
 
 def build() -> str:
@@ -174,10 +137,9 @@ def build() -> str:
         )
         lines.append(f"fileSeed.{FILE_SIZE_ID}.{size}={size + 7}")
 
-    for track_id, md5_origin, media_version, quality in URL_CASES:
-        url = generate_track_url(track_id, md5_origin, media_version, quality)
-        # The CRLF-joined key keeps the tuple readable in the properties file.
-        lines.append(f"url.{track_id}.{md5_origin}.{media_version}.{quality}={url}")
+    # No `url.*` fixtures: the signed-URL builder they covered went with the AES-ECB scheme
+    # Deezer retired. `media.deezer.com/v1/get_url` returns the signed url now, so there is
+    # nothing left to produce locally.
 
     return "\n".join(lines) + "\n"
 

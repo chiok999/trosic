@@ -20,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.random.Random
 
 /** What the gateway localises results with. Sent as `Content-Language`/`Accept-Language`. */
@@ -827,15 +828,78 @@ class DeezerApi(
         return Track.fromPrivateJson(data)
     }
 
+    /**
+     * One album, with its whole tracklist.
+     *
+     * The gateway page is asked for the header and the first slice of songs, and the public
+     * `/album/{id}/tracks` listing is walked for the rest: `deezer.pageAlbum` caps what it
+     * embeds, so a long release used to show only its first few dozen tracks. Sonora joins the
+     * same two sources (`album`, `client.rs:1629`) under a `TRACKLIST_WAIT` of ten seconds.
+     *
+     * If the walk is slow or fails, the embedded list stands as it always did. An album that
+     * is short one page is a worse bug than an album that shows what the gateway sent, and the
+     * caller cannot tell the difference.
+     */
     suspend fun album(id: String): Album {
         val results = callGwApi(
             "deezer.pageAlbum",
             json("alb_id" to id, "header" to true, "lang" to locale.language),
         ).optObject("results")
-        return Album.fromPrivateJson(
-            results?.optObject("DATA") ?: JsonObject(),
-            songsJson = results?.optObject("SONGS"),
-        )
+        val data = results?.optObject("DATA") ?: JsonObject()
+        val songs = results?.optObject("SONGS")
+        val album = Album.fromPrivateJson(data, songsJson = songs)
+
+        // When the album holds songs back, say when they unlock rather than showing what looks
+        // like a short release. Only asked for when the gateway says something is withheld.
+        val unlocksAt = if (album.tracks.any { it.playbackDetails?.isComplete != true }) {
+            AlbumRights.unlocksAt(
+                songs?.optArray("data"),
+                now = clock() / 1000,
+            )
+        } else null
+
+        // Only walk when the gateway's own list is short of the album's declared total. A
+        // complete list costs no request at all, which is the common case for a short release
+        // and the reason most album opens make one call, not two.
+        val declared = songs.optInt("total") ?: 0
+        if (declared > 0 && album.tracks.size >= declared) {
+            return album.copy(unlocksAt = unlocksAt)
+        }
+
+        val complete = withTimeoutOrNull(TRACKLIST_WAIT_MS) { pagedAlbumTracks(id) }
+        if (complete.isNullOrEmpty()) return album.copy(unlocksAt = unlocksAt)
+
+        // Shelve each track against the album it belongs to: the public listing leaves the
+        // album out of every row, so without this the detail screen loses the cover and the
+        // album column on every track past the first page.
+        val tracks = complete.map { track ->
+            track.copy(
+                album = track.album?.takeIf { it.title != null } ?: album.copy(tracks = emptyList()),
+                albumArt = track.albumArt ?: album.art,
+            )
+        }
+        return album.copy(tracks = tracks, unlocksAt = unlocksAt)
+    }
+
+    /**
+     * Every track of an album, walked from the public listing.
+     *
+     * Advances by the rows actually listed rather than by the requested limit, which is what
+     * Sonora's loop does and what keeps a short final page from dropping songs. Null when the
+     * first page could not be read at all, so the caller keeps the gateway's own list.
+     */
+    private suspend fun pagedAlbumTracks(albumId: String): List<Track>? {
+        val id = albumId.toLongOrNull()?.toString() ?: return null
+        val collected = mutableListOf<Track>()
+        var offset = 0
+        while (true) {
+            val page = callPublicApi("album/$id/tracks?index=$offset&limit=$RELEASE_SONGS")
+            val rows = page.objects("data").mapNotNull { trackFromPublicJson(it) }
+            collected += rows
+            offset = AlbumRights.nextOffset(offset, rows.size, page.optInt("total") ?: 0) ?: break
+            if (collected.size > MAX_ALBUM_TRACKS) break
+        }
+        return collected.takeIf { it.isNotEmpty() }
     }
 
     suspend fun artist(id: String): Artist {
@@ -862,8 +926,31 @@ class DeezerApi(
         )
     }
 
-    /** The whole playlist. Deezer caps a page at 100, so this asks for more than any playlist has. */
-    suspend fun fullPlaylist(id: String): Playlist = playlist(id, nb = 100_000)
+    /**
+     * The whole playlist, page by page.
+     *
+     * Asking for `nb = 100_000` in one call is what this used to do, and it relies on the gateway
+     * honouring a page size it does not publish - a clamp would have shown up as a favourite list
+     * that stops early, with nothing to say so. Sonora walks the same listing in pages
+     * (`favorite_songs`, `client.rs:837`) and uses the rows actually returned to advance, so a
+     * short page costs an extra request rather than lost tracks.
+     *
+     * The first answer carries the playlist's own metadata; the rest are appended to its tracks.
+     */
+    suspend fun fullPlaylist(id: String): Playlist {
+        val first = playlist(id, nb = LIBRARY_PAGE)
+        val tracks = first.tracks.toMutableList()
+        var offset = first.tracks.size
+        // A playlist whose total the first page already covered - or which the gateway left
+        // unreported, with nothing more to give - is complete, and costs no second request.
+        while (AlbumRights.nextOffset(0, first.tracks.size, first.trackCount ?: 0) != null) {
+            val page = playlistTracksPage(id, start = offset, nb = LIBRARY_PAGE)
+            tracks += page
+            offset = AlbumRights.nextOffset(offset, page.size, first.trackCount ?: 0) ?: break
+            if (tracks.size > MAX_PLAYLIST_TRACKS) break
+        }
+        return if (tracks.size == first.tracks.size) first else first.copy(tracks = tracks)
+    }
 
     suspend fun playlistTracksPage(id: String, start: Int, nb: Int = 50): List<Track> =
         callGwApi(
@@ -946,10 +1033,71 @@ class DeezerApi(
         return SmartTrackList.fromPrivateJson(results?.optObject("DATA"), results?.optObject("SONGS"))
     }
 
-    /** @param type a flow config id from the home screen's filterable grid; null for the default. */
-    suspend fun flow(type: String? = null): List<Track> =
-        callGwApi("radio.getUserRadio", json("user_id" to userId, "config_id" to type))
-            .objects("results", "data").map { Track.fromPrivateJson(it) }
+    /**
+     * A stretch of the Flow with config [type].
+     *
+     * Deezer deals a Flow out a dozen tracks at a time and never the same way twice, so it is
+     * asked [FlowDepth.ROUNDS] times at once and the repeats are kept once - Sonora's `flow`
+     * (`crates/deezer/src/client.rs:1032`). One call is what this used to do, and it produced a
+     * queue that ran out.
+     *
+     * A round that fails is not a failure of the Flow: the tracks the other rounds dealt are
+     * still a Flow. Only when every round fails does the error surface, which is the reference's
+     * rule and the reason a refusal degrades to today's behaviour rather than to an empty screen.
+     *
+     * @param type a flow config id from the home screen's filterable grid; null for the default.
+     */
+    suspend fun flow(type: String? = null): List<Track> {
+        val body = json("user_id" to userId, "config_id" to type)
+        val rounds = coroutineScope {
+            (0 until FlowDepth.ROUNDS).map { index ->
+                // Staggered, not simultaneous: the public API allows fifty calls per five
+                // seconds, and four at once is fine but four simultaneously on every Flow open
+                // is what spends the quota in one go.
+                if (index > 0) delay(FLOW_STAGGER_MS * index)
+                async { runCatching { callGwApi("radio.getUserRadio", body) } }
+            }.awaitAll()
+        }
+        // A round counts as failed when it threw *or* when the gateway refused it with an error
+        // block - gw-light reports refusals under HTTP 200, so the two are different events but
+        // the same outcome, and only counting the first is what made a refused Flow look empty.
+        var failures = 0
+        val answers = mutableListOf<JsonObject>()
+        for (round in rounds) {
+            val answer = round.getOrNull()
+            if (round.isFailure || answer == null || answer.hasAnyError()) {
+                failures++
+            } else {
+                answers += answer
+            }
+        }
+        val tracks = FlowDepth.merge(
+            answers.map { answer -> answer.objects("results", "data").map { Track.fromPrivateJson(it) } },
+        )
+        // Every round refused: surface one instead of an empty queue, so the caller's existing
+        // handling still sees a DeezerApiException - which is what a single call used to produce.
+        if (!FlowDepth.usable(tracks, failures)) {
+            throw rounds.firstNotNullOfOrNull { it.exceptionOrNull() }
+                ?: DeezerApiException(gatewayError(rounds.firstNotNullOfOrNull { it.getOrNull() }))
+        }
+        return tracks
+    }
+
+    /**
+     * The gateway's own words for why it refused, or a plain one when it gave none.
+     *
+     * Gw-light reports a refusal as `error: {"CODE": {...}}` and often with HTTP 200, so a
+     * rejected call is not an exception and has to be turned into one deliberately.
+     */
+    private fun gatewayError(answer: JsonObject?): String {
+        val error = answer?.optObject("error")
+        val code = error?.keySet()?.firstOrNull()
+        return if (code.isNullOrBlank()) {
+            "radio.getUserRadio returned nothing"
+        } else {
+            "radio.getUserRadio was refused: $code"
+        }
+    }
 
     suspend fun homePage(): HomePage = page("home")
 
@@ -1005,6 +1153,71 @@ class DeezerApi(
                 "nb_songs" to 30,
             ),
         ).objects("results", "data").map { Album.fromPrivateJson(it) }
+    }
+
+    /**
+     * The releases an artist is featured on, in Deezer's order, deduped.
+     *
+     * Sonora asks for these with `filter_role_id: [5]` (`artist_catalogue`, `client.rs:1293`),
+     * which is what makes the answer "what they are on" rather than "what they released". Asking
+     * without the filter returns the artist's own albums again, which the page already shows.
+     *
+     * A failure here is not a failure of the artist page: the section is secondary, so an error
+     * degrades to no appearances rather than an empty screen.
+     */
+    suspend fun appearsOn(artistId: String): List<Album> {
+        val id = artistId.toLongOrNull() ?: return emptyList()
+        val answer = try {
+            callGwApi(
+                "album.getDiscography",
+                json(
+                    "art_id" to id,
+                    "discography_mode" to "all",
+                    "filter_role_id" to listOf(AppearsOn.FEATURED_ROLE),
+                    "nb" to AppearsOn.APPEARANCES,
+                    "nb_songs" to 0,
+                    "start" to 0,
+                ),
+            )
+        } catch (e: DeezerApiException) {
+            return emptyList()
+        }
+        return AppearsOn.dedupe(answer.objects("results", "data").map { Album.fromPrivateJson(it) })
+    }
+
+    /**
+     * The full gateway record of one track, with `FALLBACK` applied.
+     *
+     * `radio`-style listings carry only what the row needs; the contributors and the rights a
+     * song's own page shows live on this record alone. A region-locked track comes with a
+     * `FALLBACK` record of another release of the same song, and the reference plays that one -
+     * see `track_data` (`crates/deezer/src/client.rs:1077`).
+     */
+    suspend fun trackData(trackId: String): JsonObject {
+        val results = callGwApi("song.getData", json("SNG_ID" to trackId))
+        val fallback = results.optObject("results", "FALLBACK")
+        return if (fallback != null && fallback.keySet().isNotEmpty()) {
+            fallback
+        } else {
+            results.optObject("results") ?: JsonObject()
+        }
+    }
+
+    /**
+     * Who made a track, grouped for display.
+     *
+     * Mirror of the reference's `credits` (`crates/deezer/src/client.rs:1516`): one
+     * `song.getData`, the track's own artists read from it, then `creditsOf`. The artists are
+     * passed in rather than supplied by the caller because the reference reads them from the
+     * same answer - a caller's copy could be a different release's.
+     *
+     * An answer with nobody credited beyond the main artists is an empty list, which is the
+     * common case and must render as nothing rather than as an empty section.
+     */
+    suspend fun credits(trackId: String): List<CreditRow> {
+        val data = trackData(trackId)
+        val artists = artistsOf(data)
+        return creditRows(creditsOf(data, artists), artists)
     }
 
     suspend fun searchSuggestions(query: String): List<String> =
@@ -1096,6 +1309,47 @@ class DeezerApi(
 
     suspend fun removePlaylist(id: String) {
         callGwApi("playlist.deleteFavorite", json("playlist_id" to (id.toLongOrNull() ?: 0L)))
+    }
+
+    /**
+     * Puts a playlist in [wanted] order, or refuses to touch it.
+     *
+     * Ported from Sonora's `reorder_playlist` (`crates/deezer/src/client.rs:1976`), which is the
+     * `PlaylistOrder` trait's Deezer half. The three steps are not decoration:
+     *
+     *  1. read the playlist's *full* order, because the listing the listener dragged can leave
+     *     rows out, and Deezer's write is over the full order;
+     *  2. confirm the provider still lists exactly what the listener saw - if the playlist moved
+     *     under them, refuse rather than land the track somewhere nobody asked for;
+     *  3. write the order in one call, as Deezer's own web player does after a drag.
+     *
+     * @param seen the ids the caller's listing was built from, in the order it showed them
+     * @param wanted those same ids in the order the listener left them
+     * @return false when the playlist changed underneath, which the caller should report as
+     *     "the playlist changed" rather than as a failure to save
+     */
+    suspend fun reorderPlaylist(playlistId: String, seen: List<String>, wanted: List<String>): Boolean {
+        val listed = mutableListOf<String?>()
+        while (true) {
+            val page = callGwApi(
+                "playlist.getSongs",
+                json("playlist_id" to playlistId, "start" to listed.size, "nb" to LIBRARY_PAGE),
+            )
+            val rows = page.objects("results", "data")
+            listed += rows.map { it.optString("SNG_ID") }
+            val total = page.optInt("results", "total") ?: 0
+            if (rows.isEmpty() || listed.size >= total) break
+            if (listed.size > MAX_PLAYLIST_TRACKS) break
+        }
+        if (!PlaylistOrder.confirm(listed, seen)) return false
+        // moves() refuses an order that is not the same tracks rearraigned; the confirm above
+        // already proves it is, but the refusal is cheap and keeps the invariant local.
+        PlaylistOrder.moves(seen, wanted) ?: return false
+        callGwApi(
+            "playlist.updateOrder",
+            json("playlist_id" to playlistId, "position" to "0", "order" to wanted),
+        )
+        return true
     }
 
     suspend fun deletePlaylist(id: String) {
@@ -1212,6 +1466,27 @@ class DeezerApi(
         const val METHOD_USER_DATA = "deezer.getUserData"
 
         const val PUBLIC_BROWSE_TTL_MS = 5 * 60 * 1_000L
+
+        /**
+         * How long the album tracklist walk may take before the gateway's embedded list is
+         * used instead. Sonora's `TRACKLIST_WAIT` (`client.rs:157`).
+         */
+        private const val TRACKLIST_WAIT_MS = 10_000L
+
+        /** The listing's page size; Sonora's `RELEASE_SONGS` (`client.rs:100`). */
+        private const val RELEASE_SONGS = 1000
+
+        /** The page size for a library listing; Sonora's `LIBRARY_PAGE` (`client.rs:91`). */
+        private const val LIBRARY_PAGE = 2000
+
+        /** A ceiling on a paged playlist, so a gateway that ignores the offset cannot loop. */
+        private const val MAX_PLAYLIST_TRACKS = 100_000
+
+        /**
+         * A stop for a listing that answers inconsistently. No album is longer than this, and a
+         * loop that never terminates is worse than a truncated list.
+         */
+        private const val MAX_ALBUM_TRACKS = 20_000
         /** `/search` answers a page of 50 per kind by default; ask for what Sonora asks for. */
         internal const val TRACK_LIMIT = 50
 
@@ -1222,6 +1497,13 @@ class DeezerApi(
         private const val SEARCH_CACHE_ENTRIES = 200
         private const val PUBLIC_RETRY_ATTEMPTS = 3
         private const val PUBLIC_PACE_MS = 110L
+
+        /**
+         * How far apart the Flow rounds leave. Sonora's `PACE` is 110 ms between queued public
+         * calls (`client.rs:148`); the same spacing here keeps four rounds inside the API's
+         * fifty-calls-per-five-seconds allowance while still overlapping their latency.
+         */
+        private const val FLOW_STAGGER_MS = 110L
         private const val PUBLIC_MAX_RETRY_AFTER_MS = 5_000L
         private val PUBLIC_BACKOFF_MS = longArrayOf(250L, 500L)
 
@@ -1243,6 +1525,12 @@ class DeezerApi(
 
 /** Deezer answered with something this client could not use. */
 class DeezerApiException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/** True when the gateway refused the call, whatever its code. */
+internal fun JsonObject.hasAnyError(): Boolean {
+    val error = optObject("error") ?: return false
+    return error.keySet().isNotEmpty()
+}
 
 /** True when the gateway's `error` block carries [code], e.g. `VALID_TOKEN_REQUIRED`. */
 internal fun JsonObject.hasError(code: String): Boolean {

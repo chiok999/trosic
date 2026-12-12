@@ -12,7 +12,12 @@ import javax.crypto.spec.SecretKeySpec
  *
  * Sources of truth, both in this repo:
  *  * `DeezerDecryptor.java` - key derivation, chunk decryption, whole-file decryption.
- *  * `Deezer.generateTrackUrl()` - the signed CDN URL (MD5 + AES-ECB).
+ *
+ * This file used to also build the signed CDN url (MD5 + AES-ECB, `e-cdns-proxy-N`). Deezer
+ * retired that scheme: `media.deezer.com/v1/get_url` returns the signed url now, so the
+ * builder answered a URL that always failed at the CDN. It was deleted rather than left
+ * unreachable, because a dead path that still compiles is one fallback call away from
+ * serving every listener a stream that cannot open.
  *
  * Deliberate differences from the Java, all of them fixes rather than ports:
  *  * a cipher failure throws instead of returning `new byte[0]` (the Java silently wrote
@@ -35,8 +40,6 @@ object DeezerCrypto {
     /** A verified, runtime-extracted secret replaces this only when it passes the MD5 pin. */
     @Volatile
     private var activeSecret: ByteArray = StreamSecret.FALLBACK
-    private const val URL_MAGIC = 164
-    private const val URL_AES_KEY = "jo6aey6haid2Teih"
 
     /** Blowfish-CBC IV: the bytes 0..7. Not a secret; it is fixed by the protocol. */
     private val IV = byteArrayOf(0, 1, 2, 3, 4, 5, 6, 7)
@@ -121,56 +124,6 @@ object DeezerCrypto {
         return written
     }
 
-    /**
-     * The signed CDN URL for a track, mirroring `Deezer.generateTrackUrl`.
-     *
-     * The payload is `md5origin ␤164␤quality␤164␤trackId␤164␤mediaVersion`, hashed with MD5,
-     * then prefixed to the payload and padded with `.` to a 16-byte multiple before being
-     * encrypted with AES-128-ECB (no padding) and hex-joined.
-     */
-    fun trackUrl(
-        trackId: String,
-        md5Origin: String,
-        mediaVersion: String,
-        quality: Int,
-    ): String {
-        require(md5Origin.isNotEmpty()) { "md5origin is required to pick the CDN host" }
-
-        val payload = ByteArrayBuilder()
-            .append(md5Origin.toByteArray(Charsets.UTF_8))
-            .append(URL_MAGIC.toByte())
-            .append(quality.toString().toByteArray(Charsets.UTF_8))
-            .append(URL_MAGIC.toByte())
-            .append(trackId.toByteArray(Charsets.UTF_8))
-            .append(URL_MAGIC.toByte())
-            .append(mediaVersion.toByteArray(Charsets.UTF_8))
-            .toByteArray()
-
-        val md5Hex = MessageDigest.getInstance("MD5").digest(payload).toHex()
-
-        val toEncrypt = ByteArrayBuilder()
-            .append(md5Hex.toByteArray(Charsets.UTF_8))
-            .append(URL_MAGIC.toByte())
-            .append(payload)
-            .append(URL_MAGIC.toByte())
-            .toByteArray()
-            .let { body ->
-                // Pad with '.' so the body is a whole number of AES blocks.
-                val padded = ByteArray((body.size + 15) / 16 * 16) { 0x2E }
-                body.copyInto(padded)
-                padded
-            }
-
-        val cipher = Cipher.getInstance("AES/ECB/NoPadding")
-        cipher.init(
-            Cipher.ENCRYPT_MODE,
-            SecretKeySpec(URL_AES_KEY.toByteArray(Charsets.US_ASCII), "AES"),
-        )
-        val encrypted = cipher.doFinal(toEncrypt).toHex()
-
-        return "https://e-cdns-proxy-${md5Origin[0]}.dzcdn.net/mobile/1/$encrypted"
-    }
-
     // ------------------------------------------------------------------ helpers
 
     /** Reads until [buffer] is full or the stream ends; returns the byte count. */
@@ -193,13 +146,5 @@ object DeezerCrypto {
             chars[i * 2 + 1] = digits[value and 0x0F]
         }
         return String(chars)
-    }
-
-    private class ByteArrayBuilder {
-        private val out = java.io.ByteArrayOutputStream()
-
-        fun append(bytes: ByteArray) = apply { out.write(bytes) }
-        fun append(byte: Byte) = apply { out.write(byte.toInt()) }
-        fun toByteArray(): ByteArray = out.toByteArray()
     }
 }

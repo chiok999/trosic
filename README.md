@@ -60,16 +60,34 @@ android/                 The app. One Gradle project, no Flutter.
   core/stream/           Byte-range and chunk arithmetic                    (JVM-tested)
   core/deezer/           Gateway client, models, ARL login, queue/settings   (JVM-tested)
   core/lyrics/           Four providers, ranking, fan-out, cache            (JVM-tested)
-assets/                  Fonts, icons, logo, banner, screenshots
+assets/                  Fonts, icons, logo, banner
+  screenshots/           ReFreezer's, not Trosic's - see below
   brand/                 Source artwork the icon pipeline starts from
 tools/brand/             Icon/banner generator
 docs/                    Migration record, playback surface, upstream README
   sonora/                Sonora protocol reference + what is already ported
 ```
 
+`assets/screenshots/` is upstream's, not ours. Every file in it predates the native rewrite and
+shows a **different application**: a Home/Search/Library tab bar where the app now has
+Home/Explore/Library/Favourites, a download arrow in the header, "daily" tiles and a landscape
+player — none of which exist in this source tree. They are kept because
+[`docs/upstream-README.md`](./docs/upstream-README.md) is upstream's README verbatim and embeds
+them by path. Nothing claims they are Trosic's.
+
 The four `core/*` modules are plain Kotlin with no Android imports where it can be avoided, which is
-why they can be unit-tested on a JVM with no emulator and no network — 340 tests, run in CI on
-every pull request.
+why they can be unit-tested on a JVM with no emulator and no network — 719 tests across the five
+test source sets, run in CI on every pull request.
+
+That number used to say 340 while CI was enforcing a floor of 655, and the gap was the point: the
+count was written to look settled rather than to be checked. Test counts are the one claim here
+that costs nothing to verify, which makes getting it wrong a signal about the rest.
+
+No test in this repository runs the app. A JVM test cannot compose a screen or open a socket, so
+"CI is green" has never meant "the app opens" — 1.10.17 and 1.10.18 both shipped green with a
+draw-time exception on every signed-in screen. The device smoke job in `build.yml` is the first
+gate that installs and launches the APK; until it existed, the only thing that ever ran the app
+was a user.
 
 ## Signing in
 

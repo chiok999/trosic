@@ -47,12 +47,34 @@ internal data class DesignLibraryItem(
     val category: String,
     val kind: Kind,
     val icon: String = "",
+    /**
+     * The real cover, when the account's own data carries one.
+     *
+     * This type had no image field at all, so every album, artist and playlist in the Library tab
+     * was a generated colour block while Home, Explore and Search showed real artwork. The page
+     * looked unfinished next to the others purely because the field was missing.
+     */
+    val imageUrl: String? = null,
 ) {
     enum class Kind { PEACH, FAVOURITE, EDITORIAL }
 }
 
 /** A live album, podcast or feed card: the design's shape over data Deezer actually sent. */
-internal data class DesignCard(val title: String, val subtitle: String, val seed: Int, val explicit: Boolean = false)
+internal data class DesignCard(
+    val title: String,
+    val subtitle: String,
+    val seed: Int,
+    val explicit: Boolean = false,
+    /**
+     * The Deezer id this card stands for, when the screen knows it.
+     *
+     * A "See all" sheet used to rebuild its cards as `(title, subtitle, seed)` only, so every
+     * tap could do nothing but run a text search for the title - opening a search for the album
+     * the user had just tapped instead of the album. Null is honest for a card that genuinely
+     * has no id; the sheet then falls back to search rather than pretending to open something.
+     */
+    val id: String? = null,
+)
 
 /** Source JS hash(), including its signed 32-bit overflow and Math.abs(Int.MIN_VALUE) behavior. */
 internal fun designHash(value: String): Long {
@@ -61,8 +83,24 @@ internal fun designHash(value: String): Long {
     return abs(hash.toLong())
 }
 
-internal fun designArt(title: String, seed: Int = 0): DesignArt =
-    DESIGN_PALETTE[((designHash(title) + seed.toLong()) % DESIGN_PALETTE.size).toInt()]
+/**
+ * A palette offset for [designArt] derived from a value the row already has.
+ *
+ * Non-negative by construction, so it reads as a colour choice rather than a number that has to
+ * be reasoned about at each call site.
+ */
+internal fun designSeed(value: String?): Int =
+    designHash(value.orEmpty()).mod(Int.MAX_VALUE.toLong()).toInt()
+
+internal fun designArt(title: String, seed: Int = 0): DesignArt {
+    // Kotlin's `%` keeps the sign of the dividend, so any negative seed indexed backwards out of
+    // the palette and threw. [designSeed] never returns one, but the floor belongs here because
+    // every palette lookup goes through this function, not at the call sites that have to
+    // remember it.
+    val size = DESIGN_PALETTE.size.toLong()
+    val slot = (designHash(title) + seed.toLong()).mod(size)
+    return DESIGN_PALETTE[slot.toInt()]
+}
 
 private val DESIGN_PALETTE = listOf(
     DesignArt(Color(0xFFA238FF), light = false),

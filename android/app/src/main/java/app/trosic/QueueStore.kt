@@ -99,7 +99,9 @@ class QueueStore(private val dir: File) {
                 extras = metadata.extras?.let { bundle ->
                     JsonObject().apply {
                         for (key in bundle.keySet()) {
-                            addProperty(key, bundle.get(key)?.toString() ?: "")
+                            // Bundle.get(String) is deprecated (it takes an unchecked Any?); the
+                            // typed form is what the platform wants and needs no cast.
+                            addProperty(key, bundle.getString(key) ?: "")
                         }
                     }
                 },

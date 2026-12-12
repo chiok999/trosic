@@ -1,5 +1,6 @@
 package app.trosic
 
+import android.annotation.SuppressLint
 import app.trosic.core.crypto.DeezerCrypto
 import app.trosic.core.crypto.StreamSecret
 import app.trosic.core.deezer.DeezerApi
@@ -23,6 +24,36 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object TrosicSession {
     val api: DeezerApi = DeezerApi()
+
+    /**
+     * The one `settings.json` owner in this process.
+     *
+     * There used to be two `SettingsStore` instances - one in the activity, one in the playback
+     * service - each with its own `writeLock`. Both wrote the same file, so the lock guarded
+     * nothing: an ARL rotation from the activity could interleave with a queue-owner write from
+     * the service and one of them would be lost. Same store, same lock, one writer at a time.
+     *
+     * The context is kept because the store needs it to tell a metered network from wifi.
+     */
+    // Lint's StaticFieldLeak is about holding an Activity. This holds the application context,
+    // which lives exactly as long as the process does, so there is nothing to leak - and the
+    // store is application-scoped on purpose: the activity and the service must share it or
+    // their locks guard different objects again.
+    @SuppressLint("StaticFieldLeak")
+    lateinit var settings: SettingsStore
+        private set
+
+    /** The one `playback.json` owner in this process, for the same reason as [settings]. */
+    lateinit var queueStore: QueueStore
+        private set
+
+    /** Called from [TrosicApp.onCreate], before any activity or service touches either store. */
+    fun installStorage(filesDir: java.io.File, context: android.content.Context) {
+        // applicationContext, not the caller's. TrosicApp passes itself today, but a future
+        // caller passing an Activity must not be able to pin that Activity for the process.
+        settings = SettingsStore(filesDir, context.applicationContext)
+        queueStore = QueueStore(filesDir)
+    }
 
     /**
      * Application-scoped coroutine for persistence that must outlive any single activity:

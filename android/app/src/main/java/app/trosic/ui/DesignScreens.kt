@@ -1,28 +1,18 @@
 package app.trosic.ui
 
-import androidx.core.net.toUri
 import android.animation.ValueAnimator
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,16 +21,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -54,8 +45,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -63,10 +55,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -74,78 +65,84 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import app.trosic.BuildConfig
-import app.trosic.R
-import app.trosic.SleepTimer
 import app.trosic.SettingsPreferences
+import app.trosic.SleepTimer
 import app.trosic.TrosicSession
-import app.trosic.core.deezer.Album
 import app.trosic.core.deezer.ARTIST_POPULAR_FIRST
+import app.trosic.core.deezer.Album
+import app.trosic.core.deezer.Artist
 import app.trosic.core.deezer.ArtistDiscography
 import app.trosic.core.deezer.ArtistRelease
-import app.trosic.core.deezer.ReleaseFilter
-import app.trosic.core.deezer.Artist
 import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
 import app.trosic.core.deezer.BrowseTab
+import app.trosic.core.deezer.CreditRow
 import app.trosic.core.deezer.DeezerApiException
-import app.trosic.core.deezer.FamilyProfile
-import app.trosic.core.deezer.normalizationGain
-import app.trosic.core.deezer.DeezerPublicAlbum
-import app.trosic.core.deezer.DeezerPublicExplore
 import app.trosic.core.deezer.DeezerPublicGenre
 import app.trosic.core.deezer.DeezerPublicPodcast
 import app.trosic.core.deezer.DeezerPublicTrack
 import app.trosic.core.deezer.DetailKind
+import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.HomePageItem
 import app.trosic.core.deezer.HomePageItemType
 import app.trosic.core.deezer.HomePageSection
-import app.trosic.core.deezer.HomePageSectionLayout
 import app.trosic.core.deezer.LibrarySection
 import app.trosic.core.deezer.Playlist
-import app.trosic.core.deezer.SearchResults
+import app.trosic.core.deezer.ReleaseFilter
+import app.trosic.core.deezer.ReleaseKind
 import app.trosic.core.deezer.SearchSection
-import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Show
 import app.trosic.core.deezer.ShowEpisode
 import app.trosic.core.deezer.Track
+import app.trosic.core.deezer.normalizationGain
 import app.trosic.core.lyrics.LyricsLookup
 import java.io.File
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.roundToInt
 
 
 /**
@@ -167,6 +164,7 @@ private fun libraryItems(state: BrowseState.Library): List<DesignLibraryItem> = 
             DesignLibraryItem(
                 "album:${album.id}", album.title.orEmpty(), album.artistString.orEmpty(),
                 album.releaseDate.orEmpty(), "Added", DesignLibraryItem.Kind.EDITORIAL,
+                imageUrl = album.art?.thumb ?: album.art?.full,
             ),
         )
     }
@@ -175,6 +173,7 @@ private fun libraryItems(state: BrowseState.Library): List<DesignLibraryItem> = 
             DesignLibraryItem(
                 "artist:${artist.id}", artist.name.orEmpty(), "",
                 artist.fans?.let { "$it fans" }.orEmpty(), "Other", DesignLibraryItem.Kind.EDITORIAL,
+                imageUrl = artist.picture?.thumb ?: artist.picture?.full,
             ),
         )
     }
@@ -188,6 +187,7 @@ private fun libraryItems(state: BrowseState.Library): List<DesignLibraryItem> = 
                 // a saved album and a playlist the user built, so the filter split the account's
                 // own content across two categories that mean the same thing to the user.
                 "Personal", DesignLibraryItem.Kind.EDITORIAL,
+                imageUrl = playlist.image?.thumb ?: playlist.image?.full,
             ),
         )
     }
@@ -242,6 +242,24 @@ internal fun TrosicDesignApp(
     var playerOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(false) }
     var activeSheet by remember { mutableStateOf<DesignSheet?>(null) }
+    // Credits are fetched per opening, not cached: a track's contributors never change within a
+    // session, but the list is one small document and a stale one would be a lie.
+    var creditsRows by remember { mutableStateOf<List<CreditRow>?>(null) }
+    var creditsError by remember { mutableStateOf<String?>(null) }
+    val creditsTrack = (activeSheet as? DesignSheet.Credits)?.track
+    LaunchedEffect(creditsTrack?.id) {
+        creditsRows = null
+        creditsError = null
+        val track = creditsTrack ?: return@LaunchedEffect
+        val id = track.id ?: run {
+            creditsError = "This track has no id to look up."
+            return@LaunchedEffect
+        }
+        // A failure here costs the sheet, never the app: the row simply says so.
+        runCatching { presenter.credits(id) }
+            .onSuccess { creditsRows = it }
+            .onFailure { creditsError = "Credits could not be loaded." }
+    }
     var toastText by remember { mutableStateOf("") }
     var toastSerial by remember { mutableIntStateOf(0) }
     /** Bumped when the cache is cleared, so TrosicSettingsContent recomputes the displayed size. */
@@ -254,6 +272,9 @@ internal fun TrosicDesignApp(
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
     val haptics = LocalHapticFeedback.current
+    // Declared once here rather than deep in the search overlay, because the sheet-opening paths
+    // need it too: a bottom sheet opened while the keyboard is up lands behind the keyboard.
+    val keyboard = LocalSoftwareKeyboardController.current
 
     fun toast(message: String) {
         toastText = message
@@ -487,7 +508,11 @@ internal fun TrosicDesignApp(
                     // does (api.track(id)), cache them, then play. The hero never falls back to
                     // a different mix - if nothing resolves, say so honestly.
                     toast("Loading your library…")
-                    modeScope.launch {
+                    // withContext(IO), not a bare launch: DeezerApi is a blocking
+                    // HttpURLConnection client and modeScope is Dispatchers.Main, so these calls
+                    // threw NetworkOnMainThreadException and `runCatching` turned that into
+                    // "You have not liked anything yet" - a feature that silently never worked.
+                    modeScope.launch(Dispatchers.IO) {
                         val loaded = missing.mapNotNull { id ->
                             runCatching { TrosicSession.api.track(id) }.getOrNull()
                         }
@@ -495,7 +520,10 @@ internal fun TrosicDesignApp(
                             track.id?.let { knownTracks[it] = track }
                         }
                         val tracks = likedIds.mapNotNull(knownTracks::get)
-                        if (tracks.isNotEmpty()) playTrackList(tracks) else toast("You have not liked anything yet")
+                        withContext(Dispatchers.Main) {
+                            if (tracks.isNotEmpty()) playTrackList(tracks)
+                            else toast("You have not liked anything yet")
+                        }
                     }
                 } else {
                     val tracks = likedIds.mapNotNull(knownTracks::get)
@@ -506,7 +534,7 @@ internal fun TrosicDesignApp(
                 val missing = recentHistory.filter { it.id !in knownTracks }.map { it.id }
                 if (missing.isNotEmpty()) {
                     toast("Loading your library…")
-                    modeScope.launch {
+                    modeScope.launch(Dispatchers.IO) {
                         val loaded = missing.mapNotNull { id ->
                             runCatching { TrosicSession.api.track(id) }.getOrNull()
                         }
@@ -514,7 +542,10 @@ internal fun TrosicDesignApp(
                             track.id?.let { knownTracks[it] = track }
                         }
                         val tracks = recentHistory.mapNotNull { knownTracks[it.id] }
-                        if (tracks.isNotEmpty()) playTrackList(tracks) else toast("Nothing listened to yet")
+                        withContext(Dispatchers.Main) {
+                            if (tracks.isNotEmpty()) playTrackList(tracks)
+                            else toast("Nothing listened to yet")
+                        }
                     }
                 } else {
                     val tracks = recentHistory.mapNotNull { knownTracks[it.id] }
@@ -527,9 +558,12 @@ internal fun TrosicDesignApp(
                 // means no config: the chip never falls back to a different mix.
                 val config = flowItemFor(home?.sections.orEmpty(), mode)?.let(::flowConfigId)
                 if (config != null) {
-                    modeScope.launch {
+                    modeScope.launch(Dispatchers.IO) {
                         val loaded = runCatching { TrosicSession.api.flow(config) }.getOrNull().orEmpty()
-                        if (loaded.isNotEmpty()) playTrackList(loaded) else toast("That mix is not ready yet")
+                        withContext(Dispatchers.Main) {
+                            if (loaded.isNotEmpty()) playTrackList(loaded)
+                            else toast("That mix is not ready yet")
+                        }
                     }
                 } else {
                     // The chip names a Flow card that is no longer in the feed (it refreshed under
@@ -551,8 +585,19 @@ internal fun TrosicDesignApp(
 
     LaunchedEffect((state as? BrowseState.Detail)?.id) {
         val detail = state as? BrowseState.Detail
-        val id = if (detail?.kind == DetailKind.PLAYLIST) detail.id else null
-        playlistSaved = id?.let { presenter.isPlaylistSaved(it) } ?: false
+        val id = detail?.id
+        // Asked of the right collection: a playlist's membership is the account's playlist tab, an
+        // album's is its album tab. One shared flag meant an album page could show a playlist's
+        // answer, which is the state half of the same cross-collection bug the write had.
+        // Cleared first: the flag below is remembered across pages, so without this an album page
+        // opened straight after saving a playlist would draw a filled Save before the album's own
+        // answer arrived - a control showing a state nobody has checked yet.
+        playlistSaved = false
+        playlistSaved = when (detail?.kind) {
+            DetailKind.PLAYLIST -> id?.let { presenter.isPlaylistSaved(it) } ?: false
+            DetailKind.ALBUM -> id?.let { presenter.isAlbumSaved(it) } ?: false
+            else -> false
+        }
     }
 
     /**
@@ -627,7 +672,29 @@ internal fun TrosicDesignApp(
         }
     }
 
+    /**
+     * Opens a podcast by its Deezer id, through the same guard the Explore rail uses.
+     *
+     * The rail and this sheet now open podcasts the same way, which is the point of the fix: the
+     * sheet is showing the same podcasts the rail is. A podcast whose link is missing, unsafe or
+     * marked unavailable still falls back to a search rather than opening nothing.
+     */
+    fun openPodcastById(id: String, title: String) {
+        val actual = (state as? BrowseState.Explore)?.publicBrowse?.podcasts?.firstOrNull { it.id == id }
+        val link = actual?.link?.takeIf { it.isNotBlank() }
+        if (actual?.available != false && link != null && isSafePodcastUri(link)) {
+            runCatching { uriHandler.openUri(link) }
+        } else {
+            searchFor(title)
+        }
+    }
+
     fun openTrackAction(track: Track) {
+        // The sheet is anchored to the bottom of the window and had no IME inset, so opening it
+        // from a search result with the keyboard up put the whole sheet behind the keyboard -
+        // only the scrim showed. The sheet now carries imePadding too; hiding the keyboard first
+        // is what makes the common case (tap a result's menu) land where the user is looking.
+        keyboard?.hide()
         activeSheet = DesignSheet.TrackActions(track)
         runHaptic()
     }
@@ -648,6 +715,21 @@ internal fun TrosicDesignApp(
             TrackAction.GoToArtist -> {
                 val artistId = track.artists.firstOrNull()?.id
                 if (!artistId.isNullOrBlank()) presenter.openArtist(artistId) else searchFor(track.artistString.orEmpty())
+            }
+            TrackAction.ViewCredits -> activeSheet = DesignSheet.Credits(track)
+            TrackAction.MoveUp, TrackAction.MoveDown -> {
+                val page = state as? BrowseState.Detail
+                val from = page?.tracks?.indexOfFirst { it.id == track.id } ?: -1
+                if (page == null || from < 0) return
+                val to = if (action == TrackAction.MoveUp) from - 1 else from + 1
+                if (to !in page.tracks.indices) return
+                // The sheet was closed at the top of this function, before the list moves: a
+                // sheet left open over a reordered list would point at a row no longer there.
+                scope.launch {
+                    if (!presenter.moveTrack(from, to)) {
+                        toast("Could not save the new order")
+                    }
+                }
             }
         }
     }
@@ -702,7 +784,7 @@ internal fun TrosicDesignApp(
                 "history" -> onSectionSeeAll("history")
                 "favourite-tracks" -> presenter.showFavourites()
                 "top-tracks" -> onSectionSeeAll("charts")
-                "my-mp3s" -> toast("MP3 imports are not available in this design preview")
+                "my-mp3s" -> toast("Local MP3 imports are not supported yet")
                 else -> searchFor(item.title)
             }
         }
@@ -720,7 +802,13 @@ internal fun TrosicDesignApp(
         is BrowseState.Detail -> currentState.originTab.index
         else -> 0
     }
-    val detailPage = state is BrowseState.Detail
+    // Every page with its own back-button header. TrosicHeader is hidden for all of them, so the
+    // page itself carries the status-bar inset. Detail was the only one here originally, which is
+    // why Artist / PublicGenre / Section / Channel / Show were still drawn under TrosicHeader and
+    // must NOT pad the status bar a second time.
+    val detailPage = state is BrowseState.Detail || state is BrowseState.ArtistPage ||
+        state is BrowseState.PublicGenrePage || state is BrowseState.SectionPage ||
+        state is BrowseState.Channel || state is BrowseState.ShowPage
     val loading = state is BrowseState.Loading
     val signedOut = state is BrowseState.SignedOut
     val searchState = state as? BrowseState.Search
@@ -732,10 +820,27 @@ internal fun TrosicDesignApp(
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val systemAnimationsEnabled = remember { ValueAnimator.areAnimatorsEnabled() }
 
-    CompositionLocalProvider(LocalReduceMotion provides (previewSettings.reduceMotion || !systemAnimationsEnabled)) {
-        Box(Modifier.fillMaxSize().background(T.c.bg)) {
+    // The one place the mini player's presence is known, so the one place that can tell every
+    // list how much bottom room to reserve. Signed out there is no chrome worth reserving for.
+    val chromeVisible = snapshot.hasItem && state !is BrowseState.SignedOut
+    CompositionLocalProvider(
+        LocalReduceMotion provides (previewSettings.reduceMotion || !systemAnimationsEnabled),
+        LocalBottomInset provides bottomInset(chromeVisible),
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(T.c.bg)) {
+            // One content measure, wider where there is room.
+            //
+            // Every screen used to be pinned to a 430 dp column centred in the window. On a phone
+            // that is right - it is the design's width. On a tablet it left a third of the display
+            // as margin on each side and then laid out a two-column grid 320 dp wide inside the
+            // remaining strip, which looks like a phone screenshot pasted onto a big screen.
+            //
+            // Rather than introduce window size classes for one threshold, this follows the width
+            // the layout is actually given. Below 600 dp nothing changes at all; the helper is
+            // shared with the sheet and the player so those cannot drift from the screens.
+            val contentWidth = designContentWidth(maxWidth)
             Box(
-                Modifier.align(Alignment.TopCenter).widthIn(max = 430.dp).fillMaxSize(),
+                Modifier.align(Alignment.TopCenter).widthIn(max = contentWidth).fillMaxSize(),
             ) {
                 if (settingsPage) {
                     AppUpdatesScreen(onBack = { settingsPage = false })
@@ -858,7 +963,22 @@ internal fun TrosicDesignApp(
                                             else -> "A–Z"
                                         }
                                     },
-                                    onCreate = { toast("New playlist coming soon") },
+                                    // The gateway call existed and was tested; only the door was
+                                    // missing, and it said "coming soon". Creating one reopens the
+                                    // Playlists section, which is the app's own reload: the library
+                                    // state is rebuilt from the gateway, so the new playlist is
+                                    // there when the sheet closes.
+                                    onCreate = {
+                                        scope.launch {
+                                            val created = presenter.createPlaylist("New playlist")
+                                            if (created != null) {
+                                                toast("Playlist created")
+                                                presenter.showLibrary(LibrarySection.PLAYLISTS)
+                                            } else {
+                                                toast("Could not create the playlist")
+                                            }
+                                        }
+                                    },
                                     onItem = ::openLibraryItem,
                                     likedCount = likedIds.size,
                                 )
@@ -866,19 +986,34 @@ internal fun TrosicDesignApp(
                                     state = current,
                                     activeId = snapshot.nowPlaying.trackId,
                                     likedIds = likedIds,
-                                    saved = current.kind == DetailKind.PLAYLIST && playlistSaved,
+                                    saved = playlistSaved,
                                     onBack = presenter::back,
                                     onMore = null,
                                     onPlay = { shuffle -> playTrackList(current.tracks, shuffle) },
                                     onSave = {
                                         val id = current.id
-                                        if (id == null) toast("This playlist cannot be saved")
-                                        else scope.launch {
-                                            val next = !playlistSaved
-                                            if (presenter.setPlaylistSaved(id, next)) {
-                                                playlistSaved = next
-                                                toast(if (next) "Saved to Library" else "Removed from Library")
-                                            } else toast("Could not update your Library")
+                                        val next = !playlistSaved
+                                        when {
+                                            id == null -> toast("This cannot be saved to your library")
+                                            // The reference never crosses these: an album is saved
+                                            // with album.addFavorite, a playlist through its own
+                                            // tab. Sending an album id down the playlist path was
+                                            // the bug this replaces.
+                                            current.kind == DetailKind.ALBUM -> scope.launch {
+                                                if (presenter.setAlbumSaved(id, next)) {
+                                                    playlistSaved = next
+                                                    toast(if (next) "Saved to Library" else "Removed from Library")
+                                                } else toast("Could not update your Library")
+                                            }
+                                            current.kind == DetailKind.PLAYLIST -> scope.launch {
+                                                if (presenter.setPlaylistSaved(id, next)) {
+                                                    playlistSaved = next
+                                                    toast(if (next) "Saved to Library" else "Removed from Library")
+                                                } else toast("Could not update your Library")
+                                            }
+                                            // Artist, Flow and SmartTracklist have their own controls
+                                            // elsewhere; a Save here would be a write with no
+                                            // collection to write into.
                                         }
                                     },
                                     onTrack = { track -> playTrack(track, current.tracks) },
@@ -940,6 +1075,7 @@ internal fun TrosicDesignApp(
                                     onReleaseFilter = presenter::setReleaseFilter,
                                     onReleasesMore = presenter::loadMoreReleases,
                                     onFavourites = { switchTab(3) },
+                                    onAppearance = { id -> presenter.openAlbum(id) },
                                 )
                                 is BrowseState.Search -> SearchPlaceholder(onClose = presenter::back)
                                 else -> Box(Modifier.fillMaxSize().background(T.c.bg))
@@ -947,13 +1083,17 @@ internal fun TrosicDesignApp(
                         }
                     }
                     if (state !is BrowseState.SignedOut && state !is BrowseState.Loading && !settingsPage) {
-                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().widthIn(max = 430.dp)) {
+                        Box(Modifier.align(Alignment.BottomCenter).widthIn(max = contentWidth).fillMaxWidth()) {
                             TrosicTabBar(selectedTab) { switchTab(it) }
                         }
                     }
+                    // Keyed on the track for the same reason the full player is: the mini
+                    // player's progress bar showed the previous track's position for up to half a
+                    // second after the queue advanced.
                     val miniPosition = rememberTickingPosition(
-                        actions?.controller,
-                        snapshot.playing && snapshot.hasItem,
+                        controller = actions?.controller,
+                        active = snapshot.playing && snapshot.hasItem,
+                        trackId = snapshot.nowPlaying.trackId,
                     )
                     TrosicFloatingMiniPlayer(
                         visible = snapshot.hasItem && state !is BrowseState.SignedOut,
@@ -974,6 +1114,7 @@ internal fun TrosicDesignApp(
 
                 if (searchState != null && !settingsPage && !signedOut) {
                     SearchDesignOverlay(
+                        contentWidth = contentWidth,
                         state = searchState,
                         history = recentHistory,
                         explicitAllowed = previewSettings.explicit,
@@ -1081,6 +1222,7 @@ internal fun TrosicDesignApp(
                         is DesignSheet.Section -> sheet.title
                         is DesignSheet.TrackActions -> null
                         is DesignSheet.QueueActions -> "Queue actions"
+                        is DesignSheet.Credits -> "Credits"
                         DesignSheet.SleepTimer -> "Sleep timer"
                         null -> null
                     },
@@ -1192,11 +1334,15 @@ internal fun TrosicDesignApp(
                             categories = (state as? BrowseState.Explore)
                                 ?.let { liveCategories(it.sections) }
                                 .orEmpty(),
+                            // The id travels with the card. It was dropped here, which is why
+                            // tapping an album in this sheet ran a text search for its title
+                            // while the same album opened properly from the rail behind it.
                             releases = (state as? BrowseState.Explore)?.publicBrowse?.albums.orEmpty().mapIndexed { index, album ->
                                 DesignCard(
                                     title = album.title.orEmpty(),
                                     subtitle = album.artist?.name.orEmpty(),
                                     seed = seedFor(album.title.orEmpty(), index),
+                                    id = album.id,
                                 )
                             }.filter { it.title.isNotBlank() },
                             podcasts = (state as? BrowseState.Explore)?.publicBrowse?.podcasts.orEmpty().mapIndexed { index, podcast ->
@@ -1204,9 +1350,17 @@ internal fun TrosicDesignApp(
                                     title = podcast.title.orEmpty(),
                                     subtitle = podcast.fans?.let(::formatFans).orEmpty(),
                                     seed = seedFor(podcast.title.orEmpty(), index),
+                                    id = podcast.id,
                                 )
                             }.filter { it.title.isNotBlank() },
                             onSearch = ::searchFor,
+                            // The same routes the rails behind this sheet use, so a tap means
+                            // the same thing in both places.
+                            onOpenAlbum = { id -> activeSheet = null; presenter.openAlbum(id) },
+                            onOpenPodcast = { card ->
+                                activeSheet = null
+                                card.id?.let { openPodcastById(it, card.title) } ?: searchFor(card.title)
+                            },
                             // Reuses the same route the home category grid uses, so a channel is
                             // always opened by its real page target.
                             onOpenCategory = { target -> onSectionSeeAll("explore:$target") },
@@ -1216,10 +1370,29 @@ internal fun TrosicDesignApp(
                                 if (actual != null) presenter.openPublicGenre(actual) else searchFor(name)
                             },
                         )
-                        is DesignSheet.TrackActions -> TrosicTrackActionsContent(
-                            track = sheet.track,
-                            liked = sheet.track.id in likedIds,
-                            onAction = { handleTrackAction(sheet.track, it) },
+                        is DesignSheet.TrackActions -> {
+                            // Moves are offered only when the sheet was raised from a playlist
+                            // page that can keep a new order. The verdict is the page's, so the
+                            // rows and the write agree on whether a move is possible at all.
+                            val page = state as? BrowseState.Detail
+                            val pageTracks = page?.tracks.orEmpty()
+                            val index = pageTracks.indexOfFirst { it.id == sheet.track.id }
+                            TrosicTrackActionsContent(
+                                track = sheet.track,
+                                liked = sheet.track.id in likedIds,
+                                onAction = { handleTrackAction(sheet.track, it) },
+                                reorder = if (page != null && index >= 0) page.reorder else null,
+                                atFirst = index <= 0,
+                                atLast = index < 0 || index >= pageTracks.lastIndex,
+                            )
+                        }
+                        is DesignSheet.Credits -> TrosicCreditsContent(
+                            rows = creditsRows,
+                            error = creditsError,
+                            onArtist = { id ->
+                                activeSheet = null
+                                presenter.openArtist(id)
+                            },
                         )
                         is DesignSheet.QueueActions -> TrosicQueueActionsContent(
                             onPlayNext = { actions?.jumpTo(sheet.item); activeSheet = null },
@@ -1268,6 +1441,11 @@ internal fun TrosicDesignApp(
                         },
                         artists = trackArtists,
                     onCast = null,
+                    // Deezer has no device network, so this cannot offer one. Saying so is the
+                    // honest behaviour; the button used to swallow the tap.
+                    onDevicesUnavailable = {
+                        toast("Device output isn't available for Deezer accounts")
+                    },
                 )
 
                 TrosicToast(toastText, safeBottom, toastText.isNotBlank())
@@ -1372,47 +1550,93 @@ private fun LoadingScreen() {
 
 @Composable
 private fun DesignLoginScreen(error: String?, onSignIn: (String) -> Unit) {
-    var arl by remember { mutableStateOf("") }
     var browser by remember { mutableStateOf(false) }
     var manual by remember { mutableStateOf(false) }
     if (browser) {
         DeezerBrowserSignIn(onArl = { browser = false; onSignIn(it) }, onCancel = { browser = false })
         return
     }
-    Column(
-        Modifier.fillMaxSize().background(T.c.bg).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.Center,
+    // Insets and the IME, in one place.
+    //
+    // The window is edge-to-edge with `adjustResize`, which does not resize a Compose tree on its
+    // own, so without imePadding the keyboard simply covers the submit button. And because the
+    // column was `Arrangement.Center` with unbounded scroll height, there was no scroll range
+    // either - so the button could not be reached by scrolling to it. Manual sign-in is the only
+    // working path when there is no Deezer client id, so this made sign-in impossible with a
+    // keyboard on screen.
+    //
+    // `safeDrawing` covers the status bar, the navigation bar and a display cutout together, which
+    // is the inset set this screen needs and the one missing in landscape.
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(T.c.bg)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .imePadding(),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(T.c.brand), contentAlignment = Alignment.Center) {
-                Text("T", style = TrosicType.brandMark, color = T.c.onBrand)
+        Column(
+            // At least the viewport tall, so Centre has a real height to centre within, and it can
+            // still grow - and scroll - when the keyboard takes the bottom half of the screen.
+            Modifier.fillMaxWidth().heightIn(min = maxHeight)
+                .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(T.c.brand), contentAlignment = Alignment.Center) {
+                    Text("T", style = TrosicType.brandMark, color = T.c.onBrand)
+                }
+                Text("trosic", style = TrosicType.pageTitle, color = T.c.t1)
             }
-            Text("trosic", style = TrosicType.pageTitle, color = T.c.t1)
+            Text("Your music, in one place.", style = TrosicType.detailTitle, color = T.c.t1, modifier = Modifier.padding(top = 22.dp))
+            Text("Connect your Deezer account to discover, save and play music.", style = TrosicType.heroDescription, color = T.c.t2, modifier = Modifier.padding(top = 8.dp))
+            Spacer(Modifier.height(24.dp))
+            TrosicButton("Connect account", icon = "user", solid = true, modifier = Modifier.fillMaxWidth()) { browser = true }
+            Text("Trosic opens your provider's secure sign-in page. The app keeps only the session it needs for playback.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(top = 10.dp))
+            Spacer(Modifier.height(18.dp))
+            if (manual) {
+                // The editor is the only owner of what was typed.
+                //
+                // This used to keep a second copy - a remembered mutable state - 
+                // mirrored out of the field by a `snapshotFlow` collector, and read back three
+                // lines above the field to decide the placeholder. That mirror is what crashed
+                // this screen. `TextFieldState` edits happen in the field's own composition and
+                // are written to the global snapshot from there, so the collector was applying
+                // text changes into a state object that the composition it was reading had
+                // already snapshotted - and Compose throws rather than draw a value it cannot
+                // reconcile. Pasting a 192-character ARL exercises it every time; typing
+                // slowly enough sometimes does not, which is why it survived a hand test.
+                //
+                // Reading `arlState.text` at click time costs nothing and cannot get out of
+                // step with the field, because there is nothing left to get out of step with.
+                val arlState = rememberTextFieldState()
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(19.dp)).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    BasicTextField(
+                        state = arlState,
+                        modifier = Modifier.fillMaxWidth(),
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        textStyle = TrosicType.searchBody.copy(color = T.c.t1),
+                        // Drawn inside the field rather than as a sibling that reads the value,
+                        // so the screen never reads the text during composition at all.
+                        decorator = { inner ->
+                            Box {
+                                if (arlState.text.isEmpty()) {
+                                    Text("Paste your account ARL", style = TrosicType.searchHint, color = T.c.t3)
+                                }
+                                inner()
+                            }
+                        },
+                    )
+                }
+                TrosicButton("Use this ARL", solid = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                    onSignIn(arlState.text.toString())
+                }
+            } else {
+                Box(Modifier.align(Alignment.CenterHorizontally).pressScale(.96f, { manual = true }).padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text("Paste cookies manually", style = TrosicType.seeAll, color = T.c.brand)
+                }
+            }
+            if (error != null) {
+                Text(error, style = TrosicType.settingSub, color = T.c.danger, modifier = Modifier.padding(top = 16.dp))
+            }
         }
-        Text("Your music, in one place.", style = TrosicType.detailTitle, color = T.c.t1, modifier = Modifier.padding(top = 22.dp))
-        Text("Connect your Deezer account to discover, save and play music.", style = TrosicType.heroDescription, color = T.c.t2, modifier = Modifier.padding(top = 8.dp))
-        Spacer(Modifier.height(24.dp))
-        TrosicButton("Connect account", icon = "user", solid = true, modifier = Modifier.fillMaxWidth()) { browser = true }
-        Text("Trosic opens your provider's secure sign-in page. The app keeps only the session it needs for playback.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(top = 10.dp))
-        Spacer(Modifier.height(18.dp))
-        if (manual) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(19.dp)).padding(horizontal = 14.dp, vertical = 12.dp)) {
-                if (arl.isBlank()) Text("Paste your account ARL", style = TrosicType.searchHint, color = T.c.t3)
-                BasicTextField(
-                    value = arl,
-                    onValueChange = { arl = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    textStyle = TrosicType.searchBody.copy(color = T.c.t1),
-                )
-            }
-            TrosicButton("Use this ARL", solid = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { onSignIn(arl) }
-        } else {
-            Box(Modifier.align(Alignment.CenterHorizontally).pressScale(.96f, { manual = true }).padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text("Paste cookies manually", style = TrosicType.seeAll, color = T.c.brand)
-            }
-        }
-        if (error != null) Text(error, style = TrosicType.settingSub, color = T.c.danger, modifier = Modifier.padding(top = 16.dp))
     }
 }
 
@@ -1458,17 +1682,50 @@ private fun HomeDesignScreen(
     // The same lookup the play button uses, so the title above the button and the audio under it
     // always describe the same Flow card.
     val heroFlowTitle = flowItemFor(sections, activeMode)?.let(::flowTitleOf)
+    // Two cards plus a deliberate sliver of the third, derived from the window instead of fixed
+    // at 168 dp. On a 360 dp phone that looked right by luck; on a 412 dp phone the fixed width
+    // left the third card as a 20 dp edge, which reads as a rendering fault rather than as a
+    // hint that the row scrolls.
+    // LocalWindowInfo, not the Configuration dp: Configuration reports the window's
+    // dp as declared at axis change, which is stale inside a multi-window or split-screen resize,
+    // and lint flags it. The container size is the live one.
+    val homeWindowWidth = with(LocalDensity.current) {
+        LocalWindowInfo.current.containerSize.width.toDp()
+    }
+    val homeCardWidth = ((homeWindowWidth - 40.dp - 12.dp) / 2.15f).coerceIn(140.dp, 200.dp)
+    // The hero's fan, from the active mode's own items - the most personal covers on the screen.
+    // A Flow chip usually has no loaded batch (it is fetched when played), so the Flow card's own
+    // cover is added as the fallback; it is the one real cover that mix has. Nothing invented, and
+    // if there is still nothing the hero draws its flat brand version.
+    val heroItemCovers = when (activeMode) {
+        FAVOURITES_MODE -> likedTracks.map { it.albumArt?.full }
+        RECENT_MODE -> recentHistory.map { it.artworkUrl }
+        else -> sections.asSequence()
+            .flatMap { it.items.asSequence() }
+            .filter { it.type == HomePageItemType.SMARTTRACKLIST || it.type == HomePageItemType.PLAYLIST }
+            .map { it.imageUrl }
+            .toList()
+    }
+    val heroFlowCover = if (activeMode != FAVOURITES_MODE && activeMode != RECENT_MODE) {
+        flowItemFor(sections, activeMode)?.imageUrl
+    } else {
+        null
+    }
+    val heroCoverArt = heroCovers(heroItemCovers + listOfNotNull(heroFlowCover))
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 154.dp + safeBottom),
+        contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
     ) {
-        item { HomeHero(activeMode, onPlay, stats = heroStats, flowTitle = heroFlowTitle) }
+        item { HomeHero(activeMode, onPlay, stats = heroStats, flowTitle = heroFlowTitle, covers = heroCoverArt) }
         item {
             LazyRow(
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(modes) { label ->
+                // Keyed by the label, not the slot. The modes come from the server, so when the
+                // set changes a positional key lets the selection flash on the wrong chip for a
+                // frame while Compose reuses the slot.
+                items(modes, key = { it }) { label ->
                     TrosicChip(label, selected = label == activeMode) { onMode(label) }
                 }
             }
@@ -1477,7 +1734,9 @@ private fun HomeDesignScreen(
         // same David Guetta/Rihanna/Drake tiles to every signed-in user, and the fetched feed was
         // thrown away. Deezer tells us which card layouts it sent, so every section is drawn from
         // that answer; tapping a card uses the same dispatcher as search and Explore.
-        items(sections) { section ->
+        // HomePageSection carries no id, so the title is the identity it has. The index suffix keeps
+        // two differently-titled-but-blank sections from colliding.
+        itemsIndexed(sections, key = { index, section -> "home:${section.title ?: ""}:$index" }) { _, section ->
             Column(Modifier.padding(top = 30.dp)) {
                 if (section.title?.isNotBlank() == true) {
                     RailHeader(
@@ -1493,13 +1752,21 @@ private fun HomeDesignScreen(
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(section.items.filter { it.title?.isNotBlank() == true }) { item ->
+                    itemsIndexed(
+                        section.items.filter { it.title?.isNotBlank() == true },
+                        key = { index, item -> "card:${item.title ?: index}:$index" },
+                    ) { _, item ->
                         val title = item.title.orEmpty()
                         TrosicCard(
                             title = title,
                             subtitle = item.subtitle.orEmpty(),
-                            seed = section.items.indexOf(item),
-                            width = 168.dp,
+                            // The seed only offsets the palette choice on TrosicCard (designArt
+                            // adds it to the title's own hash). It was `section.items.indexOf(item)`,
+                            // an O(n) scan per card inside composition - O(n^2) per frame - which
+                            // also shifted every card's colour when an earlier item was filtered
+                            // out. The item's own artwork url is stable and costs nothing.
+                            seed = designSeed(item.imageUrl),
+                            width = homeCardWidth,
                             large = true,
                             explicit = item.track?.explicit == true,
                             coverUrl = item.imageUrl,
@@ -1526,45 +1793,189 @@ private fun HomeDesignScreen(
     }
 }
 
+/**
+ * The two circles on the flat brand hero.
+ *
+ * The only place in the hero that uses a colour literal, and it is correct here: this is drawn
+ * only when there is no cover to paint with, so the background is `T.c.brand` - the purple the
+ * white circles were designed against - in both themes. It is a separate function purely so that
+ * the cover-painted hero can be asserted literal-free; a white circle on a white light-mode wash
+ * is exactly the bug that check exists to prevent.
+ */
+@Composable
+private fun BoxScope.HeroBrandDecoration(decoration: Dp) {
+    Box(Modifier.align(Alignment.TopEnd).offset(x = 58.dp, y = (-46).dp).size(decoration).clip(CircleShape).background(Color.White.copy(alpha = .14f)))
+    Box(Modifier.align(Alignment.TopEnd).offset(x = 18.dp, y = (-6).dp).size(decoration * .65f).border(1.dp, Color.White.copy(alpha = .28f), CircleShape))
+}
+
 @Composable
 private fun HomeHero(
     mode: String,
     onPlay: () -> Unit,
     stats: String? = null,
     flowTitle: String? = null,
+    /** Real covers for the fan, most personal first. Empty means the flat brand hero. */
+    covers: List<String> = emptyList(),
 ) {
     // [mode] is already resolved to a real chip by the caller (including the "nothing chosen yet"
     // fallback), so the hero never describes a mode that is not in the row above it.
     val copy = homeModeCopy(mode = mode, stats = stats, flowTitle = flowTitle)
-    Box(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 16.dp)
-            .heightIn(min = 196.dp).clip(RoundedCornerShape(20.dp)).background(T.c.brand),
-    ) {
-        Box(Modifier.align(Alignment.TopEnd).offset(x = 58.dp, y = (-46).dp).size(230.dp).clip(CircleShape).background(Color.White.copy(alpha = .14f)))
-        Box(Modifier.align(Alignment.TopEnd).offset(x = 18.dp, y = (-6).dp).size(150.dp).border(1.dp, Color.White.copy(alpha = .28f), CircleShape))
-        Column(
-            Modifier.fillMaxWidth().heightIn(min = 196.dp).padding(22.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+
+    // The hero is coloured from its own cover - brief §4B - so every ink token on it has to come
+    // from OnColourSurface, and the play disc is the theme's inverse. See the note in HomeHero.kt.
+    // Filtered first, so the palette and the fan always describe the same cover. Taking the
+    // palette from an unfiltered list would let a non-https first entry produce the brand wash
+    // while the fan beside it showed a real sleeve.
+    val fan = heroCovers(covers)
+    val palette = rememberCoverPalette(fan.firstOrNull())
+    // `backgroundColour()` is already the wash: paletteFor ran washColour against the theme
+    // background and cached the result keyed by that background (CoverPalette.kt:49). Not the
+    // accent - the accent is the cover's own bright colour, for a progress bar or a fill, and was
+    // never contrast-checked for text. This is the same colour the player paints.
+    val wash by animateColorAsState(
+        targetValue = palette?.backgroundColour() ?: T.c.brand,
+        animationSpec = tween(designMotionDuration(600), easing = LinearEasing),
+        label = "heroWash",
+    )
+
+    // The 20 s drift. Reduced motion gets the resting midpoint rather than zero; see heroDrift.
+    val reduceMotion = LocalReduceMotion.current
+    val drift = if (reduceMotion) {
+        0.5f
+    } else {
+        val transition = rememberInfiniteTransition(label = "heroDrift")
+        val fraction by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(HERO_DRIFT_MS, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "heroDriftFraction",
+        )
+        heroDrift(reduced = false, fraction = fraction)
+    }
+    // Interpolated once, outside the draw call: `lerp` creates a Color, and the cover fan is a
+    // loop - doing it inline would allocate one colour per cover per frame.
+    val driftMid = lerp(wash, T.c.bg, 0.34f + 0.10f * drift)
+
+    OnColourSurface {
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 16.dp)
+                .heightIn(min = 196.dp).clip(RoundedCornerShape(Radius.hero))
+                // The cover colour, drifting very slowly across it. `lerp` toward the theme
+                // background keeps both ends of the gradient inside the same contrast envelope the
+                // wash was measured against, so the drift can never walk the ink out of range.
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            wash,
+                            driftMid,
+                            T.c.bg,
+                        ),
+                    ),
+                ),
         ) {
-            Column {
-                Text(copy.kicker.uppercase(), style = TrosicType.heroKicker, color = Color.White.copy(alpha = .82f), maxLines = 1)
-                Text(copy.title, style = TrosicType.heroTitle, color = Color.White, modifier = Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(copy.description, style = TrosicType.heroDescription, color = Color.White.copy(alpha = .86f), modifier = Modifier.padding(top = 6.dp).widthIn(max = 230.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                // No figure at all until one is real: no invented "60 tracks · 3h 12m", and no
-                // empty Text reserving the width either, which would push Play off-centre.
-                val heroStats = copy.stats
-                if (heroStats != null) {
-                    Text(heroStats, style = TrosicType.heroStats, color = Color.White.copy(alpha = .80f), modifier = Modifier.weight(1f).padding(end = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                } else {
-                    Spacer(Modifier.weight(1f))
+            if (fan.isNotEmpty()) {
+                // The fan sits on the right, behind the text. Sized from the card so it cannot
+                // swallow the copy on a narrow phone.
+                val fanCover = (maxWidth * .30f).coerceIn(84.dp, 124.dp)
+                Row(
+                    modifier = Modifier.align(Alignment.TopEnd)
+                        .padding(top = Spacing.lg, end = Spacing.sm)
+                        .height(fanCover * 1.5f),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val geometry = heroFan(fan.size)
+                    fan.forEachIndexed { index, url ->
+                        val (rotation, offset) = geometry[index]
+                        Box(
+                            Modifier
+                                .offset(x = offset.dp)
+                                .rotate(rotation)
+                                .size(fanCover)
+                                .clip(RoundedCornerShape(Radius.tile))
+                                .background(T.c.s3)
+                                // The theme's own hairline, not white at 18%. A white ring on a
+                                // light-mode wash disappears; `line` is defined per theme.
+                                .border(1.dp, T.c.line2, RoundedCornerShape(Radius.tile)),
+                        ) {
+                            DesignCoverImage(url, Modifier.fillMaxSize(), fallback = {})
+                        }
+                    }
                 }
-                Box(Modifier.size(56.dp).clip(CircleShape).background(Color.White).pressScale(.93f, onPlay), contentAlignment = Alignment.Center) {
-                    TrosicIcon("play", size = 24.dp, tint = T.c.artInk, filled = true, modifier = Modifier.offset(x = 3.dp), contentDescription = "Play ${copy.title}")
+            } else {
+                // No cover to paint with: the flat brand hero, unchanged.
+                HeroBrandDecoration((maxWidth * .55f).coerceAtLeast(120.dp))
+            }
+
+            Column(
+                Modifier.fillMaxWidth().heightIn(min = 196.dp).padding(22.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column {
+                    Text(copy.kicker.uppercase(), style = TrosicType.heroKicker, color = T.c.t1.copy(alpha = .82f), maxLines = 1)
+                    // 30 sp, not heroTitle's 44. With a fanned cover on the right of a 360 dp card
+                    // the copy has about 200 dp; 44 sp would break a Flow title mid-word, and the
+                    // brief's own Display size is 40 / 44 for a full-width hero.
+                    Text(copy.title, style = TrosicType.pageTitleHero, color = T.c.t1, modifier = Modifier.padding(top = Spacing.sm), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    // Slightly stronger than the old 86%: the wash now moves, and a description
+                    // that drifts in and out of legibility is worse than one that is always quiet.
+                    Text(copy.description, style = TrosicType.heroDescription, color = T.c.t1.copy(alpha = .92f), modifier = Modifier.padding(top = Spacing.sm).widthIn(max = 230.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                    // No figure at all until one is real: no invented "60 tracks · 3h 12m", and no
+                    // empty Text reserving the width either, which would push Play off-centre.
+                    val heroStats = copy.stats
+                    if (heroStats != null) {
+                        Text(heroStats, style = TrosicType.heroStats, color = T.c.t1.copy(alpha = .80f), modifier = Modifier.weight(1f).padding(end = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    HeroPlayDisc(onPlay, copy.title)
                 }
             }
         }
+    }
+}
+
+/**
+ * The brief's 64 dp play button, in the theme's inverse colour.
+ *
+ * A white disc, as the brief draws it, is correct on the brand purple and invisible on a light
+ * theme's cover wash - it is white on nearly white. `T.c.bg` is white in dark mode and near-black
+ * in light mode, so it is the same button in the same place with the contrast inverted along with
+ * everything else.
+ */
+@Composable
+private fun HeroPlayDisc(onPlay: () -> Unit, label: String) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    // Spring, per brief §4B. Under reduce-motion the button snaps instead: the spring is replaced
+    // by a zero-length tween, which still changes the scale - so the press is still acknowledged,
+    // it just does not move. (animateFloatAsState has no way to express "no animation" other than
+    // a spec whose duration is zero.)
+    val reduceMotion = LocalReduceMotion.current
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) .90f else 1f,
+        animationSpec = if (reduceMotion) {
+            tween(durationMillis = 0)
+        } else {
+            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
+        },
+        label = "heroPlaySpring",
+    )
+    Box(
+        Modifier
+            .size(HERO_PLAY_DISC_DP.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(CircleShape)
+            .background(T.c.bg)
+            .clickable(source, indication = null, onClick = onPlay),
+        contentAlignment = Alignment.Center,
+    ) {
+        TrosicIcon("play", size = 26.dp, tint = T.c.t1, filled = true, modifier = Modifier.offset(x = 3.dp), contentDescription = "Play $label")
     }
 }
 
@@ -1620,7 +2031,7 @@ private fun ExploreDesignScreen(
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val public = state.publicBrowse
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 16.dp)) {
                 Text("Explore", style = TrosicType.pageTitle, color = T.c.t1)
@@ -1654,8 +2065,19 @@ private fun ExploreDesignScreen(
                 val live = public?.albums.orEmpty().take(5)
                 if (live.isNotEmpty()) {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(live) { album ->
-                            TrosicCard(album.title.orEmpty(), album.artist?.name.orEmpty(), album.position ?: 0, 146.dp, explicit = album.explicitLyrics == true) {
+                        itemsIndexed(live, key = { index, album -> "new:${album.id ?: album.title ?: index}:$index" }) { _, album ->
+                            // coverXl first: these tiles are 146 dp wide, and coverMedium is a
+                            // 250 px square, which softens on a 3x display. The artwork was here
+                            // all along - the rail simply never passed it, so every tile drew a
+                            // generated colour instead of the album the gateway had described.
+                            TrosicCard(
+                                album.title.orEmpty(),
+                                album.artist?.name.orEmpty(),
+                                album.position ?: 0,
+                                146.dp,
+                                explicit = album.explicitLyrics == true,
+                                coverUrl = album.coverXl ?: album.coverMedium,
+                            ) {
                                 album.id?.let(onOpenAlbum)
                             }
                         }
@@ -1687,8 +2109,18 @@ private fun ExploreDesignScreen(
                 val live = public?.podcasts.orEmpty().take(4)
                 if (live.isNotEmpty()) {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(live) { podcast ->
-                            TrosicCard(podcast.title.orEmpty(), "${podcast.fans?.let(::formatFans) ?: ""}", 2 + live.indexOf(podcast), 132.dp) { onOpenPodcast(podcast) }
+                        itemsIndexed(live, key = { index, podcast -> "pod:${podcast.id ?: podcast.title ?: index}:$index" }) { _, podcast ->
+                            // Same omission as the releases rail, and the same consequence: the
+                            // pictureMedium the gateway sent was never drawn.
+                            TrosicCard(
+                                podcast.title.orEmpty(),
+                                podcast.fans?.let(::formatFans).orEmpty(),
+                                // Was `2 + live.indexOf(podcast)` - the same O(n^2) scan, for a
+                                // palette offset. The 2 is kept so today's colours do not change.
+                                2 + designSeed(podcast.pictureXl ?: podcast.pictureMedium),
+                                132.dp,
+                                coverUrl = podcast.pictureXl ?: podcast.pictureMedium,
+                            ) { onOpenPodcast(podcast) }
                         }
                     }
                 } else if (state.busy && public == null) {
@@ -1725,7 +2157,7 @@ private fun ExploreDesignScreen(
 @Composable
 private fun FakeSearchButton(onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(top = 14.dp).height(38.dp).clip(RoundedCornerShape(19.dp))
+        Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 38.dp).clip(RoundedCornerShape(19.dp))
             .background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(19.dp)).pressScale(.97f, onClick)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1755,7 +2187,7 @@ private fun PublicChartRow(track: DeezerPublicTrack, rank: Int, loading: Boolean
             TrosicTrackRow(
                 title = track.title.orEmpty(),
                 artist = track.artist?.name.orEmpty(),
-                duration = track.durationValue?.takeIf { it > 0 }?.asClock().orEmpty(),
+                duration = track.durationValue?.takeIf { it > 0 }?.toLong()?.let(::formatClock).orEmpty(),
                 explicit = track.explicitLyrics == true,
                 numbered = rank,
                 coverUrl = track.album?.coverXl ?: track.album?.coverMedium,
@@ -1829,7 +2261,7 @@ private fun LibraryDesignScreen(
             else -> list
         }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
         if (busy && items.isEmpty()) item { LoadingInline() }
         item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1840,7 +2272,7 @@ private fun LibraryDesignScreen(
                     Text(visible.size.toString(), style = TrosicType.libraryCount, color = T.c.t3, modifier = Modifier.padding(start = 8.dp))
                 }
                 if (onCreate != null) {
-                    Box(Modifier.size(40.dp).clip(CircleShape).pressScale(.92f, onCreate), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, onCreate), contentAlignment = Alignment.Center) {
                         TrosicIcon("plus", size = 20.dp, tint = T.c.t1, contentDescription = "New playlist")
                     }
                 }
@@ -1850,7 +2282,7 @@ private fun LibraryDesignScreen(
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
-                    Modifier.height(38.dp).clip(RoundedCornerShape(19.dp)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(19.dp)).pressScale(.96f, onSort).padding(horizontal = 10.dp),
+                    Modifier.heightIn(min = 38.dp).clip(RoundedCornerShape(19.dp)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(19.dp)).pressScale(.96f, onSort).padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -1867,7 +2299,7 @@ private fun LibraryDesignScreen(
                 // always empty here and "Added"/"Other" could only ever show an empty grid. They
                 // return with the loading fix, not before. Derived rather than hardcoded so the
                 // two cannot drift again.
-                items(items.map { it.category }.distinct().let { listOf("All") + it }) { label ->
+                itemsIndexed(items.map { it.category }.distinct().let { listOf("All") + it }) { index, label ->
                     TrosicChip(label, selected = label == filter) { onFilter(label) }
                 }
             }
@@ -1875,9 +2307,21 @@ private fun LibraryDesignScreen(
         if (visible.isEmpty()) {
             item { Text("Nothing here yet.", style = TrosicType.emptyText, color = T.c.t3, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp)) }
         } else {
-            items(visible.chunked(2)) { row ->
+            itemsIndexed(visible.chunked(2)) { rowIndex, row ->
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEach { item -> LibraryCard(item, items.indexOf(item), visible.size, Modifier.weight(1f)) { onItem(item) } }
+                    // The second argument is a palette *seed*, not a position: TrosicCard adds it
+                    // to the title's own hash to pick a colour. It used to be `items.indexOf(item)`,
+                    // which is an O(n) scan per card - O(n^2) per frame - and it shifted every
+                    // card's colour whenever the search above filtered an earlier one out. The row
+                    // the card is already in gives a stable value for free.
+                    row.forEachIndexed { column, item ->
+                        LibraryCard(
+                            item,
+                            rowIndex * 2 + column,
+                            visible.size,
+                            Modifier.weight(1f),
+                        ) { onItem(item) }
+                    }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(16.dp))
@@ -1889,7 +2333,7 @@ private fun LibraryDesignScreen(
 @Composable
 private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.height(38.dp).widthIn(max = 220.dp).clip(RoundedCornerShape(19.dp)).background(T.c.s1)
+        modifier.heightIn(min = 38.dp).widthIn(max = 220.dp).clip(RoundedCornerShape(19.dp)).background(T.c.s1)
             .border(1.dp, T.c.line, RoundedCornerShape(19.dp)).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -1897,7 +2341,23 @@ private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifie
         TrosicIcon("search", size = 16.dp, tint = T.c.t3)
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text("Search your library", style = TrosicType.searchHint, color = T.c.t3, maxLines = 1)
-            BasicTextField(value, onValue, singleLine = true, textStyle = TrosicType.searchHint.copy(color = T.c.t1), modifier = Modifier.fillMaxWidth())
+            // The editor owns what is typed; the caller only filters with it.
+            //
+            // This used to seed the field from `value`, and a `snapshotFlow` collector then
+            // mirrored every edit back out as `onValue`. The seed is gone. What is left is the
+            // outward half only, which is not a second owner of anything: it reports text the
+            // field already has, and `value` is the caller's copy of the result, never an input
+            // this field reads back.
+            val state = rememberTextFieldState()
+            LaunchedEffect(state) {
+                snapshotFlow { state.text.toString() }.collect { if (it != value) onValue(it) }
+            }
+            BasicTextField(
+                state = state,
+                lineLimits = TextFieldLineLimits.SingleLine,
+                textStyle = TrosicType.searchHint.copy(color = T.c.t1),
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -1932,6 +2392,9 @@ private fun LibraryCard(item: DesignLibraryItem, seed: Int, likedCount: Int, mod
                     seed = seed,
                     width = cardWidth,
                     note = item.note,
+                    // Without this every library tile was a generated colour block even when the
+                    // account's own album, artist or playlist had a real cover on the gateway.
+                    coverUrl = item.imageUrl,
                     onClick = onClick,
                 )
             }
@@ -1965,7 +2428,7 @@ private fun FavouritesDesignScreen(
 ) {
     val tracks = state.tracks.filter { explicitAllowed || it.explicit != true }
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
         item {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 18.dp).clip(RoundedCornerShape(20.dp)).background(T.c.s1)
@@ -2044,10 +2507,81 @@ private fun DetailDesignScreen(
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val tracks = state.tracks.filter { explicitAllowed || it.explicit != true }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+
+    // Brief :55: "Album, playlist and artist page headers: a gradient behind the cover that fades
+    // into the page as you scroll."
+    //
+    // Drawn as a layer behind the list rather than as a background on the list, because the LazyColumn
+    // itself has to stay transparent for the wash to be visible through it - the column's parent
+    // already paints `bg` at :834, and painting it twice would hide the gradient entirely.
+    //
+    // It fades to `bg` over 40% of the viewport, so the title block and the action row sit on colour
+    // and the track list sits on the page. `washColour` is the same colour the full player uses, so
+    // the album looks the same colour whether you are looking at it or playing it.
+    val coverAccent = rememberCoverTint(state.image?.full)
+    val baseRgb = with(T.c.bg) {
+        Rgb((red * 255).roundToInt(), (green * 255).roundToInt(), (blue * 255).roundToInt())
+    }
+    // `remember`/`derivedStateOf` are not needed: these are three arithmetic ops on values that only
+    // change when the cover does, and the gradient colour below is animated so the recomposition
+    // that follows is the one that reads it.
+    val headerTop = coverAccent?.let { accent ->
+        val dominant = with(accent) {
+            Rgb((red * 255).roundToInt(), (green * 255).roundToInt(), (blue * 255).roundToInt())
+        }
+        val wash = washColour(dominant, baseRgb)
+        Color(wash.r, wash.g, wash.b)
+    }
+    val headerColour by animateColorAsState(
+        targetValue = headerTop ?: T.c.bg,
+        animationSpec = tween(designMotionDuration(600), easing = LinearEasing),
+        label = "detailHeaderWash",
+    )
+    // Ink for text drawn on the wash is the same mechanism the player uses: OnColourSurface
+    // remaps t2/t3/brand to ink that survives a coloured background, so the header needs no local
+    // token of its own. This replaced an `onHeader = T.c.t1` that only fixed the three lines above
+    // the fold and left anything added later to discover the problem for itself.
+
+    // Hoisted out of the Canvas.
+    //
+    // `T.c` is a @Composable property, so reading it inside `Canvas`'s draw lambda is a composable
+    // call from a non-composable context - which is exactly what the compiler reported the first
+    // time this was written. The value does not change during a draw, so reading it here costs
+    // nothing and the lambda only closes over a plain Color.
+    val sheet = T.c.bg
+    Box(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to headerColour,
+                    0.4f to sheet,
+                    1f to sheet,
+                ),
+                size = size,
+            )
+        }
+
+        // The status-bar inset goes on the LIST, not on its first item.
+    //
+    // As a modifier on the first item it did two things wrong at once: the header (back button and
+    // title) scrolled away with the first row, and every row after it slid under the transparent
+    // status bar with no scrim - white text under a white clock in light theme. Padding the list's
+    // own top edge means the content starts below the bar and every row keeps clear of it as it
+    // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
+    LazyColumn(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
+        contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
+    ) {
+        // The colour band.
+        //
+        // Each of the three header items is wrapped separately. A LazyColumn `item` is one
+        // composable slot, so a single wrapper cannot span them - and OnColourSurface only affects
+        // its own subtree, which is exactly what is wanted: the track list below keeps the ordinary
+        // theme tokens.
         item {
+            OnColourSurface {
             Row(
-                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
+                Modifier.fillMaxWidth()
                     .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2056,8 +2590,10 @@ private fun DetailDesignScreen(
                 Text(state.kind.displayTitle.uppercase(), style = TrosicType.fullLabel, color = T.c.t3, maxLines = 1)
                 if (onMore != null) CircleIconButton("more", "More options", onMore) else Spacer(Modifier.size(40.dp))
             }
+            }
         }
         item {
+            OnColourSurface {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
                 DetailCover(state.title, state.image?.full)
                 Column(Modifier.weight(1f).padding(bottom = 4.dp)) {
@@ -2066,12 +2602,15 @@ private fun DetailDesignScreen(
                     Text(state.subtitle.orEmpty().ifBlank { "${state.tracks.size} tracks" }, style = TrosicType.detailMeta, color = T.c.t3, modifier = Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            }
         }
         item {
+            OnColourSurface {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 18.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 TrosicButton("Play", icon = "play", solid = true, modifier = Modifier.weight(1f)) { onPlay(false) }
                 TrosicButton("Shuffle", icon = "shuffle", solid = false, modifier = Modifier.weight(1f)) { onPlay(true) }
                 TrosicButton("Save", icon = if (saved) "check" else "plus", solid = false, selected = saved, modifier = Modifier.weight(1f), onClick = onSave)
+            }
             }
         }
         item {
@@ -2097,6 +2636,7 @@ private fun DetailDesignScreen(
         }
         if (tracks.isEmpty() && !state.busy) item { Text("Nothing here yet.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center) }
     }
+    }
 }
 
 @Composable
@@ -2114,16 +2654,27 @@ private fun ArtistDesignScreen(
     onReleaseFilter: (ReleaseFilter) -> Unit,
     onReleasesMore: () -> Unit,
     onFavourites: () -> Unit,
+    onAppearance: (String) -> Unit,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val artist = state.artist
     val tracks = state.topTracks.filter { explicitAllowed || it.explicit != true }
     val visibleTracks = tracks.take(state.popularShown)
     val releases = state.paging.of(state.releaseFilter)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    // The status-bar inset goes on the LIST, not on its first item.
+    //
+    // As a modifier on the first item it did two things wrong at once: the header (back button and
+    // title) scrolled away with the first row, and every row after it slid under the transparent
+    // status bar with no scrim - white text under a white clock in light theme. Padding the list's
+    // own top edge means the content starts below the bar and every row keeps clear of it as it
+    // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
+    LazyColumn(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
+        contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
+    ) {
         item {
             Row(
-                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
+                Modifier.fillMaxWidth()
                     .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2141,10 +2692,21 @@ private fun ArtistDesignScreen(
             ) {
                 // A circle, because an artist is not an album: the shape is what the design uses
                 // everywhere else for a person.
+                // The fallback is now the same mark every other cover uses - the deterministic
+                // colour AND the initial on it. It was colour alone, which drew an empty disc
+                // whenever the picture was missing or still loading. DesignCoverImage centres its
+                // fallback, so the initial lands in the middle of the circle.
                 Box(Modifier.size(104.dp).clip(CircleShape)) {
                     DesignCoverImage(artist?.picture?.full, Modifier.fillMaxSize()) {
                         val art = designArt(artist?.name.orEmpty())
-                        Box(Modifier.fillMaxSize().background(art.color))
+                        Box(Modifier.fillMaxSize().background(art.color), contentAlignment = Alignment.Center) {
+                            Text(
+                                artist?.name.orEmpty().take(1).uppercase(),
+                                style = TrosicType.artistInitials,
+                                color = art.onColor(),
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
                 Column(Modifier.weight(1f)) {
@@ -2280,27 +2842,30 @@ private fun ArtistDesignScreen(
                     )
                 }
             } else {
-                // A grid, not a row: the design shows square covers two or three across and the
-                // whole discography is meant to be reachable from here.
-                item {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
-                        releases.chunked(3).forEach { row ->
-                            Row(
-                                Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                row.forEach { release ->
-                                    ArtistReleaseTile(
-                                        release = release,
-                                        artistName = artist.name.orEmpty(),
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { if (release.id.isNotBlank()) onAlbum(release.id) },
-                                    )
-                                }
-                                // Keeps the last row left-aligned instead of stretching one tile.
-                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                            }
+                // A grid, not a row: the design shows square covers three across and the whole
+                // discography is meant to be reachable from here.
+                //
+                // One `item { }` per lazy-list entry, not one item holding every row: an artist
+                // with forty releases was a single item forty rows tall, so the list could not
+                // virtualise any of it and everything was composed up front.
+                // contentPadding below is per-list, so the 14 dp that the old wrapping Column
+                // carried has to come with the row itself.
+                items(releases.chunked(3)) { row ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        row.forEach { release ->
+                            ArtistReleaseTile(
+                                release = release,
+                                artistName = artist.name.orEmpty(),
+                                modifier = Modifier.weight(1f),
+                                onClick = { if (release.id.isNotBlank()) onAlbum(release.id) },
+                            )
                         }
+                        // Keeps the last row left-aligned instead of stretching one tile.
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -2314,6 +2879,40 @@ private fun ArtistDesignScreen(
                         enabled = !state.loadingMore,
                         onClick = onReleasesMore,
                     )
+                }
+            }
+            // Only drawn once Deezer has named something: a heading over an empty row reads as
+            // a bug, and "no appearances" is the normal answer for an artist nobody features.
+            if (state.appearsOn.isNotEmpty()) {
+                item {
+                    Text(
+                        "APPEARS ON",
+                        style = TrosicType.fullLabel,
+                        color = T.c.t3,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 10.dp),
+                    )
+                }
+                // One lazy entry per row, for the same reason as the discography above.
+                items(state.appearsOn.chunked(3)) { row ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        row.forEach { album ->
+                            ArtistReleaseTile(
+                                release = ArtistRelease(
+                                    album = album,
+                                    kind = ReleaseKind.ALBUM,
+                                    year = ArtistDiscography.yearOf(album.releaseDate),
+                                ),
+                                artistName = album.artistString.orEmpty(),
+                                modifier = Modifier.weight(1f),
+                                onClick = { album.id?.takeIf(String::isNotBlank)?.let(onAppearance) },
+                            )
+                        }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
             }
         }
@@ -2365,8 +2964,15 @@ private fun ArtistPopularRow(
                 // Always render the heart so the layout never shifts when a track becomes liked,
                 // and so a user can add a new favourite from the artist page. The heart's own
                 // pressScale (clickable) consumes the tap, so it never triggers the row's play.
+                //
+                // 16 dp was the worst target in the app - barely bigger than the 13 dp glyph and a
+                // third of the 48 dp a finger is meant to get. The glyph stays 13 dp; the box
+                // around it is a real 52 dp, so the target is honest and nothing outside the
+                // heart reacts to a press.
                 Box(
-                    Modifier.size(16.dp).pressScale(.88f, onFavourite),
+                    Modifier
+                        .size(52.dp)
+                        .pressScale(.88f, onFavourite),
                     contentAlignment = Alignment.Center,
                 ) {
                     TrosicIcon(
@@ -2404,7 +3010,7 @@ private fun ArtistPopularRow(
 @Composable
 private fun ReleaseChip(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.height(34.dp).clip(RoundedCornerShape(17.dp))
+        Modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(17.dp))
             .background(if (selected) T.c.t1 else T.c.s1)
             .pressScale(.95f, onClick)
             .padding(horizontal = 14.dp),
@@ -2521,7 +3127,9 @@ private fun totalDuration(tracks: List<Track>): String {
 
 @Composable
 private fun CircleIconButton(icon: String, description: String, onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).clip(CircleShape).pressScale(.92f, onClick), contentAlignment = Alignment.Center) {
+    // A real 48 dp target; the icon inside it stays 20 dp, so the press area is the size it
+    // looks like rather than something borrowed from the row's own padding.
+    Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, onClick), contentAlignment = Alignment.Center) {
         TrosicIcon(icon, size = 20.dp, tint = T.c.t1, contentDescription = description)
     }
 }
@@ -2548,11 +3156,11 @@ private fun QueueScreen(
         seen[base] = occurrence + 1
         "$base#$occurrence"
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Queue", style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f))
-                Box(Modifier.size(40.dp).clip(CircleShape).pressScale(.92f, onClear), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, onClear), contentAlignment = Alignment.Center) {
                     TrosicIcon("x", size = 20.dp, tint = T.c.t1, contentDescription = "Clear queue")
                 }
             }
@@ -2564,7 +3172,7 @@ private fun QueueScreen(
                     TrosicTrackRow(
                         snapshot.nowPlaying.title,
                         snapshot.nowPlaying.subtitle.orEmpty(),
-                        if (snapshot.durationMs > 0) (snapshot.durationMs / 1000L).toInt().asClock() else "",
+                        if (snapshot.durationMs > 0) formatClock(snapshot.durationMs / 1000L) else "",
                         active = true,
                         coverUrl = snapshot.nowPlaying.coverUrl,
                         onClick = { actions?.togglePlay() },
@@ -2576,9 +3184,17 @@ private fun QueueScreen(
             }
         }
         item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            // 48 dp minimum so "Clear" is a real target; the label keeps its place through the
+            // box's bottom alignment, so the heading row looks unchanged.
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 4.dp).heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text("UP NEXT · $upNext", style = TrosicType.queueTitle, color = T.c.t3, modifier = Modifier.weight(1f))
-                Box(Modifier.pressScale(.96f, onClear).padding(horizontal = 2.dp, vertical = 4.dp)) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
+                Box(
+                    Modifier.height(48.dp).pressScale(.96f, onClear).padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
             }
         }
         if (nextItems.isNotEmpty() && actions != null) {
@@ -2632,6 +3248,9 @@ private fun SearchPlaceholder(onClose: () -> Unit) {
 
 @Composable
 private fun SearchDesignOverlay(
+    /** The same content measure the screens underneath use, so the overlay cannot be a
+     * different width from what it is covering. */
+    contentWidth: Dp,
     state: BrowseState.Search,
     history: List<RecentListen>,
     explicitAllowed: Boolean,
@@ -2663,23 +3282,36 @@ private fun SearchDesignOverlay(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
-    var field by remember { mutableStateOf(TextFieldValue(state.query, TextRange(state.query.length))) }
-    val query = field.text
-    LaunchedEffect(state.query) {
-        if (state.query != field.text) {
-            field = TextFieldValue(state.query, TextRange(state.query.length))
-        }
+    // The text lives in the field's own TextFieldState: the value/onValueChange overload is
+    // deprecated, and the new one owns the selection as well. The field is created empty and
+    // `state.query` is only what the results are searched with - one direction, no seeding.
+    val searchField = rememberTextFieldState()
+    val query = state.query
+    // One direction only: the field reports what was typed, and nothing writes back into it.
+    //
+    // The reverse direction used to re-seed the field from `state.query`, which made the user's
+    // own keystroke bounce back into the editor they were typing in - and, like the sign-in
+    // field, wrote into a state object the current composition had already snapshotted. The
+    // seeding is gone; `state.query` still drives the search, it just no longer drives the field.
+    LaunchedEffect(searchField) {
+        snapshotFlow { searchField.text.toString() }.collect { if (it != query) onQuery(it) }
     }
     var chip by remember { mutableStateOf(SearchSection.ALL) }
     val results = state.results
     LaunchedEffect(Unit) { delay(150); runCatching { focusRequester.requestFocus() } }
+    // Same content measure as the screens underneath: on a tablet this is a full-screen surface
+    // and pinning it to 430 dp left the results in a narrow strip over a wide empty background.
     Column(
-        Modifier.fillMaxSize().widthIn(max = 430.dp).background(T.c.bg).zIndex(55f)
-            .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)).imePadding(),
+        // widthIn before fillMaxSize, the order the root content column uses: a fillMax modifier
+        // pins the width to the parent's, so a widthIn after it has nothing left to cap.
+        Modifier.widthIn(max = contentWidth).fillMaxSize().background(T.c.bg)
+            // safeDrawing, not statusBars: this is a full-screen surface, so it also has to clear a
+            // display cutout - which is on a side in landscape, where status bars are zero.
+            .windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
-                Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(22.dp)).background(T.c.s1)
+                Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).background(T.c.s1)
                     .border(1.dp, T.c.line2, RoundedCornerShape(22.dp)).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -2688,30 +3320,29 @@ private fun SearchDesignOverlay(
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty()) Text("What do you want to hear?", style = TrosicType.searchBody, color = T.c.t3, maxLines = 1)
                     BasicTextField(
-                        value = field,
-                        onValueChange = { next ->
-                            val changed = next.text != field.text
-                            field = next
-                            if (changed) onQuery(next.text)
-                        },
+                        state = searchField,
                         modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
                             .semantics { contentDescription = "Search music" },
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         textStyle = TrosicType.searchBody.copy(color = T.c.t1),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { onCommit(query); keyboard?.hide() }),
+                        onKeyboardAction = { onCommit(query); keyboard?.hide() },
                     )
                 }
                 if (query.isNotEmpty()) {
-                    Box(Modifier.size(32.dp).pressScale(.92f, {
-                        field = TextFieldValue("")
+                    // A real 48 dp target inside the search field; the glyph stays small and the
+                    // field's own size does not change.
+                    Box(Modifier.size(48.dp).pressScale(.92f, {
+                        // Clear the editor and the query together: the placeholder is driven by
+                        // `query`, and the cursor belongs at the start of an empty field.
+                        searchField.edit { replace(0, length, "") }
                         onQuery("")
                     }), contentAlignment = Alignment.Center) {
                         TrosicIcon("x", size = 16.dp, tint = T.c.t2, contentDescription = "Clear search")
                     }
                 }
             }
-            Box(Modifier.size(32.dp).clip(CircleShape).pressScale(.92f, { keyboard?.hide(); onDismiss() }), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, { keyboard?.hide(); onDismiss() }), contentAlignment = Alignment.Center) {
                 TrosicIcon("x", size = 16.dp, tint = T.c.t1, contentDescription = "Close search")
             }
         }
@@ -2726,12 +3357,21 @@ private fun SearchDesignOverlay(
                             Text("Recent searches", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.weight(1f))
                             // Clears these five and nothing else: "Recently played" below has its
                             // own Clear, and one button emptying both was a surprise.
-                            Box(Modifier.pressNow(.96f, onClearSearches).padding(horizontal = 2.dp, vertical = 4.dp)) {
+                            // 4 dp of vertical padding around an 11 dp label was a ~20 dp target on
+                            // a label with no other affordance. -15 dp a side lifts it to 48 dp
+                            // without claiming height: the group title beside it stays put and the
+                            // list below does not move down.
+                            Box(
+                                Modifier
+                                    .height(48.dp)
+                                    .pressNow(.96f, onClearSearches)
+                                    .padding(horizontal = 12.dp),
+                            ) {
                                 Text("Clear", style = TrosicType.seeAll, color = T.c.t3)
                             }
                         }
                     }
-                    items(searches, key = { "search:${it.key}" }) { entry ->
+                    itemsIndexed(searches, key = { index, entry -> "search:${entry.key}:$index" }) { _, entry ->
                         // The whole row is the target and it fires on the press, not the release:
                         // see `pressNow`. The X on the right is its own target, and it stops the
                         // press there, so deleting one entry cannot also run the search.
@@ -2795,7 +3435,11 @@ private fun SearchDesignOverlay(
                             // Its own press target. `pressNow` consumes the press, so the row's
                             // gesture underneath never sees it and the search is not run.
                             Box(
-                                Modifier.size(30.dp).clip(CircleShape).pressNow(.9f, { onRemoveSearch(entry) }),
+                                // A 30 dp target is below the 48 dp floor; this box is a real
+                                // 48 dp, so the target is honest instead of borrowing reach from
+                                // a negative inset.
+                                Modifier.size(48.dp).clip(CircleShape)
+                                    .pressNow(.9f, { onRemoveSearch(entry) }),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 TrosicIcon("x", size = 14.dp, tint = T.c.t3, contentDescription = "Remove ${entry.name}")
@@ -2814,13 +3458,15 @@ private fun SearchDesignOverlay(
                             color = T.c.t1,
                             modifier = Modifier.weight(1f),
                         )
-                        if (history.isNotEmpty()) Box(Modifier.pressNow(.96f, onClearHistory).padding(horizontal = 2.dp, vertical = 4.dp)) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
+                        // Same as the Clear above it in Recent searches: a real 48 dp target,
+                        // sized, not inset out of its own bounds.
+                        if (history.isNotEmpty()) Box(Modifier.height(48.dp).pressNow(.96f, onClearHistory).padding(horizontal = 12.dp)) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
                     }
                 }
                 if (history.isEmpty()) item { Text("Your recent listening will show here.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(vertical = 12.dp)) }
                 // Tapping one of these plays that track. It used to run a search for the track's
                 // title, which finds songs *named* that - not the one the user tapped.
-                items(history, key = { "listen:${it.id}" }) { listen ->
+                itemsIndexed(history, key = { index, listen -> "listen:${listen.id}:$index" }) { _, listen ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).pressNow(.97f, { onRecentTrack(listen) }).padding(vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -2882,9 +3528,17 @@ private fun SearchResultRow(title: String, subtitle: String, image: String?, cir
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // The caller has been passing the artist's picture since this row was written, and it was
+        // never drawn - the genre page's artist rows showed generated initials while the gateway
+        // had sent a photo. DesignCoverImage keeps the initial as its fallback, so a missing or
+        // failed URL still looks the same as before.
         val art = designArt(title)
-        Box(Modifier.size(46.dp).clip(if (circle) CircleShape else RoundedCornerShape(8.dp)).background(art.color), contentAlignment = Alignment.Center) {
-            Text(title.take(1).uppercase(), style = TrosicType.rowArtInitial, color = art.onColor())
+        Box(Modifier.size(46.dp).clip(if (circle) CircleShape else RoundedCornerShape(8.dp)).background(art.color)) {
+            DesignCoverImage(image, Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(title.take(1).uppercase(), style = TrosicType.rowArtInitial, color = art.onColor())
+                }
+            }
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = TrosicType.rowTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2908,9 +3562,19 @@ private fun PublicGenreDesignScreen(
     // A page that showed three artists and offered no way to the rest was the bug: the number is
     // fine, the missing hand-off was not.
     val visible = state.artists.take(state.shown)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    // The status-bar inset goes on the LIST, not on its first item.
+    //
+    // As a modifier on the first item it did two things wrong at once: the header (back button and
+    // title) scrolled away with the first row, and every row after it slid under the transparent
+    // status bar with no scrim - white text under a white clock in light theme. Padding the list's
+    // own top edge means the content starts below the bar and every row keeps clear of it as it
+    // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
+    LazyColumn(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
+        contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
+    ) {
         item {
-            Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircleIconButton("back", "Back", onBack)
                 Text(state.genre.name.orEmpty(), style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f).padding(start = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -2979,11 +3643,20 @@ private fun SectionDesignScreen(
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    // The status-bar inset goes on the LIST, not on its first item.
+    //
+    // As a modifier on the first item it did two things wrong at once: the header (back button and
+    // title) scrolled away with the first row, and every row after it slid under the transparent
+    // status bar with no scrim - white text under a white clock in light theme. Padding the list's
+    // own top edge means the content starts below the bar and every row keeps clear of it as it
+    // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
+    LazyColumn(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
+        contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
+    ) {
         item {
             Row(
                 Modifier.fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
                     .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -3051,23 +3724,22 @@ private fun SectionDesignScreen(
                 )
             }
         } else {
-            item {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                    ordered.chunked(2).forEach { row ->
-                        Row(
-                            Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            row.forEach { item ->
-                                SectionTile(
-                                    item = item,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { onOpen(item) },
-                                )
-                            }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
-                        }
+            // One lazy entry per row. A section page is exactly the list that gets long enough for
+            // this to matter, and holding every row in a single item meant none of it virtualised.
+            items(ordered.chunked(2)) { row ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    row.forEach { item ->
+                        SectionTile(
+                            item = item,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onOpen(item) },
+                        )
                     }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -3078,7 +3750,7 @@ private fun SectionDesignScreen(
 @Composable
 private fun SectionChip(label: String, selected: Boolean, count: Int, onClick: () -> Unit) {
     Box(
-        Modifier.height(34.dp).clip(RoundedCornerShape(17.dp))
+        Modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(17.dp))
             .background(if (selected) T.c.t1 else T.c.s1)
             .pressScale(.95f, onClick)
             .padding(horizontal = 14.dp),
@@ -3161,10 +3833,20 @@ private fun ChannelDesignScreen(
     onOpenArtist: (String) -> Unit,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    // The status-bar inset goes on the LIST, not on its first item.
+    //
+    // As a modifier on the first item it did two things wrong at once: the header (back button and
+    // title) scrolled away with the first row, and every row after it slid under the transparent
+    // status bar with no scrim - white text under a white clock in light theme. Padding the list's
+    // own top edge means the content starts below the bar and every row keeps clear of it as it
+    // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
+    LazyColumn(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
+        contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
+    ) {
         item {
             Row(
-                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CircleIconButton("back", "Back", onBack)
@@ -3172,7 +3854,7 @@ private fun ChannelDesignScreen(
             }
         }
         state.error?.let { item { DesignErrorBanner(it) } }
-        items(state.sections) { section ->
+        itemsIndexed(state.sections, key = { index, section -> "explore:${section.title ?: ""}:$index" }) { _, section ->
             if (section.title?.isNotBlank() == true) {
                 Column(Modifier.padding(top = 30.dp)) {
                     RailHeader(
@@ -3182,7 +3864,10 @@ private fun ChannelDesignScreen(
                         onSeeAll = if (section.hasMore) ({ section.pagePath?.let { onOpenChannel(it, section.title ?: "") } }) else null,
                     )
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(section.items.filter { it.title?.isNotBlank() == true }) { item ->
+                        itemsIndexed(
+                            section.items.filter { it.title?.isNotBlank() == true },
+                            key = { index, item -> "card:${item.title ?: index}:$index" },
+                        ) { _, item ->
                             when (item.type) {
                                 HomePageItemType.ARTIST -> ArtistItem(
                                     // The real portrait, fan count and id from the item itself, so the
@@ -3193,7 +3878,9 @@ private fun ChannelDesignScreen(
                                         photoUrl = item.artist?.picture?.full ?: item.imageUrl,
                                         id = item.artist?.id,
                                     ),
-                                    index = section.items.indexOf(item),
+                                    // The same palette offset as above, without the scan: the
+                                    // portrait it seeds from is the same url ArtistItem draws.
+                                    index = designSeed(item.artist?.picture?.full ?: item.imageUrl),
                                     onOpenArtist = onOpenArtist,
                                     onSearch = onSearch,
                                 )
@@ -3219,9 +3906,19 @@ private fun ShowDesignScreen(
     onError: (String) -> Unit,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 154.dp + safeBottom)) {
+    // The status-bar inset goes on the LIST, not on its first item.
+    //
+    // As a modifier on the first item it did two things wrong at once: the header (back button and
+    // title) scrolled away with the first row, and every row after it slid under the transparent
+    // status bar with no scrim - white text under a white clock in light theme. Padding the list's
+    // own top edge means the content starts below the bar and every row keeps clear of it as it
+    // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
+    LazyColumn(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
+        contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
+    ) {
         item {
-            Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircleIconButton("back", "Back", onBack)
                 Text("PODCAST", style = TrosicType.fullLabel, color = T.c.t3, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
                 Spacer(Modifier.size(40.dp))
@@ -3243,7 +3940,7 @@ private fun ShowDesignScreen(
             TrosicTrackRow(
                 episode.title.orEmpty(),
                 episode.show?.name.orEmpty(),
-                episode.durationSeconds?.asClock().orEmpty(),
+                episode.durationSeconds?.toLong()?.let(::formatClock).orEmpty(),
                 active = episodeMediaId(episode) == activeId,
                 onClick = { playEpisode(episode, state.episodes, snapshot, actions, onError) },
             )

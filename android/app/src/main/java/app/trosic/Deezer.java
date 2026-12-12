@@ -1,7 +1,6 @@
 package app.trosic;
 
 import android.util.Log;
-import android.util.Pair;
 
 import org.jaudiotagger.audio.AudioFile;
 import org.jaudiotagger.audio.AudioFileIO;
@@ -18,21 +17,14 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
-import java.io.File;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.RandomAccessFile;
 import java.net.URL;
-import java.security.MessageDigest;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Scanner;
 
-import javax.crypto.Cipher;
-import javax.crypto.spec.SecretKeySpec;
 import javax.net.ssl.HttpsURLConnection;
 
 
@@ -226,119 +218,126 @@ public class Deezer {
     // Method to get JSON Web Token
 
 
-    //Generate track download URL
-    public String generateTrackUrl(String trackId, String md5origin, String mediaVersion, int quality) {
-        try {
-            int magic = 164;
+    /** A resolved CDN url and the format that produced it, so the vault can key on it. */
+    public static final class Resolved {
+        public final String url;
+        public final String format;
+        public final boolean encrypted;
 
-            ByteArrayOutputStream step1 = new ByteArrayOutputStream();
-            step1.write(md5origin.getBytes());
-            step1.write(magic);
-            step1.write(Integer.toString(quality).getBytes());
-            step1.write(magic);
-            step1.write(trackId.getBytes());
-            step1.write(magic);
-            step1.write(mediaVersion.getBytes());
-            //Get MD5
-            MessageDigest md5 = MessageDigest.getInstance("MD5");
-            md5.update(step1.toByteArray());
-            byte[] digest = md5.digest();
-            String md5hex = DeezerDecryptor.bytesToHex(digest).toLowerCase(java.util.Locale.ROOT);
-
-            //Step 2
-            ByteArrayOutputStream step2 = new ByteArrayOutputStream();
-            step2.write(md5hex.getBytes());
-            step2.write(magic);
-            step2.write(step1.toByteArray());
-            step2.write(magic);
-
-            //Pad step2 with dots, to get correct length
-            while(step2.size()%16 > 0) step2.write(46);
-
-            //Prepare AES encryption
-            Cipher cipher = Cipher.getInstance("AES/ECB/NoPadding");
-            SecretKeySpec key = new SecretKeySpec("jo6aey6haid2Teih".getBytes(), "AES");
-            cipher.init(Cipher.ENCRYPT_MODE, key);
-            //Encrypt
-            StringBuilder step3 = new StringBuilder();
-            for (int i=0; i<step2.size()/16; i++) {
-                byte[] b = Arrays.copyOfRange(step2.toByteArray(), i*16, (i+1)*16);
-                step3.append(DeezerDecryptor.bytesToHex(cipher.doFinal(b)).toLowerCase(java.util.Locale.ROOT));
-            }
-            //Return joined to URL
-            return "https://e-cdns-proxy-" + md5origin.charAt(0) + ".dzcdn.net/mobile/1/" + step3;
-
-        } catch (Exception e) {
-            e.printStackTrace();
-            logger.error("Error generating track URL! ID: " + trackId + " " + e);
+        Resolved(String url, String format, boolean encrypted) {
+            this.url = url;
+            this.format = format;
+            this.encrypted = encrypted;
         }
-        return null;
     }
 
-    // Returns URL and whether encrypted
-    public Pair<String, Boolean> getTrackUrl(String trackId, String trackToken, String md5origin, String mediaVersion,
-            int quality, int refreshAttempt) {
+    /**
+     * Resolves a stream, walking the ladder once.
+     *
+     * @return the winning url and format, or null when the track has no licensed stream.
+     */
+    public Resolved resolve(String trackId, String trackToken, String md5origin, String mediaVersion,
+            int quality, int planIndex) {
+        return resolve(trackId, trackToken, md5origin, mediaVersion, quality, planIndex, 0);
+    }
+
+    /**
+     * @param refreshAttempt how many times an expired track token has already been refreshed.
+     *     One refresh is allowed; a token that expires twice means the session, not the token.
+     */
+    public Resolved resolve(String trackId, String trackToken, String md5origin, String mediaVersion,
+            int quality, int planIndex, int refreshAttempt) {
         // Legit url gen
         if (this.licenseToken != null && (quality > 0)) {
             String url = null;
-            String format = "FLAC";
+            // One rung at a time, best first, capped by the plan. The broker answers a format
+            // it will not licence with an empty `media`/non-empty `errors`, which moves the
+            // walk down a rung; when the rungs run out the track genuinely has no stream.
+            for (app.trosic.core.deezer.DeezerFormat offer :
+                    app.trosic.core.deezer.PlayableKt.offerFormats(trackId, planIndex, quality)) {
+                String format = offer.getWire();
+                try {
+                    //arl cookie
+                    Map<String, String> cookies = new HashMap<>();
+                    cookies.put("Cookie", "arl=" + arl);
+                    // Create track_url payload
+                    String payload = "{\n" +
+                            "\"license_token\": \"" + licenseToken + "\",\n" +
+                            "\"media\": [{ \"type\": \"FULL\", \"formats\": [{ \"cipher\": \"BF_CBC_STRIPE\", \"format\": \"" + format + "\"}]}],\n" +
+                            "\"track_tokens\": [\"" + trackToken + "\"]\n" +
+                            "}";
+                    String output = POST("https://media.deezer.com/v1/get_url", payload, cookies);
 
-            if (quality == 3) {
-                format = "MP3_320";
-            } else if (quality == 1) {
-                format = "MP3_128";
-            }
+                    JSONObject result = new JSONObject(output);
 
-            try {
-                //arl cookie
-                Map<String, String> cookies = new HashMap<>();
-                cookies.put("Cookie", "arl=" + arl);
-                // Create track_url payload
-                String payload = "{\n" +
-                        "\"license_token\": \"" + licenseToken + "\",\n" +
-                        "\"media\": [{ \"type\": \"FULL\", \"formats\": [{ \"cipher\": \"BF_CBC_STRIPE\", \"format\": \"" + format + "\"}]}],\n" +
-                        "\"track_tokens\": [\"" + trackToken + "\"]\n" +
-                        "}";
-                String output = POST("https://media.deezer.com/v1/get_url", payload, cookies);
+                    if (result.has("data")){
+                        for (int i = 0; i < result.getJSONArray("data").length(); i++){
+                            JSONObject data = result.getJSONArray("data").getJSONObject(i);
+                            if (data.has("errors")){
+                                JSONArray errors = data.getJSONArray("errors");
+                                for (int j = 0; j < errors.length(); j++) {
+                                    JSONObject error = errors.getJSONObject(j);
+                                    if (error.getInt("code") == 2001 && refreshAttempt < 1) {
+                                        // Track token is expired, attempt 1 track data refresh
+                                        JSONObject privateJson = callGWAPI("song.getListData", "{\"sng_ids\": [" + trackId + "]}");
+                                        JSONObject trackData = privateJson.getJSONObject("results").getJSONArray("data").getJSONObject(0);
+                                        trackId = trackData.getString("SNG_ID");
+                                        trackToken = trackData.getString("TRACK_TOKEN");
+                                        md5origin = trackData.getString("MD5_ORIGIN");
+                                        mediaVersion = trackData.getString("MEDIA_VERSION");
 
-                JSONObject result = new JSONObject(output);
-
-                if (result.has("data")){
-                    for (int i = 0; i < result.getJSONArray("data").length(); i++){
-                        JSONObject data = result.getJSONArray("data").getJSONObject(i);
-                        if (data.has("errors")){
-                            JSONArray errors = data.getJSONArray("errors");
-                            for (int j = 0; j < errors.length(); j++) {
-                                JSONObject error = errors.getJSONObject(j);
-                                if (error.getInt("code") == 2001 && refreshAttempt < 1) {
-                                    // Track token is expired, attempt 1 track data refresh
-                                    JSONObject privateJson = callGWAPI("song.getListData", "{\"sng_ids\": [" + trackId + "]}");
-                                    JSONObject trackData = privateJson.getJSONObject("results").getJSONArray("data").getJSONObject(0);
-                                    trackId = trackData.getString("SNG_ID");
-                                    trackToken = trackData.getString("TRACK_TOKEN");
-                                    md5origin = trackData.getString("MD5_ORIGIN");
-                                    mediaVersion = trackData.getString("MEDIA_VERSION");
-
-                                    // Retry getTrackUrl with refreshed track data and increment retry count
-                                    return getTrackUrl(trackId, trackToken, md5origin, mediaVersion, quality, refreshAttempt + 1);
+                                        // Retry the walk with refreshed track data. The guard is
+                                        // the `refreshAttempt < 1` above: a token that expires
+                                        // twice is a session problem, not a token one.
+                                        return resolve(trackId, trackToken, md5origin, mediaVersion,
+                                                quality, planIndex, refreshAttempt + 1);
+                                    }
                                 }
+                                logger.warn("Deezer refused " + format + ": " + data.get("errors"));
                             }
-                            logger.warn("Failed in getting streaming URL: " + data.get("errors"));
-                        }
-                        if (data.has("media") && data.getJSONArray("media").length() > 0){
-                            url = data.getJSONArray("media").getJSONObject(0).getJSONArray("sources").getJSONObject(0).getString("url");
-                            break;
+                            if (data.has("media") && data.getJSONArray("media").length() > 0){
+                                url = data.getJSONArray("media").getJSONObject(0).getJSONArray("sources").getJSONObject(0).getString("url");
+                                break;
+                            }
                         }
                     }
+                } catch (Exception e) {
+                    logger.warn("Error getting streaming URL for " + format + ": " + e);
                 }
-            } catch (Exception e) {
-                e.printStackTrace();
-                logger.warn("Error getting streaming URL: " + e);
+                if (url != null) return new Resolved(url, format, true);
             }
-            return new Pair<String, Boolean>(url,true);
+            // Every rung was refused. The record already says why in most cases - no token for
+            // this account, or a region refusal - and saying "no playable quality" sends the
+            // listener to the quality setting for a problem quality cannot fix.
+            // resolve() is not given the record's `readable` flag, so a region refusal is not
+            // distinguishable here - pass null rather than invent a value. The other two causes
+            // are exactly what the token and the licence answer.
+            app.trosic.core.deezer.NotPlayableReason reason =
+                    app.trosic.core.deezer.PlayableKt.notPlayableReason(
+                            trackId, trackToken, null, licenseToken != null);
+            logger.warn("Not streaming " + trackId + ": "
+                    + (reason != null ? reason.getMessage() : "no format was licensed"));
+            return null;
         }
-        // Deprecated Legacy url generation. Seems unavailable now, will probably remove it at some point.
-        return new Pair<String, Boolean>(generateTrackUrl(trackId, md5origin, mediaVersion, quality), true);
+        // No licence token, or no quality to ask for: this track cannot be streamed at all.
+        // The old code built a signed URL from AES-ECB here, a scheme Deezer retired; it
+        // answered a URL that always failed at the CDN, which read as a network fault rather
+        // than as "not licensed". Returning null says which one it is.
+        logger.warn("Not streaming " + trackId + ": no licence token for this account");
+        return null;
+    }
+
+    /**
+     * The plan ceiling as the index positions in {@code DeezerFormat.LICENSED}, for callers
+     * that only hold the account's quality setting.
+     *
+     * A bridge for callers holding only a settings quality number; the real ladder lives in
+     * {@code core/deezer/DeezerFormat.kt}, which is the only place a format name appears.
+     */
+    static int planIndexForQuality(int quality) {
+        if (quality == 9 || quality == 8) return 0;
+        if (quality == 3) return 2;
+        return 3;
     }
 
     public static String sanitize(String input) {
@@ -406,12 +405,22 @@ public class Deezer {
         String trackId;
         String trackToken;
         int initialQuality;
+        /** The account's format ceiling as a FORMATS index: 0 lossless, 2 MP3 320, 3 MP3 128. */
+        int planIndex;
         DownloadLog logger;
         boolean encrypted;
+        /** The format the broker actually licensed, e.g. {@code MP3_320}. */
+        String format;
 
         QualityInfo(int quality, String trackId, String trackToken, String md5origin, String mediaVersion, DownloadLog logger) {
+            this(quality, trackId, trackToken, md5origin, mediaVersion, planIndexForQuality(quality), logger);
+        }
+
+        QualityInfo(int quality, String trackId, String trackToken, String md5origin, String mediaVersion,
+                int planIndex, DownloadLog logger) {
             this.quality = quality;
             this.initialQuality = quality;
+            this.planIndex = planIndex;
             this.trackId = trackId;
             this.trackToken = trackToken;
             this.mediaVersion = mediaVersion;
@@ -420,17 +429,21 @@ public class Deezer {
         }
 
         String fallback(Deezer deezer) {
-            //Quality fallback - try every licensed format from best to worst, like Sonora's
-            //open_stream which walks FORMATS (FLAC_24, FLAC, MP3_320, MP3_128). No HEAD probe:
-            //signed CDN URLs can answer 403 to HEAD and 200 to GET, so a HEAD check would wrongly
-            //kill a working stream. Sonora GETs the url and lets the stream read itself handle
-            //refusals; this does the same.
+            // Quality fallback - one walk down the licensed formats, best to worst, exactly as
+            // Sonora's open_stream does over FORMATS (FLAC_24, FLAC, MP3_320, MP3_128). The walk
+            // itself lives in Deezer.resolve(); this only supplies the account's ceiling.
+            // No HEAD probe: signed CDN URLs can answer 403 to HEAD and 200 to GET, so a HEAD
+            // check would wrongly kill a working stream.
             try {
-                String url = qualityFallback(deezer);
-                if (url != null) return url;
+                Deezer.Resolved resolved = deezer.resolve(
+                        trackId, trackToken, md5origin, mediaVersion, quality, planIndex);
+                if (resolved != null) {
+                    this.encrypted = resolved.encrypted;
+                    this.format = resolved.format;
+                    return resolved.url;
+                }
             } catch (Exception e) {
                 logger.warn("Quality fallback failed! ID: " + trackId + " " + e);
-                quality = initialQuality;
             }
 
             //Track ID Fallback - Deezer serves a FALLBACK record for region-restricted tracks;
@@ -455,32 +468,6 @@ public class Deezer {
                 logger.error("ID fallback failed! ID: " + trackId + " " + e);
             }
 
-            return null;
-        }
-
-        private String qualityFallback(Deezer deezer) throws Exception {
-            int[] qualities = { quality == 9 ? 9 : (quality == 3 ? 3 : 1),
-                              quality == 9 ? 3 : (quality == 3 ? 1 : -1),
-                              quality == 9 ? 1 : -1 };
-            for (int q : qualities) {
-                if (q < 1) continue;
-                Pair<String,Boolean> urlGen = deezer.getTrackUrl(trackId, trackToken, md5origin, mediaVersion, q, 0);
-                this.encrypted = urlGen.second;
-                if (urlGen.first != null) return urlGen.first;
-                // get_url refused this format - refresh tokens and retry once before giving up
-                try {
-                    JSONObject refresh = deezer.callGWAPI("song.getListData", "{\"sng_ids\": [" + trackId + "]}");
-                    JSONObject trackData = refresh.getJSONObject("results").getJSONArray("data").getJSONObject(0);
-                    trackToken = trackData.getString("TRACK_TOKEN");
-                    md5origin = trackData.getString("MD5_ORIGIN");
-                    mediaVersion = trackData.getString("MEDIA_VERSION");
-                    urlGen = deezer.getTrackUrl(trackId, trackToken, md5origin, mediaVersion, q, 0);
-                    this.encrypted = urlGen.second;
-                    if (urlGen.first != null) return urlGen.first;
-                } catch (Exception e) {
-                    logger.warn("Token refresh failed for quality " + q + " ID: " + trackId + " " + e);
-                }
-            }
             return null;
         }
 

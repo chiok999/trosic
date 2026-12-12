@@ -1,5 +1,6 @@
 package app.trosic.ui
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -192,16 +193,34 @@ class LyricsFaceTest {
         assertFalse("no composable per word", fn.contains("Row(") || fn.contains("Text("))
     }
 
+    /**
+     * The tool row's state must be readable on the cover wash.
+     *
+     * This used to assert the exact expression `if (showLyrics) palette.accent else palette.navy`,
+     * which pinned the tint to two colours that measured 1.27:1 and 2.72:1 on a bright cover - the
+     * test was preserving a defect. The invariant that actually matters is the one the brief states
+     * (:255): active and inactive must differ, and neither may be a colour that disappears into the
+     * background.
+     */
     @Test
-    fun `the inactive lyrics toggle matches the icons beside it`() {
+    fun `the lyrics toggle stays distinguishable from its inactive neighbours`() {
         val player = code("DesignPlayer.kt")
-        // The redesigned tools use the same navy tint when inactive and the accent when active.
         val tools = player.substringAfter("drawable = R.drawable.ic_np_lyrics,")
             .substringBefore("private fun LowerToolButton")
         assertTrue(
-            "active is the accent, inactive is the same tint as its neighbours",
-            tools.contains("if (showLyrics) palette.accent else palette.navy"),
+            "active and inactive must not be the same tint",
+            tools.contains("if (showLyrics) T.c.t1 else onWashDim"),
         )
-        assertTrue("queue and timer use the inactive tint", tools.split("tint = palette.navy").size >= 3)
+        // Three: Queue, Timer and Devices. The Lyrics button uses the `if (showLyrics) ...` form
+        // above, so it is not one of them - an assertion of four was written and corrected here
+        // before it reached CI.
+        assertEquals(
+            "queue, timer and devices share the inactive tint",
+            3,
+            tools.split("tint = onWashDim").size - 1,
+        )
+        // The old accent/navy tints are gone from this row: they cannot be read on the wash.
+        assertFalse("the wash-era row must not tint with palette.accent", tools.contains("tint = palette.accent"))
+        assertFalse("the wash-era row must not tint with palette.navy", tools.contains("tint = palette.navy"))
     }
 }

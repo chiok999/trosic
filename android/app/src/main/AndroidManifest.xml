@@ -24,7 +24,6 @@
 
     <application
         android:name=".TrosicApp"
-        android:enableOnBackInvokedCallback="true"
         android:logo="@mipmap/ic_launcher"
         android:banner="@mipmap/ic_launcher"
         android:icon="@mipmap/ic_launcher"
@@ -50,7 +49,6 @@
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
-            android:hardwareAccelerated="true"
             android:launchMode="singleTop"
             android:theme="@style/AppTheme"
             android:banner="@mipmap/ic_launcher"
@@ -177,15 +175,16 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- media3's session service: playback, the notification, Android Auto and any app that
-             asks "what can this play". Both filters are needed - the first is what a
-             MediaController binds with, the second what a media browser (Auto, Wear) binds
-             with. -->
+        <!-- media3's session service: playback, the notification, Android Auto, Wear and the
+             headset buttons. Both filters are needed - the first is what a MediaController binds
+             with, the second what a media browser (Auto, Wear) binds with. It has to be exported
+             for those other processes to find it, so the controller is checked per caller in
+             PlaybackService/MediaControllerPolicy rather than left open to the whole device. -->
         <service
             android:name="app.trosic.playback.PlaybackService"
             android:foregroundServiceType="mediaPlayback"
             android:exported="true"
-            tools:ignore="Instantiatable">
+            tools:ignore="Instantiatable,ExportedService">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>

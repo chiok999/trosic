@@ -1,0 +1,155 @@
+package app.trosic.ui
+
+import androidx.compose.ui.unit.dp
+
+/**
+ * The spacing and corner-radius scales, straight from the design brief.
+ *
+ * Section 15 says: "Grid: 4 dp base. Use only 4, 8, 12, 16, 20, 24, 32, 40 and 56" and "Radius
+ * scale: 8 (small), 12 (tiles), 14 (cards), 20 (hero), 28 (floating bar), full circle (artists,
+ * play buttons)" (trosic-2026-design-direction.md:261,264).
+ *
+ * The point is not the numbers, it is that there is one set of them. Before this there were 71
+ * distinct `.dp` values across 795 literals in `ui/`, so "the gap under a rail header" was 12 dp on
+ * one screen, 13 on another and 14 on a third, and no one could tell which was intended. These are
+ * the only spacing values UI code should introduce from here on; the existing call sites are being
+ * moved over where they are wrong, not rewritten wholesale, because a 795-literal refactor is a
+ * visual regression risk with no matching benefit before the Home and player work in Phases 3-4.
+ *
+ * Deliberately NOT included: sizes of things. A 58 dp mini player, a 48 dp tap target, a 19 dp icon
+ * and a 168 dp card are component dimensions, not steps on a spacing scale, and rounding those to
+ * the grid would change what the app looks like for no reason anyone asked for. BottomChrome keeps
+ * its own constants for that reason.
+ */
+object Spacing {
+    /** 4 dp: the tightest step. Icon-to-label inside a chip. */
+    val xs = 4.dp
+
+    /** 8 dp: the common small gap. Title to subtitle. */
+    val sm = 8.dp
+
+    /** 12 dp: rail header to content, per the brief. */
+    val md = 12.dp
+
+    /** 16 dp: the reading gutter, and the page margin under 360 dp of width. */
+    val lg = 16.dp
+
+    /** 20 dp: the page side margin at normal width. */
+    val xl = 20.dp
+
+    /** 24 dp: between blocks inside a section. */
+    val xxl = 24.dp
+
+    /** 32 dp: between sections, per the brief. */
+    val section = 32.dp
+
+    /** 40 dp: a deliberate breathing gap. */
+    val xl40 = 40.dp
+
+    /** 56 dp: the largest step, above the tab bar and around hero moments. */
+    val hero = 56.dp
+}
+
+/**
+ * Corner radii from the brief's scale: 8 small, 12 tiles, 14 cards, 20 hero, 28 floating bar,
+ * and a full circle for artists and play buttons.
+ */
+/**
+ * The home screen's spacing, straight from the approved handoff (§6).
+ *
+ * Separate from [Spacing] on purpose. [Spacing] is the eight-step scale the rest of the app is
+ * ratcheted to, and the spec here uses 18 and 14, which are not on it. Mixing them would either
+ * break the ratchet or quietly move every other screen. These are named so the 18s and 14s are
+ * design decisions with an origin rather than magic numbers.
+ */
+object HomeSpacing {
+    /** Page gutter. The spec's number at every width down to 360. */
+    val gutter = 18.dp
+
+    /** Gutter below 360 dp wide. The spec's narrow-width rule. */
+    val gutterNarrow = 16.dp
+
+    /** The eight-pixel unit everything else is a multiple of. */
+    val unit = 8.dp
+
+    /** Header bottom to the Flow feature. */
+    val headerToFeature = 14.dp
+
+    /** Feature bottom to the mood filter row. */
+    val featureToFilters = 10.dp
+
+    /** Filter row to the artists section. */
+    val filtersToSection = 24.dp
+
+    /** A section heading to its artwork. */
+    val headingToArt = 8.dp
+
+    /** One section to the next. */
+    val betweenSections = 24.dp
+
+    /** Last section to the mini player. The spec's 6-8 resting gap. */
+    val sectionToPlayer = 8.dp
+
+    /** The two-column grid's gap, horizontal and vertical. */
+    val gridGap = 8.dp
+
+    /**
+     * The mini player's horizontal padding, from §14.
+     *
+     * On the eight-step scale this would be 8 or 12; the approved design says 10, and the width
+     * budget in the same section is built on it (354 - 20 - 38 - 10 - 132 = 154). Named so it is a
+     * decision with an origin rather than an off-grid literal that trips the spacing ratchet.
+     */
+    val playerPadding = 10.dp
+
+    /** The progress hairline's inset, also 10, per §14. */
+    val progressInset = 10.dp
+}
+
+/**
+ * One column of the home screen's two-column grid, in dp.
+ *
+ * §12 of the handoff: `repeat(2, minmax(0, 1fr))` with a [HomeSpacing.gridGap] gap between, inside
+ * the page gutters. Written as a function rather than a constant so it tracks the width - a fixed
+ * 173 dp column is what puts a 320 dp phone into horizontal overflow.
+ */
+internal fun homeColumnWidth(pageWidth: Float): Float {
+    val gutter = if (pageWidth <= 359f) 16f else 18f
+    return (pageWidth - gutter * 2 - 8f) / 2f
+}
+
+/** §7: the artist portraits are slightly landscape. */
+internal const val HOME_ARTIST_ASPECT = 1.14f
+
+/** §13: the mood tiles are 173 x 94 at the reference width. */
+internal const val HOME_MOOD_ASPECT = 1.84f
+
+object Radius {
+    /** 8 dp: small tiles, chips, badges. */
+    val small = 8.dp
+
+    /** 12 dp: tiles and the player cover. */
+    val tile = 12.dp
+
+    /** 14 dp: cards. */
+    val card = 14.dp
+
+    /** 20 dp: hero surfaces. */
+    val hero = 20.dp
+
+    /** 28 dp: the floating tab bar and mini player. */
+    val bar = 28.dp
+
+    /**
+     * A full circle. 50 % of the short side; anything at or above half the size renders as a
+     * circle under `RoundedCornerShape`, and using a large dp rather than a percentage keeps it
+     * working for shapes whose size is decided by layout.
+     */
+    val full = 1000.dp
+
+    /** The home screen's radii, from the handoff §6: feature and player 10, artwork 6. */
+    val feature = 10.dp
+    val player = 10.dp
+    val artwork = 6.dp
+    val logoBox = 8.dp
+}

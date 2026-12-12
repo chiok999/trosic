@@ -1,6 +1,7 @@
 package app.trosic
 
 import android.app.Application
+import android.content.Context
 import android.util.Log
 import java.io.File
 import java.time.LocalDateTime
@@ -16,6 +17,10 @@ import java.time.LocalDateTime
 class TrosicApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Before anything reads or writes them. The activity and the playback service used to
+        // each build their own SettingsStore and QueueStore, so their locks were private to
+        // objects guarding a file both of them wrote.
+        TrosicSession.installStorage(filesDir, this)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching { append(thread, error) }
@@ -41,5 +46,29 @@ class TrosicApp : Application() {
         const val CRASH_LOG = "crash.log"
         private const val MAX_ENTRY_CHARS = 8_000
         private const val MAX_LOG_CHARS = 40_000
+
+        /**
+         * Marks "the UI came up", so an interrupted launch can be reported next time.
+         *
+         * The uncaught-exception handler above writes a trace for a crash in a background
+         * coroutine, but it cannot help when the app dies during composition on a device with no
+         * cable: there is nowhere to show it. So the marker is deleted only after the first
+         * frame is actually drawn, and its absence is tripped on the *next* launch - one restart
+         * later, which beats "it just closes" with no information at all.
+         */
+        const val BOOT_MARKER = "boot-in-progress"
+
+        fun bootMarker(context: Context): File = File(context.filesDir, BOOT_MARKER)
+
+        /** Called once the first frame is on screen. */
+        fun markBootComplete(context: Context) {
+            runCatching { bootMarker(context).delete() }
+        }
+
+        /** The last crash written by the handler, if any, as the text to show. */
+        fun lastCrash(context: Context): String? = runCatching {
+            val file = File(context.filesDir, CRASH_LOG)
+            if (!file.isFile) null else file.readText().takeLast(MAX_ENTRY_CHARS).takeIf { it.isNotBlank() }
+        }.getOrNull()
     }
 }

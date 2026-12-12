@@ -73,9 +73,16 @@ internal data class RecentSearch(
 internal enum class RecentSearchType { QUERY, ARTIST, ALBUM, PLAYLIST }
 
 /**
- * Android persistence for the prototype's localStorage contract. The exact v3 keys are kept as
- * SharedPreferences entries; account credentials and existing stream-quality settings remain in
- * the app's original `settings.json` and are not rewritten here.
+ * The app's own persisted UI state: settings, favourites, history and recent searches.
+ *
+ * The class name and the SharedPreferences file are both called "prototype" after the browser
+ * design it was written against, and neither is a prototype now - every one of these reads feeds
+ * a screen. The name is left alone deliberately: renaming the *file* would strand every existing
+ * install's favourites, history and settings on upgrade, and renaming the class would be churn
+ * across six screens for no behaviour. What it must not be mistaken for is leftover preview data.
+ *
+ * Account credentials and stream-quality settings stay in the app's `settings.json`, which this
+ * does not touch.
  */
 internal class TrosicPreviewStore(context: Context) {
     private val preferences = context.getSharedPreferences("trosic.prototype", Context.MODE_PRIVATE)

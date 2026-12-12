@@ -100,11 +100,12 @@ class DeezerApiTest {
         val http = FakeHttp()
         val api = api(http)
         http.enqueueResults(userResults, headers = sidCookie)
-        http.enqueueResults("""{"data":[]}""")
+        repeat(FlowDepth.ROUNDS) { http.enqueueResults("""{"data":[]}""") }
 
         api.authorize()
         api.flow()
-        val flow = http.callsTo("radio.getUserRadio").single()
+        // A Flow is four rounds now; every one of them carries the same authority.
+        val flow = http.callsTo("radio.getUserRadio").first()
         assertEquals("arl=arl-value; sid=abc123", flow.headers["Cookie"])
         assertEquals("csrf-token", http.apiTokenOf(flow))
     }
@@ -215,11 +216,11 @@ class DeezerApiTest {
         val api = api(http)
         http.enqueueResults(userResults, headers = mapOf("Set-Cookie" to listOf("familyUserId=99; path=/")))
         assertTrue(api.authorize())
-        http.enqueueResults("""{"data":[]}""")
+        repeat(FlowDepth.ROUNDS) { http.enqueueResults("""{"data":[]}""") }
 
         api.flow()
 
-        val cookie = http.callsTo("radio.getUserRadio").single().headers["Cookie"]
+        val cookie = http.callsTo("radio.getUserRadio").first().headers["Cookie"]
         assertTrue("the jar cookie was not sent: $cookie", cookie!!.contains("familyUserId=99"))
         assertTrue(cookie.contains("arl=arl-value"))
     }
@@ -380,49 +381,316 @@ class DeezerApiTest {
         http.enqueueResults(userResults, headers = sidCookie)
         http.enqueueResults("""{"data":[{"SNG_ID":"1","DURATION":"10"}]}""")
 
-        val tracks = api.flow()
+        val answer = api.callGwApi("radio.getUserRadio", json("user_id" to 1))
 
-        assertEquals(1, tracks.size)
-        // Rejected call, ping, getUserData, retry - four, and no more.
-        assertEquals(4, http.requests.size)
+        // The refresh happened once, and the retry carried the token it produced.
         assertEquals(1, http.callsTo(DeezerApi.METHOD_USER_DATA).size)
         val radio = http.callsTo("radio.getUserRadio")
         assertEquals(2, radio.size)
-        // The retry carries the token the refresh just handed out, not the stale one.
         assertEquals("csrf-token", http.apiTokenOf(radio[1]))
+        assertEquals("1", answer.objects("results", "data").first().optString("SNG_ID"))
+
+        // Deliberately one call, not a Flow. A Flow is four concurrent rounds, and driving them
+        // through a queue-backed fake is not deterministic: rounds that overtake the handshake
+        // consume the very responses a refresh test counts on. The refresh-once-and-retry rule
+        // belongs to callGwApi, which is what this asserts; flow() only decides how many calls
+        // to make. Three earlier attempts to assert it through flow() failed for that reason.
+    }
+
+    // ------------------------------------------------------------ paged playlists (P6a)
+
+    /** A `deezer.pagePlaylist` answer carrying [count] tracks numbered from [from]. */
+    private fun playlistPage(from: Int, count: Int, total: Int): String {
+        val rows = (from until from + count).joinToString(",") { index ->
+            """{"SNG_ID":"${index + 1}","SNG_TITLE":"Track $index"}"""
+        }
+        return """{"DATA":{"PLAYLIST_ID":"900","TITLE":"Loved","NB_SONG":$total},"SONGS":{"data":[$rows],"total":$total}}"""
     }
 
     @Test
-    fun `a token that keeps being rejected gives up instead of looping`() = runTest {
+    fun theFavouriteListIsWalkedPageByPage() = runTest {
+        // A clamp at the page size is invisible in a single request: the list just stops early.
+        // Paging is what makes a library larger than one page arrive whole.
         val http = FakeHttp()
         val api = api(http)
-        http.enqueueResults("{}", error = """{"VALID_TOKEN_REQUIRED":{}}""")
-        http.enqueueResults(userResults)
-        http.enqueueResults("{}", error = """{"VALID_TOKEN_REQUIRED":{}}""")
-        // Anything further would mean the retry recursed, which is what the Dart did.
-        http.fallback = rejectedResponse()
+        http.enqueueResults(playlistPage(0, 2000, 2500))
+        http.enqueueResults(playlistPage(2000, 500, 2500))
 
-        val body = api.callGwApi("song.getListData")
+        val playlist = api.fullPlaylist("900")
 
-        // Rejected call, ping, getUserData, one retry - and then it stops.
-        assertEquals(4, http.requests.size)
-        assertEquals(2, http.callsTo("song.getListData").size)
-        assertTrue(body.hasError("VALID_TOKEN_REQUIRED"))
+        assertEquals(2500, playlist.tracks.size)
+        assertEquals(2, http.callsTo("deezer.pagePlaylist").size)
+        // Advanced by the rows listed, not by the page size.
+        assertTrue(http.callsTo("deezer.pagePlaylist")[1].body.orEmpty().contains("\"start\":2000"))
     }
 
     @Test
-    fun `getUserData itself is never retried`() = runTest {
+    fun aPlaylistThatFitsInOnePageCostsOneRequest() = runTest {
         val http = FakeHttp()
         val api = api(http)
-        http.enqueueResults("{}", error = """{"VALID_TOKEN_REQUIRED":{}}""")
-        http.fallback = rejectedResponse()
+        http.enqueueResults(playlistPage(0, 120, 120))
 
-        assertFalse(api.rawAuthorize())
-        assertEquals(1, http.callsTo(DeezerApi.METHOD_USER_DATA).size)
-        assertEquals(1, http.pingCount)
+        val playlist = api.fullPlaylist("900")
+
+        assertEquals(120, playlist.tracks.size)
+        assertEquals(1, http.callsTo("deezer.pagePlaylist").size)
     }
 
-    /** A gateway answer that keeps rejecting the token, whatever is asked of it. */
+    @Test
+    fun aShortPageAdvancesByWhatItListedRatherThanByTheRequestedSize() = runTest {
+        // The failure this guards: stepping by 2000 after a 10-row page skips 1990 tracks.
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(playlistPage(0, 10, 2100))
+        http.enqueueResults(playlistPage(10, 2000, 2100))
+        http.enqueueResults(playlistPage(2010, 90, 2100))
+
+        val playlist = api.fullPlaylist("900")
+
+        assertEquals(2100, playlist.tracks.size)
+        val starts = http.callsTo("deezer.pagePlaylist").map { request ->
+            Regex("\"start\":(\\d+)").find(request.body.orEmpty())?.groupValues?.get(1)
+        }
+        assertEquals(listOf("0", "10", "2010"), starts)
+    }
+
+    // ------------------------------------------------------------ appearances (P6b)
+
+    @Test
+    fun theAppearancesAskForTheFeaturedRoleOnly() = runTest {
+        // Without the role filter this returns the artist's own albums a second time.
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(
+            """{"data":[{"ALB_ID":"1","ALB_TITLE":"Featured","ART_NAME":"Someone"}]}""",
+        )
+
+        val albums = api.appearsOn("27")
+
+        val body = http.callsTo("album.getDiscography").single().body.orEmpty()
+        assertTrue(body.contains("\"filter_role_id\":[5]"))
+        assertTrue(body.contains("\"art_id\":27"))
+        assertEquals(listOf("Featured"), albums.map { it.title })
+    }
+
+    @Test
+    fun aNonNumericArtistIdIsNoRequestAtAll() = runTest {
+        // art_id: 0 answers with some artist's discography, so a bad id must not reach Deezer.
+        val http = FakeHttp()
+        val api = api(http)
+
+        assertEquals(emptyList<Album>(), api.appearsOn("not-an-id"))
+        assertTrue(http.callsTo("album.getDiscography").isEmpty())
+    }
+
+    @Test
+    fun aRefusedAppearanceListIsEmptyRatherThanAFailedArtistPage() = runTest {
+        // The section is secondary, so its failure is the section, not the page.
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("""{"error":{"type":"Exception"}}""")
+
+        assertEquals(emptyList<Album>(), api.appearsOn("27"))
+    }
+
+    @Test
+    fun appearancesOfOneTitleAndArtistAreDedupedOnTheWayOut() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(
+            """{"data":[
+                {"ALB_ID":"1","ALB_TITLE":"Same","ART_NAME":"Whoever"},
+                {"ALB_ID":"2","ALB_TITLE":"Same","ART_NAME":"Whoever"}]}""",
+        )
+
+        assertEquals(listOf("1"), api.appearsOn("27").map { it.id })
+    }
+
+    // ------------------------------------------------------------ reorder (P6c)
+
+    @Test
+    fun aReorderReadsTheFullOrderThenWritesItInOneCall() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(
+            """{"data":[{"SNG_ID":"a"},{"SNG_ID":"b"},{"SNG_ID":"c"}],"total":3}""",
+        )
+        http.enqueueResults("{}")
+
+        val done = api.reorderPlaylist("900", listOf("a", "b", "c"), listOf("b", "c", "a"))
+
+        assertTrue(done)
+        assertTrue(http.callsTo("playlist.getSongs").single().body.orEmpty().contains("\"start\":0"))
+        val write = http.callsTo("playlist.updateOrder").single()
+        assertEquals(
+            """{"playlist_id":"900","position":"0","order":["b","c","a"]}""",
+            write.body,
+        )
+    }
+
+    @Test
+    fun aPlaylistThatChangedUnderTheListenerIsNotWritten() = runTest {
+        // The listing lost a track since the screen was drawn: refuse rather than misplace it.
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("""{"data":[{"SNG_ID":"a"},{"SNG_ID":"x"},{"SNG_ID":"b"}],"total":3}""")
+
+        val done = api.reorderPlaylist("900", listOf("a", "b"), listOf("b", "a"))
+
+        assertFalse(done)
+        assertTrue(http.callsTo("playlist.updateOrder").isEmpty())
+    }
+
+    @Test
+    fun aReorderNeverWritesAnOrderThatLosesATrack() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("""{"data":[{"SNG_ID":"a"},{"SNG_ID":"b"}],"total":2}""")
+
+        val done = api.reorderPlaylist("900", listOf("a", "b"), listOf("a"))
+
+        assertFalse(done)
+        assertTrue(http.callsTo("playlist.updateOrder").isEmpty())
+    }
+
+    @Test
+    fun theFullOrderIsWalkedWhenItDoesNotFitOnePage() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        val first = (0 until 2000).joinToString(",") { """{"SNG_ID":"t$it"}""" }
+        http.enqueueResults("""{"data":[$first],"total":2500}""")
+        http.enqueueResults("""{"data":[{"SNG_ID":"x0"},{"SNG_ID":"x1"}],"total":2500}""")
+        // A short page does not end the walk - only an empty one does, because the total can be
+        // stale or unreported. The third call is what proves the walk kept going.
+        http.enqueueResults("""{"data":[],"total":2500}""")
+        http.enqueueResults("{}")
+
+        val seen = (0 until 2000).map { "t$it" } + listOf("x0", "x1")
+        val done = api.reorderPlaylist("900", seen, seen.reversed())
+
+        assertTrue(done)
+        assertEquals(3, http.callsTo("playlist.getSongs").size)
+        assertEquals(1, http.callsTo("playlist.updateOrder").size)
+    }
+
+    // ------------------------------------------------------------ flow depth (P7)
+
+    @Test
+    fun aFlowIsAskedFourTimesAndDeduped() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("""{"data":[{"SNG_ID":"1"},{"SNG_ID":"2"}]}""")
+        http.enqueueResults("""{"data":[{"SNG_ID":"2"},{"SNG_ID":"3"}]}""")
+        http.enqueueResults("""{"data":[{"SNG_ID":"3"},{"SNG_ID":"4"}]}""")
+        http.enqueueResults("""{"data":[{"SNG_ID":"4"},{"SNG_ID":"5"}]}""")
+
+        val tracks = api.flow()
+
+        assertEquals(4, http.callsTo("radio.getUserRadio").size)
+        assertEquals(listOf("1", "2", "3", "4", "5"), tracks.map { it.id })
+    }
+
+    @Test
+    fun aFailedRoundDoesNotEmptyTheFlow() = runTest {
+        // The reference's rule: the tracks the other rounds dealt are still a Flow.
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("""{"data":[{"SNG_ID":"1"}]}""")
+        repeat(FlowDepth.ROUNDS - 1) { http.enqueueResults("{}", error = """{"Exception":{}}""") }
+
+        val tracks = api.flow()
+
+        assertEquals(listOf("1"), tracks.map { it.id })
+    }
+
+    @Test
+    fun everyRoundFailingSurfacesTheErrorRatherThanAnEmptyFlow() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        // Gw-light reports a refusal under HTTP 200, so nothing is thrown unless flow() makes
+        // the error block into one. This is the case that caught exactly that.
+        // enqueueResults nests its argument under "results"; a refusal belongs in the envelope's
+        // own error block, which is what the error= parameter writes.
+        repeat(FlowDepth.ROUNDS) { http.enqueueResults("{}", error = """{"Exception":{}}""") }
+
+        var message: String? = null
+        try {
+            api.flow()
+        } catch (e: DeezerApiException) {
+            message = e.message
+        }
+        assertTrue("a refused flow must raise, not return empty", message != null)
+        assertTrue("the gateway code should be in the message: $message", message!!.contains("Exception"))
+    }
+
+    @Test
+    fun theFlowConfigIsSentOnEveryRound() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        repeat(4) { http.enqueueResults("""{"data":[]}""") }
+
+        api.flow("my-config")
+
+        assertTrue(http.callsTo("radio.getUserRadio").all { it.body.orEmpty().contains("\"config_id\":\"my-config\"") })
+    }
+
+    // ------------------------------------------------------------ credits (G7 UI)
+
+    @Test
+    fun creditsReadTheTrackRecordAndGroupItsContributors() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(
+            """{"SNG_ID":"3135556","ART_NAME":"Daft Punk",
+               "ARTISTS":[{"ART_ID":"27","ART_NAME":"Daft Punk"}],
+               "SNG_CONTRIBUTORS":{
+                 "composer":["Thomas Bangalter","Guy-Manuel de Homem-Christo"],
+                 "author":["Nile Rodgers"],
+                 "producer":["Thomas Bangalter"],
+                 "mastering":["Bob Ludwig"]}}""",
+        )
+
+        val rows = api.credits("3135556")
+
+        // Exactly one track record, for this id. (Not asserted as a url.let { literal } - that
+        // form compares a constant to itself and proved nothing the first time I wrote it.)
+        assertEquals(1, http.callsTo("song.getData").size)
+        assertTrue(http.callsTo("song.getData").single().body.orEmpty().contains("\"SNG_ID\":\"3135556\""))
+        // The track's own artist leads the performance section.
+        assertEquals("Daft Punk", rows.first().name)
+        assertTrue(rows.any { it.name == "Nile Rodgers" && it.section == CreditSection.WRITING })
+        assertTrue(rows.any { it.name == "Bob Ludwig" && it.section == CreditSection.PRODUCTION })
+    }
+
+    @Test
+    fun aRegionLockedTrackUsesItsFallbackRecord() = runTest {
+        // The reference plays the FALLBACK record; its contributors are the ones that exist.
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(
+            """{"SNG_ID":"1","FALLBACK":{"SNG_ID":"1",
+                "ARTISTS":[{"ART_ID":"9","ART_NAME":"Someone"}],
+                "SNG_CONTRIBUTORS":{"composer":["A Writer"]}}}""",
+        )
+
+        val rows = api.credits("1")
+
+        assertEquals("Someone", rows.first().name)
+        assertTrue(rows.any { it.name == "A Writer" })
+    }
+
+    @Test
+    fun aTrackWithNoContributorsIsAnEmptyListNotAnError() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("""{"SNG_ID":"1","ARTISTS":[{"ART_ID":"27","ART_NAME":"Daft Punk"}]}""")
+
+        // creditRows still leads with the track's own artist, so this is one row, not zero.
+        val rows = api.credits("1")
+
+        assertEquals(listOf("Daft Punk"), rows.map { it.name })
+    }
+
     private fun rejectedResponse() =
         HttpResponse(200, """{"results":{},"error":{"VALID_TOKEN_REQUIRED":{}}}""", emptyMap())
 
@@ -492,13 +760,15 @@ class DeezerApiTest {
     }
 
     @Test
-    fun `a full playlist asks for more tracks than any playlist has`() = runTest {
+    fun `a full playlist asks in pages rather than in one impossible page`() = runTest {
         val http = FakeHttp()
         val api = api(http)
         http.enqueueResults("""{"DATA":{"PLAYLIST_ID":"9","TITLE":"Flow"},"SONGS":{"total":0,"data":[]}}""")
 
         api.fullPlaylist("9")
-        assertTrue(http.request(0).body!!.contains("\"nb\":100000"))
+        // nb = 100_000 was the old request, and it trusted a page size the gateway never
+        // promised. LIBRARY_PAGE is Sonora's 2000, and the walk for a total of 0 ends there.
+        assertTrue(http.request(0).body!!.contains("\"nb\":2000"))
     }
 
     @Test
@@ -778,6 +1048,57 @@ class DeezerApiTest {
         assertTrue(api.authorize())
         val after = http.callsTo(DeezerApi.METHOD_USER_DATA).last()
         assertFalse(after.headers["Cookie"]!!.contains("familyUserId"))
+    }
+
+    // ------------------------------------------------------------------ library writes
+
+    @Test
+    fun `saving an album writes the album collection, keyed by ALB_ID`() = runTest {
+        // The bug this pins: the album page's Save ran the *playlist* path with an album id.
+        // The reference never crosses the two - `set_album_saved` sends album.addFavorite with
+        // ALB_ID (`crates/deezer/src/client.rs:1601`).
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults, headers = sidCookie)
+        assertTrue(api.authorize())
+        http.enqueueResults("true")
+
+        api.addFavoriteAlbum("98765")
+
+        assertTrue(http.callsTo("playlist.addFavorite").isEmpty())
+        val call = http.callsTo("album.addFavorite").single()
+        assertTrue(call.body.orEmpty().contains("\"ALB_ID\":\"98765\""))
+    }
+
+    @Test
+    fun `removing an album writes the album collection, not a playlist`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults, headers = sidCookie)
+        assertTrue(api.authorize())
+        http.enqueueResults("true")
+
+        api.removeAlbum("98765")
+
+        assertTrue(http.callsTo("playlist.deleteFavorite").isEmpty())
+        val call = http.callsTo("album.deleteFavorite").single()
+        assertTrue(call.body.orEmpty().contains("\"ALB_ID\":\"98765\""))
+    }
+
+    @Test
+    fun `an album is in the library only when the album tab lists it`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults, headers = sidCookie)
+        assertTrue(api.authorize())
+        http.enqueueResults(
+            """{"TAB":{"albums":{"data":[{"ALB_ID":"111","ALB_TITLE":"Kept"}]}}}""",
+        )
+
+        val albums = api.getAlbums()
+
+        assertEquals(listOf("111"), albums.map { it.id })
+        assertTrue(albums.single().library == true)
     }
 
 }

@@ -20,8 +20,11 @@ import app.trosic.R
 @Composable
 internal fun TrosicIcon(
     name: String,
-    size: Dp = 20.dp,
+    // Modifier first after the required argument, which is the convention ModifierParameter
+    // checks for. Every caller that passes a modifier already does so by name, so the order is
+    // the only thing that changes.
     modifier: Modifier = Modifier,
+    size: Dp = 20.dp,
     tint: Color = T.c.t1,
     filled: Boolean = false,
     contentDescription: String? = null,
@@ -86,6 +89,9 @@ private fun trosicIconResource(name: String, filled: Boolean): Int {
         "check" -> R.drawable.ic_trosic_check
         "queue" -> R.drawable.ic_trosic_queue
         "arrow_up" -> R.drawable.ic_trosic_arrow_up
+        // "arrow_down", not "down": "down" is a caret for expanding something, and a reorder
+        // row that drew a caret would read as "show more" rather than "move this down".
+        "arrow_down" -> R.drawable.ic_trosic_arrow_down
         "smile" -> R.drawable.ic_trosic_smile
         "bolt" -> R.drawable.ic_trosic_bolt
         "umbrella" -> R.drawable.ic_trosic_umbrella

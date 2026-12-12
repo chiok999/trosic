@@ -14,6 +14,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -24,11 +26,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -53,13 +55,20 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import app.trosic.SealedStreamCache
 import app.trosic.TrosicApp
+import app.trosic.core.deezer.CreditRow
+import app.trosic.core.deezer.CreditSection
 import app.trosic.core.deezer.FamilyProfile
+import app.trosic.core.deezer.Reorder
 import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Track
@@ -74,6 +83,11 @@ internal sealed interface DesignSheet {
     /** A queued entry. The screen resolves its current index when an action is chosen. */
     data class QueueActions(val item: MediaItem) : DesignSheet
     data object SleepTimer : DesignSheet
+    /**
+     * Who made a track. The rows are fetched when the sheet opens, because credits live only on
+     * `song.getData`, which no listing carries.
+     */
+    data class Credits(val track: Track) : DesignSheet
 }
 
 /** Shared bottom-sheet host, with explicit height, insets, scrim and spring curve from the spec. */
@@ -100,10 +114,30 @@ internal fun BoxScope.TrosicBottomSheet(
                 .zIndex(61f),
         )
     }
-    val maxHeight = (LocalConfiguration.current.screenHeightDp.dp * .86f)
+    // A sheet is a bottom-anchored overlay, and its size must be a function of the window it is
+    // actually drawn in. `screenWidthDp` / `screenHeightDp` describe the device, so in split-screen
+    // or on a tablet they sized the sheet for a panel it was not in - and the height ignored the
+    // status bar, so 86% of the window could reach under the clock. Both come from the container
+    // size now, which is the window's own size in pixels.
+    val density = LocalDensity.current
+    val container = LocalWindowInfo.current.containerSize
+    val windowWidth = with(density) { container.width.toDp() }
+    val windowHeight = with(density) { container.height.toDp() }
+    val landscape = windowWidth > windowHeight
+    val fraction = if (landscape) .94f else .86f
+    val safeArea = WindowInsets.safeDrawing.asPaddingValues()
+    // coerceAtLeast, because a Dp subtraction of two insets from a small window can go negative
+    // and heightIn(max = negative) is an exception at runtime, not a layout.
+    val maxHeight = ((windowHeight * fraction) -
+        safeArea.calculateTopPadding() - safeArea.calculateBottomPadding()).coerceAtLeast(0.dp)
     AnimatedVisibility(
         visible = visible,
-        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().widthIn(max = 430.dp).zIndex(62f),
+        // Sheets follow the same content measure as the screens behind them, so a tablet does not
+        // get a phone-width sheet floating in the middle of a wide display.
+        modifier = Modifier.align(Alignment.BottomCenter)
+            .widthIn(max = designContentWidth(windowWidth))
+            .fillMaxWidth()
+            .zIndex(62f),
         enter = slideInVertically(
             initialOffsetY = { it },
             animationSpec = tween(motion, easing = CubicBezierEasing(.22f, .9f, .24f, 1f)),
@@ -120,9 +154,16 @@ internal fun BoxScope.TrosicBottomSheet(
                 .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .background(T.c.s1)
                 .drawBehind { drawLine(sheetBorder, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
-                .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 14.dp),
+                // The sheet was anchored to the window bottom with no IME inset, so a sheet opened
+                // from search - keyboard still up - sat entirely behind the keyboard. The openers
+                // now hide the keyboard first, and this keeps the sheet above it for any path that
+                // cannot: a sheet is always better over the IME than under it.
+                .imePadding()
+                // The nav-bar height is already inside maxHeight above. Adding it again here would
+                // reserve the gesture bar twice and leave a dead strip under the last row.
+                .padding(bottom = 14.dp),
         ) {
-            SheetHandle()
+            SheetHandle(onDismiss = onDismiss)
             if (title != null) SheetTitleRow(title, onDismiss)
             Column(
                 modifier = Modifier
@@ -179,6 +220,18 @@ internal fun TrosicSettingsContent(
             "%.0f MB".format(bytes / (1024f * 1024f))
         }
     }
+    // The stream vault's own figures. Opened here only to read them, which is safe: the vault
+    // creates its directory and sweeps on first open, and returns null rather than throwing when
+    // the KeyStore refuses - the same reason DeezerDataSource treats it as optional.
+    var vaultUsed by remember { mutableStateOf<Long?>(null) }
+    var vaultLimit by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(cacheSizeRefreshKey) {
+        val vault = withContext(Dispatchers.IO) {
+            runCatching { SealedStreamCache.get(context, cacheSizeMb * 1024L * 1024L) }.getOrNull()
+        }
+        vaultUsed = vault?.let { withContext(Dispatchers.IO) { runCatching { it.used() }.getOrNull() } }
+        vaultLimit = vault?.let { withContext(Dispatchers.IO) { runCatching { it.limit() }.getOrNull() } }
+    }
 
     if (familyProfiles.isNotEmpty()) {
         SettingsGroup("Family profiles") {
@@ -228,7 +281,7 @@ internal fun TrosicSettingsContent(
                 onSelected = { onMobileQuality(qualityValue(it)) },
             )
             Text(
-                "Saved to settings.json. HiFi uses up to 4× more data; Deezer may serve a lower " +
+                "Saved on this device. HiFi uses up to 4× more data; Deezer may serve a lower " +
                     "format if your plan does not include it.",
                 style = TrosicType.settingSub,
                 color = T.c.t3,
@@ -270,13 +323,41 @@ internal fun TrosicSettingsContent(
                     else -> SettingsFile.CACHE_SIZE_NORMAL_MB
                 }
                 onCacheSizeMb(mb)
-                onToast("Cache limit set to \$label")
+                onToast("Cache limit set to $label")
             },
         )
+        // The vault's real numbers, instead of a tier name standing in for them. "keeps" is
+        // what the cache is for: a track that played once plays again without a download.
+        vaultUsed?.let { used ->
+            val limit = vaultLimit
+            Text(
+                if (limit != null && limit > 0) {
+                    "Kept tracks: %.0f of %.0f MB".format(
+                        used / (1024f * 1024f),
+                        limit / (1024f * 1024f),
+                    )
+                } else {
+                    "Kept tracks: %.0f MB".format(used / (1024f * 1024f))
+                },
+                style = TrosicType.settingSub,
+                color = T.c.t2,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+        }
+        cacheSize?.let { size ->
+            Text(
+                "Metadata cache: $size",
+                style = TrosicType.settingSub,
+                color = T.c.t3,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
         Text(
             "Cached home, library and favourites load instantly on launch. " +
             "Older than 3 days is refreshed in the background. " +
-            "Under 1 GB free storage switches to Low automatically.",
+            "Under 1 GB free storage switches to Low automatically. " +
+            "A cache limit change applies from the next launch, so a track being played is never " +
+            "evicted mid-write.",
             style = TrosicType.settingSub,
             color = T.c.t3,
             modifier = Modifier.padding(top = 6.dp),
@@ -400,7 +481,11 @@ private fun SettingToggle(
 ) {
     Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 11.dp),
+            // The whole row is the control, not just the 26 dp switch. Before this, tapping the
+            // label did nothing - which reads as a broken setting, not a small target.
+            Modifier.fillMaxWidth()
+                .toggleable(value = checked, role = Role.Switch, onValueChange = onChecked)
+                .padding(vertical = 11.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -415,7 +500,8 @@ private fun SettingToggle(
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
-            TrosicToggle(checked, onChecked)
+            // Display only: the row above owns the gesture.
+            TrosicToggle(checked)
         }
         if (divider) DesignDivider()
     }
@@ -500,6 +586,16 @@ internal fun TrosicTrackActionsContent(
     track: Track,
     liked: Boolean,
     onAction: (TrackAction) -> Unit,
+    /**
+     * The page's [Reorder] verdict for the playlist this track is being shown from, or null when
+     * the sheet is not being opened from a playlist. Moves are offered only where the verdict is
+     * movable; a playlist Deezer orders itself says so instead of hiding the control and leaving
+     * the listener to guess why.
+     */
+    reorder: Reorder? = null,
+    /** Whether this row is at the top or the bottom, where one of the two moves is a no-op. */
+    atFirst: Boolean = false,
+    atLast: Boolean = false,
 ) {
     val title = track.title.orEmpty()
     val artist = track.artistString.orEmpty()
@@ -518,9 +614,113 @@ internal fun TrosicTrackActionsContent(
     TrackActionRow("plus", "Add to queue") { onAction(TrackAction.AddToQueue) }
     TrackActionRow("share", "Share") { onAction(TrackAction.Share) }
     TrackActionRow("user", "Go to artist") { onAction(TrackAction.GoToArtist) }
+    // "list", not "info": trosicIconResource has no info glyph, and its fallback is the help
+    // question mark - which would have drawn a "?" beside the row with nothing to explain.
+    TrackActionRow("list", "View credits") { onAction(TrackAction.ViewCredits) }
+    // Moves appear only where the provider keeps a new order: a control on a read-only or
+    // unowned playlist would be one that cannot work.
+    if (reorder?.movable == true) {
+        if (!atFirst) TrackActionRow("arrow_up", "Move up") { onAction(TrackAction.MoveUp) }
+        if (!atLast) TrackActionRow("arrow_down", "Move down") { onAction(TrackAction.MoveDown) }
+    } else {
+        // Ruled order is the case where a listener would reasonably expect to move a row and
+        // find nothing, so say why. A silent gap reads as a missing feature rather than a rule.
+        reorder?.refusal?.let { why ->
+            Text(why, style = TrosicType.rowSub, color = T.c.t3, modifier = Modifier.padding(top = 10.dp))
+        }
+    }
 }
 
-internal enum class TrackAction { ToggleFavourite, AddToQueue, Share, GoToArtist }
+/**
+ * The credits of one track, grouped the way the reference groups them.
+ *
+ * Nothing is invented: an empty list means Deezer names nobody beyond the track's own artists,
+ * which is the common case, and the sheet says so rather than showing an empty section. A
+ * heading is drawn only when a section actually has rows.
+ */
+@Composable
+internal fun TrosicCreditsContent(
+    rows: List<CreditRow>?,
+    error: String?,
+    onArtist: (String) -> Unit,
+) {
+    when {
+        rows == null && error == null -> Text(
+            "Looking up credits…",
+            style = TrosicType.settingSub,
+            color = T.c.t3,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            textAlign = TextAlign.Center,
+        )
+        error != null -> Text(
+            error,
+            style = TrosicType.settingSub,
+            color = T.c.t3,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            textAlign = TextAlign.Center,
+        )
+        rows.isNullOrEmpty() -> Text(
+            "Deezer lists nobody beyond the artists on this track.",
+            style = TrosicType.settingSub,
+            color = T.c.t3,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            textAlign = TextAlign.Center,
+        )
+        else -> {
+            var previous: CreditSection? = null
+            for (row in rows) {
+                if (row.section != previous) {
+                    Text(
+                        row.section.heading.uppercase(),
+                        style = TrosicType.fullLabel,
+                        color = T.c.t3,
+                        modifier = Modifier.padding(
+                            start = 2.dp,
+                            end = 2.dp,
+                            top = if (previous == null) 2.dp else 16.dp,
+                            bottom = 6.dp,
+                        ),
+                    )
+                }
+                previous = row.section
+                // A credited artist opens their page; a name with no id is not a link.
+                val id = row.artistId
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .then(
+                            if (id != null) Modifier.clickable { onArtist(id) } else Modifier,
+                        )
+                        .padding(horizontal = 2.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            row.name,
+                            style = TrosicType.rowTitle,
+                            color = if (id != null) T.c.t1 else T.c.t2,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (row.roleLine.isNotBlank()) {
+                            Text(
+                                row.roleLine,
+                                style = TrosicType.rowSub,
+                                color = T.c.t3,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 1.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal enum class TrackAction { ToggleFavourite, AddToQueue, Share, GoToArtist, ViewCredits, MoveUp, MoveDown }
 
 @Composable
 private fun TrackActionRow(icon: String, label: String, onClick: () -> Unit) {
@@ -563,17 +763,32 @@ internal fun TrosicSectionSheetContent(
     onOpenGenre: (String) -> Unit = onSearch,
     /** Opens a category channel by its own page target, e.g. `channels/metal`. */
     onOpenCategory: (String) -> Unit,
+    /**
+     * Opens the album a card stands for. This sheet holds cards the Explore rails are already
+     * showing, and those rails open the real item; the sheet used to drop the id and search the
+     * title instead, so the same tap meant two different things depending on where it happened.
+     */
+    onOpenAlbum: (String) -> Unit = onSearch,
+    /**
+     * Opens the podcast a card stands for. The card is passed whole rather than just its id,
+     * because the fallback when a podcast has no usable link is a search by title - and the title
+     * only exists here.
+     */
+    onOpenPodcast: (DesignCard) -> Unit = { onSearch(it.title) },
 ) {
     when (key) {
         // The one editorial sheet that is actually reachable today: the Explore "New releases"
         // rail's See all. It renders the albums that rail is already showing.
+        // The card's own id is what makes the tap open the thing that was tapped. A card with no
+        // id falls back to the text search, which is the honest answer for it - the reference
+        // never invents an id either (`wire::album` drops an album that names none).
         "releases" ->
             if (releases.isEmpty()) NothingYet("Nothing came back for this row.")
-            else SectionCardGrid(releases.map { Triple(it.title, it.subtitle, it.seed) }, onSearch)
+            else SectionCardGrid(releases, onSearch, onOpen = onOpenAlbum)
 
         "podcasts" ->
             if (podcasts.isEmpty()) NothingYet("No podcasts came back.")
-            else SectionCardGrid(podcasts.map { Triple(it.title, it.subtitle, it.seed) }, onSearch, small = true)
+            else SectionCardGrid(podcasts, onSearch, small = true, onOpenCard = onOpenPodcast)
 
         "popular-genres" ->
             if (genres.isEmpty()) NothingYet("No genres came back.")
@@ -660,28 +875,39 @@ internal fun ArtistItem(
 
 @Composable
 private fun SectionCardGrid(
-    cards: List<Triple<String, String, Int>>,
+    cards: List<DesignCard>,
     onSearch: (String) -> Unit,
     large: Boolean = false,
     small: Boolean = false,
     explicitIndex: Int = -1,
+    /** Where a card with an id goes. A card without one keeps the text search. */
+    onOpen: ((String) -> Unit)? = null,
+    /** Where a whole card goes, for callers that need more than its id. Takes precedence. */
+    onOpenCard: ((DesignCard) -> Unit)? = null,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 22.dp)) {
         val width = ((maxWidth - 12.dp) / 2).coerceAtLeast(0.dp)
         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             cards.chunked(2).forEachIndexed { rowIndex, row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEachIndexed { index, (title, sub, seed) ->
+                    row.forEachIndexed { index, card ->
                         val absoluteIndex = rowIndex * 2 + index
+                        val target = card.id
                         TrosicCard(
-                            title = title,
-                            subtitle = sub,
-                            seed = seed,
+                            title = card.title,
+                            subtitle = card.subtitle,
+                            seed = card.seed,
                             width = width,
                             large = large,
                             small = small,
                             explicit = absoluteIndex == explicitIndex,
-                            onClick = { onSearch(title) },
+                            onClick = {
+                                when {
+                                    onOpenCard != null -> onOpenCard(card)
+                                    target != null && onOpen != null -> onOpen(target)
+                                    else -> onSearch(card.title)
+                                }
+                            },
                         )
                     }
                     if (row.size == 1) Spacer(Modifier.width(width))
@@ -718,8 +944,3 @@ private fun String.toSettingsTheme(): SettingsTheme = when (this) {
     else -> SettingsTheme.DARK
 }
 
-internal fun Int.asClock(): String {
-    val minutes = this / 60
-    val seconds = this % 60
-    return "$minutes:${seconds.toString().padStart(2, '0')}"
-}
