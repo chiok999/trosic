@@ -1818,7 +1818,11 @@ private fun HomeHero(
     BoxWithConstraints(
         Modifier.fillMaxWidth().padding(horizontal = gutter).padding(top = HomeSpacing.headerToFeature),
     ) {
-        val sideBySide = flowFitsSideBySide(maxWidth.value)
+        // Captured here, at BoxWithConstraints scope. Reading `maxWidth` from inside the nested
+        // `if (stack.isNotEmpty())` below is a different implicit receiver, and the compiler
+        // rejects it - which is what CI reported the first time this was written.
+        val featureWidth = maxWidth.value
+        val sideBySide = flowFitsSideBySide(featureWidth)
         val featureHeight = if (sideBySide) FLOW_FEATURE_HEIGHT_DP.dp else 268.dp
         Box(
             Modifier
@@ -1877,7 +1881,7 @@ private fun HomeHero(
             // be a sibling of the text column rather than a child of it - which is what stops the
             // text's padding from ever shifting the artwork.
             if (stack.isNotEmpty()) {
-                val artZone = flowArtZone(maxWidth.value)
+                val artZone = flowArtZone(featureWidth)
                 val scale = flowCoverScale(artZone)
                 Box(
                     Modifier
