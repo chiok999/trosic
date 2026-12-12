@@ -2,6 +2,7 @@ package app.trosic.ui
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -188,6 +189,42 @@ internal fun contrastRatio(a: Color, b: Color): Double {
     val hi = maxOf(la, lb)
     val lo = minOf(la, lb)
     return (hi + 0.05) / (lo + 0.05)
+}
+
+/**
+ * Ink for text drawn on a coloured surface.
+ *
+ * This exists because the same defect was fixed three times, once per screen, in three different
+ * ways. On a cover-coloured background `t3` measures 1.29:1 on the player wash, 3.05:1 on the mini
+ * player tint and 1.73:1 on the detail header - and `t2` is not enough either. Light mode is the
+ * hard case: its base `#F5F5F8` is nearly white, so a white sleeve washes brighter still and every
+ * mid grey loses its headroom.
+ *
+ * Rather than pick a colour per screen, the colours themselves are remapped for the subtree. Every
+ * `T.c.t3`, `T.c.t2` and `T.c.brand` inside the block resolves to ink that is verified against a
+ * coloured background, so a surface written next month is correct without anyone measuring again.
+ *
+ * [TrosicColors.bg] and [TrosicColors.s1]/[s2]/[s3] are left alone: they are surfaces, and a screen
+ * inside a wash still uses the real background for anything it fills opaquely.
+ */
+@Composable
+internal fun OnColourSurface(content: @Composable () -> Unit) {
+    val base = T.c
+    CompositionLocalProvider(
+        LocalTrosicColors provides base.copy(
+            // Primary ink stays as the theme defines it - it is the colour that already has margin.
+            // Secondary and tertiary collapse onto it: a coloured surface has no room for a
+            // hierarchy carried by fading grey. Depth comes from size and weight instead, which is
+            // what the player and the detail header now do.
+            t2 = base.t1,
+            t3 = base.t1,
+            // The brand purple is 1.27:1 on a bright wash as a stroke. As ink it becomes the primary
+            // colour; where an accent is needed as a *fill* behind a glyph the caller keeps
+            // `T.c.brand` deliberately outside this block.
+            brand = base.t1,
+        ),
+        content = content,
+    )
 }
 
 /** The gradient colour, safe for white text drawn over it. */

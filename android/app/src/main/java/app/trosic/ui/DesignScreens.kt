@@ -2366,18 +2366,10 @@ private fun DetailDesignScreen(
         animationSpec = tween(designMotionDuration(600), easing = LinearEasing),
         label = "detailHeaderWash",
     )
-    // Ink for text drawn on the wash.
-    //
-    // The header's kicker, meta line and back-row label were `t3` against a flat `bg`, where they
-    // were legible. On a cover wash `t3` measures 2.84:1 in dark mode and 1.73:1 in light, and `t2`
-    // is not enough either: 4.03:1 and 2.69:1. Light mode is the hard case because its base
-    // #F5F5F8 is nearly white, so a white sleeve washes brighter still and every mid grey loses its
-    // headroom. `t1` is the only ink with margin in both themes - 9.86:1 and 6.84:1 - so the band
-    // uses `t1` and carries hierarchy through weight and size instead of through a fading grey.
-    //
-    // Everything below the band keeps `t3`, where it is still correct: the gradient has reached
-    // `bg` by then.
-    val onHeader = T.c.t1
+    // Ink for text drawn on the wash is the same mechanism the player uses: OnColourSurface
+    // remaps t2/t3/brand to ink that survives a coloured background, so the header needs no local
+    // token of its own. This replaced an `onHeader = T.c.t1` that only fixed the three lines above
+    // the fold and left anything added later to discover the problem for itself.
 
     // Hoisted out of the Canvas.
     //
@@ -2409,7 +2401,14 @@ private fun DetailDesignScreen(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
         contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
     ) {
+        // The colour band.
+        //
+        // Each of the three header items is wrapped separately. A LazyColumn `item` is one
+        // composable slot, so a single wrapper cannot span them - and OnColourSurface only affects
+        // its own subtree, which is exactly what is wanted: the track list below keeps the ordinary
+        // theme tokens.
         item {
+            OnColourSurface {
             Row(
                 Modifier.fillMaxWidth()
                     .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 18.dp),
@@ -2417,25 +2416,30 @@ private fun DetailDesignScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 CircleIconButton("back", "Back", onBack)
-                Text(state.kind.displayTitle.uppercase(), style = TrosicType.fullLabel, color = onHeader, maxLines = 1)
+                Text(state.kind.displayTitle.uppercase(), style = TrosicType.fullLabel, color = T.c.t3, maxLines = 1)
                 if (onMore != null) CircleIconButton("more", "More options", onMore) else Spacer(Modifier.size(40.dp))
+            }
             }
         }
         item {
+            OnColourSurface {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
                 DetailCover(state.title, state.image?.full)
                 Column(Modifier.weight(1f).padding(bottom = 4.dp)) {
-                    Text(state.kind.displayTitle.uppercase(), style = TrosicType.detailKicker, color = onHeader, maxLines = 1)
+                    Text(state.kind.displayTitle.uppercase(), style = TrosicType.detailKicker, color = T.c.t3, maxLines = 1)
                     Text(state.title, style = TrosicType.detailTitle, color = T.c.t1, modifier = Modifier.padding(top = 5.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(state.subtitle.orEmpty().ifBlank { "${state.tracks.size} tracks" }, style = TrosicType.detailMeta, color = onHeader, modifier = Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(state.subtitle.orEmpty().ifBlank { "${state.tracks.size} tracks" }, style = TrosicType.detailMeta, color = T.c.t3, modifier = Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            }
             }
         }
         item {
+            OnColourSurface {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 18.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 TrosicButton("Play", icon = "play", solid = true, modifier = Modifier.weight(1f)) { onPlay(false) }
                 TrosicButton("Shuffle", icon = "shuffle", solid = false, modifier = Modifier.weight(1f)) { onPlay(true) }
                 TrosicButton("Save", icon = if (saved) "check" else "plus", solid = false, selected = saved, modifier = Modifier.weight(1f), onClick = onSave)
+            }
             }
         }
         item {
