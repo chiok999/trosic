@@ -480,12 +480,29 @@ internal fun TrosicMiniPlayer(
     // progress bar falls back to the theme ink when the cover colour would be invisible on it - a
     // white sleeve in light mode gave 1.13:1. See `progressBarColour`.
     val coverAccent = rememberCoverTint(coverUrl)
-    val surface = if (coverAccent != null) tintSurface(T.c.s2, coverAccent) else T.c.s2
-    val progressColour = if (coverAccent != null) {
-        progressBarColour(coverAccent, surface, T.c.t1)
+    val surfaceTarget = if (coverAccent != null) tintSurface(T.c.s2, coverAccent) else T.c.s2
+    val progressTarget = if (coverAccent != null) {
+        progressBarColour(coverAccent, surfaceTarget, T.c.t1)
     } else {
         T.c.brand
     }
+
+    // Animated, not switched.
+    //
+    // The tint used to snap the instant the next track's palette arrived, which left the row's
+    // background jumping while its own progress bar animated over 250 ms and the player behind it
+    // washed over 600 ms. Same event, three different speeds. 600 ms matches the player, so a track
+    // change reads as one movement across both surfaces.
+    val surface by animateColorAsState(
+        targetValue = surfaceTarget,
+        animationSpec = tween(designMotionDuration(600), easing = LinearEasing),
+        label = "miniPlayerTint",
+    )
+    val progressColour by animateColorAsState(
+        targetValue = progressTarget,
+        animationSpec = tween(designMotionDuration(600), easing = LinearEasing),
+        label = "miniPlayerProgressColour",
+    )
 
     val animatedProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
