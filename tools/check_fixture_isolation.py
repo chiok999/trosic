@@ -104,17 +104,46 @@ flag = re.search(
 if not flag:
     failures.append("app/build.gradle no longer generates FIXTURE_GATEWAY - the gate is gone")
 else:
-    expression = flag.group(1)
-    note(
-        "hasProperty" in expression,
-        f"FIXTURE_GATEWAY is {expression!r}: it must be driven by an explicit Gradle property, "
-        "so a build that does not ask for the fixture cannot get it",
-    )
-    note(
-        "'true'" in expression,
-        f"FIXTURE_GATEWAY is {expression!r}: without an == 'true' test any value, including "
-        "'false', would enable it",
-    )
+    expression = flag.group(1).strip()
+
+    # The expression may be the property test itself or a name bound to it (a local `def`, so the
+    # value cannot depend on which DSL object is the delegate). Follow one level of indirection:
+    # a check that reads only the literal string would reject the tidier form, and a check that
+    # accepted any name would accept a `def` hardcoded to true.
+    if not ("hasProperty" in expression and "'true'" in expression):
+        bound = re.fullmatch(r'\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?', expression) or \
+            re.fullmatch(r'\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?\.toString\(\)', expression)
+        definition = None
+        if bound:
+            name = re.escape(bound.group(1))
+            match = re.search(rf'def\s+{name}\s*=\s*\n?\s*(.+)', gradle)
+            if match:
+                definition = match.group(1).strip()
+        if definition is None:
+            failures.append(
+                f"FIXTURE_GATEWAY is {expression!r}: it must be an explicit "
+                "project.hasProperty(...) == 'true' test, so a build that does not ask for the "
+                "fixture cannot get it"
+            )
+            expression = None
+        else:
+            expression = definition
+
+    if expression is not None:
+        note(
+            "hasProperty" in expression,
+            f"FIXTURE_GATEWAY resolves to {expression!r}: it must be driven by an explicit Gradle "
+            "property, so a build that does not ask for the fixture cannot get it",
+        )
+        note(
+            "'true'" in expression,
+            f"FIXTURE_GATEWAY resolves to {expression!r}: without an == 'true' test any value, "
+            "including 'false', would enable it",
+        )
+        note(
+            expression != "true",
+            "FIXTURE_GATEWAY is hardcoded to true",
+        )
 
 # ---------------------------------------------------------------- 4. the fixture is not on a path
 # to a shipped release, and the smoke job only ever uses a debug build.
