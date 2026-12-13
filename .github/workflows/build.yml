@@ -45,6 +45,16 @@ jobs:
       - name: Screenshot fixture cannot reach a release build
         run: python3 tools/check_fixture_isolation.py
 
+      # The §22 overflow probe, exercised against synthetic UI trees instead of an emulator.
+      #
+      # This exists because the probe's first real run failed on all four captures with "the dump
+      # has no window width" - and the job reported success anyway. The offline test that preceded
+      # it had passed, because its fixture put bounds on <hierarchy>, which uiautomator does not do:
+      # the test had encoded the same mistake as the code. Every fixture here is shaped like real
+      # output, and the test extracts the probe out of the shell script so it cannot drift from it.
+      - name: Overflow probe behaves (offline)
+        run: python3 tools/test_home_probe.py
+
       # A re-used version number fails three ways at once, and none of them in the compiler: the
       # release job refuses the tag, the tag cannot be taken twice, and AppUpdateNotifier compares
       # BuildConfig.VERSION_NAME so a build numbered as an old release never offers itself. This

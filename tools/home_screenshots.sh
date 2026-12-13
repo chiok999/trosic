@@ -222,11 +222,21 @@ def inside_scroller(node):
     return False
 
 
-window = box(root) or (0, 0, 0, 0)
-width = window[2]
-if not width:
-    print(f'::error title=overflow probe {label}::the dump has no window width')
+# uiautomator's <hierarchy> element carries only `rotation`; the window's bounds are on the ROOT
+# <node>, which is a child of it. The first version of this probe read the hierarchy element, found
+# no bounds, and so reported "the dump has no window width" on every real device - a probe that
+# could not have passed had it not been ignored. (The offline test did not catch it because the
+# synthetic tree it used had been written with bounds on <hierarchy>, i.e. the test encoded the
+# same mistake as the code.) Both are read now, root node first.
+window = None
+for candidate in list(root.iter('node'))[:1] + [root]:
+    window = box(candidate)
+    if window:
+        break
+if not window or not window[2]:
+    print(f'::error title=overflow probe {label}::the dump has no window bounds on any element')
     sys.exit(1)
+width = window[2]
 
 nodes = []
 for node in root.iter('node'):
@@ -402,7 +412,10 @@ capture() {
     ensure_dark
     sleep 1
     shot "home-$label-dark"
-    overflow_probe "home-$label-dark"
+    # `|| fail` because the probe's exit status is the finding. It was previously invoked bare, so a
+    # probe that failed on every single capture - which is what happened on its first real run -
+    # was reported as a passing step. A check nobody reads is not a check.
+    overflow_probe "home-$label-dark" || fail "$label: the overflow probe failed in dark"
 
     scroll_to_player
     shot "home-$label-dark-scrolled"
@@ -412,7 +425,7 @@ capture() {
     tap_node "Switch to light theme" "$label switch to light"
     sleep 1
     shot "home-$label-light"
-    overflow_probe "home-$label-light"
+    overflow_probe "home-$label-light" || fail "$label: the overflow probe failed in light"
     alive || fail "$label: the process died in light appearance"
 
     if adb logcat -b crash -d 2>/dev/null | grep -q "FATAL EXCEPTION"; then
