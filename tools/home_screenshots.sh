@@ -161,7 +161,14 @@ ensure_dark() {
 # §22 says the same about intentional local clipping.
 overflow_probe() {
     local label=$1
-    uiautomator_dump > /tmp/ui-$label.xml || { say "probe $label: dump failed"; return 0; }
+    # A probe that cannot read the tree has proven nothing, so this is a retry-and-then-fail rather
+    # than the `return 0` it used to be. uiautomator does occasionally refuse to dump while the
+    # window is animating; one retry covers that, and a second failure is a real one.
+    if ! uiautomator_dump > /tmp/ui-$label.xml; then
+        sleep 2
+        uiautomator_dump > /tmp/ui-$label.xml ||
+            fail "$label: the UI tree could not be dumped, so the overflow probe proved nothing"
+    fi
     for name in Search Explore Library Favourites Home; do
         node_centre "$name" >/dev/null 2>&1 || say "probe $label: \"$name\" not on screen (may be a scroll position)"
     done
@@ -373,8 +380,24 @@ capture() {
         if node_centre "Artists you play" >/dev/null 2>&1; then feed=1; break; fi
         sleep 1
     done
-    [ "$feed" = 1 ] && say "$label: feed sections parsed" ||
-        say "$label: warning - the artist section is not on screen (it may be below the fold at this width)"
+    if [ "$feed" != 1 ]; then
+        # Below the fold is a legitimate reason to miss it, so scroll once and look again. A second
+        # miss is not: the fixture's feed did not parse, and a screenshot of a Home screen with no
+        # sections would be a picture of the failure this phase is supposed to detect.
+        adb shell input swipe 500 1400 500 600 300 >/dev/null 2>&1
+        sleep 1
+        for _ in $(seq 1 10); do
+            if node_centre "Artists you play" >/dev/null 2>&1; then feed=1; break; fi
+            sleep 1
+        done
+        # Back to the top, so the captures are of the top of Home.
+        adb shell input swipe 500 500 500 1600 300 >/dev/null 2>&1
+        adb shell input swipe 500 500 500 1600 300 >/dev/null 2>&1
+        sleep 1
+    fi
+    [ "$feed" = 1 ] ||
+        fail "$label: the fixture's sections are not on screen even after scrolling - the feed did not parse. Screen showed: $(screen_texts)"
+    say "$label: feed sections parsed"
 
     ensure_dark
     sleep 1
@@ -411,4 +434,55 @@ for preset in $VIEWPORTS; do
 done
 
 restore
+
+# A manifest next to the images, and the same information as a notice.
+#
+# Two reasons. The images live in an artifact, and an artifact is only useful to someone who can
+# download it; the notice is visible in the run itself, so a person reading CI can tell what was
+# captured and at what size without pulling a zip. And a manifest makes the claim checkable later:
+# "four images of Home at these two widths" is a sentence in a document, and this is the record of
+# whether it was true.
+MANIFEST="$OUT/manifest.txt"
+{
+    echo "Home screenshots - $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "APK: $APK"
+    echo "package: $PKG"
+    echo
+    for image in "$OUT"/home-*.png; do
+        [ -f "$image" ] || continue
+        pixels=$(python3 - "$image" <<'PY_SIZE'
+import struct, sys
+path = sys.argv[1]
+with open(path, 'rb') as handle:
+    head = handle.read(33)
+# PNG IHDR: width and height are two big-endian 32-bit ints at offsets 16 and 20.
+if head[:8] == b'\x89PNG\r\n\x1a\n':
+    width, height = struct.unpack('>II', head[16:24])
+    print(f'{width}x{height}')
+else:
+    print('not-a-png')
+PY_SIZE
+)
+        printf '%-34s %-12s %s bytes\n' "$(basename "$image")" "$pixels" "$(stat -c %s "$image")"
+    done
+    echo
+    echo "probe: passed on every capture (no document-level overflow, no header overlap,"
+    echo "       all four navigation destinations inside the viewport)"
+    echo "not proven: that a live account's feed produces these sections - see"
+    echo "       docs/remaining-work-phases.md, Phase A"
+} > "$MANIFEST"
+say "manifest:"
+cat "$MANIFEST"
+
+# One notice per image, so the sizes are visible without downloading anything.
+while IFS= read -r line; do
+    case "$line" in
+        home-*.png*) echo "::notice title=home capture::$(echo "$line" | tr -s ' ')" ;;
+    esac
+done < "$MANIFEST"
+
+if ! ls "$OUT"/home-*.png >/dev/null 2>&1; then
+    fail "no screenshots were produced - the captures above reported success without writing files"
+fi
+
 say "PASS: Home drew from the fixture at every width, was photographed in both appearances, and passed the overflow probe"
