@@ -23,7 +23,16 @@ import os
 import re
 import sys
 
-ROOT = "app/src"
+# Resolved from THIS FILE's location, not the working directory. The workflow runs every tool from
+# the repository root and the emulator steps from android/, so a cwd-relative path is a gate that
+# passes in one context and crashes in the other - which is exactly what the first CI run of this
+# script did. `--root` exists for the same reason a test has a fixture: so the check can be run
+# against a copy.
+REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+if "--root" in sys.argv:
+    REPO = os.path.abspath(sys.argv[sys.argv.index("--root") + 1])
+
+ROOT = os.path.join(REPO, "android/app/src")
 MAIN = os.path.join(ROOT, "main")
 DEBUG = os.path.join(ROOT, "debug")
 RELEASE = os.path.join(ROOT, "release")
@@ -50,16 +59,16 @@ for base, _, files in os.walk(MAIN):
     for name in files:
         if name in fixture_names:
             failures.append(
-                f"{os.path.join(base, name)} is in src/main: the fixture must live in src/debug so "
-                "no release build can contain it"
+                f"{os.path.relpath(os.path.join(base, name), REPO)} is in src/main: the fixture "
+                "must live in src/debug so no release build can contain it"
             )
 
 for base, _, files in os.walk(RELEASE):
     for name in files:
         if name in fixture_names:
             failures.append(
-                f"{os.path.join(base, name)} is in src/release: the release source set holds only "
-                "the no-op half of the seam"
+                f"{os.path.relpath(os.path.join(base, name), REPO)} is in src/release: the release "
+                "source set holds only the no-op half of the seam"
             )
 
 for name in fixture_names:
@@ -88,7 +97,7 @@ else:
 
 # ---------------------------------------------------------------- 3. the flag defaults to false
 
-gradle = read(os.path.join(os.path.dirname(ROOT), "build.gradle"))
+gradle = read(os.path.join(REPO, "android/app/build.gradle"))
 flag = re.search(
     r'buildConfigField\s+"boolean",\s*"FIXTURE_GATEWAY",\s*\n?\s*"([^"]+)"', gradle
 )
@@ -110,7 +119,7 @@ else:
 # ---------------------------------------------------------------- 4. the fixture is not on a path
 # to a shipped release, and the smoke job only ever uses a debug build.
 
-workflow = ".github/workflows/build.yml"
+workflow = os.path.join(REPO, ".github/workflows/build.yml")
 if os.path.isfile(workflow):
     text = read(workflow)
     if "trosic.fixture" in text:

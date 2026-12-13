@@ -25,7 +25,11 @@
 #     still proves the layout, because the fallback is the same size.
 set -uo pipefail
 
-APK=${1:-app/build/outputs/apk/debug/app-debug.apk}
+# Overridden by the workflow, which passes an absolute path. The default is repo-relative because
+# the Gradle root relocates build/ to the repository root (android/build.gradle) and this script is
+# invoked from android/ by the emulator action - two different notions of "here", so neither is
+# used: see APK_DEFAULT below.
+APK=${1:-}
 PKG=${PKG:-app.trosic.debug}
 OUT=${OUT:-/tmp/screens}
 LOG_DIR=${LOG_DIR:-/tmp/smoke-logs}
@@ -293,6 +297,12 @@ VIEWPORTS=${VIEWPORTS:-"360:1080x1920x480 411:1080x2376x420"}
 say "waiting for device"
 adb wait-for-device || fail "no device"
 adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done' || true
+
+if [ -z "$APK" ]; then
+    # Resolved from this script's own location, so it works from android/ and from the repo root.
+    HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+    APK="$HERE/../build/app/outputs/apk/debug/app-debug.apk"
+fi
 
 say "installing $(realpath "$APK" 2>/dev/null || echo "$APK")"
 [ -f "$APK" ] || fail "no APK at $APK - the build step did not produce one, or the path is wrong"
