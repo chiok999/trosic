@@ -1,0 +1,236 @@
+# Remaining work, from every reference document
+
+Audited at `main` @ `e0c5919` (v1.10.34 / code 85), 2026-12-08.
+Every line below is either **verified in the source today** or marked **unverified** — I did not
+run the app, so nothing here claims a device check.
+
+Documents read for this audit:
+
+| Doc | Where | What it is |
+|---|---|---|
+| `trosic_design_handoff_v3.md` | uploads | **The current authority.** 746 lines, §1–§25. |
+| `trosic_dark_theme_switch_v3.png` | uploads | The approved image (390 × 823). |
+| `docs/home-phase3-plan.md` | repo | Home sub-release plan + the `railPresentation` decision. |
+| `docs/ui-2026-phased-plan.md` | repo | Phases 0–7 of the 2026 direction. |
+| `docs/deezer-parity-plan.md` | repo | P0–P10 + gap register G1–G26. |
+| `docs/ui-remediation-plan.md` | repo | Phases 0–10 + "deliberately still open". |
+| `trosic-2026-design-direction.md` | uploads | The **earlier** direction (7 weeks, §17 checklist). |
+| `BRUTAL_AUDIT.md` | uploads | P0/P1/P2 bug list + §12 remediation order. |
+| `trosic-ui-mobile-hunt.md` | uploads | P0/P1/P2 UI hunt against 739e51a. |
+| `trosic-no-mercy-bug-report.md` | uploads | 4 bugs from v1.10.20. |
+| `docs/lyrics.md`, `docs/playback-surface.md`, `docs/ui-audit-verification.md`, `docs/native-compose-refresh-audit.md` | repo | Feature/port records. |
+
+---
+
+## 1. Handoff v3 — the authority. What is left.
+
+### 1.1 §10 Flow feature — one real deviation
+
+| Spec | Now | Gap |
+|---|---|---|
+| `MADE FOR YOU`, **8** gap, title, **8** gap, copy | eyebrow → 8 → title → 8 → copy | ok |
+| Eyebrow **10/14** | 11/14 | deliberate: 11 sp floor (§3 of the direction doc) |
+| Waveform + `DAILY MIX`, 6 gap, **bottom inset ~14** | 6 gap, 14 bottom | ok |
+| Stack vertically centred in 180 | top 31, bottom 149 | ok |
+| Play disc 42 in ≥44, 12 from right/bottom | ok | ok |
+| Text column **138** | 138 | ok |
+| Cover sizes 82×118 / 80×116 / 73×108, ±5° | exact | ok |
+
+- **Remaining: the layout is short by 4 dp of the document's own arithmetic.** `18 top + 14
+  eyebrow + 8 + 46 title + 8 + 44 copy + 6 + 18 wave + 14 bottom = 176`, and the card is 180 — so
+  the title sits ~2 dp higher than the reference. Cosmetic, not a defect, but it is the one number
+  that does not reconcile.
+- **Remaining: 360 dp is unverified on a device.** The zone is fluid (`174 dp`, scale 0.926) and
+  tested as arithmetic; whether the covers and the copy look right at that scale is a screenshot
+  question.
+
+### 1.2 §11 Mood filters — **the biggest real gap left on Home**
+
+§11 requires, in order: **Flow · Happy · Workout · Party**, four **equal-width** tracks,
+`(354 − 3×8)/4 = 82.5` wide, 34 visible / 44 target, horizontally scrollable only at ≤359 or large
+text.
+
+What ships today: `homeModeLabels(sections)` returns whatever Flow configs the server sent **plus**
+`Favourites` and `Recently played`. That is 2–4 chips of **content-driven width** in a `LazyRow`.
+
+This is not a styling miss, it is a **contradiction between two standing rules**, and it needs your
+call:
+
+- §11 says four fixed labels at four equal widths.
+- Your no-invented-data rule says a chip exists only if a real Flow config or account list is behind
+  it — the old `Happy`/`Workout`/`Party` chips played the ordinary home feed, and the comment at
+  `DesignScreens.kt:1656` records why they were deleted.
+
+What I can build without breaking the honesty rule: **equal-width tracks, sized to the chip count**
+(`(354 − (n−1)·8) / n`), with the row scrolling when `n` exceeds what fits. That gives the
+reference's *selector* look with none of its invented labels. It does not give you `Happy` and
+`Party` unless Deezer starts sending those configs.
+
+### 1.3 §15 Bottom navigation
+
+- Label is **11 sp**, §15 says **10/14**. This is the same 11 sp floor that forced the eyebrow up,
+  and I stand by it — but it is a documented deviation, not a match.
+- **Landscape is unimplemented.** §17 wants vertical scrolling with usable dock; the nav is a fixed
+  bottom band with no landscape treatment. Nothing in the code reads orientation.
+  *(Unverified: it may survive landscape fine — nobody has looked.)*
+- Active Home is a tint, not the filled variant §15 allows ("may use a solid selected variant").
+
+### 1.4 §16/§17/§24 Android overflow
+
+- Content column is now capped at **440** on tablets (§17) — shipped in 1.10.34.
+- **320 dp is arithmetic only.** All four widths (320/360/390/412) are proven as
+  `columns + gap + gutters = width`, but no device or emulator has drawn them.
+- §24's checklist is otherwise satisfied *in code*: one safe inset owner, no fake system bars, no
+  gesture pill, no document-level horizontal scroll.
+
+### 1.5 §21–§22 Visual QA — **entirely unbuilt**
+
+This is the largest honest gap in the whole project.
+
+- **No side-by-side comparison against the reference has ever been done.** §21 asks for a
+  controlled capture at 390 × 823, dark, fonts loaded, compared by eight named checkpoints with a
+  ~2 px / ~4 px tolerance.
+- **No automated overflow inspection.** §22 wants a device-side walk asserting that no element lies
+  outside the viewport, text boxes are not silently clipped, the player's controls stay inside the
+  player, the header's tool targets do not overlap the wordmark, and the last mood tile can scroll
+  fully above the dock.
+- The smoke job takes **three** screenshots (`01-signed-out`, `02-after-submit`, `03-final`) all of
+  the sign-in flow. **There is no screenshot of Home.** So the strongest CI artefact we have has
+  never photographed the screen this whole effort is about.
+
+---
+
+## 2. `docs/home-phase3-plan.md` — still open
+
+| Item | State |
+|---|---|
+| 3.1 Greeting header | **not built.** No `Good evening, <name>` above the hero. Needs a real `LocalTime` bucket, a name that may be blank, and no invented subtitle. |
+| 3.2 Living hero | **closed by handoff v3.** The cover-wash hero this plan describes was *deleted* in 1.10.33 — v3 §10 supersedes it (§4 forbids gradients and cover-dependent ink). Do not reopen. |
+| 3.3 Rail vocabulary (`railPresentation`) | **not built.** Every rail is still one `LazyRow` of `TrosicCard` at `homeCardWidth`, including the rows §12/§13 did not claim. The pure function + six rail shapes (compact 2-row grid, large mix, 112 dp circle, numbered chart row, 280×120 release, 140 dp podcast) are all still to do. |
+| 3.4 Mood swipe | **not built**, and still blocked on the dependency question the plan flagged (`HorizontalPager` is not on the compile classpath explicitly). |
+
+Also in that plan and still true: `railPresentation` must be a pure function on
+`HomePageSection.layout` + dominant `HomePageItemType`, **never** on the section title.
+
+---
+
+## 3. `docs/ui-2026-phased-plan.md` — phases 3–7
+
+Phase 0 (device smoke) ✅ shipped · Phase 1 (type/spacing) ✅ 1.10.23–24 · Phase 2 (colour from
+covers) — partially built, then **partly retired** by v3 (the mini player's cover tint was removed
+on purpose: §4 forbids text contrast depending on artwork).
+
+Still open:
+
+- **Phase 3 Home** — greeting, rail vocabulary, mood swipe (as above).
+- **Phase 4 The player** — the whole phase: cover-coloured background, `width − 44` cover capped at
+  340, breathing 1.0↔1.02, seek bar 4→8 dp on drag with haptic every 10 %, 72 dp play / 48 dp
+  neighbours, swipe-to-skip, swipe-down-to-minimise, karaoke lyrics (28 sp current, 22 sp at 40 %,
+  upper third, tap to jump), shared-element morph, 160 dp cover floor. **Risk highest.**
+- **Phase 5 Library and detail** — 2×2 mosaics for playlists with no art, remembered grid/list
+  toggle, pinned Liked-songs card, shrinking headers with cover gradient, artist page full-width
+  photo with 40 sp name and outlined follow pill, animated equaliser on the playing row.
+- **Phase 6 Motion and states** — shared elements, spring press, like burst, cross-fade on track
+  change, skeletons shaped like the real layout with a 1.2 s shimmer, §11 empty/error copy (current
+  strings are still developer wording — e.g. `"No categories came back."` at
+  `DesignOverlays.kt:798`, `"Nothing to show yet."` at `:816`), offline amber banner.
+- **Phase 7 Brand and platform** — logo mark, wordmark, themed icon, splash with one ring
+  animation, warm-light refinement, edge-to-edge audit, predictive back, Glance widgets, QS tile,
+  large notification art.
+- **Phase 0 leftover:** the plan wanted screenshots at **360×640 and 412×915, dark and light**, on
+  Home/Library/Player/Search. Only three sign-in screenshots exist.
+
+---
+
+## 4. `docs/deezer-parity-plan.md` — genuinely open gaps
+
+Status table says P1–P8 landed. Verified in code as **still open**:
+
+| ID | Gap | Evidence today |
+|---|---|---|
+| **G22** | Sign-in WebView UA + `proof` check | `DeezerSignIn.kt` sets **no user agent at all** (`grep userAgent` → 0 hits). The API client sends Firefox 142 deliberately; the WebView sends its default. §P9a says the reverse of what ships. **Highest-value remaining backend fix.** |
+| **G23** | Share links built inline, unguarded | `DesignScreens.kt:1481,1492` still format `https://www.deezer.com/track/$id` directly — a negative (upload) id or a `flow:` id yields a dead link. |
+| **G24** | Artwork not sized to physical pixels | `ImageDetails.customUrl()` exists and has **no production caller**; every tile downloads a fixed size and Coil resizes after the fact. |
+| **G8** | No AI marks | `ai` → 0 hits. |
+| **G11** | No playlist cover editing | not built. |
+| **G20** | No on-device probe | not built. |
+| **P6b residual** | Releases with `filter_role_id: [0]` explicitly, as the reference does for its track view | open. |
+| **P6c residual** | **The drag gesture for playlist reorder.** The rule and the write are tested; the touch handling is not built. The sheet rows work, dragging does not. |
+| **P10** | Close-out — delete the legacy surface, fix `docs/sonora/README.md` (describes a pre-`a99c381` tree) and stale `docs/trosic-port/RECON.md` paths | open. |
+
+`SettingsStore` and `QueueStore` are now **single instances** via `TrosicSession` (BRUTAL_AUDIT §12.3
+closed), `savedAt = System.currentTimeMillis()` is present (`BrowsePresenter.kt:1808`, §12.2
+closed), and `playHomeMode` uses `Dispatchers.IO` (§12.4 closed).
+
+---
+
+## 5. `BRUTAL_AUDIT.md` §12 — remediation order, item by item
+
+| # | Item | State |
+|---|---|---|
+| 1 | Merge the P0 fix, tag, publish | ✅ 1.10.19 |
+| 2 | `savedAt` on the snapshot + a staleness test | ✅ `BrowsePresenter.kt:1808` |
+| 3 | Merge the two `SettingsStore`s and two `QueueStore`s | ✅ single instances in `TrosicSession.kt:54-55` |
+| 4 | `withContext(IO)` around `api.track`/`flow` in `playHomeMode` | ✅ `DesignScreens.kt:506` + the same shape for `RECENT_MODE` |
+| 5 | Guard ARL rotation against out-of-order writes; clear `onArlRotated` in sign-out | ⚠️ **partly.** `onArlRotated = null` is set at `MainActivity:516` and `BrowsePresenter:576`. Out-of-order write guarding is unverified. |
+| 6 | Real device smoke test in CI | ✅ shipped — but it only proves the app *launches and signs in*. |
+| 7 | **Make the UI source-scan tests prove they can fail** | ❌ **still open.** No scan test has a known-offender fixture asserting the regex matches. This is the same class of blindness the audit found, one layer up. |
+| 8 | Correct README / version-history claims | ⚠️ unverified — I have not re-read `README.md` against the tags. |
+
+---
+
+## 6. `trosic-ui-mobile-hunt.md` — the P1/P2 list
+
+Closed: tab-bar blow-up (1.10.20), mini-player blow-up, empty bottom band (`LocalBottomInset`),
+toast floating mid-screen (`TrosicToast` reads `LocalBottomInset`), player ripple (`indication =
+null` at `DesignPlayer.kt:330`), duplicated card titles, library artwork.
+
+Still open:
+
+- **#8 Hero/greeting copy** — the hunt's "Home has no greeting" is the same as 3.1.
+- **#9–#14 (player page density, queue affordances, etc.)** — not re-verified in this pass; they
+  overlap Phase 4 and are better closed as part of it than one at a time.
+- **`glass2` is 94 % opaque** (`Theme.kt:98`, `0xF0`), so the hunt's bug #4 — "any overflow looks
+  like a blackout" — is latent rather than fixed. The tab bar no longer uses glass, so nothing
+  currently shows it.
+
+---
+
+## 7. `trosic-2026-design-direction.md` §17 — definition of done
+
+Per screen: correct at 360×640 and 412×915, font 1.0 and 1.3, light and dark; **a loading skeleton,
+an empty state and an error state**; ≥48 dp tap areas; tokens only; reduce-motion honoured.
+
+Honest score: tokens ✅, reduce-motion ✅ (`designMotionDuration`), tap areas mostly ✅ (44 dp in the
+v3 surfaces, 48 dp is the direction doc's stricter number and not universally met), **skeletons ❌**
+(Phase 6), per-screen empty/error copy ⚠️ (developer wording remains in the section sheets).
+
+---
+
+## 8. What I would do next, in order
+
+1. **Screenshot Home in CI** (Phase 0 leftover). One `adb shell screencap` after sign-in, uploaded
+   per run, at 360 and 412, dark and light. This is the cheapest possible win: it turns every
+   subsequent visual claim from self-asserted into checkable, and it is the only thing that can
+   close §21/§22 at all.
+2. **§11 equal-width filter tracks** (with your call on the invented-label question).
+3. **Phase 3.3 rail vocabulary** — the remaining rails still all look identical, which is the one
+   place the app still reads as "one card repeated".
+4. **Phase 3.1 greeting.**
+5. **G22 sign-in UA + proof** — the highest-value backend fix left, and the one most likely to be
+   costing you real sign-ins today.
+6. **Audit item 7** — make one source-scan test prove it can fail, then the others.
+7. Then Phase 4 (the player), which is the largest and riskiest block and should not be started
+   before §21 can actually be checked.
+
+---
+
+## 9. Explicitly not remaining (closed, do not reopen)
+
+- The cover-wash hero, fanned covers, gradient drift, grain, ambient glow, 0.64 em eyebrow tracking —
+  **deleted on purpose** by handoff v3 §4/§10.
+- Mini-player cover tint and cover-coloured progress — removed by v3 §14.
+- 512 MB cache constant, AES-ECB URL path, `getAllFeedbacks` favourites fallback, static catalogue of
+  invented artists/genres/moods, `TabButton.fillMaxSize`, unconditional `ContentInset`,
+  negative paddings.
+- `SettingsStore`/`QueueStore` duplication, `savedAt`, `playHomeMode` main-thread network.
