@@ -127,10 +127,18 @@ tap_node() {
 
 alive() { adb shell pidof "$PKG" >/dev/null 2>&1; }
 
+# A screenshot is the entire product of this job, so a failed one is a failure, not a note. It used
+# to print "not fatal" and carry on, which is exactly how a run can finish with an empty artifact
+# directory and be reported as a success.
 shot() {
-    adb shell screencap -p "/sdcard/$1.png" 2>/dev/null &&
-        adb pull "/sdcard/$1.png" "$OUT/$1.png" >/dev/null 2>&1 &&
-        say "screenshot $1.png" || say "screenshot $1 failed (not fatal)"
+    local name=$1
+    adb shell screencap -p "/sdcard/$name.png" ||
+        fail "screencap failed for $name (device offline, disk full, or the window is secure)"
+    adb pull "/sdcard/$name.png" "$OUT/$name.png" >/dev/null ||
+        fail "the screenshot $name could not be pulled off the device"
+    [ -s "$OUT/$name.png" ] ||
+        fail "the screenshot $name is empty - screencap wrote nothing"
+    say "screenshot $name.png ($(stat -c %s "$OUT/$name.png") bytes)"
 }
 
 # ---------------------------------------------------------------- the theme
@@ -362,6 +370,10 @@ trosic_nav_ready() {
 capture() {
     local label=$1 size=$2 density=$3
     say "--- $label: ${size} at ${density} dpi"
+    # One notice per stage. Ordinary stdout is not reliably retrievable from this repository's CI
+    # (the signed log URL answers EOF) and only annotations survive, so a stage that hangs or dies
+    # has to announce itself. This is the difference between "the job failed" and knowing where.
+    echo "::notice title=capture $label::start - ${size} at ${density} dpi"
 
     adb shell wm size "$size" >/dev/null 2>&1 || fail "$label: wm size $size rejected"
     adb shell wm density "$density" >/dev/null 2>&1 || fail "$label: wm density $density rejected"
@@ -395,6 +407,7 @@ capture() {
     # whatever the first left behind. Clearing makes every capture identical to a first launch,
     # which is the only state a screenshot should describe.
     adb shell pm clear "$PKG" >/dev/null 2>&1 || say "$label: pm clear failed (continuing)"
+    echo "::notice title=capture $label::launching"
     adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
     adb shell am force-stop "$PKG" || true
     adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/tmp/monkey.log 2>&1 ||
@@ -451,6 +464,7 @@ capture() {
     alive || fail "$label: the process died while scrolling Home"
 
     say "$label: switching appearance for the §24 geometry-jump check"
+    echo "::notice title=capture $label::dark captured, switching appearance"
     tap_node "Switch to light theme" "$label switch to light"
     sleep 1
     shot "home-$label-light"
