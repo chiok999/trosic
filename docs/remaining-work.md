@@ -154,8 +154,8 @@ Status table says P1–P8 landed. Verified in code as **still open**:
 
 | ID | Gap | Evidence today |
 |---|---|---|
-| **G22** | Sign-in WebView UA + `proof` check | `DeezerSignIn.kt` sets **no user agent at all** (`grep userAgent` → 0 hits). The API client sends Firefox 142 deliberately; the WebView sends its default. §P9a says the reverse of what ships. **Highest-value remaining backend fix.** |
-| **G23** | Share links built inline, unguarded | `DesignScreens.kt:1481,1492` still format `https://www.deezer.com/track/$id` directly — a negative (upload) id or a `flow:` id yields a dead link. |
+| **G22** | ~~Sign-in WebView UA + `proof` check~~ **CLOSED — not a defect** | The WebView setting no UA is **correct on Android**: Sonora's Safari string exists because its *Linux* WebKit defaults to a Firefox agent the anti-bot rejects, and Android's WebView already presents Chrome-on-Android — the other thing Sonora names as right (`playbook.md` S8.5). The `proof` half was already implemented: `arlFromInput` requires a non-empty hex-shaped value, not the cookie's name. This row used to call it "the highest-value remaining backend fix"; acting on it would have been a regression. The correction, and why the error happened, are in `deezer-parity-plan.md` G22. |
+| **G23** | ~~Share links built inline, unguarded~~ **CLOSED (1.10.37)** | `deezerTrackShareUrl` (`ShareLinks.kt`) guards the id; both call sites use it. The dead-link case was not `flow:` — no such media id exists — but `episode:<id>`, which the player passes straight to the share sheet, and negative upload ids. 8 tests in `ShareLinksTest`. |
 | **G24** | Artwork not sized to physical pixels | `ImageDetails.customUrl()` exists and has **no production caller**; every tile downloads a fixed size and Coil resizes after the fact. |
 | **G8** | No AI marks | `ai` → 0 hits. |
 | **G11** | No playlist cover editing | not built. |
@@ -215,17 +215,20 @@ v3 surfaces, 48 dp is the direction doc's stricter number and not universally me
 
 ## 8. What I would do next, in order
 
-1. **Screenshot Home in CI** (Phase 0 leftover). One `adb shell screencap` after sign-in, uploaded
-   per run, at 360 and 412, dark and light. This is the cheapest possible win: it turns every
-   subsequent visual claim from self-asserted into checkable, and it is the only thing that can
-   close §21/§22 at all.
+1. ~~**Screenshot Home in CI**~~ — **DONE (1.10.36).** `tools/home_screenshots.sh` photographs Home
+   at 360 and 411 dp in both appearances, plus a scrolled frame each, through a debug fixture
+   transport; the §22 overflow probe runs on every capture. What remains of §21 is the side-by-side
+   comparison, which needs a human eye.
 2. **§11 equal-width filter tracks** (with your call on the invented-label question).
 3. **Phase 3.3 rail vocabulary** — the remaining rails still all look identical, which is the one
    place the app still reads as "one card repeated".
 4. **Phase 3.1 greeting.**
-5. **G22 sign-in UA + proof** — the highest-value backend fix left, and the one most likely to be
-   costing you real sign-ins today.
-6. **Audit item 7** — make one source-scan test prove it can fail, then the others.
+5. ~~**G22 sign-in UA + proof**~~ — closed as *not a defect*; see the G22 row. It was the
+   highest-ranked item on this list for three revisions and acting on it would have broken sign-in.
+6. ~~**Audit item 7**~~ — **CLOSED (1.10.37).** All four source scans now live in `ScanRules` as
+   pure functions, and `ScanFixturesTest` runs each over a fixture it must catch and one it must
+   leave alone. The type-floor scan also gained `specText(...)`, which it could not see before —
+   the whole type scale is built from that helper.
 7. Then Phase 4 (the player), which is the largest and riskiest block and should not be started
    before §21 can actually be checked.
 

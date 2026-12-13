@@ -34,26 +34,11 @@ class NoNegativePaddingTest {
         assertFalse("negative Compose padding crashes at draw time: $offenders", offenders.isNotEmpty())
     }
 
-    /** Line numbers of `.padding(...)` calls whose own arguments contain a negative number. */
-    private fun negativePaddingLines(text: String): List<Int> {
-        val hits = mutableListOf<Int>()
-        val call = Regex("""\.padding\s*\(""")
-        val negative = Regex("""(?<![\w.])-\d""")
-        for (match in call.findAll(text)) {
-            var index = match.range.last + 1
-            var depth = 1
-            while (index < text.length && depth > 0) {
-                when (text[index]) {
-                    '(' -> depth++
-                    ')' -> depth--
-                }
-                index++
-            }
-            val arguments = text.substring(match.range.last + 1, index)
-            if (negative.containsMatchIn(arguments)) {
-                hits += text.substring(0, match.range.first).count { it == '\n' } + 1
-            }
-        }
-        return hits
-    }
+    /**
+     * The rule itself lives in [ScanRules], because a scan that cannot be shown to fail is not a
+     * guard. `ScanFixturesTest` runs the same function over the two forms that shipped and missed
+     * thirteen of each - `padding(-8.dp)` and a negative second argument - so a pattern that
+     * quietly stopped matching would fail there rather than passing here.
+     */
+    private fun negativePaddingLines(text: String): List<Int> = ScanRules.negativePaddingLines(text)
 }
