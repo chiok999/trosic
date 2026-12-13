@@ -38,6 +38,12 @@ mkdir -p "$OUT" "$LOG_DIR"
 
 say() { echo "[screens] $*"; }
 
+# Anything that dies outside `fail` used to be invisible: ordinary stdout lives in a log that this
+# repository's CI cannot always fetch (the signed log URL answers EOF), and only annotations survive.
+# A script that exits 1 with no message is the worst possible outcome for a job whose whole purpose
+# is to produce evidence, so every unexpected failure names the command and the line it came from.
+trap 'rc=$?; echo "::error title=screens trace::command failed with status $rc: $BASH_COMMAND (line $LINENO)"' ERR
+
 fail() {
     echo "::error title=home screenshots::$1"
     {
