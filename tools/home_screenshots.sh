@@ -575,12 +575,13 @@ PY_SIZE
 say "manifest:"
 cat "$MANIFEST"
 
-# One notice per image, so the sizes are visible without downloading anything.
-while IFS= read -r line; do
-    case "$line" in
-        home-*.png*) echo "::notice title=home capture::$(echo "$line" | tr -s ' ')" ;;
-    esac
-done < "$MANIFEST"
+# ONE notice with every image in it, not one per image.
+#
+# GitHub caps annotations at ten per step. An earlier version emitted a notice per file and the
+# tail of the list was silently dropped - which read, in the run, as captures that had not happened.
+# Consolidated, the whole set always fits, next to the five stage notices.
+summary=$(grep -E '^home-.*\.png' "$MANIFEST" | tr -s ' ' | paste -sd ';' -)
+echo "::notice title=home capture::${summary}"
 
 # The count, not just the existence. Two viewports x (dark, light, dark-scrolled) is six images; a
 # run that quietly captured fewer has not done what this job says it does.
