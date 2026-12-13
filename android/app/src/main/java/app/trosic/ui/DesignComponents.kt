@@ -304,9 +304,14 @@ internal fun TrosicHeader(
                     onToggleTheme,
                 )
                 Box(
+                    // The initials are drawn, not described, so a screen reader saw an unlabelled
+                    // 44 dp target between the theme toggle and the edge of the screen. The two
+                    // other header tools carry their labels through `TrosicIcon`'s
+                    // contentDescription; this one has to say it itself.
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
+                        .semantics { contentDescription = PROFILE_LABEL }
                         .pressScale(.92f, onSettings),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -331,6 +336,15 @@ internal fun TrosicHeader(
         }
     }
 }
+
+/**
+ * What the header's profile target is called.
+ *
+ * A constant because the screenshot probe finds it by name: the two icon buttons get their labels
+ * from `TrosicIcon`, the avatar is a drawn initial and had none, so it was both unlabelled for a
+ * screen reader and invisible to the accessibility tree the probe reads.
+ */
+private const val PROFILE_LABEL = "Open profile"
 
 @Composable
 private fun HeaderIconButton(icon: String, label: String, onClick: () -> Unit) {

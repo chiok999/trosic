@@ -168,8 +168,8 @@ android {
         //                  publish an APK that has never been launched. The script reads the
         //                  accessibility tree instead of tapping fixed coordinates, because a
         //                  coordinate-driven smoke test silently stops testing after a layout change.
-        versionCode 86
-        versionName "1.10.35"
+        versionCode 87
+        versionName "1.10.36"
     }
 
     signingConfigs {
@@ -206,6 +206,17 @@ android {
             versionNameSuffix '-debug'
         }
     }
+
+    // The Home-screen fixture, off unless a build asks for it.
+    //
+    // `./gradlew -Ptrosic.fixture=true assembleDebug` binds a canned gateway (see
+    // `src/debug/java/app/trosic/debug/`) so the app draws its own Home screen with no account.
+    // That is what lets the smoke job photograph the screen every visual release has been argued
+    // about without ever showing. It is a debug-only source set and a false-by-default field, so a
+    // normal debug build and every release build talk to Deezer exactly as before - and
+    // `tools/check_fixture_isolation.py` fails the build if either half of that stops being true.
+    buildConfigField "boolean", "FIXTURE_GATEWAY",
+        "${project.hasProperty('trosic.fixture') && project.property('trosic.fixture') == 'true'}"
 
     // No jniLibs packaging block: with Flutter gone this APK contains no native code at all.
     // The engine's .so files were the entire reason the old APK was 122 MB and the entire

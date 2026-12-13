@@ -21,30 +21,67 @@ So the order is: **make the visual claim checkable first, then make the visuals.
 
 ---
 
-## Phase A — A way to see Home (0.5–1 day)
+## Phase A — A way to see Home — **DONE, awaiting the first green capture**
 
 **No visible change to the app.** This phase exists so that every phase after it can be judged
 instead of asserted. It closes `docs/remaining-work.md` §1.5 and the Phase 0 leftover.
 
-| Work | Detail |
+The blocker is resolved with **A1**, and the mechanism was chosen after reading the code rather
+than assumed:
+
+- A debug `buildConfigField` (`FIXTURE_GATEWAY`) generated from `-Ptrosic.fixture=true`, defaulting
+  to **false**.
+- A canned gateway in `app/src/debug/.../FixtureGateway.kt`, served through the `Http` seam the
+  client already has (`DeezerApi.installTransport`). Everything above that seam — the session
+  handshake, `HomePageSection.fromPrivateJson`, the presenter, `homeArtistGrid`, `homeMoodGrid`, the
+  Flow feature, the rails — runs unmodified, which is what makes the resulting screenshot a picture
+  of the app and not of a preview.
+- `app/src/release/...` holds the same two function names with empty bodies, so `MainActivity` calls
+  them unconditionally and a release APK contains neither the fixture nor a branch that could bind
+  it.
+- `tools/check_fixture_isolation.py` fails the build if the fixture moves into `src/main`, if the
+  flag stops defaulting to false, or if the release half of the seam starts doing something. The
+  workflow then greps the two APKs' dex for a fixture-only string, so the artefact itself is
+  checked in both directions.
+- `tools/home_screenshots.sh` captures both widths and both appearances through `wm size`/`wm
+  density` on one emulator, and runs the §22 probe on each capture.
+
+**Two findings the work produced, both real:**
+
+1. **The header's profile target had no accessibility label at all.** It is a drawn initial, not an
+   icon with a `contentDescription`, so a screen reader saw an unlabelled 44 dp target — and the §22
+   probe, which finds nodes by label, silently skipped it. Fixed in `DesignComponents.kt`, and the
+   probe now checks the wordmark against all three tools rather than only search.
+2. **The fixture has to write the credential where the *presenter* reads it.** `BrowsePresenter.start`
+   decides Home vs login from `settings.arl`, a file, not from `api.arl`. Setting only the client
+   would have produced a screenshot of the login screen that looked like a working pipeline. The
+   fixture now arms through `settings.saveArl` and clears itself in `onDestroy`.
+
+| Work | State |
 |---|---|
-| Screenshot Home, not just sign-in | The smoke script photographs `01-signed-out`, `02-after-submit`, `03-final` — all login. Add captures taken **after** a signed-in frame, at 360×640 **and** 412×915 dp. |
-| Both themes | The theme control is on screen and real; capture dark and light. |
-| Upload as artifacts | Same `smoke-screens` artifact, retention 14 days. A human (you) can then diff against `trosic_dark_theme_switch_v3.png` without a build. |
-| §22 overflow probe | A `uiautomator dump` walk asserting: no node's bounds exceed the display width; the header's three tool targets do not overlap the wordmark; the four nav destinations are all inside the viewport; the player's three controls are inside the player. This is the Android equivalent of §22's JS loop, and it is a *diagnostic* — it reports, and only fails on document-level horizontal overflow. |
+| Screenshot Home after a signed-in frame, 360 and 411 dp | `tools/home_screenshots.sh`, CI job `screenshots` |
+| Both themes | dark captured on arrival, then the real theme control is tapped for light |
+| Upload as artifacts | `home-screens`, retention 14 days |
+| §22 overflow probe | in the same script; fails on document-level overflow and nav outside the viewport, reports clipped-inside-scroller children separately — tested offline against five synthetic trees including a truncated dump and a real overflow |
 
-**Blocked, and honestly:** the smoke account is not signed in (no real ARL in CI), so the signed-in
-Home screen may not be reachable from the smoke job at all. Two options — pick one:
+**What it does not prove, stated so no later claim can upgrade it:** that a live account's feed
+produces these sections. The fixture is one shape Deezer could return, evidenced field-by-field by
+`docs/trosic-port/samples/`, not a recording of anyone's feed. A screenshot cannot separate "the
+layout handles this" from "this particular feed looks nice".
 
-- **A1 (recommended):** drive the app past the login screen with a **fake gateway** already used by
-  the JVM tests, so Home renders with fixture data. Largest change, best result.
-- **A2 (cheap):** capture Home from your own phone with a real ARL and send it to me. No CI work,
-  and it is the check §21 actually asks for.
+On honesty: the fixture uses **different section headings from the reference on purpose**
+("Artists you play", not "Your favourite artists"), so that a screenshot of it demonstrates the
+heading arriving from the feed rather than proving that the app and the fixture agree with each
+other. `FixtureGatewayTest` pins that difference, along with the routing, the handshake fields
+`rawAuthorize` requires, the §12/§13 eligibility rules, and that no figure appears that the fixture
+cannot back.
 
-Until one of those happens, **no further visual release can be called verified.**
+**Exit criteria:** four images of Home per run (2 widths × 2 appearances), a passing probe on each,
+and the two dex assertions green. **Status: implemented; the first capture run is the open item.**
 
-**Exit:** a run that produces four images of Home (2 widths × 2 themes) and a passing overflow
-probe; or an explicit note that A2 was used instead.
+**A2 stays available** and remains the stronger check: a capture from a real signed-in phone is the
+only thing that proves a live feed produces these rows. It is not either/or — the fixture makes the
+layout regression-testable, A2 makes it true.
 
 ---
 
