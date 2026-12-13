@@ -41,7 +41,7 @@ data class DeezerLocale(val language: String = "en", val country: String = "US")
  * signed-in account, which is the only shape the app has.
  */
 class DeezerApi(
-    private val http: Http = UrlConnectionHttp(),
+    private var http: Http = UrlConnectionHttp(),
     var locale: DeezerLocale = DeezerLocale(),
     private val nonce: () -> Int = { Random.nextInt(1_000_000_000) },
     private val clock: () -> Long = { System.currentTimeMillis() },
@@ -54,6 +54,39 @@ class DeezerApi(
     /** The account cookie. Everything else is derived from it by [authorize]. */
     @Volatile
     var arl: String? = null
+
+    /**
+     * Replace the transport. The one seam that lets a build draw this app without an account.
+     *
+     * Exists for the debug fixture (`app/src/debug`), which answers the gateway from canned bodies
+     * so the smoke job can photograph Home - the screen every visual release is argued about and
+     * which nothing in CI has ever photographed, because it needs an ARL the job does not have.
+     *
+     * Two deliberate properties:
+     *
+     *  - It is `public` because Kotlin's `internal` is per Gradle module and the caller lives in
+     *    `:app`, not here. The narrower protection is at the other end: the only caller is the
+     *    debug source set's `installIfRequested`, whose release counterpart does nothing.
+     *  - It resets the session. Swapping transports under a handshake would leave a `sid` and a CSRF
+     *    token minted by one server attached to requests going to another, which is exactly the
+     *    mismatch that makes Deezer answer with no `results` and reads as an expired ARL.
+     *
+     * Null restores the real network client.
+     */
+    fun installTransport(replacement: Http?) {
+        synchronized(sessionLock) {
+            http = replacement ?: UrlConnectionHttp()
+            token = null
+            sid = null
+            userId = null
+            userName = null
+            favoritesPlaylistId = null
+            licenseToken = null
+            activeProfileId = null
+            // A LinkedHashMap, not a CookieJar: it has `clear()` and no `reset()`.
+            jar.clear()
+        }
+    }
 
     @Volatile
     var token: String? = null

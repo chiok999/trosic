@@ -168,8 +168,8 @@ android {
         //                  publish an APK that has never been launched. The script reads the
         //                  accessibility tree instead of tapping fixed coordinates, because a
         //                  coordinate-driven smoke test silently stops testing after a layout change.
-        versionCode 85
-        versionName "1.10.34"
+        versionCode 87
+        versionName "1.10.36"
     }
 
     signingConfigs {
@@ -182,6 +182,12 @@ android {
             }
         }
     }
+
+    // Resolved once, outside the buildTypes closure. `project` inside a closure delegated to a
+    // BuildType resolves to the surrounding project, but only by delegation fallback; naming it
+    // here means the value cannot depend on which DSL object happens to be the delegate.
+    def fixtureGatewayRequested =
+        project.hasProperty('trosic.fixture') && project.property('trosic.fixture') == 'true'
 
     buildTypes {
         release {
@@ -204,6 +210,20 @@ android {
         debug {
             applicationIdSuffix '.debug'
             versionNameSuffix '-debug'
+            // The Home-screen fixture, off unless a build asks for it.
+            //
+            // `./gradlew -Ptrosic.fixture=true assembleDebug` binds a canned gateway (see
+            // `src/debug/java/app/trosic/debug/`) so the app draws its own Home screen with no
+            // account - which is what lets CI photograph the screen every visual release has been
+            // argued about without ever showing.
+            //
+            // Declared on the *debug build type* rather than under `android {}`: `buildConfigField`
+            // is a BuildType/DefaultConfig method, and AGP 9 rejects it at the extension level
+            // (the first CI run of this change failed evaluating the project on exactly that).
+            // Declaring it here is also stricter than declaring it in `defaultConfig`, because the
+            // field then does not exist in a release BuildConfig at all - so there is no release
+            // constant that could be flipped by passing the property.
+            buildConfigField "boolean", "FIXTURE_GATEWAY", "${fixtureGatewayRequested}"
         }
     }
 

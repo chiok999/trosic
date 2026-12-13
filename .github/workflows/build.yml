@@ -37,6 +37,31 @@ jobs:
       - name: No fabricated catalogue
         run: python3 tools/check_fake_catalogue.py android/app/src/main/java
 
+      # The screenshot fixture answers the gateway from canned bodies so Home can be photographed
+      # without an account. That is a debug-only concession, and it has three ways to go wrong
+      # without breaking a compile: it moves into src/main (a release APK shipping a canned
+      # catalogue), its flag stops defaulting to false, or the release half of the seam starts
+      # doing something. See tools/check_fixture_isolation.py.
+      - name: Screenshot fixture cannot reach a release build
+        run: python3 tools/check_fixture_isolation.py
+
+      # The §22 overflow probe, exercised against synthetic UI trees instead of an emulator.
+      #
+      # This exists because the probe's first real run failed on all four captures with "the dump
+      # has no window width" - and the job reported success anyway. The offline test that preceded
+      # it had passed, because its fixture put bounds on <hierarchy>, which uiautomator does not do:
+      # the test had encoded the same mistake as the code. Every fixture here is shaped like real
+      # output, and the test extracts the probe out of the shell script so it cannot drift from it.
+      - name: Overflow probe behaves (offline)
+        run: python3 tools/test_home_probe.py
+
+      # The display-size parsing in the same script. `wm size` prints two lines once it has been
+      # overridden, and the first version of the capture script fed that two-line string into
+      # $(( )), which bash treats as fatal for a non-interactive shell - so the script died
+      # silently, mid-capture, after every earlier step had passed.
+      - name: Display parsing behaves (offline)
+        run: python3 tools/test_device_display.py
+
       # A re-used version number fails three ways at once, and none of them in the compiler: the
       # release job refuses the tag, the tag cannot be taken twice, and AppUpdateNotifier compares
       # BuildConfig.VERSION_NAME so a build numbered as an old release never offers itself. This
@@ -186,6 +211,55 @@ jobs:
         with:
           name: trosic-release-apk-unsigned
           path: build/app/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+      # A second debug build, differing only in the `FIXTURE_GATEWAY` flag. It exists so the
+      # screenshots job has something that can draw Home at all: the smoke job's APK is signed out
+      # by design (it submits a dead ARL), so it can only ever photograph the login screen.
+      #
+      # Built here rather than in its own job so it reuses this job's Gradle caches, and built
+      # AFTER the test step, so a fixture build can never be the artefact the tests ran against.
+      - name: Build the screenshot-fixture debug APK
+        run: |
+          set -o pipefail
+          ( cd android && ./gradlew :app:assembleDebug -Ptrosic.fixture=true --console=plain ) 2>&1 \
+            | tee /tmp/build-fixture.log
+          # Copied out of the way immediately: this build overwrites the same output path as the
+          # normal debug build above, and the two artefacts must never be confused for each other.
+          # (The Gradle root relocates build/ to the REPOSITORY root - see android/build.gradle -
+          # so the path is not under android/.)
+          cp build/app/outputs/apk/debug/app-debug.apk /tmp/app-fixture.apk
+
+      # The gate script proves the source layout; this proves the artefacts, which is the part a
+      # user would actually be handed. Both directions, because only one of them is obvious:
+      #   - the fixture build MUST contain the fixture (otherwise the screenshots job photographs a
+      #     login screen and reports a layout finding it never made), and
+      #   - the release build MUST NOT (otherwise a shipped APK can draw a catalogue nobody fetched).
+      # `fixture-csrf` is a string literal from the fixture's canned handshake, so it is in the dex
+      # string pool if and only if the fixture code is in the binary.
+      - name: Prove the fixture is in one artefact and not the other
+        run: |
+          set +e
+          unzip -p /tmp/app-fixture.apk 'classes*.dex' 2>/dev/null | grep -aq 'fixture-csrf'
+          in_debug=$?
+          unzip -p build/app/outputs/apk/release/app-release.apk 'classes*.dex' 2>/dev/null | grep -aq 'fixture-csrf'
+          in_release=$?
+          echo "fixture present in debug=$([ $in_debug -eq 0 ] && echo yes || echo no), in release=$([ $in_release -eq 0 ] && echo yes || echo no)"
+          if [ $in_debug -ne 0 ]; then
+            echo "::error title=fixture missing::the -Ptrosic.fixture build does not contain the fixture, so the screenshots job would photograph the login screen"
+            exit 1
+          fi
+          if [ $in_release -eq 0 ]; then
+            echo "::error title=fixture leaked::the release APK contains the screenshot fixture"
+            exit 1
+          fi
+          echo "::notice title=fixture isolation::in the debug artefact, absent from the release artefact"
+
+      - name: Upload the fixture debug APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: trosic-fixture-apk
+          path: /tmp/app-fixture.apk
           if-no-files-found: error
 
       # Workflow logs are not always reachable from outside (the signed log URL lives on
@@ -535,6 +609,79 @@ jobs:
           name: smoke-screens
           # Both directories, and both are created by the script before anything can fail, so a
           # run that dies in two seconds still leaves its log behind.
+          path: |
+            /tmp/screens
+            /tmp/smoke-logs
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------------------------
+  # Phase A of docs/remaining-work-phases.md: photograph Home.
+  #
+  # Every visual release in this project has been argued from arithmetic - column widths, ratios,
+  # measured contrast - because nothing in CI has ever *seen* the Home screen. The smoke job walks
+  # the sign-in flow and photographs that, three times, because it has no ARL and cannot get past
+  # the login screen.
+  #
+  # This job installs a debug APK whose gateway is answered from a fixture, so the app draws its own
+  # Home screen with no account, and it photographs it at the two widths the docs are specified
+  # against, in both appearances, then runs the §22 overflow probe on each. See
+  # tools/home_screenshots.sh for what it does and does not prove.
+  #
+  # Deliberately NOT a required check for a release: a failed probe is a real signal about the
+  # layout, but the release path is gated on the smoke job, and adding a second emulator-dependent
+  # gate to a tag is how a release gets blocked by an emulator being slow.
+  # ---------------------------------------------------------------------------------------------
+  screenshots:
+    name: Home screenshots (fixture)
+    runs-on: ubuntu-latest
+    needs: apk
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Fetch the fixture APK
+        uses: actions/download-artifact@v4
+        with:
+          name: trosic-fixture-apk
+          path: /tmp/fixture-apk
+
+      - name: Confirm the APK
+        run: |
+          APK=$(find /tmp/fixture-apk -name '*.apk' | head -n 1)
+          test -n "$APK" || { echo "::error::no APK in the fixture artifact"; exit 1; }
+          ls -la "$APK"
+          cp "$APK" /tmp/trosic-fixture.apk
+
+      - name: Photograph Home at 360 and 411, dark and light
+        uses: ReactiveCircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          # Animations OFF matters more here than in the smoke test: a screen captured mid-fade is
+          # a misleading pixel comparison.
+          disable-animations: true
+          working-directory: android
+          script: bash ../tools/home_screenshots.sh /tmp/trosic-fixture.apk
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: home-screens
           path: |
             /tmp/screens
             /tmp/smoke-logs

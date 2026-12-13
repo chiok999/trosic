@@ -207,6 +207,25 @@ class MainActivity : ComponentActivity() {
             runCatching { marker.writeText(java.time.LocalDateTime.now().toString()) }
             interrupted
         }
+        // The screenshot fixture, if this build asked for one. A no-op in every release build and
+        // in a normal debug build: the debug source set decides, and the release half of the same
+        // function does nothing. Called here, before `connectController` and before `presenter.start`,
+        // because both of those can reach the network and the point is to answer *instead* of it.
+        //
+        // Both halves are passed in rather than reached for, because the credential has to be
+        // written where `BrowsePresenter.start` reads it - `settings.arl`, a file - and not only
+        // onto the client. Without this the presenter would find no ARL, show the login screen, and
+        // the screenshot would be of the screen the smoke test already covers.
+        app.trosic.debug.installFixtureGatewayIfRequested(
+            api = api,
+            arm = { fixtureArl ->
+                runCatching {
+                    settings.saveArl(fixtureArl)
+                    api.arl = fixtureArl
+                }
+            },
+            onSignOut = { runCatching { settings.saveArl(null) } },
+        )
         TrosicSession.primeStreamSecret(uiScope)
         enableEdgeToEdge()
 
@@ -519,6 +538,11 @@ class MainActivity : ComponentActivity() {
         // activity is gone.
         SleepTimer.cancel()
         MediaController.releaseFuture(controllerFuture)
+        // A fixture run writes a placeholder credential to the settings file so the presenter will
+        // show Home; leaving it behind would make the next ordinary launch fail to authorize with
+        // a value no server ever issued, which reads as a broken account. No-op in a release build
+        // and in a debug build that did not ask for the fixture.
+        app.trosic.debug.clearFixtureIfRequested()
         lyricsScope.cancel()
         uiScope.cancel()
         super.onDestroy()
