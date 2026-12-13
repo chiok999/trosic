@@ -582,8 +582,12 @@ while IFS= read -r line; do
     esac
 done < "$MANIFEST"
 
-if ! ls "$OUT"/home-*.png >/dev/null 2>&1; then
-    fail "no screenshots were produced - the captures above reported success without writing files"
-fi
+# The count, not just the existence. Two viewports x (dark, light, dark-scrolled) is six images; a
+# run that quietly captured fewer has not done what this job says it does.
+expected_images=$(( ${#VIEWPORT_DP[@]} * 3 ))
+actual_images=$(ls "$OUT"/home-*.png 2>/dev/null | wc -l)
+echo "::notice title=home captures::${actual_images} images for ${#VIEWPORT_DP[@]} viewports (expected ${expected_images})"
+[ "$actual_images" -ge "$expected_images" ] ||
+    fail "captured ${actual_images} images but expected ${expected_images} - a capture did not write its file"
 
 say "PASS: Home drew from the fixture at every width, was photographed in both appearances, and passed the overflow probe"
