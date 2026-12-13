@@ -749,11 +749,18 @@ internal fun TrosicDesignApp(
             presenter.showExplore()
             return
         }
+        // The sheet's title is the rail's own label, not a second name for the same key.
+        //
+        // Four of these used to be invented editorial titles - "Your favourite artists", "Made for
+        // you", "Mixes inspired by…", "Fresh picks of the week" - for keys nothing produced. They
+        // are deleted rather than mapped: a title is a claim about what the sheet holds, and a
+        // sheet reached by any of those keys would have drawn `NothingYet` underneath a headline
+        // promising a curated shelf. TrosicSectionSheetContent has no branch for them either, so
+        // the pair would have been wrong together.
+        //
+        // What is left is the set that is actually reachable, and each one is named after the rail
+        // whose See-all opened it.
         val title = when (key) {
-            "artists" -> "Your favourite artists"
-            "made" -> "Made for you"
-            "mixes" -> "Mixes inspired by…"
-            "fresh" -> "Fresh picks of the week"
             "releases" -> "New releases"
             "popular-genres" -> "Popular genres"
             "all-categories" -> "Categories"
@@ -1474,11 +1481,19 @@ private fun itemTracks(item: HomePageItem): List<Track> = when (item.type) {
 }
 
 private fun shareTrack(context: android.content.Context, track: Track, toast: (String) -> Unit) {
+    // The id is not the link. See `deezerTrackShareUrl`: this used to paste whatever string was in
+    // the id slot into `deezer.com/track/`, which produced a dead link for every item whose id is
+    // not a Deezer track - and a dead link is worse than a refusal, because the person receiving
+    // it has no way to tell it apart from a deleted track.
     val id = track.id
-    if (id.isNullOrBlank()) return toast("Track link is not available")
+    val url = deezerTrackShareUrl(id)
+        ?: return toast(
+            if (id.isNullOrBlank()) "Track link is not available"
+            else "This track has no public Deezer page to share",
+        )
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, "https://www.deezer.com/track/$id")
+        putExtra(Intent.EXTRA_TEXT, url)
     }
     runCatching { context.startActivity(Intent.createChooser(intent, "Share track")) }
         .onFailure { toast("Could not open sharing") }
@@ -1487,9 +1502,14 @@ private fun shareTrack(context: android.content.Context, track: Track, toast: (S
 private fun shareNowPlaying(context: android.content.Context, snapshot: PlayerSnapshot, toast: (String) -> Unit) {
     val id = snapshot.nowPlaying.trackId
     if (id.isBlank()) return toast("Nothing to share yet")
+    val url = deezerTrackShareUrl(id)
+        ?: return toast("This has no public Deezer page to share")
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, "${snapshot.nowPlaying.title} — ${snapshot.nowPlaying.subtitle.orEmpty()}\nhttps://www.deezer.com/track/$id")
+        putExtra(
+            Intent.EXTRA_TEXT,
+            "${snapshot.nowPlaying.title} — ${snapshot.nowPlaying.subtitle.orEmpty()}\n$url",
+        )
     }
     runCatching { context.startActivity(Intent.createChooser(intent, "Share track")) }
         .onFailure { toast("Could not open sharing") }

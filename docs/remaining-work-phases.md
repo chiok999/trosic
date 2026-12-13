@@ -106,27 +106,68 @@ layout regression-testable, A2 makes it true.
 
 ---
 
-## Phase B — Close the backlog properly (2–3 releases, ~2 days)
+## Phase B — Close the backlog properly — **DONE (1.10.37)**
 
-The cheap, unglamorous, high-value work. Nothing here changes Home's composition.
+Four items, and the most valuable thing about this phase turned out to be the one that needed no
+code at all.
 
-- **B1 — G22, the sign-in user agent.** `DeezerSignIn.kt` sets no UA at all, while the API client
-  deliberately sends Firefox 142. The parity plan's P9a says the WebView should send Safari, *because*
-  Deezer's anti-bot rejects Firefox. This is the highest-value backend fix left and the one most
-  likely to be costing real sign-ins **today**. Ships behind a device test, not a CI assertion — do
-  not claim it "fixes sign-in" without one.
-- **B2 — G23, share links.** `DesignScreens.kt:1481,1492` still format
-  `https://www.deezer.com/track/$id` inline. A negative id (an upload) or a `flow:` id produces a
-  dead link. One guarded builder, two call sites, a test.
-- **B3 — the dead-key tables.** `DesignScreens.kt:753-760` still maps `"artists"`, `"made"`,
-  `"mixes"`, `"fresh"` to invented sheet titles. Nothing calls them today; that is not the same as
-  safe. Delete the branch, or route those keys through real content.
-- **B4 — audit item 7: make a source-scan test prove it can fail.** Every scan test (spacing, type
-  floor, negative padding, fake catalogue) currently only asserts "zero offenders". Add one fixture
-  string per scan that *must* be caught, so a regex that stops matching fails the build. This is the
-  same blindness `BRUTAL_AUDIT.md` §2 found, one layer up.
+### B1 — G22, the sign-in user agent: **closed as not a defect** (no code change)
 
-**Exit:** each item its own release, CI green, test count up.
+The plan said to set a Safari agent on the sign-in WebView, "because Deezer's anti-bot rejects
+Firefox". Checking it against Sonora, which is the authority, reverses it:
+
+- Sonora's Safari string exists because its sign-in window is **Linux WebKit**, whose *default*
+  agent is the Firefox string the anti-bot rejects (`playbook.md` S8.5).
+- **Android's `WebView` default agent is already Chrome-on-Android**, which is the other thing S8.5
+  names as correct. So `DeezerSignIn.kt` setting no UA is right, and setting Safari would have been
+  the bug.
+- The "the API client's Firefox string is wrong" reading is also wrong: `pipeline.md` lists Firefox
+  142 as the **API** agent with the note "anti-bot: browser-like UA required", and S8.5's "never the
+  desktop Firefox string" is scoped to the *WebView*. Trosic matches Sonora on both sides.
+- The second half of G22 — the `proof` check — was already implemented: `arlFromInput` accepts an
+  `arl` only as a non-empty, hex-shaped value, so the cookie's *name* alone cannot pass.
+
+This item had been ranked "the highest-value backend fix left, and the one most likely to be
+costing real sign-ins today" for three revisions of two documents. Acting on it would have broken
+sign-in on every Android device. The row is marked closed **with the error visible** rather than
+deleted: the failure mode was carrying a desktop-Rust finding across platforms without re-deriving
+it, and that is worth being able to read.
+
+### B2 — G23, share links: fixed
+
+`deezerTrackShareUrl` (`ShareLinks.kt`) guards the id; both call sites use it, and a refused id
+produces a sentence instead of a dead link. The documented case was a `flow:` id — **there is no
+`flow:` media id in this app**. The real one is `episode:<id>`, which `episodeMediaId` builds and the
+player hands straight to the share sheet: sharing a playing podcast episode produced
+`deezer.com/track/episode:4821`. Negative ids (user uploads, per Sonora) were the second case.
+8 tests.
+
+### B3 — the dead-key tables: deleted
+
+Four invented sheet titles ("Your favourite artists", "Made for you", "Mixes inspired by…", "Fresh
+picks of the week") sat in a `when` for keys nothing produced. They are **deleted, not remapped**:
+`TrosicSectionSheetContent` has no branch for those keys either, so a sheet reached by one of them
+would have drawn `NothingYet` under a headline promising a curated shelf. The five keys that remain
+are the reachable ones, each named after the rail whose See-all opens it.
+
+### B4 — the scans prove they can fail: done, and it found a hole
+
+All four source scans now live in `ScanRules` as pure `String -> List<…>` functions, and
+`ScanFixturesTest` runs each over a fixture that **must be caught** and one that must be left alone,
+shaped like the code that actually occurs here.
+
+Two things came out of writing the fixtures:
+
+- **The 11 sp floor could not see the type scale.** It scanned `fontSize =` only, and almost the
+  whole scale is built from `specText(Font, Weight, 10.5.sp)`. A sub-floor size passed positionally
+  to that helper was invisible. Now read as an argument list.
+- **Paren-balance has to fail closed.** Porting the spacing scan, the first draft looped to the end
+  of the file when the parens did not balance — it hung. The shipped version returned null and
+  `continue`d. That guard is the difference between a scan that under-reports and one that hangs a
+  build, and it is now stated in the code rather than implied.
+
+The real scans still report **213 off-grid spacing, 0 sub-floor type, 0 negative padding** over the
+tree, so the refactor did not move any number — it only made each rule provable.
 
 ---
 

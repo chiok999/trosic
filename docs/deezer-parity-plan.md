@@ -177,8 +177,8 @@ robustness · **D** developer experience.
 | G2 | A | **Own uploads unplayable.** Negative ids need `MP3_MISC`; Trosic only *detects* them. | `legacy/download/Download.java:60`; `MP3_MISC` 0 hits | `formats_from` `:2094`, `open_stream` `:1094` |
 | G3 | A | **Two URL builders, one dead.** `getTrackUrl` (correct) and `generateTrackUrl` (AES-ECB `e-cdns-proxy`, "seems unavailable now") both live and both reachable from `fallback()`. | `Deezer.java:230,341` | one path only |
 | G4 | A | **Cache ignores the setting.** `cacheSizeMb` editable but `SealedStreamCache.get()` passes only dir+key, so `maxBytes` is always 512 MB. | `SealedStreamCache.kt:37,235`, `SettingsStore.kt:20` | `Vault::set_limit` |
-| G22 | A | **Sign-in WebView sends Firefox.** Upstream sends Safari on the WebKit window *because* the anti-bot rejects Firefox. Trosic sets no UA at all, so the WebView sends its default — and its comment claims a "proof cookie" reload that, in code, just reloads when the `arl` is absent (`proof` appears once, in a comment). | `DeezerSignIn.kt:54,118` | `lib.rs:41,222` |
-| G23 | A | **Share links built inline, unguarded.** `"https://www.deezer.com/track/$id"` formatted at two sites in the UI; an upload (negative id) or a `flow:` id produces a dead link. | `DesignScreens.kt:1314,1325` | `share_url` `client.rs:1207`, `PublicService` |
+| G22 | ~~A~~ **CLOSED — not a defect** | **Sign-in WebView sends Firefox.** **This was wrong, and the analysis that produced it is kept visible rather than deleted.** Sonora's Safari string exists because its sign-in window is *Linux* WebKit, whose default agent is a Firefox string the anti-bot rejects (`playbook.md` S8.5). Android's `WebView` default agent is already Chrome-on-Android, which is the second thing S8.5 offers as correct — so Trosic setting no UA is right, and setting Safari would have been the bug. Sonora states the rule for this platform explicitly: "never the desktop Firefox/96 string Trosic's API client sends" is about the *WebView*, while the API client is *supposed* to send Firefox 142 (`pipeline.md`: "Anti-bot: browser-like UA required", `client.rs:279`). Trosic matches Sonora on both sides. The `proof` half is also already implemented: `arlFromInput` requires a non-empty, hex-shaped value, not the cookie's name. | — | `playbook.md` S8.5; `pipeline.md` |
+| G23 | ~~A~~ **CLOSED (1.10.37)** | **Share links built inline, unguarded.** Fixed: `deezerTrackShareUrl` guards the id and both call sites use it. The "`flow:` id" in this row was wrong — no `flow:` media id exists; the real offender is `episode:`, which `episodeMediaId` builds and the player passes straight to the share sheet, and a *negative* id, which Sonora documents as a user upload with no public page. `ShareLinksTest` pins both. | `ShareLinks.kt` | `share_url` `client.rs:1207`, `PublicService` |
 | G25 | B | **Settings loss on re-login (spotted while verifying).** `SettingsStore:123` clears the family profile when the arl changes — but an arl legitimately rotates every session, so the stored profile is dropped on each rotation. | `SettingsStore.kt:123-131` | stores `{arl, profile}` together, `lib.rs:79` |
 | G5 | B | **HTML entities render raw.** No unescape anywhere in the Deezer path. | `unescape` 0 hits | `wire.rs` `plain`, `README` |
 | G6 | B | **Long albums truncate.** One `deezer.pageAlbum` call; Deezer caps the embedded list. | `DeezerApi.kt:830` | paged `/album/{id}/tracks` + `TRACKLIST_WAIT` |
@@ -330,13 +330,13 @@ refusal degrades to today.
 
 ### P9 — Sign-in identity, AI marks, covers, probe (4 days) · G22, G8, G11, G20
 
-- **9a (G22):** set the **Safari/605.1.15** agent on the sign-in WebView only
-  (`lib.rs:41,222`), leaving `DeezerUserAgent` (Firefox 142) for the API
-  (`client.rs:290`). Implement the `proof` check the comment already describes: only
-  accept the landing when the `arl` cookie is accompanied by `proof` in `PROOF = ["arl"]`
-  terms — i.e. capture on `arl` presence at the login URL, and keep the single reload.
-  **This is a fix to something that may already work; it ships behind a device test, not
-  a CI assertion.**
+- ~~**9a (G22):** set the **Safari/605.1.15** agent on the sign-in WebView.~~
+  **Withdrawn — see the G22 row.** Setting a UA here would actively break sign-in: Sonora's
+  Safari string is a workaround for Linux WebKit's Firefox default, and Android's WebView
+  already presents the Chrome agent that S8.5 names as correct. The `proof` half was already
+  implemented (`arlFromInput` requires a non-empty hex-shaped value, not the name). What this
+  item should have said is: **leave `DeezerSignIn.kt` alone**, and the reason it said otherwise
+  is that a desktop-Rust finding was carried across without checking it against the platform.
 - **9b:** AI marks via `pipe`, batched **50** (`AI_MARK_BATCH`, `client.rs:40,583`),
   bounded in-memory cache; chip only when the answer is known.
 - **9c:** playlist covers via JWT → `upload.deezer.com` → pipe set/reset; reset is the undo.

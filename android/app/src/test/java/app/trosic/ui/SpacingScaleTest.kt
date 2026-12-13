@@ -42,22 +42,13 @@ class SpacingScaleTest {
     private val grid = setOf(4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 32.0, 40.0, 56.0)
 
     /**
-     * The openings of the calls whose arguments count as spacing.
-     *
-     * A `.dp` literal counts only when it is inside one of these. A 58 dp mini player, a 48 dp tap
-     * target and a 168 dp card are component dimensions, not steps on the scale; counting them
-     * would make the number drift for reasons that have nothing to do with spacing.
-     *
-     * Matched by opening the call and then finding its balancing `)`, NOT with a `[^)]*` argument
-     * pattern. That pattern stops at the first `)`, so it cannot see the arguments of
-     * `padding(vertical = if (numbered != null) 7.dp else 6.dp)` - a conditional padding, which is
-     * common here. The first version of this test did exactly that and undercounted by eleven.
+     * The rule itself lives in [ScanRules.offGridSpacing], so `ScanFixturesTest` can prove it
+     * catches the shapes that defeated the first two versions of this check: the conditional
+     * padding `padding(vertical = if (x) 7.dp else 6.dp)`, which a `[^)]*` pattern stopped at,
+     * and `spacedBy` counted twice inside `Arrangement.spacedBy`.
      */
-    private val spacingCallOpenings = listOf(
-        Regex("""\.padding\s*\("""),
-        Regex("""\bspacedBy\s*\("""),
-        Regex("""Spacer\s*\(\s*Modifier\.(?:height|width)\s*\("""),
-    )
+    private fun offGridSpacingFor(text: String): List<Pair<Int, String>> =
+        ScanRules.offGridSpacing(text, grid)
 
     @Test
     fun `no new off-grid spacing is introduced`() {
@@ -67,7 +58,7 @@ class SpacingScaleTest {
         val offenders = root.walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
             .flatMap { file ->
-                offGrid(file.readText()).map { (line, value) -> "${file.name}:$line (${value}dp)" }
+                offGridSpacingFor(file.readText()).map { (line, value) -> "${file.name}:$line (${value}dp)" }
             }
             .toList()
 
@@ -77,48 +68,5 @@ class SpacingScaleTest {
                 offenders.take(20).joinToString(", "),
             offenders.size > allowedOffGrid,
         )
-    }
-
-    /** (line number, value) for every spacing literal whose value is not one of the nine steps. */
-    private fun offGrid(text: String): List<Pair<Int, Double>> {
-        // Blank the comments first so commented-out code is not counted, and keep the offsets the
-        // same length so line numbers still line up with the original file.
-        val source = text.lines().joinToString("\n") { line ->
-            val t = line.trim()
-            if (t.startsWith("//") || t.startsWith("*")) " ".repeat(line.length) else line
-        }
-
-        val hits = mutableListOf<Pair<Int, Double>>()
-        for (opening in spacingCallOpenings) {
-            for (match in opening.findAll(source)) {
-                val args = balancedArgument(source, match.range.last) ?: continue
-                val line = source.take(match.range.first).count { it == '\n' } + 1
-                for (number in Regex("""(\d+(?:\.\d+)?)\.dp""").findAll(args)) {
-                    val value = number.groupValues[1].toDouble()
-                    if (value !in grid) hits += line to value
-                }
-            }
-        }
-        return hits
-    }
-
-    /**
-     * The text inside the call whose `(` is at [openIndex], up to its balancing `)`.
-     *
-     * Brace counting rather than a regex, because the arguments here routinely contain a nested
-     * call or an `if` expression.
-     */
-    private fun balancedArgument(source: String, openIndex: Int): String? {
-        var depth = 0
-        for (i in openIndex until source.length) {
-            when (source[i]) {
-                '(' -> depth++
-                ')' -> {
-                    depth--
-                    if (depth == 0) return source.substring(openIndex + 1, i)
-                }
-            }
-        }
-        return null
     }
 }

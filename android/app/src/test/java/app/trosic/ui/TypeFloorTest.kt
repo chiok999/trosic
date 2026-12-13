@@ -44,27 +44,12 @@ class TypeFloorTest {
         )
     }
 
-    /** (line number, value) for every `fontSize` or positional size argument under the floor. */
-    private fun subFloorSizeLiterals(text: String): List<Pair<Int, String>> {
-        val hits = mutableListOf<Pair<Int, String>>()
-        text.lines().forEachIndexed { index, line ->
-            val trimmed = line.trim()
-            if (trimmed.startsWith("//") || trimmed.startsWith("*")) return@forEachIndexed
+    /**
+     * The rule itself lives in [ScanRules], so `ScanFixturesTest` can prove it catches the
+     * spellings this codebase actually uses - including `specText(...)`, which the first version
+     * of this check could not see at all.
+     */
+    private fun subFloorSizeLiterals(text: String): List<Pair<Int, String>> =
+        ScanRules.subFloorTypeSizes(text, floor)
 
-            // `fontSize = 9.sp` and `copy(fontSize = 9.sp)` both land here.
-            Regex("""fontSize\s*=\s*(\d+(?:\.\d+)?)\.sp""").findAll(line).forEach { m ->
-                if (m.groupValues[1].toDouble() < floor) hits += (index + 1) to m.groupValues[1]
-            }
-
-            // Positional size in `specText(Font, Weight, 10.5.sp, ...)` - the third argument. Written
-            // as a scan of the call's own arguments so a line height or tracking value in a later
-            // position is not mistaken for a size.
-            for (call in Regex("""specText\s*\(([^)]*)\)""").findAll(line)) {
-                val args = call.groupValues[1].split(',')
-                val size = args.getOrNull(2)?.trim()?.removeSuffix(".sp")?.toDoubleOrNull() ?: continue
-                if (size < floor) hits += (index + 1) to args[2].trim()
-            }
-        }
-        return hits
-    }
 }
