@@ -21,7 +21,7 @@ So the order is: **make the visual claim checkable first, then make the visuals.
 
 ---
 
-## Phase A — A way to see Home — **DONE, awaiting the first green capture**
+## Phase A — A way to see Home — **DONE (run 49116992297)**
 
 **No visible change to the app.** This phase exists so that every phase after it can be judged
 instead of asserted. It closes `docs/remaining-work.md` §1.5 and the Phase 0 leftover.
@@ -76,8 +76,29 @@ other. `FixtureGatewayTest` pins that difference, along with the routing, the ha
 `rawAuthorize` requires, the §12/§13 eligibility rules, and that no figure appears that the fixture
 cannot back.
 
-**Exit criteria:** four images of Home per run (2 widths × 2 appearances), a passing probe on each,
-and the two dex assertions green. **Status: implemented; the first capture run is the open item.**
+**Exit criteria:** at least six images of Home per run (2 widths × 3 frames), a passing probe on
+each, and the two dex assertions green.
+
+**Status: met, on run `49116992297`.** Six images — `home-360-{dark,light,dark-scrolled}` and
+`home-411-{dark,light,dark-scrolled}` — all 1080×1920 px, with the viewports confirmed from the
+device as `360x640dp` at 480 dpi and `411x731dp` at 420 dpi. The probe passed on all four
+probe-bearing captures. Worth recording what it took: **five consecutive red runs**, each failing
+for a different reason, and four of the five were faults in the *measuring instrument* rather than
+in the app —
+
+1. the gate script resolved its paths from the working directory, and CI runs from the repo root;
+2. `buildConfigField` was declared on the `android {}` extension, which AGP 9 rejects;
+3. the probe read the window bounds from `<hierarchy>`, where uiautomator writes only `rotation` —
+   and the caller then discarded its exit status, so it failed on all four captures and the job
+   still went green;
+4. `adb shell wm size` prints two lines once overridden, and the two-line string reached `$(( ))`,
+   which is fatal — the script died silently mid-capture.
+
+Each is now covered by a test that runs before Gradle: `tools/test_home_probe.py` (eight UI-tree
+fixtures) and `tools/test_device_display.py` (eleven display-output fixtures), both of which extract
+the code under test from the shell script so they cannot drift from it. The lesson is not "add a
+check" but "a check that has never been seen failing is not yet a check" — three of these four would
+have been caught by deliberately breaking the thing and watching the test go red.
 
 **A2 stays available** and remains the stronger check: a capture from a real signed-in phone is the
 only thing that proves a live feed produces these rows. It is not either/or — the fixture makes the

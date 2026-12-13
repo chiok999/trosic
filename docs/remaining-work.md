@@ -83,20 +83,26 @@ reference's *selector* look with none of its invented labels. It does not give y
 - §24's checklist is otherwise satisfied *in code*: one safe inset owner, no fake system bars, no
   gesture pill, no document-level horizontal scroll.
 
-### 1.5 §21–§22 Visual QA — **entirely unbuilt**
+### 1.5 §21–§22 Visual QA — **the input now exists; the comparison does not**
 
-This is the largest honest gap in the whole project.
+Was: the largest honest gap in the project. Now half closed — the part that needed engineering.
 
-- **No side-by-side comparison against the reference has ever been done.** §21 asks for a
-  controlled capture at 390 × 823, dark, fonts loaded, compared by eight named checkpoints with a
-  ~2 px / ~4 px tolerance.
-- **No automated overflow inspection.** §22 wants a device-side walk asserting that no element lies
-  outside the viewport, text boxes are not silently clipped, the player's controls stay inside the
-  player, the header's tool targets do not overlap the wordmark, and the last mood tile can scroll
-  fully above the dock.
-- The smoke job takes **three** screenshots (`01-signed-out`, `02-after-submit`, `03-final`) all of
-  the sign-in flow. **There is no screenshot of Home.** So the strongest CI artefact we have has
-  never photographed the screen this whole effort is about.
+- **Screenshots of Home now exist.** `tools/home_screenshots.sh` installs a debug APK whose
+  gateway is answered from a fixture (`-Ptrosic.fixture=true`), so the app draws its own Home screen
+  with no account, and photographs it at **360 dp and 411 dp, dark and light, plus one scrolled
+  frame each** — six images per run, uploaded as the `home-screens` artifact and listed by name and
+  pixel size in a workflow notice. Verified on run `49116992297`: six images, viewports confirmed
+  as `360x640dp` and `411x731dp` from what the device actually applied.
+- **The overflow inspection (§22) runs on every capture** and passed: no node outside the viewport,
+  no header overlap between the wordmark and any of the three tools, all four navigation
+  destinations inside the viewport. Nodes clipped inside a scrollable ancestor are reported and
+  allowed, which is what §22 says about intentional local clipping.
+- What is **still open** is §21's actual request: a *side-by-side comparison against the reference*
+  at 390 × 823 in dark, judged by the eight named checkpoints with a ~2 px / ~4 px tolerance. That
+  needs a human eye on the artifact. The images are now there to compare; nobody has compared them.
+- The fixture cannot speak for a live feed. It is one feed shape Deezer could return, evidenced
+  field-by-field by `docs/trosic-port/samples/`. A capture from a real signed-in phone (call it
+  A2 in `docs/remaining-work-phases.md`) remains the stronger check and is still worth doing.
 
 ---
 
