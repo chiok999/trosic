@@ -174,6 +174,11 @@ if os.path.isfile(workflow):
         # A screenshots job without the offline probe test is a job whose only assertion runs on an
         # emulator - which is how the probe failed on every capture and the run still went green.
         note(
+            "test_device_display.py" in text,
+            "the workflow does not run tools/test_device_display.py: the capture script's display "
+            "parsing would then only be exercised on an emulator, where it has already failed twice",
+        )
+        note(
             "test_home_probe.py" in text,
             "the workflow does not run tools/test_home_probe.py: the overflow probe would then have "
             "no test that does not need an emulator",

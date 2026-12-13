@@ -348,9 +348,43 @@ say "$install_output"
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 ||
     say "POST_NOTIFICATIONS not granted (expected below API 33)"
 
-ORIGINAL_SIZE=$(adb shell wm size | sed 's/.*: //' | tr -d '\r')
-ORIGINAL_DENSITY=$(adb shell wm density | sed 's/.*: //' | tr -d '\r')
-say "device default: $ORIGINAL_SIZE at $ORIGINAL_DENSITY dpi"
+# Reads the display the way the device reports it, which is NOT one line.
+#
+# After `wm size 1080x1920`, `adb shell wm size` prints BOTH lines:
+#
+#     Physical size: 1080x2376
+#     Override size: 1080x1920
+#
+# and likewise for density. The first version of this script took `sed 's/.*: //'` of the whole
+# output, which yields "1080x2376\n1080x1920"; the arithmetic below then met a two-line string and
+# bash aborted the script with no message at all. Hence a parser, and hence the numeric guards.
+#
+# The override is the effective value when present, otherwise the physical one.
+device_display() {
+    adb shell wm size 2>/dev/null | tr -d '\r' | python3 -c '
+import re, sys
+text = sys.stdin.read()
+override = re.search(r"Override size:\s*(\d+)x(\d+)", text)
+physical = re.search(r"Physical size:\s*(\d+)x(\d+)", text)
+match = override or physical
+print(f"{match.group(1)}x{match.group(2)}" if match else "")
+'
+}
+
+device_density() {
+    adb shell wm density 2>/dev/null | tr -d '\r' | python3 -c '
+import re, sys
+text = sys.stdin.read()
+override = re.search(r"Override density:\s*(\d+)", text)
+physical = re.search(r"Physical density:\s*(\d+)", text)
+match = override or physical
+print(match.group(1) if match else "")
+'
+}
+
+ORIGINAL_SIZE=$(device_display)
+ORIGINAL_DENSITY=$(device_density)
+say "device default: ${ORIGINAL_SIZE:-unknown} at ${ORIGINAL_DENSITY:-unknown} dpi"
 
 restore() {
     adb shell wm size reset >/dev/null 2>&1 || true
@@ -385,8 +419,15 @@ capture() {
     # the notice states the dp size that was really in effect and the run stops asserting a number
     # the emulator might have overridden.
     local applied_size applied_density real_w real_h dp_w dp_h
-    applied_size=$(adb shell wm size | sed 's/.*: //' | tr -d '\r')
-    applied_density=$(adb shell wm density | sed 's/.*: //' | tr -d '\r')
+    applied_size=$(device_display)
+    applied_density=$(device_density)
+    # `[[ =~ ]]` and not `$(( ))` on unvalidated text: bash treats an arithmetic expansion error as
+    # fatal for a non-interactive shell, so one unexpected character in this output killed the whole
+    # script silently. The guard turns that into an annotation naming the value it saw.
+    [[ "$applied_size" =~ ^[0-9]+x[0-9]+$ ]] ||
+        fail "$label: could not read the display size (got '$applied_size')"
+    [[ "$applied_density" =~ ^[0-9]+$ ]] ||
+        fail "$label: could not read the display density (got '$applied_density')"
     real_w=${applied_size%x*}
     real_h=${applied_size#*x}
     dp_w=$((real_w * 160 / applied_density))

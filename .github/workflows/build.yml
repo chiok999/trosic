@@ -55,6 +55,13 @@ jobs:
       - name: Overflow probe behaves (offline)
         run: python3 tools/test_home_probe.py
 
+      # The display-size parsing in the same script. `wm size` prints two lines once it has been
+      # overridden, and the first version of the capture script fed that two-line string into
+      # $(( )), which bash treats as fatal for a non-interactive shell - so the script died
+      # silently, mid-capture, after every earlier step had passed.
+      - name: Display parsing behaves (offline)
+        run: python3 tools/test_device_display.py
+
       # A re-used version number fails three ways at once, and none of them in the compiler: the
       # release job refuses the tag, the tag cannot be taken twice, and AppUpdateNotifier compares
       # BuildConfig.VERSION_NAME so a build numbered as an old release never offers itself. This
