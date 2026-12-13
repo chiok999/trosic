@@ -344,6 +344,8 @@ restore() {
 }
 trap restore EXIT
 
+declare -A VIEWPORT_DP SIZE_ARGS DENSITY_ARGS
+
 trosic_nav_ready() {
     # The tab bar only exists once the signed-in shell composed, so its presence means the session
     # went through. Polled rather than slept through, because the handshake is two round trips and
@@ -358,6 +360,27 @@ capture() {
     adb shell wm size "$size" >/dev/null 2>&1 || fail "$label: wm size $size rejected"
     adb shell wm density "$density" >/dev/null 2>&1 || fail "$label: wm density $density rejected"
     sleep 2
+
+    # Report what the device ACTUALLY applied, and the dp size that follows from it, rather than
+    # what was asked for. `wm size` cannot exceed the emulator's own panel, so a requested height
+    # is not always granted; the width is what the docs are specified in and what §22 measures, so
+    # the notice states the dp size that was really in effect and the run stops asserting a number
+    # the emulator might have overridden.
+    local applied_size applied_density real_w real_h dp_w dp_h
+    applied_size=$(adb shell wm size | sed 's/.*: //' | tr -d '\r')
+    applied_density=$(adb shell wm density | sed 's/.*: //' | tr -d '\r')
+    real_w=${applied_size%x*}
+    real_h=${applied_size#*x}
+    dp_w=$((real_w * 160 / applied_density))
+    dp_h=$((real_h * 160 / applied_density))
+    echo "::notice title=viewport $label::${real_w}x${real_h}px at ${applied_density}dpi = ${dp_w}x${dp_h}dp"
+    say "$label: applied ${real_w}x${real_h}px at ${applied_density}dpi = ${dp_w}x${dp_h}dp"
+    if [ "$dp_w" != "$label" ]; then
+        fail "$label: the device is ${dp_w}dp wide, not the ${label}dp this capture is for"
+    fi
+    VIEWPORT_DP[$label]="${dp_w}x${dp_h}"
+    SIZE_ARGS[$label]="$size"
+    DENSITY_ARGS[$label]="$density"
 
     adb logcat -c || true
     # Wipe the app's data between runs. Each launch of a fixture build writes a placeholder
@@ -461,6 +484,10 @@ MANIFEST="$OUT/manifest.txt"
     echo "APK: $APK"
     echo "package: $PKG"
     echo
+    for label in "${!VIEWPORT_DP[@]}"; do
+        echo "viewport $label dp: applied ${VIEWPORT_DP[$label]} dp (asked for ${SIZE_ARGS[$label]} at ${DENSITY_ARGS[$label]} dpi)"
+    done | sort
+    echo
     for image in "$OUT"/home-*.png; do
         [ -f "$image" ] || continue
         pixels=$(python3 - "$image" <<'PY_SIZE'
@@ -476,7 +503,7 @@ else:
     print('not-a-png')
 PY_SIZE
 )
-        printf '%-34s %-12s %s bytes\n' "$(basename "$image")" "$pixels" "$(stat -c %s "$image")"
+        printf '%-34s %-12s %10s bytes\n' "$(basename "$image")" "$pixels" "$(stat -c %s "$image")"
     done
     echo
     echo "probe: passed on every capture (no document-level overflow, no header overlap,"
