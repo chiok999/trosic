@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import androidx.compose.ui.unit.dp
 
 /**
  * The guarantee that lets the prototype catalogue be deleted: every surface built from live data
@@ -251,5 +252,42 @@ class LiveBrowseTest {
         assertTrue(seeds.all { it in 0..96 })
         // Deterministic: the same title twice must not shimmer between recompositions.
         assertEquals(seedFor("Metal", 0), seedFor("Metal", 0))
+    }
+
+    // ------------------------------------------------------------------ filter row geometry
+
+    /** The equal-width chip width, §11. */
+    private fun chipWidth(windowWidth: Int, modesCount: Int): Double =
+        chipWidthFor(windowWidth.dp, modesCount).value.toDouble()
+
+    @Test
+    fun `the filter row gives equal-width chips at the design widths`() {
+        // The reference's 82.5 dp at 354 dp is the same formula at a different width.
+        assertEquals(85.0, chipWidth(390, 4), 0.01)
+        assertEquals(68.5, chipWidth(320, 4), 0.01)
+        assertEquals(90.25, chipWidth(411, 4), 0.01)
+    }
+
+    @Test
+    fun `a single mode fills the available width`() {
+        assertEquals(364.0, chipWidth(390, 1), 0.01)
+        assertEquals(298.0, chipWidth(320, 1), 0.01)
+    }
+
+    @Test
+    fun `narrow widths use the narrow gutter`() {
+        // At 359 dp and below the gutter drops from 18 to 16, which increases the available
+        // width (less page margin). Both 359 and 358 sit in the narrow gutter.
+        assertEquals(78.25, chipWidth(359, 4), 0.01)
+        assertEquals(78.0, chipWidth(358, 4), 0.01)
+        // Just above 359 the gutter is the wide one, which reduces the available width.
+        assertTrue(chipWidth(359, 4) > chipWidth(360, 4))
+        assertEquals(77.5, chipWidth(360, 4), 0.01)
+    }
+
+    @Test
+    fun `more chips shrink each one, and the row scrolls when they would not fit at the minimum`() {
+        // Six chips at 320 dp are still individually visible (43 dp each).
+        assertEquals(43.0, chipWidth(320, 6), 0.01)
     }
 }

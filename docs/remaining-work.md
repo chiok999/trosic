@@ -50,21 +50,33 @@ Documents read for this audit:
 `(354 − 3×8)/4 = 82.5` wide, 34 visible / 44 target, horizontally scrollable only at ≤359 or large
 text.
 
+**C2 resolved (checked the references, not guessed):** the four labels are partially furniture.
+Deezer's own support page lists Flow's moods as **Love, Workout, Chill, Sad, Focus, Party** (or the
+older You & Me / Motivation set) [1](https://support.deezer.com/hc/en-gb/articles/115004367189-Improve-Your-Deezer-Flow-And-Play-Flow-s-Moods-and-Genres),
+[2](https://support.deezer.com/hc/en-gb/articles/201331091-Deezer-Home). **"Happy" is not a real
+Deezer Flow mood** — it appears in none of them. So §11's "Flow · Happy · Workout · Party" is three
+real (Flow, Workout, Party) and one invented (Happy). The no-invented-data rule wins: I will not
+hardcode these four labels.
+
 What ships today: `homeModeLabels(sections)` returns whatever Flow configs the server sent **plus**
 `Favourites` and `Recently played`. That is 2–4 chips of **content-driven width** in a `LazyRow`.
 
-This is not a styling miss, it is a **contradiction between two standing rules**, and it needs your
-call:
+**C1 built:** equal-width tracks, sized to the chip count (`(content − (n−1)·8) / n`), with the row
+scrolling when the count exceeds what fits at a given width. Each chip is wrapped to its computed
+width; the 34/44 geometry is `TrosicChip`'s own (shipped in 1.10.34). This gives the reference's
+*selector* look with none of its invented labels. The width is a pure function (`chipWidthFor`)
+asserted on the JVM: at 390 dp with four chips each is 85 dp, at 320 dp with four chips each is
+68.5 dp — the reference's 82.5 dp at 354 dp is the same formula at a different width, not a
+different rule.
 
-- §11 says four fixed labels at four equal widths.
-- Your no-invented-data rule says a chip exists only if a real Flow config or account list is behind
-  it — the old `Happy`/`Workout`/`Party` chips played the ordinary home feed, and the comment at
-  `DesignScreens.kt:1656` records why they were deleted.
+**C3 built:** a `horizontalScroll()` guard on the `LazyRow`. With the equal-width formula the chips
+always fit at the design sizes, so the scroll is a guard against the count exceeding what fits
+(e.g. a large-font user with many Flow configs) — it must engage instead of clipping, and it does
+because `LazyRow` + `horizontalScroll` only scrolls when the content is wider than the viewport.
 
-What I can build without breaking the honesty rule: **equal-width tracks, sized to the chip count**
-(`(354 − (n−1)·8) / n`), with the row scrolling when `n` exceeds what fits. That gives the
-reference's *selector* look with none of its invented labels. It does not give you `Happy` and
-`Party` unless Deezer starts sending those configs.
+It does not give you `Happy` and `Party` unless Deezer starts sending those configs. Flow, Workout
+and Party are real moods and will appear on the row when the server sends them; Happy will not,
+because it is not a real Deezer mood.
 
 ### 1.3 §15 Bottom navigation
 

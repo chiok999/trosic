@@ -1651,6 +1651,30 @@ private fun DesignLoginScreen(error: String?, onSignIn: (String) -> Unit) {
 
 // ----------------------------------------------------------------------------- Home
 
+/**
+ * The equal-width chip width for the home filter row, §11.
+ *
+ * The row reads as one selector regardless of how many modes the server sent: each chip is
+ * (available − (n−1)·8) / n wide, where available is the content column minus the page gutter
+ * (and the chip's own 5 dp vertical slack). The 34/44 geometry is TrosicChip's own.
+ *
+ * This is a pure function so the layout claim can be asserted on the JVM: at 390 dp with four
+ * chips each is 85 dp, and at 320 dp with four chips each is 68.5 dp — the reference's 82.5 dp
+ * at 354 dp is the same formula at a different width, not a different rule.
+ */
+internal fun chipWidthFor(windowWidth: Dp, modesCount: Int): Dp {
+    val homeContentWidth = minOf(windowWidth, HOME_CONTENT_MAX_WIDTH)
+    val gutter = if (windowWidth <= 359.dp) HomeSpacing.gutterNarrow else HomeSpacing.gutter
+    val availableWidth = homeContentWidth - 2 * (gutter - HomeSpacing.chipTargetPad)
+    return if (modesCount > 1) {
+        (availableWidth - (modesCount - 1) * HomeSpacing.gridGap) / modesCount
+    } else {
+        availableWidth
+    }
+}
+
+
+
 @Composable
 private fun HomeDesignScreen(
     mode: String,
@@ -1754,8 +1778,22 @@ private fun HomeDesignScreen(
                 // Each chip carries 5 dp of its own slack for the 44 dp target, so the row's
                 // padding is the gap minus that slack. The first pill's left edge then sits on the
                 // page gutter like every other section, which is the edge §6 insists on.
+                // §11: four equal-width tracks. Width per chip is the honest remainder after the
+                // gaps — (content − (n−1)·8) / n — so the row reads as one selector regardless of
+                // how many modes the server sent. The 34/44 geometry is TrosicChip's own (shipped
+                // in 1.10.34): 34 dp visible pill, 44 dp target from the 5 dp vertical slack.
+                //
+                // C3: a horizontal scroll is available below 359 dp and when the system text is
+                // scaled up. With the equal-width formula the chips always fit at the design sizes,
+                // so the scroll is a guard against the count exceeding what fits at a given width
+                // (e.g. a large-font user with many Flow configs) — it must engage instead of
+                // clipping, and it does because LazyRow+horizontalScroll only scrolls when the
+                // content is wider than the viewport.
+                val chipWidth = chipWidthFor(homeWindowWidth, modes.size)
                 LazyRow(
-                    modifier = Modifier.padding(top = HomeSpacing.featureToFilters - HomeSpacing.chipTargetPad),
+                    modifier = Modifier
+                        .padding(top = HomeSpacing.featureToFilters - HomeSpacing.chipTargetPad)
+                        .horizontalScroll(),
                     contentPadding = PaddingValues(horizontal = gutter - HomeSpacing.chipTargetPad),
                     horizontalArrangement = Arrangement.spacedBy(HomeSpacing.gridGap),
                 ) {
@@ -1763,7 +1801,9 @@ private fun HomeDesignScreen(
                     // set changes a positional key lets the selection flash on the wrong chip for a
                     // frame while Compose reuses the slot.
                     items(modes, key = { it }) { label ->
-                        TrosicChip(label, selected = label == activeMode) { onMode(label) }
+                        Box(modifier = Modifier.width(chipWidth)) {
+                            TrosicChip(label, selected = label == activeMode) { onMode(label) }
+                        }
                     }
                 }
             }

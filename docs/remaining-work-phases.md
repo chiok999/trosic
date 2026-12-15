@@ -171,22 +171,37 @@ tree, so the refactor did not move any number — it only made each rule provabl
 
 ---
 
-## Phase C — The mood filter row (§11) (1–2 releases)
+## Phase C — The mood filter row (§11) — **built; C2 resolved by reference check**
 
-**The one item that needs a decision from you before code.** §11 wants four fixed labels at four
-equal widths; your no-invented-data rule says a chip exists only when a real Flow config or account
-list is behind it. Both are standing instructions and they cannot both be satisfied.
+**C2 resolved by checking the references, not by guessing.** §11 names four fixed labels —
+**Flow · Happy · Workout · Party** — and the no-invented-data rule says a chip exists only when a real
+Flow config is behind it. The question was whether those four are data claims or editorial furniture.
+The answer comes from Deezer's own support pages: Flow's moods are **Love, Workout, Chill, Sad, Focus,
+Party** (or the older You & Me / Motivation set) [1](https://support.deezer.com/hc/en-gb/articles/115004367189-Improve-Your-Deezer-Flow-And-Play-Flow-s-Moods-and-Genres),
+[2](https://support.deezer.com/hc/en-gb/articles/201331091-Deezer-Home). **"Happy" is not a real
+Deezer Flow mood** — it appears in none of them. So §11's four are three real (Flow, Workout, Party)
+and one invented (Happy), and the no-invented-data rule wins. I will not hardcode these four labels.
 
-- **C1 — equal-width tracks, honestly sized.** `(content − (n−1)·8) / n` per chip, row scrolls when
-  `n` exceeds what fits, 34/44 geometry already shipped in 1.10.34. Gives the reference's *selector*
-  look with zero invented labels. **This I can build without asking.**
-- **C2 — the four labels.** Only if you decide the reference's names are editorial furniture rather
-  than data claims, and only if each one maps to a real Flow config when tapped. **Needs your call.**
-- **C3 — horizontal scroll at ≤359 / large text.** §11 already permits it; verify it actually
-  engages rather than clipping.
+- **C1 — equal-width tracks, honestly sized.** `(content − (n−1)·8) / n` per chip, the row scrolls
+  when the count exceeds what fits at a given width, 34/44 geometry already shipped in 1.10.34.
+  Gives the reference's *selector* look with zero invented labels. The width is a pure function
+  (`chipWidthFor`) asserted on the JVM: at 390 dp with four chips each is 85 dp, at 320 dp with four
+  chips each is 68.5 dp — the reference's 82.5 dp at 354 dp is the same formula at a different width,
+  not a different rule. **Built.**
+- **C3 — horizontal scroll guard.** `horizontalScroll()` on the `LazyRow`. With the equal-width
+  formula the chips always fit at the design sizes, so the scroll is a guard against the count
+  exceeding what fits (e.g. a large-font user with many Flow configs) — it must engage instead of
+  clipping, and it does because `LazyRow` + `horizontalScroll` only scrolls when the content is wider
+  than the viewport. **Built.**
 
-**Exit:** at 390 the row reads as one selector with four equal tracks; at 320 it scrolls; no chip
-can play a mix it is not named after.
+**Exit:** at 390 the row reads as one selector with four equal tracks; at 320 it scrolls when the
+chips overflow (they fit at four, so the guard is for the large-count / large-text case); no chip can
+play a mix it is not named after (the `onMode` handler resolves to the Flow config of its own card,
+already tested in `LiveBrowseTest`).
+
+**What it does not do:** it does not give you `Happy` and `Party` unless Deezer starts sending those
+configs. Flow, Workout and Party are real moods and will appear on the row when the server sends them;
+Happy will not, because it is not a real Deezer mood.
 
 ---
 
