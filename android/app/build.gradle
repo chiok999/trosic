@@ -187,8 +187,21 @@ android {
         //                  the column. No invented labels: the four §11 names are not hardcoded.
         //                  Not verified on a device - the chip row is asserted by arithmetic and the
         //                  fixture screenshot job only.
-        versionCode 89
-        versionName "1.10.38"
+        // 1.10.39           Phase D1 of docs/remaining-work-phases.md: `railPresentation`, the pure
+        //                  classifier that decides a home rail's shape from `HomePageSection.layout`
+        //                  + the dominant `HomePageItemType` (+ the facts items carry) - never from
+        //                  the section title, because a rename server-side would silently collapse
+        //                  every rail. No visual change by design: every shape still draws today's
+        //                  `TrosicCard` rail until D2-D6 each add their composable and replace one
+        //                  branch. One visible correction rides along: a row with no titled item now
+        //                  draws nothing at all (no header over an empty `LazyRow`), which is the
+        //                  phase-3 plan's "no items -> no rail" rule. Unknown types, ties and rows
+        //                  without a dominant type fall back to the card rail, so a card type Deezer
+        //                  adds later still draws. The `when` at the render site names every enum
+        //                  value so a new shape without a branch is a compile error. Not verified on
+        //                  a device; classification is JVM-tested in HomeRailsTest.
+        versionCode 90
+        versionName "1.10.39"
     }
 
     signingConfigs {
