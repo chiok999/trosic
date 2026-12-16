@@ -358,8 +358,14 @@ lives on a single track row.
   and `TrosicArtTile` takes `initialStyle: TextStyle`. `TypeLadderTest` (7) fails if a token leaves
   the ladder or an inline size returns. Guarded by TypeFloorTest (11 sp floor) and the Home
   captures + overflow probe at 360 / 411 dp. Not verified on a device.
-- **DZ4 — the beating heart**: the equaliser becomes shared (mini player, NOW PLAYING, DAILY MIX
-  glyph), breathing cover 1.0↔1.02 playing / 0.92 paused, pulsing skeleton.
+- **DZ4 — the beating heart** — **built (1.10.52).** `Motion.kt` is the motion vocabulary as pure
+  values (`equalizerBarHeightDp`, `breathScale`, `skeletonAlpha`) with still states under
+  reduce-motion. `MiniEqualizer` → shared `TrosicEqualizer`, drawn in the mini player (beats only
+  while playing), beside NOW PLAYING (ink), on the Flow card's DAILY MIX glyph (replaces the
+  static music icon) and on the active track row. Player cover breathes 1.0↔1.02 playing / 0.92
+  paused (1.0 when reduced); `ShimmerBlock` pulses 0.45↔0.8 per skeleton group. All through
+  `designMotionDuration`. Ratchet 210→209. Tests: `MotionLanguageTest` (11). Not verified on a
+  device.
 - **DZ5 — user accent palette**: 7 dark + 7 light accents in Settings ▸ Appearance, pure derivation
   with the contrast window, stored in `PreviewSettings`.
 - **DZ6 — the player as the identity surface** (phone-verified): 72 dp disc becomes `brandFill`,
@@ -416,7 +422,7 @@ store-ready.
 | D | Rail vocabulary | 6 (plan: D1–D6, D7 conditional) | medium | no | D1 1.10.39 … D6 1.10.44 |
 | E | Greeting | 1 | low | no | E shipped 1.10.45 |
 | F | The player | 4–6 | **highest** | after A only | F1 1.10.46, F2 1.10.47, F3 1.10.48 |
-| DZ | Deezer-feeling pass | 6 | low–medium | no | DZ3 1.10.51 |
+| DZ | Deezer-feeling pass | 6 | low–medium | no | DZ4 1.10.52 |
 | G | Library, detail, states | 4–5 | medium | no |
 | H | Brand, platform | 3–4 | medium | optional |
 | I | Parity close-out | 2–3 | low | no |

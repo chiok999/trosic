@@ -26,7 +26,10 @@ import java.io.File
 class SpacingScaleTest {
 
     /**
-     * Off-grid spacing literals in `ui/` as of 1.10.49, after the button's measured padding.
+     * Off-grid spacing literals in `ui/` as of 1.10.52, after DZ4's shared equaliser.
+     *
+     * 210 → 209: DZ4 moved the equaliser's `spacedBy(2.dp)` to `EQUALIZER_GAP_DP` in Motion.kt, so
+     * it is no longer a spacing literal in a composable. (DZ3 touched no spacing.)
      *
      * Measured, not estimated: the same scan run over the tree reports 210 (212 until DZ1 made the
      * button's 22 / 18 dp horizontal paddings one 20 dp step = `Spacing.xl`; 213 in 1.10.34 - two
@@ -39,7 +42,7 @@ class SpacingScaleTest {
      * Lower this when you fix some. Raise it only with a reason in the commit - and expect to be
      * asked what it was.
      */
-    private val allowedOffGrid = 210
+    private val allowedOffGrid = 209
 
     /** The nine steps the brief permits. */
     private val grid = setOf(4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 32.0, 40.0, 56.0)

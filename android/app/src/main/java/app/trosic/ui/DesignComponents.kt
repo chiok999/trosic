@@ -146,6 +146,30 @@ internal fun DesignCoverImage(
 @Composable
 internal fun designMotionDuration(duration: Int): Int = if (LocalReduceMotion.current) 0 else duration
 
+/**
+ * DZ4 — the loading skeleton's pulse, one transition per skeleton block that asks for it.
+ *
+ * Returns the alpha [ShimmerBlock] draws at: between [SKELETON_ALPHA_LOW] and
+ * [SKELETON_ALPHA_HIGH] on a [SKELETON_PULSE_MS] half-pulse, and the old fixed 0.8 when
+ * reduce-motion is on. The maths is `skeletonAlpha` in Motion.kt.
+ */
+@Composable
+internal fun rememberSkeletonAlpha(): Float {
+    val reduce = LocalReduceMotion.current
+    if (reduce) return skeletonAlpha(0f, reduceMotion = true)
+    val infinite = rememberInfiniteTransition(label = "skeleton")
+    val phase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = designMotionDuration(SKELETON_PULSE_MS), easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "skeletonPhase",
+    )
+    return skeletonAlpha(phase, reduceMotion = false)
+}
+
 @Composable
 internal fun Modifier.pressScale(
     scale: Float,
@@ -562,7 +586,16 @@ internal fun TrosicMiniPlayer(
                 modifier = Modifier.weight(1f).pressScale(.96f, onOpen),
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text(title, style = TrosicType.playerTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // DZ4: the beating-heart motif on the mini player. It is always in the row so
+                // play/pause cannot shift the title; it beats while playing and holds the still
+                // bars (5 / 9 / 6 dp) while paused or under reduce-motion.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    TrosicEqualizer(active = playing, heightDp = 10f)
+                    Text(title, style = TrosicType.playerTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 Text(artist, style = TrosicType.playerArtist, color = T.c.t2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             MiniButton("heart", if (liked) "Remove from favourites" else "Add to favourites", onLike, tint = T.c.t1, filled = liked)
@@ -880,7 +913,7 @@ internal fun TrosicTrackRow(
                 if (explicit) ExplicitBadge()
                 if (active && !removeAction) {
                     Spacer(Modifier.width(7.dp))
-                    MiniEqualizer()
+                    TrosicEqualizer(active = true)
                 }
             }
             // An artist name is a door to that artist. It is its own press target - and it
@@ -924,25 +957,45 @@ internal fun TrosicTrackRow(
     }
 }
 
+/**
+ * DZ4 — the app's one motion signature: three bars that beat while something is playing.
+ *
+ * Promoted from the track row's private equaliser, so every place the accent marks "music is on"
+ * draws the same motif: the mini player while playing, the player's NOW PLAYING line, the Flow
+ * card's DAILY MIX glyph, and the active track row. The geometry and the two states are pure
+ * functions in Motion.kt ([equalizerBarHeightDp]); this composable only drives the phase.
+ *
+ * [active] false (paused) and reduce-motion both draw the still bars 5 / 9 / 6 dp, so the motif
+ * is present without pretending to play. [heightDp] scales the bars and their width together.
+ */
 @Composable
-private fun MiniEqualizer() {
+internal fun TrosicEqualizer(
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    heightDp: Float = EQUALIZER_HEIGHT_DP,
+    tint: Color = T.c.brand,
+) {
     val reduce = LocalReduceMotion.current
+    val moving = active && !reduce
     val infinite = rememberInfiniteTransition(label = "equalizer")
     Row(
-        modifier = Modifier.height(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = modifier.height(heightDp.dp),
+        horizontalArrangement = Arrangement.spacedBy(EQUALIZER_GAP_DP.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        repeat(3) { index ->
-            val fixed = listOf(5f, 9f, 6f)[index]
-            val height = if (reduce) {
-                fixed
+        repeat(EQUALIZER_BAR_COUNT) { index ->
+            val phase = if (!moving) {
+                0f
             } else {
                 val animated by infinite.animateFloat(
-                    initialValue = 4f,
-                    targetValue = 12f,
+                    initialValue = 0f,
+                    targetValue = 1f,
                     animationSpec = infiniteRepeatable(
-                        animation = tween(durationMillis = 350, delayMillis = index * 180),
+                        animation = tween(
+                            durationMillis = designMotionDuration(EQUALIZER_PERIOD_MS),
+                            delayMillis = designMotionDuration(index * EQUALIZER_STAGGER_MS),
+                            easing = LinearEasing,
+                        ),
                         repeatMode = RepeatMode.Reverse,
                     ),
                     label = "eq$index",
@@ -950,10 +1003,10 @@ private fun MiniEqualizer() {
                 animated
             }
             Box(
-                Modifier.width(2.5.dp)
-                    .height(height.dp)
+                Modifier.width(equalizerBarWidthDp(heightDp).dp)
+                    .height(equalizerBarHeightDp(index, phase, moving, heightDp).dp)
                     .clip(RoundedCornerShape(Radius.full))
-                    .background(T.c.brand),
+                    .background(tint),
             )
         }
     }

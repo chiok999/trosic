@@ -298,8 +298,19 @@ android {
         //                  takes initialStyle: TextStyle instead of fontSize: Int. Tests:
         //                  TypeLadderTest (7) + PlayerLowerSectionTest updated + TypeFloorTest
         //                  (11 sp floor) stays. Not verified on a device.
-        versionCode 102
-        versionName "1.10.51"
+        // 1.10.52           DZ4 (Deezer-feeling pass): the beating heart. Motion.kt holds the motion
+        //                  language as pure values (equaliser bars, breathing 1.0<->1.02 playing /
+        //                  0.92 paused, skeleton 0.45..0.8) with still fallbacks under reduce-motion.
+        //                  The private MiniEqualizer is promoted to a shared TrosicEqualizer and now
+        //                  sits in the mini player (beats only while playing), beside the player's
+        //                  NOW PLAYING line (ink), on the Flow card's DAILY MIX glyph (replacing the
+        //                  static music icon; beats while music plays) and on the active track row.
+        //                  The player cover breathes via breathScale; ShimmerBlock pulses through
+        //                  rememberSkeletonAlpha (no shader). All through designMotionDuration.
+        //                  Tests: MotionLanguageTest (11); spacing ratchet 210 -> 209. Not verified
+        //                  on a device.
+        versionCode 103
+        versionName "1.10.52"
     }
 
     signingConfigs {
