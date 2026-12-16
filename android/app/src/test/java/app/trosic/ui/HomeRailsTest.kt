@@ -1,5 +1,6 @@
 package app.trosic.ui
 
+import androidx.compose.ui.unit.dp
 import app.trosic.core.deezer.Album
 import app.trosic.core.deezer.Artist
 import app.trosic.core.deezer.DeezerChannel
@@ -26,10 +27,11 @@ import java.io.File
  * What this file is: the promises `railPresentation` makes, held as a table the day they are
  * written, before any shape has drawing code. That ordering is the point — a classifier proven on
  * the JVM first means D2–D6 each add a composable to a branch that was already tested, instead of
- * inventing a rule and a drawing in the same release.
+ * inventing a rule and a drawing in the same release. D2's geometry (`compactRailColumnWidth`,
+ * `railColumns`) is tested here with the same arithmetic-not-pixels rule.
  *
- * What this file is **not**: a claim about how a rail looks. No shape has a composable in D1, and
- * nothing here sees pixels. The two promises that matter most are honesty ones:
+ * What this file is **not**: a claim about how a rail looks. Nothing here sees pixels. The two
+ * promises that matter most are honesty ones:
  *
  *  - presentation comes from **what a row is** (`layout` + dominant item type + the facts the
  *    items carry), never from what the row is **called** — a rename server-side would otherwise
@@ -272,7 +274,11 @@ class HomeRailsTest {
         assertTrue("the rail site must draw from railRowsFor", source.contains("railRowsFor(railSections)"))
         assertTrue("the rail site must branch on railPresentation's output", site.contains("when (row.presentation)"))
         val cardCalls = Regex("""->\s*RailCardRow\(railItems, homeCardWidth, onOpenItem, onSearch\)""").findAll(site).count()
-        assertTrue("every not-yet-built shape must still draw the card rail (got $cardCalls call sites)", cardCalls == 2)
+        assertTrue("CARD and the not-yet-built shapes draw the card rail (got $cardCalls call sites)", cardCalls == 2)
+        assertTrue(
+            "the compact grid must draw through the live-width column formula",
+            site.contains("RailCompactGrid(railItems, compactRailColumnWidth(homeWindowWidth), onOpenItem, onSearch)"),
+        )
         assertFalse("a title comparison must not choose a shape", site.contains("title =="))
         assertFalse("no section title comparison may drive the rail shape", site.contains("section.title == "))
         // The `when` names every enum value: a shape added to the enum without a branch here is a
@@ -286,16 +292,63 @@ class HomeRailsTest {
     fun `the card rail kept its geometry and its click rule`() {
         // D1 is meant to be a no-visual-change refactor of the inline rail. These are the numbers
         // and the rule the inline rail had; if the helper drifts from them the release is not a
-        // refactor any more.
+        // refactor any more. Since D2 the TrosicCard body lives in RailCardTile, shared by the
+        // card rail and the compact grid, so both are checked.
         val source = File("src/main/java/app/trosic/ui/HomeRails.kt").readText()
-        val helper = source.substringAfter("internal fun RailCardRow(")
-        assertTrue(helper.contains("PaddingValues(horizontal = 20.dp, vertical = 2.dp)"))
-        assertTrue(helper.contains("Arrangement.spacedBy(12.dp)"))
-        assertTrue(helper.contains("TrosicCard("))
-        assertTrue(helper.contains("seed = designSeed(item.imageUrl)"))
-        assertTrue(helper.contains("large = true"))
-        assertTrue(helper.contains("coverUrl = item.imageUrl"))
-        assertTrue("the click rule is shared, not re-copied", helper.contains("if (railOpens(item)) onOpen(item) else onSearch(title)"))
-        assertFalse("the helper must not branch on a section title", helper.contains("section.title"))
+        val row = source.substringAfter("internal fun RailCardRow(").substringBefore("internal fun RailCompactGrid(")
+        val tile = source.substringAfter("private fun RailCardTile(").substringBefore("internal fun RailCardRow(")
+        assertTrue(row.contains("PaddingValues(horizontal = 20.dp, vertical = 2.dp)"))
+        assertTrue(row.contains("Arrangement.spacedBy(12.dp)"))
+        assertTrue("the card rail draws the shared card tile", row.contains("RailCardTile(item, width, onOpen, onSearch)"))
+        assertTrue(tile.contains("TrosicCard("))
+        assertTrue(tile.contains("seed = designSeed(item.imageUrl)"))
+        assertTrue(tile.contains("large = true"))
+        assertTrue(tile.contains("coverUrl = item.imageUrl"))
+        assertTrue("the click rule is shared, not re-copied", tile.contains("if (railOpens(item)) onOpen(item) else onSearch(title)"))
+        assertFalse("the helper must not branch on a section title", row.contains("section.title"))
+        assertFalse("the helper must not branch on a section title", tile.contains("section.title"))
+    }
+
+    // ------------------------------------------------------------ D2: compact grid
+
+    @Test
+    fun `compact grid columns are derived from the live width, not a fixed 390 number`() {
+        // (min(w, 440) - 2*20 gutter - 2*12 gaps) / 3 columns.
+        // 390 -> (390-40-24)/3 = 108.67; 360 -> 98.67; 320 -> 85.33; 440 -> 125.33; 900 -> capped at 440
+        assertEquals(108.67f, compactRailColumnWidth(390.dp).value, 0.02f)
+        assertEquals(98.67f, compactRailColumnWidth(360.dp).value, 0.02f)
+        assertEquals(85.33f, compactRailColumnWidth(320.dp).value, 0.02f)
+        assertEquals(125.33f, compactRailColumnWidth(440.dp).value, 0.02f)
+        assertEquals("a tablet window is capped at the 440 dp content column", 125.33f, compactRailColumnWidth(900.dp).value, 0.02f)
+        assertEquals("a nonsense width clamps at zero rather than going negative", 0f, compactRailColumnWidth(0.dp).value, 0.001f)
+        assertEquals(3, COMPACT_GRID_COLUMNS_VISIBLE)
+        assertEquals(2, COMPACT_GRID_ROWS)
+    }
+
+    @Test
+    fun `railColumns chunks the items two to a column, in feed order, dropping nothing`() {
+        val items = (1..5).map { titled(HomePageItemType.ALBUM, "A$it") }
+        val columns = railColumns(items)
+        assertEquals(3, columns.size)
+        assertEquals(listOf(2, 2, 1), columns.map { it.size })
+        assertEquals(listOf("A1", "A2", "A3", "A4", "A5"), columns.flatten().map { it.title })
+        assertTrue(railColumns(emptyList()).isEmpty())
+        assertEquals(1, railColumns(listOf(titled(HomePageItemType.ALBUM, "Only"))).size)
+    }
+
+    @Test
+    fun `the compact grid is a bounded column of shared cards, not a second scroll axis`() {
+        // Source checks for the two traps this repo has already paid for: a fillMaxWidth on a
+        // direct LazyRow item is a no-op (unbounded width), and a fill under heightIn(min) grows
+        // to the window. The column is bounded by width(columnWidth), holds two cards with the
+        // grid gap, and draws the same RailCardTile as the card rail.
+        val source = File("src/main/java/app/trosic/ui/HomeRails.kt").readText()
+        val grid = source.substringAfter("internal fun RailCompactGrid(")
+        assertTrue(grid.contains("Modifier.width(columnWidth)"))
+        assertFalse("no fillMaxWidth on a LazyRow item", grid.contains("fillMaxWidth()"))
+        assertTrue(grid.contains("Arrangement.spacedBy(HomeSpacing.gridGap)"))
+        assertTrue(grid.contains("column.forEach { item -> RailCardTile(item, columnWidth, onOpen, onSearch) }"))
+        assertTrue("the rail's own gutter and gap, as the card rail", grid.contains("PaddingValues(horizontal = 20.dp, vertical = 2.dp)"))
+        assertTrue(grid.contains("Arrangement.spacedBy(12.dp)"))
     }
 }

@@ -1,10 +1,13 @@
 package app.trosic.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.trosic.core.deezer.HomePageItem
@@ -30,10 +33,11 @@ import app.trosic.core.deezer.HomePageSectionLayout
  *    type with no shape of its own) and falls back to [RailPresentation.CARD] — the rail the
  *    screen has always drawn. A new server type can therefore never blank a rail.
  *
- * D1 (1.10.39) wires the classifier only: every shape still draws the card rail. D2–D6 replace
- * one branch each as the shape composables land, so the classification is proven before any
- * drawing code exists. `LARGE_SQUARE_MIX` from the phase-3 plan is deliberately absent until a
- * size for it exists — an enum value nothing draws would be a dead branch.
+ * D1 (1.10.39) wired the classifier only, with every shape drawing the card rail. D2 (1.10.40)
+ * adds the compact 2-row grid; D3–D6 replace one more branch each as their composables land, so
+ * the classification was proven before any drawing code existed. `LARGE_SQUARE_MIX` from the
+ * phase-3 plan is deliberately absent until a size for it exists — an enum value nothing draws
+ * would be a dead branch.
  */
 
 /** The rail shapes Home knows. `CARD` is the fallback and the shape every row has drawn until now. */
@@ -152,14 +156,78 @@ internal fun railRowsFor(sections: List<HomePageSection>): List<RailRow> =
  */
 internal fun railOpens(item: HomePageItem): Boolean = item.isOpenable
 
+// ----------------------------------------------------------------------------- geometry
+
+/**
+ * How many compact-grid columns fit across the content column before the rail scrolls.
+ *
+ * Three, the same count as the visible card rail's `2.15-ish` stops: a 2-row grid column holds
+ * two cards, so three columns show six cards at once without shrinking a card below the row's
+ * own `homeCardWidth` floor at the narrow end (see the test's arithmetic at 320-440 dp).
+ * `docs/phase-d-plan.md` D2: the reference names the shape and gives no size, so this is derived
+ * with the same live-width method as `chipWidthFor` rather than a fixed 390 dp guess.
+ */
+internal const val COMPACT_GRID_COLUMNS_VISIBLE = 3
+
+/** How many cards one compact-grid column holds. The shape's name is the rule: a 2-row grid. */
+internal const val COMPACT_GRID_ROWS = 2
+
+/**
+ * One compact-grid column's width: the content column minus the rail's own 20 dp gutter either
+ * side and the 12 dp gaps between the visible columns, divided by the columns that show.
+ *
+ * Derived from the live window width (capped at [HOME_CONTENT_MAX_WIDTH]) rather than a fixed
+ * 390 dp number, so a 320 dp phone or an unfolded 900 dp window is still arithmetic rather than
+ * overflow. `coerceAtLeast(0.dp)`: a nonsense width yields no column rather than a negative one.
+ */
+internal fun compactRailColumnWidth(windowWidth: Dp): Dp {
+    val content = minOf(windowWidth, HOME_CONTENT_MAX_WIDTH)
+    val gaps = Spacing.md * (COMPACT_GRID_COLUMNS_VISIBLE - 1)
+    return ((content - 40.dp - gaps) / COMPACT_GRID_COLUMNS_VISIBLE).coerceAtLeast(0.dp)
+}
+
+/** The rail's items as compact-grid columns, two cards each, in feed order. Pure, so it is tested. */
+internal fun railColumns(items: List<HomePageItem>): List<List<HomePageItem>> =
+    items.chunked(COMPACT_GRID_ROWS)
+
 // ----------------------------------------------------------------------------- composables
 
 /**
- * The card rail: the one shape Home has always had, and the shape D1 uses for every row.
+ * One rail card: the shared body of every shape that draws cards.
  *
- * Kept byte-for-byte in behaviour from the inline rail it replaces: the same 20 dp / 12 dp row
- * geometry, the same keying, the same `TrosicCard` arguments and the same click rule. Later
- * releases add one sibling composable per shape; none of them edits this one.
+ * This is the `TrosicCard` call the inline rail always made - title, subtitle, the item's own
+ * artwork-url seed, `large = true`, the explicit flag, the cover url and the click rule - lifted
+ * out so the card rail and the compact grid cannot drift apart. Behaviour is unchanged.
+ */
+@Composable
+private fun RailCardTile(
+    item: HomePageItem,
+    width: Dp,
+    onOpen: (HomePageItem) -> Unit,
+    onSearch: (String) -> Unit,
+) {
+    val title = item.title.orEmpty()
+    TrosicCard(
+        title = title,
+        subtitle = item.subtitle.orEmpty(),
+        // The seed only offsets the palette choice on TrosicCard (designArt adds it to the
+        // title's own hash). The item's own artwork url is stable and costs nothing.
+        seed = designSeed(item.imageUrl),
+        width = width,
+        large = true,
+        explicit = item.track?.explicit == true,
+        coverUrl = item.imageUrl,
+    ) {
+        if (railOpens(item)) onOpen(item) else onSearch(title)
+    }
+}
+
+/**
+ * The card rail: the one shape Home has always had, and the fallback for anything unrecognised.
+ *
+ * Kept byte-for-byte in behaviour from the inline rail D1 replaced: the same 20 dp / 12 dp row
+ * geometry, the same keying, the same `TrosicCard` arguments through [RailCardTile] and the same
+ * click rule.
  */
 @Composable
 internal fun RailCardRow(
@@ -176,19 +244,41 @@ internal fun RailCardRow(
             items,
             key = { index, item -> "card:${item.title ?: index}:$index" },
         ) { _, item ->
-            val title = item.title.orEmpty()
-            TrosicCard(
-                title = title,
-                subtitle = item.subtitle.orEmpty(),
-                // The seed only offsets the palette choice on TrosicCard (designArt adds it to the
-                // title's own hash). The item's own artwork url is stable and costs nothing.
-                seed = designSeed(item.imageUrl),
-                width = width,
-                large = true,
-                explicit = item.track?.explicit == true,
-                coverUrl = item.imageUrl,
+            RailCardTile(item, width, onOpen, onSearch)
+        }
+    }
+}
+
+/**
+ * D2: a `GRID`/`HORIZONTAL_GRID` row as a horizontal rail of two-row columns.
+ *
+ * Each column is bounded with `Modifier.width(columnWidth)` - a `fillMaxWidth()` on a direct
+ * `LazyRow` item is a no-op, because the row measures its items with an unbounded width - and
+ * holds two [RailCardTile]s stacked with the home grid's own gap, so the grid reads as a grid
+ * without becoming a second scroll axis. The column's key comes from its first card, so the row
+ * does not shuffle when its chunk boundaries move.
+ */
+@Composable
+internal fun RailCompactGrid(
+    items: List<HomePageItem>,
+    columnWidth: Dp,
+    onOpen: (HomePageItem) -> Unit,
+    onSearch: (String) -> Unit,
+) {
+    val columns = railColumns(items)
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        itemsIndexed(
+            columns,
+            key = { index, column -> "grid:${column.firstOrNull()?.title ?: index}:$index" },
+        ) { _, column ->
+            Column(
+                modifier = Modifier.width(columnWidth),
+                verticalArrangement = Arrangement.spacedBy(HomeSpacing.gridGap),
             ) {
-                if (railOpens(item)) onOpen(item) else onSearch(title)
+                column.forEach { item -> RailCardTile(item, columnWidth, onOpen, onSearch) }
             }
         }
     }

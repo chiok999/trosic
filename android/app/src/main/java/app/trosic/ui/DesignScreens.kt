@@ -1881,12 +1881,12 @@ private fun HomeDesignScreen(
         // thrown away. Deezer tells us which card layouts it sent, so every section is drawn from
         // that answer; tapping a card uses the same dispatcher as search and Explore.
         //
-        // Phase D (1.10.39): the shape of each row comes from `railPresentation(section)` -
-        // layout + dominant item type, never the section title - and a row with no titled item
-        // is dropped by `railRowsFor` instead of drawing a header over an empty scroll row.
-        // Every shape still draws the card rail until its own release (D2-D6) adds the composable;
-        // the `when` names each value explicitly so adding one is a compile error here, not a
-        // silent fall-through to the wrong shape.
+        // Phase D: the shape of each row comes from `railPresentation(section)` - layout +
+        // dominant item type, never the section title - and a row with no titled item is dropped
+        // by `railRowsFor` instead of drawing a header over an empty scroll row. D2 (1.10.40)
+        // draws a GRID/HORIZONTAL_GRID row as the compact 2-row grid; the remaining shapes still
+        // draw the card rail until their own release adds the composable. The `when` names each
+        // value explicitly so a new shape is a compile error here, not a silent fall-through.
         // HomePageSection carries no id, so the title is the identity it has. The index suffix keeps
         // two differently-titled-but-blank sections from colliding.
         itemsIndexed(railRowsFor(railSections), key = { index, row -> "home:${row.section.title ?: ""}:$index" }) { _, row ->
@@ -1912,9 +1912,11 @@ private fun HomeDesignScreen(
                 val railItems = railTitledItems(section)
                 when (row.presentation) {
                     RailPresentation.CARD -> RailCardRow(railItems, homeCardWidth, onOpenItem, onSearch)
-                    // Not built yet: D2-D6 each replace exactly one of these with its own
+                    // D2: one horizontal column of two cards per chunk, sized from the live window.
+                    RailPresentation.COMPACT_GRID ->
+                        RailCompactGrid(railItems, compactRailColumnWidth(homeWindowWidth), onOpenItem, onSearch)
+                    // Not built yet: D3-D6 each replace exactly one of these with its own
                     // composable in HomeRails.kt. Until then the row keeps today's card rail.
-                    RailPresentation.COMPACT_GRID,
                     RailPresentation.ARTIST_CIRCLES,
                     RailPresentation.RELEASE_CARDS,
                     RailPresentation.NUMBERED_ROWS,
