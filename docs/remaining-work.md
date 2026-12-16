@@ -153,6 +153,14 @@ on purpose: §4 forbids text contrast depending on artwork).
 Still open:
 
 - **Phase 3 Home** — greeting, rail vocabulary, mood swipe (as above).
+- **Deezer-feeling pass (DZ1–DZ6)** — plan in `docs/deezer-feel-plan.md`, driven by the designlang
+  measurement of deezer.com (4 Nov 2026) and the 390×844 capture. The colour identity is already
+  Deezer's (`brand #A238FF`, `bg #0E0D12`); the system around it was not: an inverted primary
+  button, 19 type sizes with 53 of 80 tokens under 14 sp, 62 hand-written radii over 19 values, and
+  one equaliser on a single row. **DZ1 built (1.10.49):** `TrosicButton` = `brandFill` + white bold
+  ink, radius 12, 20 dp padding; hollow transparent + 1 dp `controlBorder` (#6F6D71 dark — measured
+  #555257 is 2.52:1 — #555257 light); `brandFill` unremapped by `OnColourSurface`; ratchet 212→210.
+  Next: DZ2 corners, DZ3 type ladder, DZ4 motion, DZ5 accent palette, DZ6 player surface.
 - **Phase 4 The player** — F1 1.10.46 (cover wash existed; cover `width − 44`, 160-340), F2 1.10.47 (72 dp play, 48 dp neighbours, active dots), F3 1.10.48 (seek bar 4→8 dp on drag, thumb only while touching, haptic every 10%). Rest of the phase: `width − 44` cover capped at
   340, breathing 1.0↔1.02, seek bar 4→8 dp on drag with haptic every 10 %, 72 dp play / 48 dp
   neighbours, swipe-to-skip, swipe-down-to-minimise, karaoke lyrics (28 sp current, 22 sp at 40 %,

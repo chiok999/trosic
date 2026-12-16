@@ -967,30 +967,39 @@ internal fun TrosicButton(
     selected: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(23.dp)
+    // The measured deezer.com button, from the 4 Nov 2026 capture: a purple fill with white bold
+    // ink, a transparent hollow variant with a #555257 border, radius 12, 9x20 padding.
+    //
+    // Two things are this app's own rather than the measurement's:
+    //   - the fill reads `brandFill`, not `brand`, because the detail page's Play/Save row sits
+    //     inside `OnColourSurface`, which remaps `brand` to ink (`t1`) - the button would have
+    //     turned white on the wash;
+    //   - the hollow border reads `controlBorder`: #555257 measures 2.52:1 on the dark page, under
+    //     the 3:1 an essential control boundary needs, so dark uses the next measured neutral up.
+    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier
             .heightIn(min = 46.dp)
             .clip(shape)
             .background(
                 when {
-                    solid -> T.c.t1
+                    solid -> T.c.brandFill
                     selected -> T.c.brandWash
-                    else -> T.c.s2
+                    else -> Color.Transparent
                 },
             )
             .border(
                 when { solid -> 0.dp; selected -> 1.dp; else -> 1.dp },
-                when { solid -> Color.Transparent; selected -> T.c.brand; else -> T.c.line },
+                when { solid -> Color.Transparent; selected -> T.c.brand; else -> T.c.controlBorder },
                 shape,
             )
             .pressScale(.96f, onClick)
-            .padding(horizontal = if (solid) 22.dp else 18.dp),
+            .padding(horizontal = Spacing.xl),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (icon != null) TrosicIcon(icon, size = 16.dp, tint = if (solid) T.c.bg else if (selected) T.c.brand else T.c.t1, filled = icon in setOf("play", "shuffle"))
-        Text(label, style = if (solid) TrosicType.solidButton else TrosicType.ghostButton, color = if (solid) T.c.bg else if (selected) T.c.brand else T.c.t1, maxLines = 1)
+        if (icon != null) TrosicIcon(icon, size = 16.dp, tint = if (solid) T.c.onBrand else if (selected) T.c.brand else T.c.t1, filled = icon in setOf("play", "shuffle"))
+        Text(label, style = if (solid) TrosicType.solidButton else TrosicType.ghostButton, color = if (solid) T.c.onBrand else if (selected) T.c.brand else T.c.t1, maxLines = 1)
     }
 }
 

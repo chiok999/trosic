@@ -328,6 +328,36 @@ the next one starts.
 
 ---
 
+## Phase DZ — the Deezer-feeling pass (DZ1–DZ6) (6 releases; plan: `docs/deezer-feel-plan.md`)
+
+The visual layer only — Sonora's data, API and behaviour untouched. References: the designlang
+measurement of deezer.com (4 Nov 2026) and the 390×844 artist-page capture. The audit found the
+colour identity is already Deezer's (`brand #A238FF`, `bg #0E0D12`); what is not is the system
+around it: an inverted primary button, a 19-step type scale whose median token is under 14 sp, 62
+hand-written radii over 19 values (the most-used is an accidental pill), and one equaliser that
+lives on a single track row.
+
+- **DZ1 — the accent does something (buttons)** — **built (1.10.49).** `TrosicButton` is the
+  measured button: `brandFill` fill + white bold ink, radius 12 (was 23), 20 dp horizontal padding;
+  hollow transparent + 1 dp `controlBorder` (#6F6D71 dark — the measured #555257 is 2.52:1 on the
+  dark page — #555257 light). Fill reads `brandFill`, not `brand`, because the detail Play/Save row
+  sits inside `OnColourSurface` which remaps `brand` to ink; the test pins `brandFill` unremapped.
+  Ratchet 212 → 210. Tests: `AccentButtonTest` (6). Not verified on a device.
+- **DZ2 — corner family**: 3 / 9 / 12 / 16 / 20 / pill; the 17/19/22/23 dp literals become pills;
+  the mini player becomes a true capsule; `Radius.tile/hero/bar` get call sites or are deleted.
+- **DZ3 — the type ladder**: the 80 tokens snap to 11 · 12 · 14 · 16 · 18 · 20 · 24 · 36 · 40 · 46
+  (decision recorded in the plan; guarded by the Home captures + overflow probe).
+- **DZ4 — the beating heart**: the equaliser becomes shared (mini player, NOW PLAYING, DAILY MIX
+  glyph), breathing cover 1.0↔1.02 playing / 0.92 paused, pulsing skeleton.
+- **DZ5 — user accent palette**: 7 dark + 7 light accents in Settings ▸ Appearance, pure derivation
+  with the contrast window, stored in `PreviewSettings`.
+- **DZ6 — the player as the identity surface** (phone-verified): 72 dp disc becomes `brandFill`,
+  equaliser beside NOW PLAYING, breathing cover, blurred artwork at 25 % with a solid fallback.
+
+**Exit:** each DZ item is a release; DZ6 is installed and looked at on a phone, like F4/F5.
+
+---
+
 ## Phase G — Library, detail pages, states (Phases 5–6) (4–5 releases)
 
 - **G1** — 2×2 mosaics for playlists with no art; remembered grid/list toggle.
@@ -375,6 +405,7 @@ store-ready.
 | D | Rail vocabulary | 6 (plan: D1–D6, D7 conditional) | medium | no | D1 1.10.39 … D6 1.10.44 |
 | E | Greeting | 1 | low | no | E shipped 1.10.45 |
 | F | The player | 4–6 | **highest** | after A only | F1 1.10.46, F2 1.10.47, F3 1.10.48 |
+| DZ | Deezer-feeling pass | 6 | low–medium | no | DZ1 1.10.49 |
 | G | Library, detail, states | 4–5 | medium | no |
 | H | Brand, platform | 3–4 | medium | optional |
 | I | Parity close-out | 2–3 | low | no |

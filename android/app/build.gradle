@@ -272,8 +272,16 @@ android {
         //                  (`seekHapticBucket`, read through rememberUpdatedState where the gesture
         //                  coroutine lives, gated on the existing haptics setting). Not verified on a
         //                  device.
-        versionCode 99
-        versionName "1.10.48"
+        // 1.10.49           DZ1 (Deezer-feeling pass): the accent does something. `TrosicButton`
+        //                  becomes the measured deezer.com button - `brandFill` fill (#A238FF dark,
+        //                  #7B2FE6 light) with white bold ink, radius 12 (was 23), 20 dp horizontal
+        //                  padding; hollow is transparent with a 1 dp `controlBorder` (#6F6D71 dark -
+        //                  the measured #555257 fails 3:1 at 2.52 - and #555257 light). Fill reads
+        //                  `brandFill` because the detail Play/Save row sits inside OnColourSurface,
+        //                  which remaps `brand` to ink; a test pins brandFill unremapped. Off-grid
+        //                  ratchet 212 -> 210. Not verified on a device.
+        versionCode 100
+        versionName "1.10.49"
     }
 
     signingConfigs {
