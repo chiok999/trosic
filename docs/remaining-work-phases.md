@@ -295,7 +295,7 @@ say.
 
 ---
 
-## Phase F — The player (Phase 4) (4–6 releases, the riskiest block) (F1 1.10.46, F2 1.10.47)
+## Phase F — The player (Phase 4) (4–6 releases, the riskiest block) (F1 1.10.46, F2 1.10.47, F3 1.10.48)
 
 Do not start this before Phase A exists. It is the largest surface in the app, it adds six new
 interaction behaviours, and every one of them can fight the existing gesture handling.
@@ -313,7 +313,11 @@ Split so each piece ships alone:
   (1.10.47).** Play disc 61→72 dp, row floor 61→72; neighbours already 48; repeat gained the 5 dp
   active dot shuffle had (`repeatActive = repeatMode != OFF`); the two dot spacers moved 3→4 dp
   (ratchet 213→212). Tests: `PlayerTransportTest`.
-- **F3 — the seek bar**: 4→8 dp on drag, thumb only while touching, haptic every 10 %.
+- **F3 — the seek bar**: 4→8 dp on drag, thumb only while touching, haptic every 10 % — **built
+  (1.10.48).** `seekTrackHeightDp(dragging)` 4→8 dp, `seekHapticBucket(fraction)` (0..9, −1 for
+  non-finite), thumb drawn only while `seekFraction != null` (it used to sit on screen always);
+  haptic fires when the bucket changes, read via `rememberUpdatedState`, gated on the existing
+  `haptics` setting. Tests: `PlayerSeekBarTest` (5).
 - **F4 — gestures**: swipe cover to skip, swipe down to minimise. **If this fights the existing
   `BackHandler` / sheet gestures, revert rather than patch forward.**
 - **F5 — karaoke lyrics**: 28 sp current, 22 sp at 40 %, upper third, tap to jump.
@@ -370,7 +374,7 @@ store-ready.
 | C | §11 equal-width filters | 1–2 | low | **yes — C2** — shipped 1.10.38 |
 | D | Rail vocabulary | 6 (plan: D1–D6, D7 conditional) | medium | no | D1 1.10.39 … D6 1.10.44 |
 | E | Greeting | 1 | low | no | E shipped 1.10.45 |
-| F | The player | 4–6 | **highest** | after A only | F1 1.10.46, F2 1.10.47 |
+| F | The player | 4–6 | **highest** | after A only | F1 1.10.46, F2 1.10.47, F3 1.10.48 |
 | G | Library, detail, states | 4–5 | medium | no |
 | H | Brand, platform | 3–4 | medium | optional |
 | I | Parity close-out | 2–3 | low | no |

@@ -53,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -192,6 +193,32 @@ internal fun playerCoverSize(windowWidth: Dp): Dp {
     return content.coerceIn(PLAYER_COVER_MIN_DP.dp, PLAYER_COVER_MAX_DP.dp)
 }
 
+/**
+ * Phase F3 — the seek bar's thickness and the drag haptic, as pure functions.
+ *
+ * The phase plan asks for three behaviours: the bar thickens 4 -> 8 dp while a finger is on it,
+ * the thumb is drawn **only while touching**, and a haptic fires every 10% of the track. All
+ * three are decidable without a device except the buzz itself, so the numbers live here.
+ */
+internal const val SEEK_TRACK_REST_DP = 4f
+internal const val SEEK_TRACK_DRAG_DP = 8f
+internal const val SEEK_HAPTIC_STEPS = 10
+
+/** F3: 4 dp at rest, 8 dp while dragging. */
+internal fun seekTrackHeightDp(dragging: Boolean): Float =
+    if (dragging) SEEK_TRACK_DRAG_DP else SEEK_TRACK_REST_DP
+
+/**
+ * F3: which 10% bucket [fraction] falls in (0..9), or -1 when there is no usable fraction.
+ *
+ * A haptic fires when this number changes, so a drag across the bar buzzes at each tenth rather
+ * than on every pixel of movement. -1 for a non-finite fraction: a zero-width bar must not buzz.
+ */
+internal fun seekHapticBucket(fraction: Float): Int {
+    if (!fraction.isFinite()) return -1
+    return (fraction.coerceIn(0f, 1f) * SEEK_HAPTIC_STEPS).toInt().coerceIn(0, SEEK_HAPTIC_STEPS - 1)
+}
+
 private val LowerTitle = TrosicType.fullTitle.copy(fontSize = 23.sp)
 private val LowerArtist = TrosicType.fullArtist.copy(fontSize = 14.sp)
 // The brief names these two: "the player time is forced to 10 sp (DesignPlayer.kt:238-242)"
@@ -226,6 +253,8 @@ internal fun BoxScope.TrosicFullPlayer(
     onArtistTap: ((String) -> Unit)? = null,
     /** (artist id, artist name) pairs for the currently playing track, from Deezer data. */
     artists: List<Pair<String, String>> = emptyList(),
+    /** F3: a seek-drag haptic, fired at each 10% step. Null where haptics are off. */
+    onSeekHaptic: (() -> Unit)? = null,
 ) {
         // The width of the *window*, not of the device: `screenWidthDp` counts the whole physical
         // display, so in split-screen the player was capped for a panel it was not drawn in, and
@@ -273,6 +302,8 @@ internal fun BoxScope.TrosicFullPlayer(
         )
         var showLyrics by remember(snapshot.nowPlaying.trackId) { mutableStateOf(false) }
         var seekFraction by remember(snapshot.nowPlaying.trackId) { mutableStateOf<Float?>(null) }
+        // F3: the last 10% bucket a haptic fired in. Reset per drag; -1 means no bucket yet.
+        var seekBucket by remember(snapshot.nowPlaying.trackId) { mutableStateOf(-1) }
         var seekSize by remember { mutableStateOf(IntSize.Zero) }
         val dragFraction = seekFraction?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
         val displayedFraction = if (safeDurationMs > 0L) {
@@ -336,6 +367,9 @@ internal fun BoxScope.TrosicFullPlayer(
 
         val currentId = snapshot.nowPlaying.trackId
         val active = actions != null && snapshot.hasItem
+        // The seek pointerInput runs for the whole time the bar exists, so a lambda captured
+        // there would be the first one forever. Read it through a state each move instead.
+        val seekHaptic by rememberUpdatedState(onSeekHaptic)
         val landscape = LocalConfiguration.current.orientation ==
             Configuration.ORIENTATION_LANDSCAPE
         // Roughly the height six fixed blocks plus a usable artwork need. Below it, portrait has
@@ -612,7 +646,11 @@ internal fun BoxScope.TrosicFullPlayer(
                         detectHorizontalDragGestures(
                             onDragStart = { point ->
                                 if (safeDurationMs > 0L && seekSize.width > 0) {
-                                    seekFraction = (point.x / seekSize.width).coerceIn(0f, 1f)
+                                    val start = (point.x / seekSize.width).coerceIn(0f, 1f)
+                                    seekFraction = start
+                                    // Start from the bucket under the first touch: moving within
+                                    // it must not buzz.
+                                    seekBucket = seekHapticBucket(start)
                                 }
                             },
                             onDragEnd = {
@@ -621,18 +659,27 @@ internal fun BoxScope.TrosicFullPlayer(
                                     actions?.seekTo((fraction * safeDurationMs).toLong())
                                 }
                                 seekFraction = null
+                                seekBucket = -1
                             },
-                            onDragCancel = { seekFraction = null },
+                            onDragCancel = { seekFraction = null; seekBucket = -1 },
                         ) { change, _ ->
                             if (safeDurationMs > 0L && seekSize.width > 0) {
-                                seekFraction = (change.position.x / seekSize.width).coerceIn(0f, 1f)
+                                val next = (change.position.x / seekSize.width).coerceIn(0f, 1f)
+                                seekFraction = next
+                                // F3: a haptic at each new 10% step, not on every move.
+                                val bucket = seekHapticBucket(next)
+                                if (bucket >= 0 && bucket != seekBucket) {
+                                    seekBucket = bucket
+                                    seekHaptic?.invoke()
+                                }
                             }
                         }
                     },
                 contentAlignment = Alignment.CenterStart,
             ) {
                 androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                    val trackHeight = 3.dp.toPx()
+                    // F3: 4 dp at rest, 8 dp while a finger is on the bar.
+                    val trackHeight = seekTrackHeightDp(seekFraction != null).dp.toPx()
                     val y = size.height / 2f
                     drawRoundRect(
                         color = palette.railRest,
@@ -646,7 +693,10 @@ internal fun BoxScope.TrosicFullPlayer(
                         size = Size(size.width * displayedFraction, trackHeight),
                         cornerRadius = CornerRadius(trackHeight / 2f),
                     )
-                    if (safeDurationMs > 0L) {
+                    // F3: the thumb is drawn only while the bar is being touched. At rest the
+                    // bar is a plain rail and a filled track; the old code kept the thumb on
+                    // screen permanently, which read as a slider handle rather than progress.
+                    if (safeDurationMs > 0L && seekFraction != null) {
                         val haloRadius = 10.dp.toPx()
                         val thumbRadius = 6.dp.toPx()
                         val x = (size.width * displayedFraction)

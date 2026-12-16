@@ -1421,6 +1421,7 @@ internal fun TrosicDesignApp(
 
                 val currentTrack = knownTracks[snapshot.nowPlaying.trackId]
                 val trackArtists = currentTrack?.artists?.filter { it.id != null }?.map { it.id!! to (it.name ?: "") } ?: emptyList()
+                val hapticsEnabled = previewSettings.haptics
                 TrosicFullPlayer(
                         visible = playerOpen && !signedOut && !settingsPage,
                         snapshot = snapshot,
@@ -1440,6 +1441,12 @@ internal fun TrosicDesignApp(
                             presenter.openArtist(artistId)
                         },
                         artists = trackArtists,
+                    // F3: the seek drag buzzes at each 10% step, and only when haptics are on.
+                    onSeekHaptic = if (hapticsEnabled) {
+                        { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
+                    } else {
+                        null
+                    },
                     onCast = null,
                     // Deezer has no device network, so this cannot offer one. Saying so is the
                     // honest behaviour; the button used to swallow the tap.
