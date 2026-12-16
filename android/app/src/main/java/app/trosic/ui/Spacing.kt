@@ -3,11 +3,12 @@ package app.trosic.ui
 import androidx.compose.ui.unit.dp
 
 /**
- * The spacing and corner-radius scales, straight from the design brief.
+ * The spacing and corner-radius scales.
  *
- * Section 15 says: "Grid: 4 dp base. Use only 4, 8, 12, 16, 20, 24, 32, 40 and 56" and "Radius
- * scale: 8 (small), 12 (tiles), 14 (cards), 20 (hero), 28 (floating bar), full circle (artists,
- * play buttons)" (trosic-2026-design-direction.md:261,264).
+ * Section 15 of the direction doc says: "Grid: 4 dp base. Use only 4, 8, 12, 16, 20, 24, 32, 40
+ * and 56". Its radius scale — 8 / 12 / 14 / 20 / 28 / full — was superseded in DZ2 by the measured
+ * deezer.com set (3 / 9 / 12 / 16 / 20 / pill), because 62 hand-written radius literals over 19
+ * values had grown around it; see [Radius].
  *
  * The point is not the numbers, it is that there is one set of them. Before this there were 71
  * distinct `.dp` values across 795 literals in `ui/`, so "the gap under a rail header" was 12 dp on
@@ -176,32 +177,66 @@ internal const val HOME_MOOD_ASPECT = 1.84f
  */
 internal val HOME_CONTENT_MAX_WIDTH = 440.dp
 
+/**
+ * The corner family.
+ *
+ * DZ2: the app had 62 hand-written `RoundedCornerShape(...)` calls over 19 distinct values —
+ * 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15, 17, 19, 20, 22, 23 and 24 dp — and the most-used
+ * literal, 19 dp (9 calls), was not a design step at all: it was `height / 2` on a 38 dp row, an
+ * accidental pill. Three tokens here (`tile`, `hero`, `bar`) had zero call sites.
+ *
+ * The measured deezer.com corner set (designlang, 4 Nov 2026) is **3 / 9 / 12 / 16 / 20 / 256**.
+ * This object is that set, plus [full] for circles, and every role the app actually has is mapped
+ * onto it:
+ *
+ *   3   micro — the explicit `E` badge and the 2.5 dp equaliser bars
+ *   9   small artwork — art tiles, portrait crops, search thumbnails
+ *   12  controls — buttons, text fields, search pills, chips, list rows, the mini player card
+ *   16  cards — cards, tiles, sheets, dialogs
+ *   20  hero surfaces — the Flow feature, the detail summary, large covers, toasts
+ *   1000 (pill) — anything that was written as half its own height: filter chips, the profile disc,
+ *                  the player's format badge
+ *
+ * Why the mini player is 12 and not a 28 dp capsule: a Deezer screenshot of the Nov 2025 home
+ * (140 px frame, screenshot pixels scanned) shows a **rounded card** whose corner turns over ~4 px
+ * of a 140 px width — about 11 dp at 390 dp — not an oval. The capsule was the plan's assumption
+ * and the pixels contradict it, so the card takes the 12 dp control step.
+ *
+ * Not changed on purpose: the player cover stays at 20 (not 24 — the measured set has no 24), the
+ * Flow feature stays at 20 (its own §10 value), and the 1 dp equaliser bar / 2 dp sheet handle are
+ * half-to-their-height shapes and use the pill.
+ */
 object Radius {
-    /** 8 dp: small tiles, chips, badges. */
-    val small = 8.dp
+    /** 3 dp: the explicit badge and the equaliser bars. */
+    val micro = 3.dp
 
-    /** 12 dp: tiles and the player cover. */
-    val tile = 12.dp
+    /** 9 dp: small artwork — art tiles, portraits, list thumbnails. */
+    val small = 9.dp
 
-    /** 14 dp: cards. */
-    val card = 14.dp
+    /** 12 dp: controls — buttons, fields, chips, list rows, the mini player card. */
+    val control = 12.dp
 
-    /** 20 dp: hero surfaces. */
+    /** 16 dp: cards, tiles, sheets, dialogs. */
+    val card = 16.dp
+
+    /** 20 dp: hero surfaces — the Flow feature, the detail summary, large covers, toasts. */
     val hero = 20.dp
 
-    /** 28 dp: the floating tab bar and mini player. */
-    val bar = 28.dp
-
     /**
-     * A full circle. 50 % of the short side; anything at or above half the size renders as a
+     * A full circle / pill. 50 % of the short side; anything at or above half the size renders as a
      * circle under `RoundedCornerShape`, and using a large dp rather than a percentage keeps it
      * working for shapes whose size is decided by layout.
      */
     val full = 1000.dp
 
-    /** The home screen's radii, from the handoff §6: feature and player 10, artwork 6. */
-    val feature = 10.dp
-    val player = 10.dp
-    val artwork = 6.dp
-    val logoBox = 8.dp
+    // The pre-DZ2 names, kept as aliases so the migration is one commit and nothing silently
+    // changes meaning: `feature` was the Flow feature's 10 (now the 20 dp hero step), `player`
+    // was the mini player's 10 (now the 12 dp control step — the measured Deezer mini player card),
+    // `artwork` was 6 (now the 9 dp small-artwork step), `logoBox` was 8 (now 9),
+    // `tile`/`bar` had no call sites and both resolve to the control step.
+    val feature = hero
+    val player = control
+    val artwork = small
+    val logoBox = small
+    val tile = control
 }

@@ -343,8 +343,14 @@ lives on a single track row.
   dark page — #555257 light). Fill reads `brandFill`, not `brand`, because the detail Play/Save row
   sits inside `OnColourSurface` which remaps `brand` to ink; the test pins `brandFill` unremapped.
   Ratchet 212 → 210. Tests: `AccentButtonTest` (6). Not verified on a device.
-- **DZ2 — corner family**: 3 / 9 / 12 / 16 / 20 / pill; the 17/19/22/23 dp literals become pills;
-  the mini player becomes a true capsule; `Radius.tile/hero/bar` get call sites or are deleted.
+- **DZ2 — corner family** — **built (1.10.50).** The measured family 3 / 9 / 12 / 16 / 20 / pill
+  replaces 62 hand-written `RoundedCornerShape(..dp)` literals over 19 values (0 numeric literals
+  remain in `ui/`). `Radius` is `micro/small/control/card/hero/full`; `tile/hero/bar` deleted;
+  legacy names alias the family. The accidental pills (19/17/22/15/13/11, the 1/2 dp bars) are
+  `Radius.full`; cards 14→16; Flow feature stays 20; player cards 24→20. **The mini player is a
+  12 dp card, not a capsule** — a Nov 2025 Deezer screenshot's pixels show ~11 dp at 390 dp, so
+  the plan's capsule assumption was corrected. Tests: `CornerFamilyTest` (6). Not verified on a
+  device.
 - **DZ3 — the type ladder**: the 80 tokens snap to 11 · 12 · 14 · 16 · 18 · 20 · 24 · 36 · 40 · 46
   (decision recorded in the plan; guarded by the Home captures + overflow probe).
 - **DZ4 — the beating heart**: the equaliser becomes shared (mini player, NOW PLAYING, DAILY MIX

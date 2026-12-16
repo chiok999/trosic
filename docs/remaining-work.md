@@ -160,7 +160,7 @@ Still open:
   one equaliser on a single row. **DZ1 built (1.10.49):** `TrosicButton` = `brandFill` + white bold
   ink, radius 12, 20 dp padding; hollow transparent + 1 dp `controlBorder` (#6F6D71 dark — measured
   #555257 is 2.52:1 — #555257 light); `brandFill` unremapped by `OnColourSurface`; ratchet 212→210.
-  Next: DZ2 corners, DZ3 type ladder, DZ4 motion, DZ5 accent palette, DZ6 player surface.
+  **DZ2 built (1.10.50):** the corner family 3/9/12/16/20/pill replaces 62 literals over 19 values; 0 numeric `RoundedCornerShape(..dp)` left in `ui/`; the mini player is a 12 dp card (pixels contradicted the capsule assumption). Next: DZ3 type ladder, DZ4 motion, DZ5 accent palette, DZ6 player surface.
 - **Phase 4 The player** — F1 1.10.46 (cover wash existed; cover `width − 44`, 160-340), F2 1.10.47 (72 dp play, 48 dp neighbours, active dots), F3 1.10.48 (seek bar 4→8 dp on drag, thumb only while touching, haptic every 10%). Rest of the phase: `width − 44` cover capped at
   340, breathing 1.0↔1.02, seek bar 4→8 dp on drag with haptic every 10 %, 72 dp play / 48 dp
   neighbours, swipe-to-skip, swipe-down-to-minimise, karaoke lyrics (28 sp current, 22 sp at 40 %,

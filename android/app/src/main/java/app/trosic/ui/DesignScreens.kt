@@ -1600,7 +1600,7 @@ private fun DesignLoginScreen(error: String?, onSignIn: (String) -> Unit) {
             verticalArrangement = Arrangement.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(T.c.brand), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(34.dp).clip(RoundedCornerShape(Radius.small)).background(T.c.brand), contentAlignment = Alignment.Center) {
                     Text("T", style = TrosicType.brandMark, color = T.c.onBrand)
                 }
                 Text("trosic", style = TrosicType.pageTitle, color = T.c.t1)
@@ -1627,7 +1627,7 @@ private fun DesignLoginScreen(error: String?, onSignIn: (String) -> Unit) {
                 // Reading `arlState.text` at click time costs nothing and cannot get out of
                 // step with the field, because there is nothing left to get out of step with.
                 val arlState = rememberTextFieldState()
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(19.dp)).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.full)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(Radius.full)).padding(horizontal = 14.dp, vertical = 12.dp)) {
                     BasicTextField(
                         state = arlState,
                         modifier = Modifier.fillMaxWidth(),
@@ -2188,8 +2188,8 @@ private fun HomeCategoryGrid(
 @Composable
 private fun HomeCategoryTile(title: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
-        modifier.heightIn(min = 72.dp).clip(RoundedCornerShape(14.dp)).background(T.c.s1)
-            .border(1.dp, T.c.line, RoundedCornerShape(14.dp)).pressScale(.97f, onClick).padding(horizontal = 14.dp, vertical = 13.dp),
+        modifier.heightIn(min = 72.dp).clip(RoundedCornerShape(Radius.card)).background(T.c.s1)
+            .border(1.dp, T.c.line, RoundedCornerShape(Radius.card)).pressScale(.97f, onClick).padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(11.dp),
     ) {
@@ -2340,8 +2340,8 @@ private fun ExploreDesignScreen(
 @Composable
 private fun FakeSearchButton(onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 38.dp).clip(RoundedCornerShape(19.dp))
-            .background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(19.dp)).pressScale(.97f, onClick)
+        Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 38.dp).clip(RoundedCornerShape(Radius.full))
+            .background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(Radius.full)).pressScale(.97f, onClick)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -2405,7 +2405,7 @@ private fun EmptyRail(message: String) {
 
 @Composable
 private fun DesignErrorBanner(message: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).clip(RoundedCornerShape(12.dp)).background(T.c.s1).padding(12.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).clip(RoundedCornerShape(Radius.control)).background(T.c.s1).padding(12.dp)) {
         Text(message, style = TrosicType.settingSub, color = T.c.danger)
     }
 }
@@ -2465,7 +2465,7 @@ private fun LibraryDesignScreen(
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
-                    Modifier.heightIn(min = 38.dp).clip(RoundedCornerShape(19.dp)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(19.dp)).pressScale(.96f, onSort).padding(horizontal = 10.dp, vertical = 6.dp),
+                    Modifier.heightIn(min = 38.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(Radius.full)).pressScale(.96f, onSort).padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -2516,8 +2516,8 @@ private fun LibraryDesignScreen(
 @Composable
 private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.heightIn(min = 38.dp).widthIn(max = 220.dp).clip(RoundedCornerShape(19.dp)).background(T.c.s1)
-            .border(1.dp, T.c.line, RoundedCornerShape(19.dp)).padding(horizontal = 14.dp),
+        modifier.heightIn(min = 38.dp).widthIn(max = 220.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.s1)
+            .border(1.dp, T.c.line, RoundedCornerShape(Radius.full)).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
@@ -2558,14 +2558,14 @@ private fun LibraryCard(item: DesignLibraryItem, seed: Int, likedCount: Int, mod
         ) {
             when (item.kind) {
                 DesignLibraryItem.Kind.PEACH -> {
-                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(T.c.systemPeach), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(Radius.card)).background(T.c.systemPeach), contentAlignment = Alignment.Center) {
                         Box(Modifier.size(62.dp).clip(CircleShape).border(4.dp, T.c.systemAccent, CircleShape), contentAlignment = Alignment.Center) {
                             TrosicIcon(item.icon, size = 27.dp, tint = T.c.systemAccent)
                         }
                     }
                 }
                 DesignLibraryItem.Kind.FAVOURITE -> {
-                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(lerp(T.c.brand, T.c.s2, .85f)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(Radius.card)).background(lerp(T.c.brand, T.c.s2, .85f)), contentAlignment = Alignment.Center) {
                         Box(Modifier.size(70.dp), contentAlignment = Alignment.Center) { TrosicIcon("heart", size = 43.dp, tint = T.c.brand, filled = true) }
                     }
                 }
@@ -2614,12 +2614,12 @@ private fun FavouritesDesignScreen(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
         item {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 18.dp).clip(RoundedCornerShape(20.dp)).background(T.c.s1)
-                    .border(1.dp, T.c.line, RoundedCornerShape(20.dp)).padding(18.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 18.dp).clip(RoundedCornerShape(Radius.hero)).background(T.c.s1)
+                    .border(1.dp, T.c.line, RoundedCornerShape(Radius.hero)).padding(18.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(66.dp).clip(RoundedCornerShape(20.dp)).background(lerp(T.c.brand, T.c.s2, .86f)), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(66.dp).clip(RoundedCornerShape(Radius.hero)).background(lerp(T.c.brand, T.c.s2, .86f)), contentAlignment = Alignment.Center) {
                     // A saved-collection badge is a filled heart. An outline in the brand colour
                     // reads as a half-selected control - the state a heart uses to mean "not
                     // saved yet" - so the badge contradicted the thing it was labelling.
@@ -2937,7 +2937,7 @@ private fun ArtistDesignScreen(
                 item {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 10.dp)
-                            .clip(RoundedCornerShape(12.dp)).background(T.c.s1)
+                            .clip(RoundedCornerShape(Radius.control)).background(T.c.s1)
                             .pressScale(.98f, onFavourites).padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -3128,7 +3128,7 @@ private fun ArtistPopularRow(
             textAlign = TextAlign.End,
             maxLines = 1,
         )
-        Box(Modifier.size(42.dp).clip(RoundedCornerShape(6.dp))) {
+        Box(Modifier.size(42.dp).clip(RoundedCornerShape(Radius.small))) {
             DesignCoverImage(track.albumArt?.full, Modifier.fillMaxSize()) {
                 val art = designArt(track.title.orEmpty())
                 Box(Modifier.fillMaxSize().background(art.color))
@@ -3193,7 +3193,7 @@ private fun ArtistPopularRow(
 @Composable
 private fun ReleaseChip(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(17.dp))
+        Modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(Radius.full))
             .background(if (selected) T.c.t1 else T.c.s1)
             .pressScale(.95f, onClick)
             .padding(horizontal = 14.dp),
@@ -3217,7 +3217,7 @@ private fun ArtistReleaseTile(
     onClick: () -> Unit,
 ) {
     Column(modifier.pressScale(.97f, onClick = onClick, enabled = release.id.isNotBlank())) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(Radius.small))) {
             DesignCoverImage(release.album.art?.full, Modifier.fillMaxSize()) {
                 val art = designArt(release.title)
                 Box(Modifier.fillMaxSize().background(art.color))
@@ -3285,7 +3285,7 @@ private fun DetailCover(title: String, imageUrl: String? = null) {
             Text(title.uppercase(), style = TrosicType.coverName, color = art.onColor(), maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
     }
-    Box(Modifier.size(132.dp).clip(RoundedCornerShape(20.dp))) {
+    Box(Modifier.size(132.dp).clip(RoundedCornerShape(Radius.hero))) {
         DesignCoverImage(imageUrl, Modifier.fillMaxSize(), fallback = tile)
     }
 }
@@ -3419,7 +3419,7 @@ private fun SearchPlaceholder(onClose: () -> Unit) {
             modifier = Modifier.padding(top = 6.dp),
         )
         Box(
-            Modifier.padding(top = 18.dp).clip(RoundedCornerShape(19.dp)).background(T.c.s1)
+            Modifier.padding(top = 18.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.s1)
                 .pressScale(.96f, onClose).padding(horizontal = 20.dp, vertical = 10.dp),
         ) {
             Text("Close search", style = TrosicType.chip, color = T.c.t1)
@@ -3494,8 +3494,8 @@ private fun SearchDesignOverlay(
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
-                Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).background(T.c.s1)
-                    .border(1.dp, T.c.line2, RoundedCornerShape(22.dp)).padding(horizontal = 16.dp),
+                Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.s1)
+                    .border(1.dp, T.c.line2, RoundedCornerShape(Radius.full)).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -3559,7 +3559,7 @@ private fun SearchDesignOverlay(
                         // see `pressNow`. The X on the right is its own target, and it stops the
                         // press there, so deleting one entry cannot also run the search.
                         Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control))
                                 .pressNow(.97f, {
                                     when (entry.type) {
                                         // A name that can be reopened is reopened, not re-typed:
@@ -3580,7 +3580,7 @@ private fun SearchDesignOverlay(
                                 val art = designArt(entry.name)
                                 Box(
                                     Modifier.size(36.dp)
-                                        .clip(if (isArtist) CircleShape else RoundedCornerShape(6.dp))
+                                        .clip(if (isArtist) CircleShape else RoundedCornerShape(Radius.small))
                                         .background(art.color),
                                 ) {
                                     DesignCoverImage(url = entry.image, modifier = Modifier.fillMaxSize()) {
@@ -3651,12 +3651,12 @@ private fun SearchDesignOverlay(
                 // title, which finds songs *named* that - not the one the user tapped.
                 itemsIndexed(history, key = { index, listen -> "listen:${listen.id}:$index" }) { _, listen ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).pressNow(.97f, { onRecentTrack(listen) }).padding(vertical = 11.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).pressNow(.97f, { onRecentTrack(listen) }).padding(vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         if (listen.artworkUrl != null) {
-                            DesignCoverImage(listen.artworkUrl, Modifier.size(36.dp).clip(RoundedCornerShape(6.dp))) {
+                            DesignCoverImage(listen.artworkUrl, Modifier.size(36.dp).clip(RoundedCornerShape(Radius.small))) {
                                 TrosicIcon("clock", size = 20.dp, tint = T.c.t2)
                             }
                         } else {
@@ -3707,7 +3707,7 @@ private fun SearchDesignOverlay(
 @Composable
 private fun SearchResultRow(title: String, subtitle: String, image: String?, circle: Boolean = false, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).pressScale(.97f, onClick).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).pressScale(.97f, onClick).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -3716,7 +3716,7 @@ private fun SearchResultRow(title: String, subtitle: String, image: String?, cir
         // had sent a photo. DesignCoverImage keeps the initial as its fallback, so a missing or
         // failed URL still looks the same as before.
         val art = designArt(title)
-        Box(Modifier.size(46.dp).clip(if (circle) CircleShape else RoundedCornerShape(8.dp)).background(art.color)) {
+        Box(Modifier.size(46.dp).clip(if (circle) CircleShape else RoundedCornerShape(Radius.small)).background(art.color)) {
             DesignCoverImage(image, Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(title.take(1).uppercase(), style = TrosicType.rowArtInitial, color = art.onColor())
@@ -3880,7 +3880,7 @@ private fun SectionDesignScreen(
                 ) {
                     Row(
                         Modifier.pressScale(.95f, { onOrder() })
-                            .clip(RoundedCornerShape(15.dp)).background(T.c.s1)
+                            .clip(RoundedCornerShape(Radius.full)).background(T.c.s1)
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -3933,7 +3933,7 @@ private fun SectionDesignScreen(
 @Composable
 private fun SectionChip(label: String, selected: Boolean, count: Int, onClick: () -> Unit) {
     Box(
-        Modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(17.dp))
+        Modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(Radius.full))
             .background(if (selected) T.c.t1 else T.c.s1)
             .pressScale(.95f, onClick)
             .padding(horizontal = 14.dp),
@@ -3952,7 +3952,7 @@ private fun SectionChip(label: String, selected: Boolean, count: Int, onClick: (
 @Composable
 private fun SectionTile(item: HomePageItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(modifier.pressScale(.97f, onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(Radius.small))) {
             DesignCoverImage(item.imageUrl, Modifier.fillMaxSize()) {
                 val art = designArt(item.title.orEmpty())
                 Box(Modifier.fillMaxSize().background(art.color))
