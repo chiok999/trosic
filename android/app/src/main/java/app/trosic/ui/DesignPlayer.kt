@@ -86,6 +86,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -159,6 +160,36 @@ private fun lowerPalette(): LowerPalette {
         halo = ink.copy(alpha = if (dark) 0.28f else 0.20f),
         shadow = Color.Black.copy(alpha = if (dark) 0.45f else 0.20f),
     )
+}
+
+/**
+ * Phase F1 — the player cover's side, derived from the space the player is actually drawn in.
+ *
+ * The phase plan's number: `width − 44`, capped at 340 dp, floored at 160 dp.
+ *
+ *  - **`width − 44`** is the player's own content box: `TrosicFullPlayer` pads 22 dp on each side
+ *    (`.padding(start = 22.dp, end = 22.dp, ...)`), so the cover fills the column between the
+ *    gutters instead of sitting at a size invented for one screenshot. 44 is that padding twice,
+ *    and the function subtracts two gutters rather than hardcoding a device width.
+ *  - **cap 340** stops a tablet or a 600 dp window growing a cover past a comfortable size - the
+ *    cover stops being the point and starts pushing the transport off the screen.
+ *  - **floor 160** is the audit's collapse guard: below this the cover is no longer the player's
+ *    focal point, and the old fixed `widthIn(max = 272.dp)` had no floor at all, so a short
+ *    landscape window squeezed it toward zero.
+ *
+ * Pure, so the three numbers are tested on the JVM at the boundaries rather than asserted from a
+ * screenshot. The caller still constrains it with `widthIn`/`aspectRatio`; this is the binding
+ * side the cover is drawn at.
+ */
+internal const val PLAYER_COVER_GUTTER_DP = 22f
+internal const val PLAYER_COVER_MAX_DP = 340f
+internal const val PLAYER_COVER_MIN_DP = 160f
+internal fun playerCoverSize(windowWidth: Dp): Dp {
+    // The player's own column is capped at designContentWidth, and the cover lives inside the
+    // 22 dp gutters of that column. Using the raw window width would ask for a cover wider than
+    // the panel on a 900 dp tablet, which is why the cap is applied after the gutter subtraction.
+    val content = minOf(windowWidth, designContentWidth(windowWidth)) - (PLAYER_COVER_GUTTER_DP * 2).dp
+    return content.coerceIn(PLAYER_COVER_MIN_DP.dp, PLAYER_COVER_MAX_DP.dp)
 }
 
 private val LowerTitle = TrosicType.fullTitle.copy(fontSize = 23.sp)
@@ -375,7 +406,11 @@ internal fun BoxScope.TrosicFullPlayer(
                     .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                val sizeModifier = Modifier.widthIn(max = 272.dp).fillMaxWidth()
+                // F1: the cover's side is the player column minus its two 22 dp gutters, capped
+                // 340 and floored 160 (`playerCoverSize`). The old fixed 272 cap ignored the
+                // window entirely - small on a phone, hugged the cap on a tablet.
+                val coverSide = playerCoverSize(windowWidth)
+                val sizeModifier = Modifier.widthIn(max = coverSide).fillMaxWidth()
                     .aspectRatio(1f, matchHeightConstraintsFirst = true)
                 Box(
                     sizeModifier.graphicsLayer {

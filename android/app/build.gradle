@@ -254,8 +254,15 @@ android {
         //                  hour; the screen reads the clock once and paints the line. The fixture's
         //                  "Fixture listener" name exercises the named path; zero saved tracks shows
         //                  the honest absent-subtitle path. Not verified on a device.
-        versionCode 96
-        versionName "1.10.45"
+        // 1.10.46           Phase F1: the player cover sized from the window. The cover was a fixed
+        //                  272 dp cap with no floor; it is now `playerCoverSize(windowWidth)` - the
+        //                  player column (capped at designContentWidth) minus its own two 22 dp
+        //                  gutters, capped 340 and floored 160 (the audit's collapse guard), per the
+        //                  phase plan's `width - 44`. The cover-coloured wash already existed from
+        //                  Phase 2; its wiring is pinned in the new test so it cannot drift back to a
+        //                  constant. Not verified on a device.
+        versionCode 97
+        versionName "1.10.46"
     }
 
     signingConfigs {

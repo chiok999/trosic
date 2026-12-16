@@ -295,14 +295,20 @@ say.
 
 ---
 
-## Phase F — The player (Phase 4) (4–6 releases, the riskiest block)
+## Phase F — The player (Phase 4) (4–6 releases, the riskiest block) (F1 built 1.10.46)
 
 Do not start this before Phase A exists. It is the largest surface in the app, it adds six new
 interaction behaviours, and every one of them can fight the existing gesture handling.
 
 Split so each piece ships alone:
 
-- **F1 — cover-coloured background** + cover sized `width − 44`, capped 340, floor 160.
+- **F1 — cover-coloured background** + cover sized `width − 44`, capped 340, floor 160 — **built
+  (1.10.46).** The cover-coloured wash already existed (`rememberCoverPalette` + `backgroundColour`,
+  the brief's §2 gradient); the cover was a fixed 272 dp cap with no floor and is now
+  `playerCoverSize(windowWidth)` = `min(w, designContentWidth(w)) − 2·22`, coerced to 160..340.
+  Tests: `PlayerCoverTest` (390→340, 360→316, 411→340, 320→276, 900→340, 204→160, 100→160, 0→160;
+  the player's 22 dp gutters pinned; the old 272 cap pinned gone; the wash still keyed on the
+  playing cover).
 - **F2 — the transport**: 72 dp play, 48 dp neighbours, dot under active shuffle/repeat.
 - **F3 — the seek bar**: 4→8 dp on drag, thumb only while touching, haptic every 10 %.
 - **F4 — gestures**: swipe cover to skip, swipe down to minimise. **If this fights the existing
@@ -361,7 +367,7 @@ store-ready.
 | C | §11 equal-width filters | 1–2 | low | **yes — C2** — shipped 1.10.38 |
 | D | Rail vocabulary | 6 (plan: D1–D6, D7 conditional) | medium | no | D1 1.10.39 … D6 1.10.44 |
 | E | Greeting | 1 | low | no | E shipped 1.10.45 |
-| F | The player | 4–6 | **highest** | after A only |
+| F | The player | 4–6 | **highest** | after A only | F1 1.10.46 |
 | G | Library, detail, states | 4–5 | medium | no |
 | H | Brand, platform | 3–4 | medium | optional |
 | I | Parity close-out | 2–3 | low | no |
