@@ -48,7 +48,7 @@ internal fun accentPalette(id: String, dark: Boolean): AccentPalette {
     val choice = choices.firstOrNull { it.id == id } ?: choices.first()
     val page = if (dark) Color(0xFF0E0D12) else Color(0xFFF5F5F8)
     val white = Color.White
-    val darkInk = Color(0xFF17151E)
+    val darkInk = if (dark) page else Color(0xFF17151E)
     val ink = if (contrastRatio(choice.color, white) >= 4.5) white else darkInk
     val selected = blend(choice.color, white, .67f)
     val selectedInk = if (contrastRatio(selected, Color(0xFF17151E)) >= 4.5) {

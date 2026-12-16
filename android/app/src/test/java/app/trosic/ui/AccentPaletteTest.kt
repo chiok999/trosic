@@ -1,6 +1,7 @@
 package app.trosic.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -34,7 +35,7 @@ class AccentPaletteTest {
     fun `dark palette contains its seven approved accent values`() {
         assertEquals(
             listOf(0xFFA238FFL, 0xFF3F6BE0L, 0xFFE0483BL, 0xFFF2A93BL, 0xFF2FA05AL, 0xFF1E9A94L, 0xFF3F9BE0L),
-            accentChoices(true).map { it.brand.value.toLong() and 0xFFFFFFFFL },
+            accentChoices(true).map { it.brand.toArgb().toLong() and 0xFFFFFFFFL },
         )
     }
 
@@ -42,7 +43,7 @@ class AccentPaletteTest {
     fun `light palette contains its seven approved accent values`() {
         assertEquals(
             listOf(0xFF7B2FE6L, 0xFFA82C97L, 0xFFB82B59L, 0xFFC0392BL, 0xFF1F8149L, 0xFF117E7AL, 0xFF2A55C8L),
-            accentChoices(false).map { it.brand.value.toLong() and 0xFFFFFFFFL },
+            accentChoices(false).map { it.brand.toArgb().toLong() and 0xFFFFFFFFL },
         )
     }
 
@@ -62,13 +63,13 @@ class AccentPaletteTest {
     fun `bright dark accents switch button ink from white to dark`() {
         assertEquals(Color.White, accentPalette("violet", true).onBrand)
         assertEquals(Color(0xFF17151E), accentPalette("gold", true).onBrand)
-        assertEquals(Color(0xFF17151E), accentPalette("coral", true).onBrand)
+        assertEquals(Color(0xFF0E0D12), accentPalette("coral", true).onBrand)
     }
 
     @Test
     fun `palette provides the selected filter tint and translucent wash`() {
         val palette = accentPalette("teal", true)
-        assertEquals(.10f, palette.brandWash.alpha, .001f)
+        assertEquals(26f / 255f, palette.brandWash.alpha, .001f)
         assertTrue(palette.selectedFilter.red > palette.brand.red)
         assertFalse(palette.selectedFilter == palette.brand)
     }
