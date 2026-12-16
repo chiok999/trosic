@@ -831,7 +831,6 @@ internal fun TrosicDesignApp(
             brand = currentAccent.brand,
             brandFill = currentAccent.brand,
             onBrand = currentAccent.onBrand,
-            brand2 = currentAccent.brand.copy(red = currentAccent.brand.red * .76f, green = currentAccent.brand.green * .76f, blue = currentAccent.brand.blue * .76f),
             brandWash = currentAccent.brandWash,
             selectedFilter = currentAccent.selectedFilter,
             onSelectedFilter = currentAccent.onSelectedFilter,

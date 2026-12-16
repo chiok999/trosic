@@ -75,16 +75,3 @@ private fun blend(foreground: Color, background: Color, amount: Float) = Color(
     blue = foreground.blue * (1f - amount) + background.blue * amount,
     alpha = 1f,
 )
-
-private fun contrastRatio(first: Color, second: Color): Double {
-    fun luminance(color: Color): Double {
-        fun channel(value: Float): Double {
-            val c = value.toDouble()
-            return if (c <= .04045) c / 12.92 else Math.pow((c + .055) / 1.055, 2.4)
-        }
-        return .2126 * channel(color.red) + .7152 * channel(color.green) + .0722 * channel(color.blue)
-    }
-    val a = luminance(first)
-    val b = luminance(second)
-    return (maxOf(a, b) + .05) / (minOf(a, b) + .05)
-}
