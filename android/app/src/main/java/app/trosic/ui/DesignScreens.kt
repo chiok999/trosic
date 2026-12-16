@@ -1919,9 +1919,10 @@ private fun HomeDesignScreen(
                     RailPresentation.ARTIST_CIRCLES -> RailArtistCircles(railItems, onOpenItem, onSearch)
                     // D4: album-dominant rows draw 280x120 release cards.
                     RailPresentation.RELEASE_CARDS -> RailReleaseCards(railItems, onOpenItem, onSearch)
-                    // Not built yet: D5-D6 each replace exactly one of these with its own
-                    // composable in HomeRails.kt. Until then the row keeps today's card rail.
-                    RailPresentation.NUMBERED_ROWS,
+                    // D5: track-dominant rows draw numbered rows, not cards.
+                    RailPresentation.NUMBERED_ROWS -> RailNumberedRows(railItems, onOpenItem, onSearch)
+                    // Not built yet: D6 replaces this with its own composable in HomeRails.kt.
+                    // Until then the row keeps today's card rail.
                     RailPresentation.PODCAST_TILES -> RailCardRow(railItems, homeCardWidth, onOpenItem, onSearch)
                 }
             }

@@ -100,7 +100,7 @@ class FixtureGatewayTest {
         // hand-built object. Anything this test skips is something the screenshot will not have.
         val sections = home().sections
         assertEquals(
-            listOf("Made for you", "Artists you play", "More artists", "Albums for later", "Mix by the mood", "New releases"),
+            listOf("Made for you", "Artists you play", "More artists", "Albums for later", "Top tracks", "Mix by the mood", "New releases"),
             sections.map { it.title },
         )
         // "ads" is skipped by the parser by design; nothing here declares one, and if that changed
@@ -158,6 +158,25 @@ class FixtureGatewayTest {
         assertTrue(
             "the grid keeps the row it always had",
             home().sections.indexOfFirst { it.title == "Artists you play" } < home().sections.indexOfFirst { it.title == "More artists" },
+        )
+    }
+
+    @Test
+    fun `the track row is track-dominant with ids, durations and a real cover`() {
+        // D5: the row the numbered rail draws. Every track needs SNG_ID (or it is a dead tap),
+        // a duration (the row prints it), and the one explicit flag for the ExplicitBadge path.
+        val row = home().sections.first { it.title == "Top tracks" }
+        assertEquals(3, row.items.size)
+        assertTrue(row.items.all { it.type == HomePageItemType.TRACK })
+        assertTrue("every track needs an id", row.items.all { it.isOpenable })
+        assertTrue("every track prints a duration", row.items.all { it.track?.durationString != null })
+        assertTrue("every track prints an artist", row.items.all { !it.track?.artistString.isNullOrBlank() })
+        assertTrue("a track without a cover draws a colour block", row.items.all { it.imageUrl != null })
+        assertEquals("one explicit track exercises the badge", 1, row.items.count { it.track?.explicit == true })
+        assertEquals(
+            "the track row must classify to numbered rows",
+            app.trosic.ui.RailPresentation.NUMBERED_ROWS,
+            app.trosic.ui.railPresentation(row),
         )
     }
 
@@ -248,9 +267,10 @@ class FixtureGatewayTest {
             .map { it.groupValues[1] }
             .toList()
         // Three artists in their own row, three more in the row the circles rail draws, two
-        // albums in the release-card row (one shares a hash with "Rooted"), one repeated in the
+        // albums in the release-card row (one shares a hash with "Rooted"), three tracks in the
+        // numbered row (their covers share hashes already in the fixture), one repeated in the
         // albums row, three mood playlists, three albums, one Flow cover.
-        assertEquals("every picture in the fixture must be a hash", 16, hashes.size)
+        assertEquals("every picture in the fixture must be a hash", 19, hashes.size)
         for (hash in hashes) {
             assertEquals("$hash is not a 32-character MD5, so no CDN URL can be built from it",
                 32, hash.length)

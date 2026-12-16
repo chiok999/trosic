@@ -59,6 +59,21 @@ class HomeRailsTest {
             HomePageItemType.OTHER -> HomePageItem(type, rawTitle = title, target = "target/$id", rawType = "mystery")
         }
 
+    /**
+     * One top-level declaration's text, from its header to the next top-level declaration.
+     *
+     * Source checks must not read past the declaration they are checking: later releases append
+     * composables to the same file, and a slice that runs to EOF starts asserting on them.
+     */
+    private fun decl(name: String): String {
+        val source = File("src/main/java/app/trosic/ui/HomeRails.kt").readText()
+        val start = source.indexOf(name)
+        assertTrue("$name is not declared in HomeRails.kt", start >= 0)
+        val tail = source.substring(start)
+        val next = Regex("""\n(?:/\*\*|@Composable|internal fun|private fun|internal val)""").find(tail, 1)
+        return if (next == null) tail else tail.substring(0, next.range.first)
+    }
+
     private fun untitled(type: HomePageItemType) = HomePageItem(type, rawType = "mystery")
 
     private fun row(title: String?, vararg items: HomePageItem, layout: HomePageSectionLayout = HomePageSectionLayout.ROW) =
@@ -287,6 +302,10 @@ class HomeRailsTest {
             "the release cards branch must draw RailReleaseCards",
             site.contains("RailPresentation.RELEASE_CARDS -> RailReleaseCards(railItems, onOpenItem, onSearch)"),
         )
+        assertTrue(
+            "the numbered rows branch must draw RailNumberedRows",
+            site.contains("RailPresentation.NUMBERED_ROWS -> RailNumberedRows(railItems, onOpenItem, onSearch)"),
+        )
         assertFalse("a title comparison must not choose a shape", site.contains("title =="))
         assertFalse("no section title comparison may drive the rail shape", site.contains("section.title == "))
         // The `when` names every enum value: a shape added to the enum without a branch here is a
@@ -336,9 +355,8 @@ class HomeRailsTest {
 
     @Test
     fun `the artist circle rail is a circular portrait with a monogram fallback`() {
-        val source = File("src/main/java/app/trosic/ui/HomeRails.kt").readText()
-        val rail = source.substringAfter("internal fun RailArtistCircles(").substringBefore("private fun RailArtistCircle(")
-        val circle = source.substringAfter("private fun RailArtistCircle(")
+        val rail = decl("internal fun RailArtistCircles(")
+        val circle = decl("private fun RailArtistCircle(")
         assertTrue(rail.contains("PaddingValues(horizontal = 20.dp, vertical = 2.dp)"))
         assertTrue(rail.contains("Arrangement.spacedBy(12.dp)"))
         assertTrue(rail.contains("RailArtistCircle(item, onOpen, onSearch)"))
@@ -378,8 +396,7 @@ class HomeRailsTest {
 
     @Test
     fun `the release card is a bounded wide card with a square art and no invented badge`() {
-        val source = File("src/main/java/app/trosic/ui/HomeRails.kt").readText()
-        val card = source.substringAfter("private fun RailReleaseCard(")
+        val card = decl("private fun RailReleaseCard(")
         assertTrue("the card is the 280x120 shape", card.contains(".width(ReleaseCardWidth)") && card.contains(".height(ReleaseCardHeight)"))
         assertTrue("the artwork is the square leading-edge tile", card.contains("Modifier.size(ReleaseCardArtSize)"))
         assertTrue("the click is the shared rule", card.contains("railOpens(item)"))
@@ -388,6 +405,46 @@ class HomeRailsTest {
         assertTrue("the artist line is the item's own subtitle", card.contains("item.subtitle?.takeIf { it.isNotBlank() }"))
         assertFalse("no explicit badge on an item with no explicit flag", card.contains("ExplicitBadge"))
         assertFalse("no gradient on the card", card.contains("Gradient") || card.contains("Brush."))
+    }
+
+    // ------------------------------------------------------------ D5: numbered rows
+
+    @Test
+    fun `numbered rows count from one in feed order and never claim a chart rank`() {
+        assertEquals(1, chartRowNumber(0))
+        assertEquals(2, chartRowNumber(1))
+        assertEquals(3, chartRowNumber(2))
+        // Untitled items do not consume a number: numbering runs over the titled list only.
+        val section = HomePageSection(
+            title = "T",
+            layout = HomePageSectionLayout.ROW,
+            items = listOf(
+                titled(HomePageItemType.TRACK, "One"),
+                // No title at all: a track with no SNG_TITLE decodes with a null title.
+                HomePageItem(HomePageItemType.TRACK, track = Track(id = "no-title")),
+                titled(HomePageItemType.TRACK, "Two"),
+                // A blank title is not a title (firstNonBlank drops it), so it must not number.
+                HomePageItem(HomePageItemType.TRACK, track = Track(id = "blank", title = "  ")),
+                titled(HomePageItemType.TRACK, "Three"),
+            ),
+        )
+        val numbered = numberedRailItems(section)
+        assertEquals(listOf("One", "Two", "Three"), numbered.map { it.title })
+        assertEquals(listOf(1, 2, 3), numbered.indices.map { chartRowNumber(it) })
+    }
+
+    @Test
+    fun `the numbered rail is a column of shared numbered rows, with no invented artist target or cap`() {
+        val rail = decl("internal fun RailNumberedRows(")
+        assertTrue("a vertical run inside the LazyColumn item, not a nested LazyRow", rail.contains("Column(Modifier.fillMaxWidth())"))
+        assertTrue(rail.contains("TrosicTrackRow("))
+        assertTrue(rail.contains("numbered = chartRowNumber(index)"))
+        assertTrue(rail.contains("explicit = track?.explicit == true"))
+        assertTrue(rail.contains("coverUrl = item.imageUrl"))
+        assertTrue("the click is the shared rule", rail.contains("if (railOpens(item)) onOpen(item) else onSearch(title)"))
+        assertFalse("no artist target: the feed does not guarantee an artist id", rail.contains("onArtist"))
+        assertFalse("no cap on the row count (O2)", rail.contains(".take("))
+        assertFalse("no chart label is hardcoded", rail.contains("Charts"))
     }
 
     // ------------------------------------------------------------ D2: compact grid
@@ -423,8 +480,7 @@ class HomeRailsTest {
         // direct LazyRow item is a no-op (unbounded width), and a fill under heightIn(min) grows
         // to the window. The column is bounded by width(columnWidth), holds two cards with the
         // grid gap, and draws the same RailCardTile as the card rail.
-        val source = File("src/main/java/app/trosic/ui/HomeRails.kt").readText()
-        val grid = source.substringAfter("internal fun RailCompactGrid(")
+        val grid = decl("internal fun RailCompactGrid(")
         assertTrue(grid.contains("Modifier.width(columnWidth)"))
         assertFalse("no fillMaxWidth on a LazyRow item", grid.contains("fillMaxWidth()"))
         assertTrue(grid.contains("Arrangement.spacedBy(HomeSpacing.gridGap)"))

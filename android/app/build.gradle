@@ -228,8 +228,17 @@ android {
         //                  album item carries no explicit flag. Fixture gains an "Albums for later"
         //                  ROW of two real albums (Souvlaki, Echo - chart-albums.json); hash pin moved
         //                  to 16. Not verified on a device.
-        versionCode 93
-        versionName "1.10.42"
+        // 1.10.43           Phase D5: numbered track rows. A track-dominant ROW now draws as a
+        //                  vertical run of `TrosicTrackRow(numbered = …)` (`RailNumberedRows`), the
+        //                  same component Explore's Top charts uses. Numbers are feed order
+        //                  (`chartRowNumber(index) = index + 1`), never a chart rank - the home feed
+        //                  carries none; untitled items are skipped before numbering. No artist
+        //                  target (no guaranteed artist id = dead tap) and no row cap (O2). Fixture
+        //                  gains a "Top tracks" ROW of three real tracks (Dracula explicit, Boston,
+        //                  Choosin' Texas - chart-tracks.json); hash pin moved to 19. Not verified on
+        //                  a device.
+        versionCode 94
+        versionName "1.10.43"
     }
 
     signingConfigs {
