@@ -279,6 +279,10 @@ class HomeRailsTest {
             "the compact grid must draw through the live-width column formula",
             site.contains("RailCompactGrid(railItems, compactRailColumnWidth(homeWindowWidth), onOpenItem, onSearch)"),
         )
+        assertTrue(
+            "the artist circles branch must draw RailArtistCircles",
+            site.contains("RailPresentation.ARTIST_CIRCLES -> RailArtistCircles(railItems, onOpenItem, onSearch)"),
+        )
         assertFalse("a title comparison must not choose a shape", site.contains("title =="))
         assertFalse("no section title comparison may drive the rail shape", site.contains("section.title == "))
         // The `when` names every enum value: a shape added to the enum without a branch here is a
@@ -307,6 +311,41 @@ class HomeRailsTest {
         assertTrue("the click rule is shared, not re-copied", tile.contains("if (railOpens(item)) onOpen(item) else onSearch(title)"))
         assertFalse("the helper must not branch on a section title", row.contains("section.title"))
         assertFalse("the helper must not branch on a section title", tile.contains("section.title"))
+    }
+
+    // ------------------------------------------------------------ D3: artist circles
+
+    @Test
+    fun `the artist circle is the phase plan's 112 dp and falls back to a monogram`() {
+        assertEquals(112f, ArtistCircleSize.value, 0.01f)
+        // The monogram is the ArtistItem rule: first letter of the first two words, uppercased.
+        assertEquals("NK", artistInitials("Noah Kahan"))
+        assertEquals("AG", artistInitials("Ariana Grande"))
+        assertEquals("LP", artistInitials("Linkin Park"))
+        assertEquals("D", artistInitials("Drake"))
+        assertEquals("TS", artistInitials("  taylor   swift "))
+        assertEquals("", artistInitials(""))
+        assertEquals("", artistInitials("   "))
+        // Three words: still the first two letters, not the last.
+        assertEquals("AB", artistInitials("A B C"))
+    }
+
+    @Test
+    fun `the artist circle rail is a circular portrait with a monogram fallback`() {
+        val source = File("src/main/java/app/trosic/ui/HomeRails.kt").readText()
+        val rail = source.substringAfter("internal fun RailArtistCircles(").substringBefore("private fun RailArtistCircle(")
+        val circle = source.substringAfter("private fun RailArtistCircle(")
+        assertTrue(rail.contains("PaddingValues(horizontal = 20.dp, vertical = 2.dp)"))
+        assertTrue(rail.contains("Arrangement.spacedBy(12.dp)"))
+        assertTrue(rail.contains("RailArtistCircle(item, onOpen, onSearch)"))
+        assertTrue("the portrait is bounded to the 112 dp circle and clipped round", circle.contains("Modifier.size(ArtistCircleSize).clip(CircleShape)"))
+        assertTrue("the monogram is the cover's fallback, behind the photo", circle.contains("DesignCoverImage(item.imageUrl, Modifier.fillMaxSize()) {"))
+        assertTrue(circle.contains("artistInitials(title)"))
+        assertTrue("the artist name is printed under the portrait", circle.contains("TrosicType.artistName"))
+        assertTrue("the subtitle is shown only when the item carries one", circle.contains("val fans = item.subtitle?.takeIf { it.isNotBlank() }"))
+        assertTrue("and is omitted, never invented, when absent", circle.contains("if (fans != null)"))
+        assertTrue(circle.contains("TrosicType.artistFans"))
+        assertTrue("the shared click rule applies to the circle too", circle.contains("if (railOpens(item)) onOpen(item) else onSearch(title)"))
     }
 
     // ------------------------------------------------------------ D2: compact grid

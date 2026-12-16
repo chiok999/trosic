@@ -212,8 +212,16 @@ android {
         //                  holds two shared RailCardTiles with the grid's 8 dp gap, so both shape
         //                  composables draw the identical TrosicCard. Not verified on a device; CI
         //                  photographs the fixture and probes for overflow at 360 and 411 dp.
-        versionCode 91
-        versionName "1.10.40"
+        // 1.10.41           Phase D3: 112 dp artist circles. An artist-dominant ROW the §12 portrait
+        //                  grid did not claim now draws as 112 dp circular portraits (`RailArtistCircles`),
+        //                  the size the phase-3 plan names, with the artist's monogram behind the photo
+        //                  as the only fallback and the item's own subtitle ("N fans") under the name -
+        //                  omitted when the feed sent none. The fixture gains a "More artists" row of
+        //                  three real artists (chart-artists.json) after "Artists you play", so §12
+        //                  still takes the first row and the circles have something to photograph;
+        //                  fixture title/hash pins moved with it. Not verified on a device.
+        versionCode 92
+        versionName "1.10.41"
     }
 
     signingConfigs {
