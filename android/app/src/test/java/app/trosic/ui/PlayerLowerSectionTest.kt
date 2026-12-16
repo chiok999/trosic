@@ -1,5 +1,6 @@
 package app.trosic.ui
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -63,17 +64,21 @@ class PlayerLowerSectionTest {
     }
 
     @Test
-    fun `the transport uses equal 48dp targets around a 61dp disc`() {
+    fun `the transport uses equal 48dp targets around a 72dp disc`() {
+        // F2: the phase plan's transport - 72 dp play, 48 dp neighbours, and a dot under both
+        // active shuffle and active repeat. The disc used to be 61 dp and repeat had no dot.
         val code = code("DesignPlayer.kt")
-        assertTrue(code.contains("Modifier.size(61.dp)"))
+        assertTrue(code.contains("Modifier.size(72.dp)"))
         assertTrue(code.contains("Modifier.size(48.dp)"))
         assertTrue(code.contains("R.drawable.ic_np_previous"))
         assertTrue(code.contains("R.drawable.ic_np_next"))
         assertTrue(code.contains("R.drawable.ic_np_pause"))
         assertTrue(code.contains("R.drawable.ic_np_play"))
         assertTrue(code.contains("R.drawable.ic_np_shuffle"))
-        // Shuffle's active dot is a separate 5dp mark.
-        assertTrue(code.contains("Modifier.size(5.dp)"))
+        // Both shuffle and repeat carry the 5 dp active dot; the disc is no longer 61 dp.
+        assertFalse("the old 61 dp disc must be gone", code.contains("Modifier.size(61.dp)"))
+        assertEquals("one dot per active-state control", 2, code.split("Modifier.size(5.dp)").size - 1)
+        assertTrue("repeat's dot reads the real mode", code.contains("val repeatActive = snapshot.repeatMode != Player.REPEAT_MODE_OFF"))
     }
 
     @Test

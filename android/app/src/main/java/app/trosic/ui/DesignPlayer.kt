@@ -673,7 +673,8 @@ internal fun BoxScope.TrosicFullPlayer(
             // least 48dp. Previous/next stay enabled whenever a track is loaded; there is no
             // queue-edge state in the snapshot to disable them from.
             Row(
-                Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 61.dp),
+                // F2: 72 dp play disc, 48 dp neighbours. The row's floor follows the disc.
+                Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 72.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -688,7 +689,7 @@ internal fun BoxScope.TrosicFullPlayer(
                                 modifier = Modifier.size(width = 24.dp, height = 23.dp),
                                 tint = if (snapshot.shuffle) palette.accent else palette.inactive,
                             )
-                            Spacer(Modifier.height(3.dp))
+                            Spacer(Modifier.height(4.dp))
                             Box(
                                 Modifier.size(5.dp).clip(CircleShape)
                                     .background(if (snapshot.shuffle) palette.accent else Color.Transparent),
@@ -711,7 +712,7 @@ internal fun BoxScope.TrosicFullPlayer(
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Box(
-                        Modifier.size(61.dp)
+                        Modifier.size(72.dp)
                             .shadow(10.dp, CircleShape, spotColor = palette.shadow, ambientColor = palette.shadow)
                             .clip(CircleShape)
                             .background(palette.pauseDisc)
@@ -774,16 +775,26 @@ internal fun BoxScope.TrosicFullPlayer(
                         Player.REPEAT_MODE_ALL -> "Repeat all"
                         else -> "Repeat off"
                     }
+                    val repeatActive = snapshot.repeatMode != Player.REPEAT_MODE_OFF
                     Box(
                         Modifier.size(48.dp).pressScale(.92f, { actions?.cycleRepeat() }, enabled = active),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            painter = painterResource(repeatDrawable),
-                            contentDescription = repeatDescription,
-                            modifier = Modifier.size(width = 21.dp, height = 24.dp),
-                            tint = repeatTint,
-                        )
+                        // F2: the same 5 dp dot shuffle carries, so an active repeat state is
+                        // recognisable at a glance and not only by the glyph's tint.
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                painter = painterResource(repeatDrawable),
+                                contentDescription = repeatDescription,
+                                modifier = Modifier.size(width = 21.dp, height = 24.dp),
+                                tint = repeatTint,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Box(
+                                Modifier.size(5.dp).clip(CircleShape)
+                                    .background(if (repeatActive) palette.accent else Color.Transparent),
+                            )
+                        }
                     }
                 }
             }
