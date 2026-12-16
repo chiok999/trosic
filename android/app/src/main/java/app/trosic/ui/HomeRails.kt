@@ -1,13 +1,24 @@
 package app.trosic.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.trosic.core.deezer.HomePageItem
@@ -190,6 +201,23 @@ internal fun compactRailColumnWidth(windowWidth: Dp): Dp {
 internal fun railColumns(items: List<HomePageItem>): List<List<HomePageItem>> =
     items.chunked(COMPACT_GRID_ROWS)
 
+/** D3: the artist circle's diameter, from the phase-3 plan §3.3 ("112 dp artist circle"). */
+internal val ArtistCircleSize = 112.dp
+
+/**
+ * The two-letter monogram a portrait falls back to when its photo has not loaded.
+ *
+ * The `ArtistItem` rule (`DesignOverlays.kt`), as a pure function: the first letter of the first
+ * two words, uppercased. "Noah Kahan" -> "NK"; a one-word name gives its one letter; blank gives
+ * an empty string, which draws nothing.
+ */
+internal fun artistInitials(name: String): String =
+    name.trim().split(Regex("\\s+"))
+        .filter { it.isNotEmpty() }
+        .take(2)
+        .map { it.first().uppercaseChar().toString() }
+        .joinToString("")
+
 // ----------------------------------------------------------------------------- composables
 
 /**
@@ -280,6 +308,86 @@ internal fun RailCompactGrid(
             ) {
                 column.forEach { item -> RailCardTile(item, columnWidth, onOpen, onSearch) }
             }
+        }
+    }
+}
+
+/**
+ * D3: an artist-dominant row as 112 dp circular portraits.
+ *
+ * The shape §12's portrait grid takes is a rectangle; a second artist row that the grid did not
+ * claim is drawn as circles, the artist-tile shape the app already uses in search and on the
+ * channel screen (`ArtistItem`, 78 dp there) at the phase plan's 112 dp. The monogram sits
+ * *behind* the photo as the fallback, never as an alternative to it, so a portrait that fails to
+ * load is still the artist's tile rather than a blank disc. The subtitle is the item's own - for
+ * an artist that is `"N fans"` when Deezer sent a fan count - and the line is omitted when there
+ * is none rather than filled in.
+ */
+@Composable
+internal fun RailArtistCircles(
+    items: List<HomePageItem>,
+    onOpen: (HomePageItem) -> Unit,
+    onSearch: (String) -> Unit,
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        itemsIndexed(
+            items,
+            key = { index, item -> "artist:${item.title ?: index}:$index" },
+        ) { _, item ->
+            RailArtistCircle(item, onOpen, onSearch)
+        }
+    }
+}
+
+@Composable
+private fun RailArtistCircle(
+    item: HomePageItem,
+    onOpen: (HomePageItem) -> Unit,
+    onSearch: (String) -> Unit,
+) {
+    val title = item.title.orEmpty()
+    val art = designArt(title)
+    val fans = item.subtitle?.takeIf { it.isNotBlank() }
+    val opens: () -> Unit = { if (railOpens(item)) onOpen(item) else onSearch(title) }
+    Column(
+        modifier = Modifier.width(ArtistCircleSize).pressScale(.94f, opens),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(ArtistCircleSize).clip(CircleShape).background(art.color),
+            contentAlignment = Alignment.Center,
+        ) {
+            DesignCoverImage(item.imageUrl, Modifier.fillMaxSize()) {
+                Text(
+                    artistInitials(title),
+                    style = TrosicType.artistInitials,
+                    color = art.onColor(),
+                    maxLines = 1,
+                )
+            }
+        }
+        Text(
+            title,
+            style = TrosicType.artistName,
+            color = T.c.t1,
+            modifier = Modifier.padding(top = 8.dp),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+        if (fans != null) {
+            Text(
+                fans,
+                style = TrosicType.artistFans,
+                color = T.c.t3,
+                modifier = Modifier.padding(top = 4.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }

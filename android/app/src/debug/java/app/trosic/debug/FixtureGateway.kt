@@ -126,6 +126,14 @@ internal object FixtureGateway {
             {"type":"artist","data":{"ART_ID":"1058344","ART_NAME":"Bad Bunny",
               "ART_PICTURE":"044a3f315b041864887a8dd8709e6926","NB_FAN":800000}}
           ]},
+          {"title":"More artists","layout":"row","target":"","hasMoreItems":true,"items":[
+            {"type":"artist","data":{"ART_ID":"11819131","ART_NAME":"Noah Kahan",
+              "ART_PICTURE":"e43ae0c4354a6afe58ae0b0cfad05f19"}},
+            {"type":"artist","data":{"ART_ID":"1562681","ART_NAME":"Ariana Grande",
+              "ART_PICTURE":"721d8fab84b315502de422b8d0901509"}},
+            {"type":"artist","data":{"ART_ID":"92","ART_NAME":"Linkin Park",
+              "ART_PICTURE":"4886905210739af3438990897bad3a98"}}
+          ]},
           {"title":"Mix by the mood","layout":"grid","target":"","hasMoreItems":true,"items":[
             {"type":"playlist","data":{"PLAYLIST_ID":"908622995","TITLE":"Late bus home",
               "PLAYLIST_PICTURE":"eab3a7e91f30d8a6f8328a8c98c17070","PICTURE_TYPE":"cover","NB_SONG":40}},

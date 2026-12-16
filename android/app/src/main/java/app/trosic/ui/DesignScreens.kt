@@ -1915,9 +1915,10 @@ private fun HomeDesignScreen(
                     // D2: one horizontal column of two cards per chunk, sized from the live window.
                     RailPresentation.COMPACT_GRID ->
                         RailCompactGrid(railItems, compactRailColumnWidth(homeWindowWidth), onOpenItem, onSearch)
-                    // Not built yet: D3-D6 each replace exactly one of these with its own
+                    // D3: artist-dominant rows the §12 grid did not take draw 112 dp circles.
+                    RailPresentation.ARTIST_CIRCLES -> RailArtistCircles(railItems, onOpenItem, onSearch)
+                    // Not built yet: D4-D6 each replace exactly one of these with its own
                     // composable in HomeRails.kt. Until then the row keeps today's card rail.
-                    RailPresentation.ARTIST_CIRCLES,
                     RailPresentation.RELEASE_CARDS,
                     RailPresentation.NUMBERED_ROWS,
                     RailPresentation.PODCAST_TILES -> RailCardRow(railItems, homeCardWidth, onOpenItem, onSearch)

@@ -100,7 +100,7 @@ class FixtureGatewayTest {
         // hand-built object. Anything this test skips is something the screenshot will not have.
         val sections = home().sections
         assertEquals(
-            listOf("Made for you", "Artists you play", "Mix by the mood", "New releases"),
+            listOf("Made for you", "Artists you play", "More artists", "Mix by the mood", "New releases"),
             sections.map { it.title },
         )
         // "ads" is skipped by the parser by design; nothing here declares one, and if that changed
@@ -137,6 +137,28 @@ class FixtureGatewayTest {
         val titled = row.items.count { it.title?.isNotBlank() == true }
         assertTrue("eligible must be at least half of titled, or the grid refuses a mixed row",
             eligible * 2 >= titled)
+    }
+
+    @Test
+    fun `the extra artist row is artist-dominant and openable, so the circles rail draws it`() {
+        // D3: the row the artist circles rail draws, placed after "Artists you play" so §12's grid
+        // still claims the first artist row. The classifier must give it ARTIST_CIRCLES, and every
+        // card must be openable with a real face - otherwise the screenshot shows a blank disc.
+        val row = home().sections.first { it.title == "More artists" }
+        assertEquals(3, row.items.size)
+        assertTrue(row.items.all { it.type == HomePageItemType.ARTIST })
+        assertTrue("every artist needs an id, or the circle is a dead tap", row.items.all { it.isOpenable })
+        assertTrue("artwork is what makes the circle a portrait", row.items.all { it.imageUrl != null })
+        assertEquals(
+            "the row must classify to the artist circles shape",
+            app.trosic.ui.RailPresentation.ARTIST_CIRCLES,
+            app.trosic.ui.railPresentation(row),
+        )
+        // §12's grid must still take the *first* artist row, not this one.
+        assertTrue(
+            "the grid keeps the row it always had",
+            home().sections.indexOfFirst { it.title == "Artists you play" } < home().sections.indexOfFirst { it.title == "More artists" },
+        )
     }
 
     @Test
@@ -225,9 +247,9 @@ class FixtureGatewayTest {
             .findAll(FixtureGateway.HOME)
             .map { it.groupValues[1] }
             .toList()
-        // Three artists in their own row, one repeated in the albums row, three mood playlists,
-        // three albums, one Flow cover.
-        assertEquals("every picture in the fixture must be a hash", 11, hashes.size)
+        // Three artists in their own row, three more in the row the circles rail draws, one
+        // repeated in the albums row, three mood playlists, three albums, one Flow cover.
+        assertEquals("every picture in the fixture must be a hash", 14, hashes.size)
         for (hash in hashes) {
             assertEquals("$hash is not a 32-character MD5, so no CDN URL can be built from it",
                 32, hash.length)
