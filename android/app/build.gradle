@@ -261,8 +261,13 @@ android {
         //                  phase plan's `width - 44`. The cover-coloured wash already existed from
         //                  Phase 2; its wiring is pinned in the new test so it cannot drift back to a
         //                  constant. Not verified on a device.
-        versionCode 97
-        versionName "1.10.46"
+        // 1.10.47           Phase F2: the transport. The play disc grows 61 -> 72 dp (the row floor
+        //                  follows), neighbours stay 48 dp, and repeat now carries the same 5 dp dot
+        //                  shuffle had, so an active repeat reads at a glance and not only by tint.
+        //                  The two dots' 3 dp spacers moved to the 4 dp scale, lowering the off-grid
+        //                  ratchet 213 -> 212. Not verified on a device.
+        versionCode 98
+        versionName "1.10.47"
     }
 
     signingConfigs {

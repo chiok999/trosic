@@ -153,7 +153,7 @@ on purpose: §4 forbids text contrast depending on artwork).
 Still open:
 
 - **Phase 3 Home** — greeting, rail vocabulary, mood swipe (as above).
-- **Phase 4 The player** — F1 shipped 1.10.46 (cover wash existed; cover is now `width − 44`, capped 160-340). Rest of the phase: `width − 44` cover capped at
+- **Phase 4 The player** — F1 1.10.46 (cover wash existed; cover `width − 44`, 160-340), F2 1.10.47 (72 dp play, 48 dp neighbours, active dots). Rest of the phase: `width − 44` cover capped at
   340, breathing 1.0↔1.02, seek bar 4→8 dp on drag with haptic every 10 %, 72 dp play / 48 dp
   neighbours, swipe-to-skip, swipe-down-to-minimise, karaoke lyrics (28 sp current, 22 sp at 40 %,
   upper third, tap to jump), shared-element morph, 160 dp cover floor. **Risk highest.**
