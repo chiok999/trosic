@@ -136,7 +136,7 @@ Was: the largest honest gap in the project. Now half closed — the part that ne
 |---|---|
 | 3.1 Greeting header | **not built.** No `Good evening, <name>` above the hero. Needs a real `LocalTime` bucket, a name that may be blank, and no invented subtitle. |
 | 3.2 Living hero | **closed by handoff v3.** The cover-wash hero this plan describes was *deleted* in 1.10.33 — v3 §10 supersedes it (§4 forbids gradients and cover-dependent ink). Do not reopen. |
-| 3.3 Rail vocabulary (`railPresentation`) | **not built.** Every rail is still one `LazyRow` of `TrosicCard` at `homeCardWidth`, including the rows §12/§13 did not claim. The pure function + six rail shapes (compact 2-row grid, large mix, 112 dp circle, numbered chart row, 280×120 release, 140 dp podcast) are all still to do. |
+| 3.3 Rail vocabulary (`railPresentation`) | **partly built (D1, 1.10.39).** `railPresentation` in `ui/HomeRails.kt` classifies every feed row (layout + dominant type, never title; unknown/tie → `CARD`; no titled items → no rail). The shape composables are still to come, plan in `docs/phase-d-plan.md`: D2 compact 2-row grid, D3 112 dp circles, D4 280×120 release cards, D5 numbered track rows, D6 140 dp podcast tiles; large square mix (D7) is deferred until a size exists — no reference in the repo gives one. |
 | 3.4 Mood swipe | **not built**, and still blocked on the dependency question the plan flagged (`HorizontalPager` is not on the compile classpath explicitly). |
 
 Also in that plan and still true: `railPresentation` must be a pure function on

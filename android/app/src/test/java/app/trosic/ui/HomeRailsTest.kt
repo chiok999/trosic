@@ -1,0 +1,300 @@
+package app.trosic.ui
+
+import app.trosic.core.deezer.Album
+import app.trosic.core.deezer.Artist
+import app.trosic.core.deezer.DeezerChannel
+import app.trosic.core.deezer.DeezerFlow
+import app.trosic.core.deezer.HomePageItem
+import app.trosic.core.deezer.HomePageItemType
+import app.trosic.core.deezer.HomePageSection
+import app.trosic.core.deezer.HomePageSectionLayout
+import app.trosic.core.deezer.Playlist
+import app.trosic.core.deezer.Show
+import app.trosic.core.deezer.SmartTrackList
+import app.trosic.core.deezer.Track
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * Phase D — the rail vocabulary's classification (`docs/phase-d-plan.md`).
+ *
+ * What this file is: the promises `railPresentation` makes, held as a table the day they are
+ * written, before any shape has drawing code. That ordering is the point — a classifier proven on
+ * the JVM first means D2–D6 each add a composable to a branch that was already tested, instead of
+ * inventing a rule and a drawing in the same release.
+ *
+ * What this file is **not**: a claim about how a rail looks. No shape has a composable in D1, and
+ * nothing here sees pixels. The two promises that matter most are honesty ones:
+ *
+ *  - presentation comes from **what a row is** (`layout` + dominant item type + the facts the
+ *    items carry), never from what the row is **called** — a rename server-side would otherwise
+ *    silently collapse every rail;
+ *  - an **unknown** type still draws: `OTHER`, a tie, or no dominant type all fall back to the
+ *    card rail, so a card type Deezer adds later can never blank a rail.
+ */
+class HomeRailsTest {
+
+    // ------------------------------------------------------------------ fixtures
+
+    private fun titled(type: HomePageItemType, title: String, id: String = title): HomePageItem =
+        when (type) {
+            HomePageItemType.FLOW -> HomePageItem(type, flow = DeezerFlow(id = id, title = title))
+            HomePageItemType.SMARTTRACKLIST -> HomePageItem(type, smartTrackList = SmartTrackList(id = id, title = title))
+            HomePageItemType.PLAYLIST -> HomePageItem(type, playlist = Playlist(id = id, title = title))
+            HomePageItemType.ARTIST -> HomePageItem(type, artist = Artist(id = id, name = title))
+            HomePageItemType.CHANNEL -> HomePageItem(type, channel = DeezerChannel(id = id, title = title, target = "channels/$id"))
+            HomePageItemType.ALBUM -> HomePageItem(type, album = Album(id = id, title = title))
+            HomePageItemType.SHOW -> HomePageItem(type, show = Show(id = id, name = title))
+            HomePageItemType.TRACK -> HomePageItem(type, track = Track(id = id, title = title))
+            HomePageItemType.RADIO,
+            HomePageItemType.USER,
+            HomePageItemType.VIDEO_LINK,
+            HomePageItemType.OTHER -> HomePageItem(type, rawTitle = title, target = "target/$id", rawType = "mystery")
+        }
+
+    private fun untitled(type: HomePageItemType) = HomePageItem(type, rawType = "mystery")
+
+    private fun row(title: String?, vararg items: HomePageItem, layout: HomePageSectionLayout = HomePageSectionLayout.ROW) =
+        HomePageSection(title = title, layout = layout, items = items.toList())
+
+    private fun threeOf(type: HomePageItemType, layout: HomePageSectionLayout = HomePageSectionLayout.ROW) =
+        row("Row", titled(type, "A"), titled(type, "B"), titled(type, "C"), layout = layout)
+
+    // ---------------------------------------------------------------- the table
+
+    @Test
+    fun `every item type has a presentation, and the unshaped ones keep the card rail`() {
+        // The table from docs/phase-d-plan.md §3, one row per HomePageItemType. It is deliberately
+        // exhaustive over the enum: a new item type fails this test until somebody decides what
+        // shape it draws, instead of silently joining an existing branch.
+        val expected = mapOf(
+            HomePageItemType.FLOW to RailPresentation.CARD,
+            HomePageItemType.SMARTTRACKLIST to RailPresentation.CARD,
+            HomePageItemType.PLAYLIST to RailPresentation.CARD,
+            HomePageItemType.ARTIST to RailPresentation.ARTIST_CIRCLES,
+            HomePageItemType.CHANNEL to RailPresentation.CARD,
+            HomePageItemType.ALBUM to RailPresentation.RELEASE_CARDS,
+            HomePageItemType.SHOW to RailPresentation.PODCAST_TILES,
+            HomePageItemType.RADIO to RailPresentation.CARD,
+            HomePageItemType.TRACK to RailPresentation.NUMBERED_ROWS,
+            HomePageItemType.USER to RailPresentation.CARD,
+            HomePageItemType.VIDEO_LINK to RailPresentation.CARD,
+            HomePageItemType.OTHER to RailPresentation.CARD,
+        )
+        assertEquals("the table must cover every HomePageItemType", HomePageItemType.entries.toSet(), expected.keys)
+        for ((type, presentation) in expected) {
+            assertEquals("$type row", presentation, railPresentation(threeOf(type)))
+        }
+    }
+
+    @Test
+    fun `the dominant type decides a row, not a single stray item`() {
+        // 2 albums + 1 artist is an album row: one artist among albums does not hijack the shape.
+        val albums = row("Row", titled(HomePageItemType.ALBUM, "A"), titled(HomePageItemType.ALBUM, "B"), titled(HomePageItemType.ARTIST, "C"))
+        assertEquals(RailPresentation.RELEASE_CARDS, railPresentation(albums))
+        val artists = row("Row", titled(HomePageItemType.ARTIST, "A"), titled(HomePageItemType.ARTIST, "B"), titled(HomePageItemType.ALBUM, "C"))
+        assertEquals(RailPresentation.ARTIST_CIRCLES, railPresentation(artists))
+        // Half is enough (top * 2 >= titled): 3 of 4 tracks dominates.
+        val half = row("Row", titled(HomePageItemType.TRACK, "1"), titled(HomePageItemType.TRACK, "2"), titled(HomePageItemType.TRACK, "3"), titled(HomePageItemType.PLAYLIST, "P"))
+        assertEquals("3 of 4 tracks is dominant", RailPresentation.NUMBERED_ROWS, railPresentation(half))
+        val minority = row("Row", titled(HomePageItemType.TRACK, "1"), titled(HomePageItemType.TRACK, "2"), titled(HomePageItemType.PLAYLIST, "A"), titled(HomePageItemType.PLAYLIST, "B"), titled(HomePageItemType.ALBUM, "X"))
+        assertNull("2 of 5 is not dominant", dominantItemType(railTitledItems(minority)))
+        assertEquals(RailPresentation.CARD, railPresentation(minority))
+    }
+
+    @Test
+    fun `a tie or an unknown type keeps the card rail - never a blank rail`() {
+        // One album and one artist: no dominant type. One of everything: ditto.
+        assertEquals(RailPresentation.CARD, railPresentation(row("Row", titled(HomePageItemType.ALBUM, "A"), titled(HomePageItemType.ARTIST, "B"))))
+        assertEquals(
+            RailPresentation.CARD,
+            railPresentation(row("Row", titled(HomePageItemType.ALBUM, "A"), titled(HomePageItemType.ARTIST, "B"), titled(HomePageItemType.PLAYLIST, "C"))),
+        )
+        // OTHER is where HomePageItem.fromPrivateJson puts a card type Deezer adds later. It must
+        // still produce a rail, not null and not an exception.
+        val unknown = row("Row", titled(HomePageItemType.OTHER, "A"), titled(HomePageItemType.OTHER, "B"))
+        assertEquals(RailPresentation.CARD, railPresentation(unknown))
+        assertNotNull(railPresentation(unknown))
+        // A row with an unknown layout maps to ROW at parse time; the classifier only sees ROW.
+        assertEquals(RailPresentation.CARD, railPresentation(threeOf(HomePageItemType.OTHER)))
+    }
+
+    // ------------------------------------------------------------ the grid rule
+
+    @Test
+    fun `a grid row is drawn as a grid whatever its items are`() {
+        // The server said "grid". Every type the page contract allows in a grid keeps the grid
+        // shape (docs/phase-d-plan.md §2: layout wins over type for grids).
+        for (type in HomePageItemType.entries) {
+            assertEquals(
+                "$type in a GRID row",
+                RailPresentation.COMPACT_GRID,
+                railPresentation(threeOf(type, HomePageSectionLayout.GRID)),
+            )
+            assertEquals(
+                "$type in a HORIZONTAL_GRID row",
+                RailPresentation.COMPACT_GRID,
+                railPresentation(threeOf(type, HomePageSectionLayout.HORIZONTAL_GRID)),
+            )
+        }
+    }
+
+    @Test
+    fun `a one-item grid is not a grid and falls through to its type`() {
+        // COMPACT_GRID_MIN_ITEMS = 2. One tile is not a grid - so the row is shaped by what the one
+        // item is, and an ARTIST row of one still draws a circle rather than a one-column grid.
+        val oneArtist = row("Row", titled(HomePageItemType.ARTIST, "A"), layout = HomePageSectionLayout.GRID)
+        assertEquals(RailPresentation.ARTIST_CIRCLES, railPresentation(oneArtist))
+        val oneAlbum = row("Row", titled(HomePageItemType.ALBUM, "A"), layout = HomePageSectionLayout.GRID)
+        assertEquals(RailPresentation.RELEASE_CARDS, railPresentation(oneAlbum))
+        val oneFlow = row("Row", titled(HomePageItemType.FLOW, "A"), layout = HomePageSectionLayout.GRID)
+        assertEquals(RailPresentation.CARD, railPresentation(oneFlow))
+        assertEquals(2, COMPACT_GRID_MIN_ITEMS)
+    }
+
+    @Test
+    fun `two titled items are enough for a grid, and an untitled one does not count`() {
+        val two = row("Row", titled(HomePageItemType.ALBUM, "A"), titled(HomePageItemType.ALBUM, "B"), layout = HomePageSectionLayout.GRID)
+        assertEquals(RailPresentation.COMPACT_GRID, railPresentation(two))
+        val oneTitledOneBlank = row("Row", titled(HomePageItemType.ALBUM, "A"), untitled(HomePageItemType.ALBUM), layout = HomePageSectionLayout.GRID)
+        assertEquals("the blank item cannot count toward a grid", RailPresentation.RELEASE_CARDS, railPresentation(oneTitledOneBlank))
+    }
+
+    @Test
+    fun `large card and highlight layouts are shaped by type like any other row`() {
+        // The page contract allows album/playlist/show/video-link in LARGE_CARD and radio in
+        // HIGHLIGHT. Neither layout is a grid, so the dominant type decides.
+        val largeCardAlbum = row("Row", titled(HomePageItemType.ALBUM, "A"), titled(HomePageItemType.ALBUM, "B"), layout = HomePageSectionLayout.LARGE_CARD)
+        assertEquals(RailPresentation.RELEASE_CARDS, railPresentation(largeCardAlbum))
+        val highlightRadio = row("Row", titled(HomePageItemType.RADIO, "A"), titled(HomePageItemType.RADIO, "B"), layout = HomePageSectionLayout.HIGHLIGHT)
+        assertEquals(RailPresentation.CARD, railPresentation(highlightRadio))
+    }
+
+    // ---------------------------------------------------- nothing titled, nothing drawn
+
+    @Test
+    fun `a row with no titled item has no presentation and draws nothing`() {
+        assertNull("an empty section draws no rail", railPresentation(row("Empty")))
+        assertNull("blank titles draw no rail", railPresentation(row("Blank", untitled(HomePageItemType.ALBUM), untitled(HomePageItemType.ARTIST))))
+        assertNull(railPresentation(HomePageSection(title = "Empty", layout = HomePageSectionLayout.GRID, items = emptyList())))
+        // A blank title cannot even hitch a ride on a grid layout.
+        assertNull(railPresentation(row("Blank grid", untitled(HomePageItemType.ALBUM), untitled(HomePageItemType.ALBUM), layout = HomePageSectionLayout.GRID)))
+    }
+
+    @Test
+    fun `railRowsFor drops the empty rows and keeps the feed order`() {
+        val sections = listOf(
+            row("One", titled(HomePageItemType.PLAYLIST, "A")),
+            row("Empty"),
+            row("Two", titled(HomePageItemType.ARTIST, "B"), titled(HomePageItemType.ARTIST, "C")),
+            row("Blank", untitled(HomePageItemType.ALBUM)),
+        )
+        val rows = railRowsFor(sections)
+        assertEquals(listOf("One", "Two"), rows.map { it.section.title })
+        assertEquals(listOf(RailPresentation.CARD, RailPresentation.ARTIST_CIRCLES), rows.map { it.presentation })
+    }
+
+    // ------------------------------------------------------------- never the title
+
+    @Test
+    fun `the section title is never an input - renaming a row moves nothing`() {
+        // The reference's rail names, applied to rows whose *contents* would not earn those shapes:
+        // "Charts" over playlists stays the card rail; the same albums keep RELEASE_CARDS whether
+        // the row is called "New releases" or "Row 17".
+        val titles = listOf("Charts", "New releases", "Podcasts", "Your favourite artists", "Made for you", "Fresh picks of the week", "Row 17", null, "")
+        for (title in titles) {
+            assertEquals(
+                "albums under the title $title",
+                RailPresentation.RELEASE_CARDS,
+                railPresentation(row(title, titled(HomePageItemType.ALBUM, "A"), titled(HomePageItemType.ALBUM, "B"))),
+            )
+            assertEquals(
+                "playlists under the title $title",
+                RailPresentation.CARD,
+                railPresentation(row(title, titled(HomePageItemType.PLAYLIST, "A"), titled(HomePageItemType.PLAYLIST, "B"))),
+            )
+            assertEquals(
+                "shows under the title $title",
+                RailPresentation.PODCAST_TILES,
+                railPresentation(row(title, titled(HomePageItemType.SHOW, "A"), titled(HomePageItemType.SHOW, "B"))),
+            )
+        }
+    }
+
+    @Test
+    fun `the classifier reads no title string at all`() {
+        // Source check: the pure half of HomeRails.kt (before the composables) must not touch
+        // `section.title` or `item.title` except to ask whether a title is blank - that is the
+        // "never the title" rule as a thing a build can fail.
+        val source = File("src/main/java/app/trosic/ui/HomeRails.kt").readText()
+        val code = source.lines()
+            .map { it.trimStart() }
+            .filterNot { it.startsWith("//") || it.startsWith("*") || it.startsWith("/*") }
+            .joinToString("\n")
+        val classifier = code.substringBefore("internal fun railOpens(")
+        assertTrue("railTitledItems must still filter on whether a title is blank", classifier.contains(".isNotBlank()"))
+        assertFalse("the classifier must not read .title as a value", Regex("""\.title\b(?!\s*\?\.isNotBlank)""").containsMatchIn(classifier))
+    }
+
+    // -------------------------------------------------------------------- clicks
+
+    @Test
+    fun `railOpens is isOpenable for every item type, populated and not`() {
+        // One rule for every shape: an item that cannot be opened runs a search for its title
+        // instead of being a dead tap. D1 moves the rule into HomeRails.kt; the table holds it to
+        // HomePageItem.isOpenable itself rather than to a copy of the rule.
+        for (type in HomePageItemType.entries) {
+            assertTrue("$type with an id opens", railOpens(titled(type, "A")))
+            assertFalse("$type with nothing to open falls back to search", railOpens(untitled(type)))
+        }
+        // The two conditions isOpenable uses that are not an id on the type's own object.
+        assertTrue(
+            "a smart tracklist with tracks but no id still opens",
+            railOpens(HomePageItem(HomePageItemType.SMARTTRACKLIST, smartTrackList = SmartTrackList(id = "", title = "T", tracks = listOf(Track(id = "1", title = "x"))))),
+        )
+        assertTrue(
+            "a channel with only a target still opens",
+            railOpens(HomePageItem(HomePageItemType.CHANNEL, channel = DeezerChannel(title = "C", target = "channels/metal"))),
+        )
+    }
+
+    // ---------------------------------------------------------------- source checks
+
+    @Test
+    fun `the home rail site dispatches on the classifier, not on a title`() {
+        val source = File("src/main/java/app/trosic/ui/DesignScreens.kt").readText()
+        val site = source.substringAfter("itemsIndexed(railRowsFor(railSections)").substringBefore("RailHeader(\"Explore by category\"")
+        assertTrue("the rail site must draw from railRowsFor", source.contains("railRowsFor(railSections)"))
+        assertTrue("the rail site must branch on railPresentation's output", site.contains("when (row.presentation)"))
+        assertTrue("every not-yet-built shape must still draw the card rail", site.contains("-> RailCardRow(items, homeCardWidth, onOpenItem, onSearch)"))
+        assertFalse("a title comparison must not choose a shape", site.contains("title =="))
+        assertFalse("no section title comparison may drive the rail shape", site.contains("section.title == "))
+        // The `when` names every enum value: a shape added to the enum without a branch here is a
+        // compile error rather than a silent fall-through.
+        for (value in RailPresentation.entries) {
+            assertTrue("the rail site must handle ${value.name}", site.contains(value.name))
+        }
+    }
+
+    @Test
+    fun `the card rail kept its geometry and its click rule`() {
+        // D1 is meant to be a no-visual-change refactor of the inline rail. These are the numbers
+        // and the rule the inline rail had; if the helper drifts from them the release is not a
+        // refactor any more.
+        val source = File("src/main/java/app/trosic/ui/HomeRails.kt").readText()
+        val helper = source.substringAfter("internal fun RailCardRow(")
+        assertTrue(helper.contains("PaddingValues(horizontal = 20.dp, vertical = 2.dp)"))
+        assertTrue(helper.contains("Arrangement.spacedBy(12.dp)"))
+        assertTrue(helper.contains("TrosicCard("))
+        assertTrue(helper.contains("seed = designSeed(item.imageUrl)"))
+        assertTrue(helper.contains("large = true"))
+        assertTrue(helper.contains("coverUrl = item.imageUrl"))
+        assertTrue("the click rule is shared, not re-copied", helper.contains("if (railOpens(item)) onOpen(item) else onSearch(title)"))
+        assertFalse("the helper must not branch on a section title", helper.contains("section.title"))
+    }
+}

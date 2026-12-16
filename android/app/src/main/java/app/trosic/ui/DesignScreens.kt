@@ -1880,9 +1880,17 @@ private fun HomeDesignScreen(
         // same David Guetta/Rihanna/Drake tiles to every signed-in user, and the fetched feed was
         // thrown away. Deezer tells us which card layouts it sent, so every section is drawn from
         // that answer; tapping a card uses the same dispatcher as search and Explore.
+        //
+        // Phase D (1.10.39): the shape of each row comes from `railPresentation(section)` -
+        // layout + dominant item type, never the section title - and a row with no titled item
+        // is dropped by `railRowsFor` instead of drawing a header over an empty scroll row.
+        // Every shape still draws the card rail until its own release (D2-D6) adds the composable;
+        // the `when` names each value explicitly so adding one is a compile error here, not a
+        // silent fall-through to the wrong shape.
         // HomePageSection carries no id, so the title is the identity it has. The index suffix keeps
         // two differently-titled-but-blank sections from colliding.
-        itemsIndexed(railSections, key = { index, section -> "home:${section.title ?: ""}:$index" }) { _, section ->
+        itemsIndexed(railRowsFor(railSections), key = { index, row -> "home:${row.section.title ?: ""}:$index" }) { _, row ->
+            val section = row.section
             // Centred and capped at the same column as the grids above, so every section on this
             // screen shares one left edge - §6's "every main surface must share these edges".
             Column(
@@ -1901,32 +1909,16 @@ private fun HomeDesignScreen(
                         onSeeAll = { onOpenSection(section) },
                     )
                 }
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    itemsIndexed(
-                        section.items.filter { it.title?.isNotBlank() == true },
-                        key = { index, item -> "card:${item.title ?: index}:$index" },
-                    ) { _, item ->
-                        val title = item.title.orEmpty()
-                        TrosicCard(
-                            title = title,
-                            subtitle = item.subtitle.orEmpty(),
-                            // The seed only offsets the palette choice on TrosicCard (designArt
-                            // adds it to the title's own hash). It was `section.items.indexOf(item)`,
-                            // an O(n) scan per card inside composition - O(n^2) per frame - which
-                            // also shifted every card's colour when an earlier item was filtered
-                            // out. The item's own artwork url is stable and costs nothing.
-                            seed = designSeed(item.imageUrl),
-                            width = homeCardWidth,
-                            large = true,
-                            explicit = item.track?.explicit == true,
-                            coverUrl = item.imageUrl,
-                        ) {
-                            if (item.isOpenable) onOpenItem(item) else onSearch(title)
-                        }
-                    }
+                val railItems = railTitledItems(section)
+                when (row.presentation) {
+                    RailPresentation.CARD -> RailCardRow(railItems, homeCardWidth, onOpenItem, onSearch)
+                    // Not built yet: D2-D6 each replace exactly one of these with its own
+                    // composable in HomeRails.kt. Until then the row keeps today's card rail.
+                    RailPresentation.COMPACT_GRID,
+                    RailPresentation.ARTIST_CIRCLES,
+                    RailPresentation.RELEASE_CARDS,
+                    RailPresentation.NUMBERED_ROWS,
+                    RailPresentation.PODCAST_TILES -> RailCardRow(railItems, homeCardWidth, onOpenItem, onSearch)
                 }
             }
         }

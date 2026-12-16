@@ -214,19 +214,34 @@ Happy will not, because it is not a real Deezer mood.
 
 ---
 
-## Phase D — Rail vocabulary (Phase 3.3, the largest visible win) (3–4 releases)
+## Phase D — Rail vocabulary (Phase 3.3, the largest visible win) (D1 built; 6 releases)
 
-Every rail on Home that is not the artists grid or the mood tiles is still **one identical
-`TrosicCard`**. That repetition is the last place the app reads as "a card component used nine
-times" rather than as a designed page.
+Every rail on Home that is not the artists grid or the mood tiles was **one identical `TrosicCard`**.
+That repetition is the last place the app reads as "a card component used nine times" rather than
+as a designed page.
 
-- **D1 — `railPresentation`**, the pure function the phase-3 plan already specifies: derive the
-  shape from `HomePageSection.layout` + the dominant `HomePageItemType`. **Never** from the section
-  title — a rename server-side would silently collapse every rail.
-- **D2 — compact 2-row grid** for `GRID` / `HORIZONTAL_GRID`.
-- **D3 — 112 dp artist circles** for artist-dominant rows that did not qualify as §12's grid.
-- **D4 — numbered chart rows** and **280×120 release cards**.
-- **D5 — 140 dp podcast tiles.**
+**Plan: `docs/phase-d-plan.md`.** The 5-item list this section used to carry and the 6 shapes in
+`docs/home-phase3-plan.md` §3.3 contradicted each other — "large square mix" was assigned to no
+item. Resolved there as **D1 (classifier) + one release per shape**, with the large square mix
+deferred (D7, conditional) until a dimension exists: the repo's references name it and give no
+number.
+
+- **D1 — `railPresentation`** — **built (1.10.39).** The pure classifier in
+  `ui/HomeRails.kt`: `railPresentation(section)` = layout + dominant `HomePageItemType` (+ item
+  facts), **never** the title. `GRID`/`HORIZONTAL_GRID` with ≥ 2 titled items → `COMPACT_GRID`;
+  otherwise dominant type (strict majority-of-leaders and ≥ half of the titled items): artist →
+  circles, album → release cards, track → numbered rows, show → podcast tiles; anything else, a
+  tie, no dominant type or `OTHER` → `CARD`. No titled items → `null` (no header, no row).
+  `RailCardRow` is the old inline rail verbatim; every shape still draws it until its own release.
+  Table tests over all 12 item types, the grid rule, the tie/unknown fallback, title independence,
+  `railOpens` == `isOpenable`, and source checks (`HomeRailsTest`, 14 tests).
+- **D2 — compact 2-row grid** for `GRID` / `HORIZONTAL_GRID`. Not built.
+- **D3 — 112 dp artist circles** for artist-dominant rows that did not qualify as §12's grid. Not built.
+- **D4 — 280×120 release cards** for album-dominant rows. Not built.
+- **D5 — numbered track rows** for track-dominant rows — numbered by feed order (the private feed
+  carries no chart rank; `RANK` is popularity). Not built.
+- **D6 — 140 dp podcast tiles** for show-dominant rows. Not built.
+- **D7 — large square mix (conditional)** — only when a dimension exists. Not built.
 
 Each is one release, each keeps `isOpenable` gating and the existing `onOpenItem` dispatcher, each
 has a table test per item type **plus** an unknown-type fallback so a new Deezer type cannot blank
@@ -312,7 +327,7 @@ store-ready.
 | A | Screenshot / probe Home | 1 | low | **yes — A1 or A2** |
 | B | G22 UA, G23 share, dead keys, scan self-tests | 3–4 | low | no |
 | C | §11 equal-width filters | 1–2 | low | **yes — C2** — shipped 1.10.38 |
-| D | Rail vocabulary | 3–4 | medium | no |
+| D | Rail vocabulary | 6 (plan: D1–D6, D7 conditional) | medium | no | D1 shipped 1.10.39 |
 | E | Greeting | 1 | low | no |
 | F | The player | 4–6 | **highest** | after A only |
 | G | Library, detail, states | 4–5 | medium | no |
