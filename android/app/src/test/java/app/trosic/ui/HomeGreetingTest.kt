@@ -142,9 +142,14 @@ class HomeGreetingTest {
         )
         assertTrue(screen.contains("homeGreeting(greetingTime, accountName, savedTrackCount)"))
         assertTrue("the clock is read once, outside the text", screen.contains("val greetingTime = remember { LocalTime.now() }"))
-        assertFalse("the screen must not hardcode a greeting", screen.contains("Good evening"))
-        assertFalse("no invented subtitle copy in the screen", screen.contains("new releases from artists"))
-        assertFalse("no dangling-comma form anywhere in the screen", screen.contains("\"Good evening, \""))
+        // Prose is allowed to quote the copy it explains; code is not. Strip comment lines first.
+        val screenCode = screen.lines()
+            .map { it.trimStart() }
+            .filterNot { it.startsWith("//") || it.startsWith("*") || it.startsWith("/*") }
+            .joinToString("\n")
+        assertFalse("the screen must not hardcode a greeting", screenCode.contains("Good evening"))
+        assertFalse("no invented subtitle copy in the screen", screenCode.contains("new releases from artists"))
+        assertFalse("no dangling-comma form anywhere in the screen", screenCode.contains("\"Good evening, \""))
 
         // The call site passes the real account name and the real saved count.
         val app = source.substringAfter("is BrowseState.Home -> HomeDesignScreen(")
