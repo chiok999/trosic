@@ -1917,9 +1917,10 @@ private fun HomeDesignScreen(
                         RailCompactGrid(railItems, compactRailColumnWidth(homeWindowWidth), onOpenItem, onSearch)
                     // D3: artist-dominant rows the §12 grid did not take draw 112 dp circles.
                     RailPresentation.ARTIST_CIRCLES -> RailArtistCircles(railItems, onOpenItem, onSearch)
-                    // Not built yet: D4-D6 each replace exactly one of these with its own
+                    // D4: album-dominant rows draw 280x120 release cards.
+                    RailPresentation.RELEASE_CARDS -> RailReleaseCards(railItems, onOpenItem, onSearch)
+                    // Not built yet: D5-D6 each replace exactly one of these with its own
                     // composable in HomeRails.kt. Until then the row keeps today's card rail.
-                    RailPresentation.RELEASE_CARDS,
                     RailPresentation.NUMBERED_ROWS,
                     RailPresentation.PODCAST_TILES -> RailCardRow(railItems, homeCardWidth, onOpenItem, onSearch)
                 }

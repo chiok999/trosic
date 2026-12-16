@@ -283,6 +283,10 @@ class HomeRailsTest {
             "the artist circles branch must draw RailArtistCircles",
             site.contains("RailPresentation.ARTIST_CIRCLES -> RailArtistCircles(railItems, onOpenItem, onSearch)"),
         )
+        assertTrue(
+            "the release cards branch must draw RailReleaseCards",
+            site.contains("RailPresentation.RELEASE_CARDS -> RailReleaseCards(railItems, onOpenItem, onSearch)"),
+        )
         assertFalse("a title comparison must not choose a shape", site.contains("title =="))
         assertFalse("no section title comparison may drive the rail shape", site.contains("section.title == "))
         // The `when` names every enum value: a shape added to the enum without a branch here is a
@@ -346,6 +350,44 @@ class HomeRailsTest {
         assertTrue("and is omitted, never invented, when absent", circle.contains("if (fans != null)"))
         assertTrue(circle.contains("TrosicType.artistFans"))
         assertTrue("the shared click rule applies to the circle too", circle.contains("railOpens(item)"))
+    }
+
+    // ------------------------------------------------------------ D4: release cards
+
+    @Test
+    fun `the release card is the phase plan's 280x120`() {
+        assertEquals(280f, ReleaseCardWidth.value, 0.01f)
+        assertEquals(120f, ReleaseCardHeight.value, 0.01f)
+        assertEquals("the square artwork fills the card's height", 120f, ReleaseCardArtSize.value, 0.01f)
+    }
+
+    @Test
+    fun `the release year is printed only when the album carries a usable date`() {
+        fun album(releaseDate: String?) = HomePageItem(
+            HomePageItemType.ALBUM,
+            album = Album(id = "1", title = "T", releaseDate = releaseDate),
+        )
+        assertEquals(2026, railReleaseYear(album("2026-11-05")))
+        assertEquals(1994, railReleaseYear(album("1994-05-17")))
+        assertNull("no date means no year printed", railReleaseYear(album(null)))
+        assertNull("an empty date prints nothing", railReleaseYear(album("")))
+        assertNull("a non-date prints nothing", railReleaseYear(album("not a date")))
+        assertNull("Deezer's 0000-00-00 unknown is rejected by yearOf", railReleaseYear(album("0000-00-00")))
+        assertNull("a non-album item has no release date at all", railReleaseYear(titled(HomePageItemType.ARTIST, "A")))
+    }
+
+    @Test
+    fun `the release card is a bounded wide card with a square art and no invented badge`() {
+        val source = File("src/main/java/app/trosic/ui/HomeRails.kt").readText()
+        val card = source.substringAfter("private fun RailReleaseCard(")
+        assertTrue("the card is the 280x120 shape", card.contains(".width(ReleaseCardWidth)") && card.contains(".height(ReleaseCardHeight)"))
+        assertTrue("the artwork is the square leading-edge tile", card.contains("Modifier.size(ReleaseCardArtSize)"))
+        assertTrue("the click is the shared rule", card.contains("railOpens(item)"))
+        assertTrue("the year is the guarded wrapper, never a raw date", card.contains("val year = railReleaseYear(item)"))
+        assertTrue("the year draws only when present", card.contains("if (year != null)"))
+        assertTrue("the artist line is the item's own subtitle", card.contains("item.subtitle?.takeIf { it.isNotBlank() }"))
+        assertFalse("no explicit badge on an item with no explicit flag", card.contains("ExplicitBadge"))
+        assertFalse("no gradient on the card", card.contains("Gradient") || card.contains("Brush."))
     }
 
     // ------------------------------------------------------------ D2: compact grid
