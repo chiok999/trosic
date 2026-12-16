@@ -407,9 +407,11 @@ class HomeRailsTest {
             layout = HomePageSectionLayout.ROW,
             items = listOf(
                 titled(HomePageItemType.TRACK, "One"),
-                titled(HomePageItemType.TRACK, null),
+                // No title at all: a track with no SNG_TITLE decodes with a null title.
+                HomePageItem(HomePageItemType.TRACK, track = Track(id = "no-title")),
                 titled(HomePageItemType.TRACK, "Two"),
-                titled(HomePageItemType.TRACK, "  "),
+                // A blank title is not a title (firstNonBlank drops it), so it must not number.
+                HomePageItem(HomePageItemType.TRACK, track = Track(id = "blank", title = "  ")),
                 titled(HomePageItemType.TRACK, "Three"),
             ),
         )
