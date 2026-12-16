@@ -271,7 +271,8 @@ class HomeRailsTest {
         val site = source.substringAfter("itemsIndexed(railRowsFor(railSections)").substringBefore("RailHeader(\"Explore by category\"")
         assertTrue("the rail site must draw from railRowsFor", source.contains("railRowsFor(railSections)"))
         assertTrue("the rail site must branch on railPresentation's output", site.contains("when (row.presentation)"))
-        assertTrue("every not-yet-built shape must still draw the card rail", site.contains("-> RailCardRow(items, homeCardWidth, onOpenItem, onSearch)"))
+        val cardCalls = Regex("""->\s*RailCardRow\(railItems, homeCardWidth, onOpenItem, onSearch\)""").findAll(site).count()
+        assertTrue("every not-yet-built shape must still draw the card rail (got $cardCalls call sites)", cardCalls == 2)
         assertFalse("a title comparison must not choose a shape", site.contains("title =="))
         assertFalse("no section title comparison may drive the rail shape", site.contains("section.title == "))
         // The `when` names every enum value: a shape added to the enum without a branch here is a
