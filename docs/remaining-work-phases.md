@@ -214,7 +214,7 @@ Happy will not, because it is not a real Deezer mood.
 
 ---
 
-## Phase D — Rail vocabulary (Phase 3.3, the largest visible win) (D1 built; 6 releases)
+## Phase D — Rail vocabulary (Phase 3.3, the largest visible win) (D1–D2 built; 6 releases)
 
 Every rail on Home that is not the artists grid or the mood tiles was **one identical `TrosicCard`**.
 That repetition is the last place the app reads as "a card component used nine times" rather than
@@ -235,7 +235,12 @@ number.
   `RailCardRow` is the old inline rail verbatim; every shape still draws it until its own release.
   Table tests over all 12 item types, the grid rule, the tie/unknown fallback, title independence,
   `railOpens` == `isOpenable`, and source checks (`HomeRailsTest`, 14 tests).
-- **D2 — compact 2-row grid** for `GRID` / `HORIZONTAL_GRID`. Not built.
+- **D2 — compact 2-row grid** for `GRID` / `HORIZONTAL_GRID` — **built (1.10.40).** `RailCompactGrid`
+  in `ui/HomeRails.kt`: a horizontal rail of two-card columns, the column width derived from the live
+  window `(min(w, 440) − 2·20 − 2·12) / 3` (108.67 at 390, 85.33 at 320; no reference gives a size,
+  plan D2/O1), each column bounded with `width(columnWidth)` and drawing the shared `RailCardTile`
+  with the grid's 8 dp gap. The fixture's "New releases" row is the grid; the fixture needed no
+  edit. Tests: width arithmetic at 320–900 dp, `railColumns` chunking, bounded-column source check.
 - **D3 — 112 dp artist circles** for artist-dominant rows that did not qualify as §12's grid. Not built.
 - **D4 — 280×120 release cards** for album-dominant rows. Not built.
 - **D5 — numbered track rows** for track-dominant rows — numbered by feed order (the private feed
@@ -327,7 +332,7 @@ store-ready.
 | A | Screenshot / probe Home | 1 | low | **yes — A1 or A2** |
 | B | G22 UA, G23 share, dead keys, scan self-tests | 3–4 | low | no |
 | C | §11 equal-width filters | 1–2 | low | **yes — C2** — shipped 1.10.38 |
-| D | Rail vocabulary | 6 (plan: D1–D6, D7 conditional) | medium | no | D1 shipped 1.10.39 |
+| D | Rail vocabulary | 6 (plan: D1–D6, D7 conditional) | medium | no | D1 shipped 1.10.39, D2 shipped 1.10.40 |
 | E | Greeting | 1 | low | no |
 | F | The player | 4–6 | **highest** | after A only |
 | G | Library, detail, states | 4–5 | medium | no |

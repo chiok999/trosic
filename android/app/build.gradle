@@ -200,8 +200,20 @@ android {
         //                  adds later still draws. The `when` at the render site names every enum
         //                  value so a new shape without a branch is a compile error. Not verified on
         //                  a device; classification is JVM-tested in HomeRailsTest.
-        versionCode 90
-        versionName "1.10.39"
+        // 1.10.40           Phase D2: the compact 2-row grid. A GRID/HORIZONTAL_GRID home row now
+        //                  draws as a horizontal rail of two-card columns (`RailCompactGrid`)
+        //                  instead of a single row of square cards, so the fixture's "New releases"
+        //                  row and the plain "Made for you" row no longer look identical. The
+        //                  column width is derived from the live window (capped at 440) - (content -
+        //                  2*20 gutter - 2*12 gaps) / 3 visible columns = 108.67 dp at 390, 85.33 at
+        //                  320 - because no reference in the repo gives a size for this shape
+        //                  (docs/phase-d-plan.md D2, open decision O1). Each column is bounded with
+        //                  width(columnWidth) (a fillMaxWidth on a LazyRow item is a no-op) and
+        //                  holds two shared RailCardTiles with the grid's 8 dp gap, so both shape
+        //                  composables draw the identical TrosicCard. Not verified on a device; CI
+        //                  photographs the fixture and probes for overflow at 360 and 411 dp.
+        versionCode 91
+        versionName "1.10.40"
     }
 
     signingConfigs {
