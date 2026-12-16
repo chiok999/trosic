@@ -287,6 +287,10 @@ class HomeRailsTest {
             "the release cards branch must draw RailReleaseCards",
             site.contains("RailPresentation.RELEASE_CARDS -> RailReleaseCards(railItems, onOpenItem, onSearch)"),
         )
+        assertTrue(
+            "the numbered rows branch must draw RailNumberedRows",
+            site.contains("RailPresentation.NUMBERED_ROWS -> RailNumberedRows(railItems, onOpenItem, onSearch)"),
+        )
         assertFalse("a title comparison must not choose a shape", site.contains("title =="))
         assertFalse("no section title comparison may drive the rail shape", site.contains("section.title == "))
         // The `when` names every enum value: a shape added to the enum without a branch here is a
@@ -388,6 +392,45 @@ class HomeRailsTest {
         assertTrue("the artist line is the item's own subtitle", card.contains("item.subtitle?.takeIf { it.isNotBlank() }"))
         assertFalse("no explicit badge on an item with no explicit flag", card.contains("ExplicitBadge"))
         assertFalse("no gradient on the card", card.contains("Gradient") || card.contains("Brush."))
+    }
+
+    // ------------------------------------------------------------ D5: numbered rows
+
+    @Test
+    fun `numbered rows count from one in feed order and never claim a chart rank`() {
+        assertEquals(1, chartRowNumber(0))
+        assertEquals(2, chartRowNumber(1))
+        assertEquals(3, chartRowNumber(2))
+        // Untitled items do not consume a number: numbering runs over the titled list only.
+        val section = HomePageSection(
+            title = "T",
+            layout = HomePageSectionLayout.ROW,
+            items = listOf(
+                titled(HomePageItemType.TRACK, "One"),
+                titled(HomePageItemType.TRACK, null),
+                titled(HomePageItemType.TRACK, "Two"),
+                titled(HomePageItemType.TRACK, "  "),
+                titled(HomePageItemType.TRACK, "Three"),
+            ),
+        )
+        val numbered = numberedRailItems(section)
+        assertEquals(listOf("One", "Two", "Three"), numbered.map { it.title })
+        assertEquals(listOf(1, 2, 3), numbered.indices.map { chartRowNumber(it) })
+    }
+
+    @Test
+    fun `the numbered rail is a column of shared numbered rows, with no invented artist target or cap`() {
+        val source = File("src/main/java/app/trosic/ui/HomeRails.kt").readText()
+        val rail = source.substringAfter("internal fun RailNumberedRows(")
+        assertTrue("a vertical run inside the LazyColumn item, not a nested LazyRow", rail.contains("Column(Modifier.fillMaxWidth())"))
+        assertTrue(rail.contains("TrosicTrackRow("))
+        assertTrue(rail.contains("numbered = chartRowNumber(index)"))
+        assertTrue(rail.contains("explicit = track?.explicit == true"))
+        assertTrue(rail.contains("coverUrl = item.imageUrl"))
+        assertTrue("the click is the shared rule", rail.contains("if (railOpens(item)) onOpen(item) else onSearch(title)"))
+        assertFalse("no artist target: the feed does not guarantee an artist id", rail.contains("onArtist"))
+        assertFalse("no cap on the row count (O2)", rail.contains(".take("))
+        assertFalse("no chart label is hardcoded", rail.contains("Charts"))
     }
 
     // ------------------------------------------------------------ D2: compact grid

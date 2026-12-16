@@ -140,6 +140,14 @@ internal object FixtureGateway {
             {"type":"album","data":{"ALB_ID":"1139040131","ALB_TITLE":"Echo","ART_NAME":"Ecco2k",
               "ALB_PICTURE":"4669f5f0dda4fdf49392d2c78ed1f59c"}}
           ]},
+          {"title":"Top tracks","layout":"row","target":"","hasMoreItems":true,"items":[
+            {"type":"track","data":{"SNG_ID":"3818963601","SNG_TITLE":"Dracula","ART_NAME":"Tame Impala",
+              "ALB_PICTURE":"b868399da682f34dcd7d98af1c0de80b","DURATION":209,"EXPLICIT_LYRICS":true}},
+            {"type":"track","data":{"SNG_ID":"3895241341","SNG_TITLE":"Boston","ART_NAME":"STELLA LEFTY",
+              "ALB_PICTURE":"66d6baca9df5092af22a710ce10d39cf","DURATION":170}},
+            {"type":"track","data":{"SNG_ID":"3602074142","SNG_TITLE":"Choosin' Texas","ART_NAME":"Ella Langley",
+              "ALB_PICTURE":"749ad2ad7609ec768e342bec41078095","DURATION":232}}
+          ]},
           {"title":"Mix by the mood","layout":"grid","target":"","hasMoreItems":true,"items":[
             {"type":"playlist","data":{"PLAYLIST_ID":"908622995","TITLE":"Late bus home",
               "PLAYLIST_PICTURE":"eab3a7e91f30d8a6f8328a8c98c17070","PICTURE_TYPE":"cover","NB_SONG":40}},

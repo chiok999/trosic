@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -241,6 +242,21 @@ internal val ReleaseCardArtSize = 120.dp
  */
 internal fun railReleaseYear(item: HomePageItem): Int? =
     ArtistDiscography.yearOf(item.album?.releaseDate)
+
+/**
+ * D5: the number a row prints for the item at [index] in the built (titled) list.
+ *
+ * The number is **feed order** - one-based, contiguous, no gaps - not a chart rank. The home
+ * feed carries no rank (its `RANK` field on a chart row is Deezer popularity, not a position),
+ * so printing a rank would be a claim the feed never made (`pipeline.md:903`,
+ * `docs/phase-d-plan.md` §2 and O2). Untitled items are filtered out before numbering, so they
+ * never consume a number.
+ */
+internal fun chartRowNumber(index: Int): Int = index + 1
+
+/** D5: the items a numbered rail actually prints - titled only, in feed order. */
+internal fun numberedRailItems(section: HomePageSection): List<HomePageItem> =
+    railTitledItems(section)
 
 // ----------------------------------------------------------------------------- composables
 
@@ -506,6 +522,43 @@ private fun RailReleaseCard(
                     maxLines = 1,
                 )
             }
+        }
+    }
+}
+
+/**
+ * D5: a track-dominant row as a vertical run of numbered rows.
+ *
+ * One `Column` inside the existing `LazyColumn` item - not a nested `LazyRow` - reusing
+ * `TrosicTrackRow(numbered = …)`, the same component Explore's Top charts uses via
+ * `PublicChartRow`, so the two chart surfaces agree visually. The number is feed order
+ * (`chartRowNumber`), never a chart rank: the feed carries none and the label is not ours to
+ * invent. Untitled items are skipped before numbering, so they never consume a number.
+ *
+ * No `onArtist` target: the home feed's track item does not guarantee an artist id, and a
+ * target that cannot open is a dead tap. The click is the shared `railOpens` rule. No cap on
+ * the row count (O2): draw every titled item the section sent.
+ */
+@Composable
+internal fun RailNumberedRows(
+    items: List<HomePageItem>,
+    onOpen: (HomePageItem) -> Unit,
+    onSearch: (String) -> Unit,
+) {
+    val titled = items.filter { it.title?.isNotBlank() == true }
+    Column(Modifier.fillMaxWidth()) {
+        titled.forEachIndexed { index, item ->
+            val title = item.title.orEmpty()
+            val track = item.track
+            TrosicTrackRow(
+                title = title,
+                artist = track?.artistString.orEmpty(),
+                duration = track?.durationString.orEmpty(),
+                explicit = track?.explicit == true,
+                numbered = chartRowNumber(index),
+                coverUrl = item.imageUrl,
+                onClick = { if (railOpens(item)) onOpen(item) else onSearch(title) },
+            )
         }
     }
 }
