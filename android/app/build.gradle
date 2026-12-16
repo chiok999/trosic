@@ -244,8 +244,18 @@ android {
         //                  shape. Fixture gains a "Podcasts to try" ROW of three real shows (The Magnus
         //                  Archives, Crime Junkie, Up First from NPR - chart-podcasts.json); hash pin
         //                  moved to 22. Not verified on a device.
-        versionCode 95
-        versionName "1.10.44"
+        // 1.10.45           Phase E (3.1): the Home greeting. A real time-of-day greeting above the
+        //                  hero - "Good evening, <name>" in pageTitle, bucketed from LocalTime
+        //                  (05-11 morning, 12-16 afternoon, 17-21 evening, 22-04 night) - with a
+        //                  fallback of "Good evening" and no comma when the account has no usable
+        //                  name (blank, e-mail-shaped, numeric, or a placeholder). Subtitle only
+        //                  when it is a fact the app holds ("N tracks saved"); absent otherwise, never
+        //                  a fabricated claim. Pure functions in ui/HomeGreeting.kt, tested at every
+        //                  hour; the screen reads the clock once and paints the line. The fixture's
+        //                  "Fixture listener" name exercises the named path; zero saved tracks shows
+        //                  the honest absent-subtitle path. Not verified on a device.
+        versionCode 96
+        versionName "1.10.45"
     }
 
     signingConfigs {
