@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -61,6 +62,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.trosic.SealedStreamCache
@@ -291,6 +295,15 @@ internal fun TrosicSettingsContent(
     }
 
     SettingsGroup("Appearance") {
+        val appearanceDark = when (theme) {
+            SettingsTheme.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+            SettingsTheme.DARK -> true
+            SettingsTheme.LIGHT -> false
+        }
+        val selectedAccentId = accentPalette(
+            if (appearanceDark) preview.darkAccentId else preview.lightAccentId,
+            appearanceDark,
+        ).id
         SettingsColumnRow(title = "Theme") {
             TrosicSegmentedControl(
                 options = listOf("System", "Dark", "Light"),
@@ -302,6 +315,30 @@ internal fun TrosicSettingsContent(
                     onToast("$label theme")
                 },
             )
+        }
+        SettingsColumnRow(title = "Accent colour", value = if (appearanceDark) "Dark" else "Light") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                accentChoices(appearanceDark).forEach { palette ->
+                    val selected = palette.id == selectedAccentId
+                    Box(
+                        Modifier.size(44.dp)
+                            .clip(CircleShape)
+                            .background(palette.brand)
+                            .then(if (selected) Modifier.border(2.dp, T.c.t1, CircleShape) else Modifier)
+                            .semantics {
+                                contentDescription = "${palette.label} accent"
+                                this.selected = selected
+                            }
+                            .clickable(role = Role.RadioButton) {
+                                onPreview(
+                                    if (appearanceDark) preview.copy(darkAccentId = palette.id)
+                                    else preview.copy(lightAccentId = palette.id),
+                                )
+                                onToast("${palette.label} accent")
+                            },
+                    )
+                }
+            }
         }
         SettingToggle("Reduce motion", "Disable interface animations", preview.reduceMotion) { onPreview(preview.copy(reduceMotion = it)) }
         SettingToggle("Haptic feedback", "Vibrate on tap when supported by your device", preview.haptics, divider = false) { onPreview(preview.copy(haptics = it)) }

@@ -366,8 +366,11 @@ lives on a single track row.
   paused (1.0 when reduced); `ShimmerBlock` pulses 0.45↔0.8 per skeleton group. All through
   `designMotionDuration`. Ratchet 210→209. Tests: `MotionLanguageTest` (11). Not verified on a
   device.
-- **DZ5 — user accent palette**: 7 dark + 7 light accents in Settings ▸ Appearance, pure derivation
-  with the contrast window, stored in `PreviewSettings`.
+- **DZ5 — user accent palette** — **built (1.10.53).** Seven swatches per appearance in Settings ▸
+  Appearance; dark/light selections persist independently in `PreviewSettings`. `accentPalette(id,
+  dark)` derives brand/fill/ink/wash/selected-filter roles, applied via `LocalTrosicColors`. Every
+  accent meets ≥3:1 against its page and ≥4.5:1 with chosen button ink (white, or dark ink for
+  bright dark-mode coral/gold). Tests: `AccentPaletteTest` (9). Not verified on a device.
 - **DZ6 — the player as the identity surface** (phone-verified): 72 dp disc becomes `brandFill`,
   equaliser beside NOW PLAYING, breathing cover, blurred artwork at 25 % with a solid fallback.
 

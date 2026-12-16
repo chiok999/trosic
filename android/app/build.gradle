@@ -309,8 +309,13 @@ android {
         //                  rememberSkeletonAlpha (no shader). All through designMotionDuration.
         //                  Tests: MotionLanguageTest (11); spacing ratchet 210 -> 209. Not verified
         //                  on a device.
-        versionCode 103
-        versionName "1.10.52"
+        // 1.10.53           DZ5 (Deezer-feeling pass): user accent palette. Seven contrast-checked
+        //                  accents per appearance; independently persisted dark/light selections in
+        //                  PreviewSettings (not settings.json). AccentPalette derives brand fill,
+        //                  on-brand ink, wash, and selected-filter roles; bright fills use dark ink.
+        //                  Tests: AccentPaletteTest (9). Not verified on a device.
+        versionCode 104
+        versionName "1.10.53"
     }
 
     signingConfigs {

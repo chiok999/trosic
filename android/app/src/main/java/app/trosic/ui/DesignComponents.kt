@@ -1157,7 +1157,7 @@ internal fun TrosicGenreTile(genre: DesignGenre, small: Boolean = false, onClick
             Modifier.align(Alignment.TopEnd).size(64.dp).then(Modifier.offsetX(16.dp)).offsetY((-16).dp).clip(CircleShape)
                 .background(if (genre.light) Color.Black.copy(alpha = .10f) else Color.White.copy(alpha = .16f)),
         )
-        Text(genre.name.uppercase(), style = style, color = if (genre.light) T.c.artInk else T.c.onBrand, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.BottomStart))
+        Text(genre.name.uppercase(), style = style, color = if (genre.light) T.c.artInk else Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.BottomStart))
     }
 }
 
