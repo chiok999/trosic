@@ -148,6 +148,14 @@ internal object FixtureGateway {
             {"type":"track","data":{"SNG_ID":"3602074142","SNG_TITLE":"Choosin' Texas","ART_NAME":"Ella Langley",
               "ALB_PICTURE":"749ad2ad7609ec768e342bec41078095","DURATION":232}}
           ]},
+          {"title":"Podcasts to try","layout":"row","target":"","hasMoreItems":true,"items":[
+            {"type":"show","data":{"SHOW_ID":"690182","SHOW_NAME":"The Magnus Archives",
+              "SHOW_ART_MD5":"553f30d4b781ca55446505b18c8d4b80"}},
+            {"type":"show","data":{"SHOW_ID":"679102","SHOW_NAME":"Crime Junkie",
+              "SHOW_ART_MD5":"6204798169a5a315097b3712cd2b0203"}},
+            {"type":"show","data":{"SHOW_ID":"434482","SHOW_NAME":"Up First from NPR",
+              "SHOW_ART_MD5":"69f76211aa408bfe248e36621a97f917"}}
+          ]},
           {"title":"Mix by the mood","layout":"grid","target":"","hasMoreItems":true,"items":[
             {"type":"playlist","data":{"PLAYLIST_ID":"908622995","TITLE":"Late bus home",
               "PLAYLIST_PICTURE":"eab3a7e91f30d8a6f8328a8c98c17070","PICTURE_TYPE":"cover","NB_SONG":40}},

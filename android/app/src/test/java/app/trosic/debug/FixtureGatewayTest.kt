@@ -100,7 +100,7 @@ class FixtureGatewayTest {
         // hand-built object. Anything this test skips is something the screenshot will not have.
         val sections = home().sections
         assertEquals(
-            listOf("Made for you", "Artists you play", "More artists", "Albums for later", "Top tracks", "Mix by the mood", "New releases"),
+            listOf("Made for you", "Artists you play", "More artists", "Albums for later", "Top tracks", "Podcasts to try", "Mix by the mood", "New releases"),
             sections.map { it.title },
         )
         // "ads" is skipped by the parser by design; nothing here declares one, and if that changed
@@ -176,6 +176,25 @@ class FixtureGatewayTest {
         assertEquals(
             "the track row must classify to numbered rows",
             app.trosic.ui.RailPresentation.NUMBERED_ROWS,
+            app.trosic.ui.railPresentation(row),
+        )
+    }
+
+    @Test
+    fun `the show row is show-dominant with ids and art, so the podcast tiles draw real covers`() {
+        // D6: the row the podcast tiles draw. A show needs SHOW_ID (or the tap is dead) and
+        // SHOW_ART_MD5 (or the tile is a colour block); Show has no count field, so the test
+        // asserts the shape carries nothing to print as a subtitle.
+        val row = home().sections.first { it.title == "Podcasts to try" }
+        assertEquals(3, row.items.size)
+        assertTrue(row.items.all { it.type == HomePageItemType.SHOW })
+        assertTrue("every show needs an id", row.items.all { it.isOpenable })
+        assertTrue("every show needs art", row.items.all { it.imageUrl != null })
+        assertTrue("a show carries no description in this fixture, so no subtitle is printed",
+            row.items.all { it.subtitle == null })
+        assertEquals(
+            "the show row must classify to podcast tiles",
+            app.trosic.ui.RailPresentation.PODCAST_TILES,
             app.trosic.ui.railPresentation(row),
         )
     }
@@ -268,9 +287,10 @@ class FixtureGatewayTest {
             .toList()
         // Three artists in their own row, three more in the row the circles rail draws, two
         // albums in the release-card row (one shares a hash with "Rooted"), three tracks in the
-        // numbered row (their covers share hashes already in the fixture), one repeated in the
-        // albums row, three mood playlists, three albums, one Flow cover.
-        assertEquals("every picture in the fixture must be a hash", 19, hashes.size)
+        // numbered row (their covers share hashes already in the fixture), three shows in the
+        // podcast row, one repeated in the albums row, three mood playlists, three albums, one
+        // Flow cover.
+        assertEquals("every picture in the fixture must be a hash", 22, hashes.size)
         for (hash in hashes) {
             assertEquals("$hash is not a 32-character MD5, so no CDN URL can be built from it",
                 32, hash.length)

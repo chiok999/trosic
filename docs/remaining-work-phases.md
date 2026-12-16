@@ -214,7 +214,7 @@ Happy will not, because it is not a real Deezer mood.
 
 ---
 
-## Phase D — Rail vocabulary (Phase 3.3, the largest visible win) (D1–D5 built; 6 releases)
+## Phase D — Rail vocabulary (Phase 3.3, the largest visible win) (D1–D6 built; D1–D6 shipped, D7 conditional)
 
 Every rail on Home that is not the artists grid or the mood tiles was **one identical `TrosicCard`**.
 That repetition is the last place the app reads as "a card component used nine times" rather than
@@ -260,7 +260,11 @@ number.
   target, no row cap (O2). Fixture gains a "Top tracks" ROW of three real tracks (Dracula explicit,
   Boston, Choosin' Texas — `chart-tracks.json`); hash pin moved (19). Tests: numbering table incl.
   untitled gaps, rail source checks, fixture classification pin.
-- **D6 — 140 dp podcast tiles** for show-dominant rows. Not built.
+- **D6 — 140 dp podcast tiles** for show-dominant rows — **built (1.10.44).** `RailPodcastTiles`:
+  140 dp square tile (`PodcastTileSize`), name below in `cardTitle` (2 lines), monogram fallback.
+  No subtitle: `Show` has no count field and `SHOW_DESCRIPTION` is prose. Fixture gains a
+  "Podcasts to try" ROW of three real shows (`chart-podcasts.json`); hash pin moved (22). Tests:
+  140 dp + no-figure/no-subtitle source checks, fixture classification pin.
 - **D7 — large square mix (conditional)** — only when a dimension exists. Not built.
 
 Each is one release, each keeps `isOpenable` gating and the existing `onOpenItem` dispatcher, each
@@ -347,7 +351,7 @@ store-ready.
 | A | Screenshot / probe Home | 1 | low | **yes — A1 or A2** |
 | B | G22 UA, G23 share, dead keys, scan self-tests | 3–4 | low | no |
 | C | §11 equal-width filters | 1–2 | low | **yes — C2** — shipped 1.10.38 |
-| D | Rail vocabulary | 6 (plan: D1–D6, D7 conditional) | medium | no | D1 1.10.39 … D5 1.10.43 |
+| D | Rail vocabulary | 6 (plan: D1–D6, D7 conditional) | medium | no | D1 1.10.39 … D6 1.10.44 |
 | E | Greeting | 1 | low | no |
 | F | The player | 4–6 | **highest** | after A only |
 | G | Library, detail, states | 4–5 | medium | no |

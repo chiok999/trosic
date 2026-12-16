@@ -237,8 +237,15 @@ android {
         //                  gains a "Top tracks" ROW of three real tracks (Dracula explicit, Boston,
         //                  Choosin' Texas - chart-tracks.json); hash pin moved to 19. Not verified on
         //                  a device.
-        versionCode 94
-        versionName "1.10.43"
+        // 1.10.44           Phase D6: 140 dp podcast tiles. A show-dominant ROW now draws 140 dp
+        //                  square tiles (`RailPodcastTiles`, `PodcastTileSize = 140.dp`) with the show
+        //                  name below in cardTitle (2 lines). No subtitle: Show has no count field and
+        //                  SHOW_DESCRIPTION is prose. Every RailPresentation value now has its own
+        //                  shape. Fixture gains a "Podcasts to try" ROW of three real shows (The Magnus
+        //                  Archives, Crime Junkie, Up First from NPR - chart-podcasts.json); hash pin
+        //                  moved to 22. Not verified on a device.
+        versionCode 95
+        versionName "1.10.44"
     }
 
     signingConfigs {

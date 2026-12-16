@@ -258,6 +258,9 @@ internal fun chartRowNumber(index: Int): Int = index + 1
 internal fun numberedRailItems(section: HomePageSection): List<HomePageItem> =
     railTitledItems(section)
 
+/** D6: the podcast tile's side, from the phase-3 plan §3.3 ("140 dp podcast tiles"). */
+internal val PodcastTileSize = 140.dp
+
 // ----------------------------------------------------------------------------- composables
 
 /**
@@ -560,5 +563,69 @@ internal fun RailNumberedRows(
                 onClick = { if (railOpens(item)) onOpen(item) else onSearch(title) },
             )
         }
+    }
+}
+
+/**
+ * D6: a show-dominant row as 140 dp podcast tiles.
+ *
+ * A 140 dp square art tile with the show name below in `cardTitle` (two lines, ellipsised). No
+ * subtitle line: `Show` has no fans or episode-count field (`Models.kt:433-438`) and
+ * `SHOW_DESCRIPTION` is free prose - the item's subtitle for a show *is* that description, so
+ * printing it here would put a paragraph under a square tile and printing a number would be
+ * invented. The monogram behind the photo is the only fallback, as on every other rail shape.
+ */
+@Composable
+internal fun RailPodcastTiles(
+    items: List<HomePageItem>,
+    onOpen: (HomePageItem) -> Unit,
+    onSearch: (String) -> Unit,
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        itemsIndexed(
+            items,
+            key = { index, item -> "podcast:${item.title ?: index}:$index" },
+        ) { _, item ->
+            RailPodcastTile(item, onOpen, onSearch)
+        }
+    }
+}
+
+@Composable
+private fun RailPodcastTile(
+    item: HomePageItem,
+    onOpen: (HomePageItem) -> Unit,
+    onSearch: (String) -> Unit,
+) {
+    val title = item.title.orEmpty()
+    val art = designArt(title)
+    val opens: () -> Unit = { if (railOpens(item)) onOpen(item) else onSearch(title) }
+    Column(
+        modifier = Modifier.width(PodcastTileSize).pressScale(.97f, opens),
+    ) {
+        Box(
+            Modifier.size(PodcastTileSize).clip(RoundedCornerShape(Radius.card)).background(art.color),
+            contentAlignment = Alignment.Center,
+        ) {
+            DesignCoverImage(item.imageUrl, Modifier.fillMaxSize()) {
+                Text(
+                    title.take(1).uppercase(),
+                    style = TrosicType.chartArtInitial,
+                    color = art.onColor(),
+                    maxLines = 1,
+                )
+            }
+        }
+        Text(
+            title,
+            style = TrosicType.cardTitle,
+            color = T.c.t1,
+            modifier = Modifier.padding(top = 8.dp),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
