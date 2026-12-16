@@ -266,8 +266,14 @@ android {
         //                  shuffle had, so an active repeat reads at a glance and not only by tint.
         //                  The two dots' 3 dp spacers moved to the 4 dp scale, lowering the off-grid
         //                  ratchet 213 -> 212. Not verified on a device.
-        versionCode 98
-        versionName "1.10.47"
+        // 1.10.48           Phase F3: the seek bar. Bar thickens 4 -> 8 dp while a finger is on it
+        //                  (`seekTrackHeightDp`), the thumb is drawn only while touching (it used to
+        //                  sit on screen permanently), and a haptic fires at each 10% step of the drag
+        //                  (`seekHapticBucket`, read through rememberUpdatedState where the gesture
+        //                  coroutine lives, gated on the existing haptics setting). Not verified on a
+        //                  device.
+        versionCode 99
+        versionName "1.10.48"
     }
 
     signingConfigs {
