@@ -90,13 +90,23 @@ The solid button *is* copyable: white on `#A238FF` = 4.62:1.
 - Tests: `AccentButtonTest` (6) — fill/ink tokens, radius, hollow, `brandFill` unremapped,
   measured values, contrast justifications, call-site count.
 
-### DZ2 — corner family and deliberate pills
+### DZ2 — corner family and deliberate pills (built, 1.10.50)
 
 Adopt the measured family as the corner vocabulary: **3** micro badge, **9** small art tile,
 **12** controls, **16** cards, **20** hero surfaces, **pill** for what is currently 17 / 19 / 22 /
-23 dp. Target: 19 distinct literals → 6. The mini player becomes a true capsule (`Radius.bar` or
-`Radius.full`). `Radius.tile/hero/bar` either get call sites or are deleted. Tests: a shape-token
-test per role.
+23 dp. Target: 19 distinct literals → 6. **`Radius.tile/hero/bar` are deleted; the legacy names
+become aliases of the family.**
+
+**The capsule assumption was wrong, and the pixels say so.** The plan said the mini player becomes
+a true capsule. A screenshot of the Nov 2025 Deezer home (140 px frame, pixels scanned row by row)
+shows the mini player as a **rounded card** whose corner turns over ~4 px of a 140 px width —
+roughly 11 dp at 390 dp — not an oval. So the mini player takes the 12 dp control step
+(`Radius.player = control`), and the test asserts it is not `Radius.full`.
+
+**Built (1.10.50):** every numeric `RoundedCornerShape(..dp)` in `ui/` is gone (0 remain); 62
+literals over 19 values became the six steps. The accidental pills (19 / 17 / 22 / 15 / 13 / 11
+and the 2 dp handle, 1 dp equaliser bar, 50 %) are `Radius.full`. Cards 14 → 16 (`Radius.card`,
+decision 1); the Flow feature stays 20; player cards 24 → 20. Tests: `CornerFamilyTest` (6).
 
 ### DZ3 — the type ladder
 

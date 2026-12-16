@@ -447,13 +447,13 @@ private fun SearchArtRow(
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).pressNow(.97f, onClick)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).pressNow(.97f, onClick)
             .padding(vertical = 7.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val art = designArt(title)
-        Box(Modifier.size(artSize).clip(if (circle) CircleShape else RoundedCornerShape(8.dp)).background(art.color)) {
+        Box(Modifier.size(artSize).clip(if (circle) CircleShape else RoundedCornerShape(Radius.small)).background(art.color)) {
             // The existing cover helper: the design tile underneath, the real cover over it when
             // there is one and it is https. A letter is the fallback, not the default.
             DesignCoverImage(url = imageUrl, modifier = Modifier.fillMaxSize()) {
@@ -512,7 +512,7 @@ private fun SearchChips(selected: SearchSection, onSelect: (SearchSection) -> Un
 @Composable
 private fun SearchSectionFailure(onRetry: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(T.c.s1)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).background(T.c.s1)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -587,10 +587,10 @@ private fun SearchSkeletonRows(count: Int, circles: Boolean = false) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                ShimmerBlock(48.dp, if (circles) CircleShape else RoundedCornerShape(8.dp))
+                ShimmerBlock(48.dp, if (circles) CircleShape else RoundedCornerShape(Radius.small))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ShimmerBlock(height = 12.dp, shape = RoundedCornerShape(4.dp), widthFraction = .62f)
-                    ShimmerBlock(height = 10.dp, shape = RoundedCornerShape(4.dp), widthFraction = .38f)
+                    ShimmerBlock(height = 12.dp, shape = RoundedCornerShape(Radius.micro), widthFraction = .62f)
+                    ShimmerBlock(height = 10.dp, shape = RoundedCornerShape(Radius.micro), widthFraction = .38f)
                 }
             }
         }
@@ -600,7 +600,7 @@ private fun SearchSkeletonRows(count: Int, circles: Boolean = false) {
 @Composable
 private fun SearchSkeleton(circles: Boolean) {
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        ShimmerBlock(height = 14.dp, shape = RoundedCornerShape(4.dp), widthFraction = .3f)
+        ShimmerBlock(height = 14.dp, shape = RoundedCornerShape(Radius.micro), widthFraction = .3f)
         Box(Modifier.height(14.dp))
         SearchSkeletonRows(count = 3, circles = circles)
     }
@@ -615,7 +615,7 @@ private fun SearchSkeleton(circles: Boolean) {
 @Composable
 private fun ShimmerBlock(
     size: androidx.compose.ui.unit.Dp = 0.dp,
-    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(4.dp),
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(Radius.micro),
     height: androidx.compose.ui.unit.Dp = 0.dp,
     widthFraction: Float = 1f,
 ) {

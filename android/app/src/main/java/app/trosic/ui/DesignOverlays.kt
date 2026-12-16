@@ -151,7 +151,7 @@ internal fun BoxScope.TrosicBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = maxHeight)
-                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .clip(RoundedCornerShape(topStart = Radius.hero, topEnd = Radius.hero))
                 .background(T.c.s1)
                 .drawBehind { drawLine(sheetBorder, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
                 // The sheet was anchored to the window bottom with no IME inset, so a sheet opened
@@ -429,7 +429,7 @@ internal fun TrosicSettingsContent(
     // Kept outside the five design-spec groups so the existing signed-update workflow remains reachable.
     Spacer(Modifier.height(10.dp))
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).clickable(
             interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onOpenUpdates,
         ).padding(vertical = 10.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -568,7 +568,7 @@ private fun ActionSettingRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(Radius.control))
             .background(if (pressed) T.c.s2 else Color.Transparent)
             .clickable(source, indication = null, onClick = onClick)
             .padding(horizontal = 2.dp, vertical = 13.dp),
@@ -604,7 +604,7 @@ internal fun TrosicTrackActionsContent(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        TrosicArtTile(title, 46.dp, corner = 8.dp)
+        TrosicArtTile(title, 46.dp, corner = Radius.small)
         Column(Modifier.weight(1f)) {
             Text(title, style = TrosicType.rowTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(artist, style = TrosicType.rowSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
@@ -687,7 +687,7 @@ internal fun TrosicCreditsContent(
                 val id = row.artistId
                 Row(
                     Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(Radius.control))
                         .then(
                             if (id != null) Modifier.clickable { onArtist(id) } else Modifier,
                         )
@@ -729,7 +729,7 @@ private fun TrackActionRow(icon: String, label: String, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(Radius.control))
             .background(if (pressed) T.c.s2 else Color.Transparent)
             .clickable(source, indication = null, onClick = onClick)
             .padding(horizontal = 2.dp, vertical = 13.dp),

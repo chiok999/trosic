@@ -454,7 +454,7 @@ internal fun BoxScope.TrosicFullPlayer(
                 ) {
                     Box(
                         Modifier.fillMaxSize().graphicsLayer { alpha = if (flipDegrees <= 90f) 1f else 0f }
-                            .clip(RoundedCornerShape(24.dp)).background(art.color).artCircle(art)
+                            .clip(RoundedCornerShape(Radius.hero)).background(art.color).artCircle(art)
                             .padding(20.dp),
                         contentAlignment = Alignment.BottomStart,
                     ) {
@@ -551,7 +551,7 @@ internal fun BoxScope.TrosicFullPlayer(
                                 .padding(top = 8.dp)
                                 .widthIn(max = 220.dp)
                                 .heightIn(min = 20.dp)
-                                .clip(RoundedCornerShape(50))
+                                .clip(RoundedCornerShape(Radius.full))
                                 .background(palette.badge)
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
                             contentAlignment = Alignment.CenterStart,
@@ -1005,7 +1005,7 @@ private fun PlayerLyricsFace(
     val inactiveTextColor = activeTextColor.copy(alpha = 0.8f)
     val cardColor = art.color
     Column(
-        modifier.clip(RoundedCornerShape(24.dp)).background(cardColor).artCircle(art).padding(horizontal = 22.dp, vertical = 26.dp),
+        modifier.clip(RoundedCornerShape(Radius.hero)).background(cardColor).artCircle(art).padding(horizontal = 22.dp, vertical = 26.dp),
     ) {
         when (state) {
             LyricsUi.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

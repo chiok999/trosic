@@ -42,7 +42,7 @@ class AccentButtonTest {
         assertTrue("the solid fill must read brandFill, not brand", button.contains("solid -> T.c.brandFill"))
         assertTrue("the solid ink must be onBrand (white)", button.contains("color = if (solid) T.c.onBrand"))
         assertTrue("the icon tint follows the same ink", button.contains("tint = if (solid) T.c.onBrand"))
-        assertTrue("the measured radius is 12", button.contains("val shape = RoundedCornerShape(12.dp)"))
+        assertTrue("the measured radius is 12 (the 12 dp control step)", button.contains("val shape = RoundedCornerShape(Radius.control)"))
         assertFalse("the old 23 dp pill must not come back", button.contains("RoundedCornerShape(23.dp)"))
         assertFalse("the old white primary must not come back", button.contains("solid -> T.c.t1"))
     }

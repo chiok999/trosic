@@ -547,7 +547,7 @@ internal fun TrosicMiniPlayer(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(
-                Modifier.size(38.dp).clip(RoundedCornerShape(4.dp)).background(art.color),
+                Modifier.size(38.dp).clip(RoundedCornerShape(Radius.small)).background(art.color),
                 contentAlignment = Alignment.Center,
             ) {
                 DesignCoverImage(coverUrl, Modifier.fillMaxSize()) {
@@ -758,14 +758,14 @@ internal fun TrosicCard(
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .graphicsLayer { scaleX = scale; scaleY = scale }
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(Radius.card))
                 .background(art.color)
                 .drawBehind {
                     val diameter = size.width * .72f
                     val center = Offset(size.width * .82f, size.height * .22f)
                     drawCircle(if (art.light) Color.Black.copy(alpha = .09f) else Color.White.copy(alpha = .13f), diameter / 2f, center)
                 }
-                .border(1.dp, T.c.artRing, RoundedCornerShape(14.dp)),
+                .border(1.dp, T.c.artRing, RoundedCornerShape(Radius.card)),
         ) {
             // A fetched cover fills the tile and is left alone. The printed title and the scrim
             // are placeholders for a tile that has no artwork - printing "BILLIE EILISH" across
@@ -809,7 +809,7 @@ internal fun TrosicCard(
 @Composable
 internal fun ExplicitBadge() {
     Box(
-        modifier = Modifier.padding(start = 5.dp).clip(RoundedCornerShape(3.dp)).border(1.dp, T.c.line2, RoundedCornerShape(3.dp)).padding(horizontal = 3.dp),
+        modifier = Modifier.padding(start = 5.dp).clip(RoundedCornerShape(Radius.micro)).border(1.dp, T.c.line2, RoundedCornerShape(Radius.micro)).padding(horizontal = 3.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text("E", style = TrosicType.explicit, color = T.c.t3, maxLines = 1)
@@ -820,7 +820,7 @@ internal fun ExplicitBadge() {
 internal fun TrosicArtTile(
     title: String,
     size: Dp,
-    corner: Dp = 8.dp,
+    corner: Dp = Radius.small,
     fontSize: Int = 14,
     coverUrl: String? = null,
 ) {
@@ -869,9 +869,9 @@ internal fun TrosicTrackRow(
     ) {
         if (numbered != null) {
             Text(numbered.toString(), modifier = Modifier.width(18.dp), style = TrosicType.chartNumber, color = T.c.t3, textAlign = TextAlign.Center, maxLines = 1)
-            TrosicArtTile(title, 46.dp, corner = 9.dp, fontSize = 15, coverUrl = coverUrl)
+            TrosicArtTile(title, 46.dp, corner = Radius.small, fontSize = 15, coverUrl = coverUrl)
         } else {
-            TrosicArtTile(title, 46.dp, corner = 8.dp, coverUrl = coverUrl)
+            TrosicArtTile(title, 46.dp, corner = Radius.small, coverUrl = coverUrl)
         }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -951,7 +951,7 @@ private fun MiniEqualizer() {
             Box(
                 Modifier.width(2.5.dp)
                     .height(height.dp)
-                    .clip(RoundedCornerShape(1.dp))
+                    .clip(RoundedCornerShape(Radius.full))
                     .background(T.c.brand),
             )
         }
@@ -976,7 +976,7 @@ internal fun TrosicButton(
     //     turned white on the wash;
     //   - the hollow border reads `controlBorder`: #555257 measures 2.52:1 on the dark page, under
     //     the 3:1 an essential control boundary needs, so dark uses the next measured neutral up.
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(Radius.control)
     Row(
         modifier = modifier
             .heightIn(min = 46.dp)
@@ -1027,7 +1027,7 @@ internal fun TrosicToggle(checked: Boolean, onChange: ((Boolean) -> Unit)? = nul
         Modifier
             .padding(3.dp)
             .size(44.dp, 26.dp)
-            .clip(RoundedCornerShape(13.dp))
+            .clip(RoundedCornerShape(Radius.full))
             .background(background)
             // A null onChange means the row around this switch owns the tap. Two clickable targets
             // on one control fire twice or fight for the gesture; a settings row that responds to
@@ -1064,7 +1064,7 @@ internal fun TrosicSegmentedControl(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.clip(RoundedCornerShape(11.dp)).background(T.c.s2).padding(3.dp),
+        modifier = modifier.clip(RoundedCornerShape(Radius.control)).background(T.c.s2).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         options.forEach { value ->
@@ -1072,7 +1072,7 @@ internal fun TrosicSegmentedControl(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(9.dp))
+                    .clip(RoundedCornerShape(Radius.small))
                     .background(if (active) T.c.s3 else Color.Transparent)
                     .pressScale(.96f, { onSelected(value) })
                     .padding(horizontal = 11.dp, vertical = 7.dp),
@@ -1086,7 +1086,7 @@ internal fun TrosicSegmentedControl(
 
 @Composable
 internal fun TrosicGenreTile(genre: DesignGenre, small: Boolean = false, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(Radius.card)
     val minHeight = if (small) 68.dp else 86.dp
     val padding = if (small) 12.dp else 14.dp
     val style = if (small) TrosicType.genreSmall else TrosicType.genre
@@ -1133,8 +1133,8 @@ internal fun BoxScope.TrosicToast(message: String, safeBottom: Dp, visible: Bool
         ) {
             Box(
                 Modifier
-                    .shadow(10.dp, RoundedCornerShape(20.dp), ambientColor = T.c.shadow, spotColor = T.c.shadow)
-                    .clip(RoundedCornerShape(20.dp))
+                    .shadow(10.dp, RoundedCornerShape(Radius.hero), ambientColor = T.c.shadow, spotColor = T.c.shadow)
+                    .clip(RoundedCornerShape(Radius.hero))
                     .background(T.c.t1)
                     .padding(horizontal = 18.dp, vertical = 10.dp),
             ) {
@@ -1165,7 +1165,7 @@ internal fun SheetHandle(onDismiss: (() -> Unit)? = null) {
         Box(
             Modifier
                 .size(38.dp, 4.dp)
-                .clip(RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(Radius.full))
                 .background(T.c.s3)
                 .then(
                     if (onDismiss == null) Modifier else Modifier

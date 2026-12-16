@@ -280,8 +280,17 @@ android {
         //                  `brandFill` because the detail Play/Save row sits inside OnColourSurface,
         //                  which remaps `brand` to ink; a test pins brandFill unremapped. Off-grid
         //                  ratchet 212 -> 210. Not verified on a device.
-        versionCode 100
-        versionName "1.10.49"
+        // 1.10.50           DZ2 (Deezer-feeling pass): the corner family. 62 hand-written
+        //                  RoundedCornerShape literals over 19 values become the measured set
+        //                  3 / 9 / 12 / 16 / 20 / pill (0 numeric literals remain in ui/). Radius is
+        //                  micro/small/control/card/hero/full; tile/hero/bar deleted; legacy names
+        //                  aliased to the family. Cards 14 -> 16, Flow feature stays 20, player
+        //                  cards 24 -> 20, accidental pills (19/17/22/15/13/11 and the 1/2 dp bars)
+        //                  -> Radius.full. The mini player is a 12 dp card, not a capsule — a Nov
+        //                  2025 Deezer screenshot's pixels show ~11 dp at 390 dp. Tests:
+        //                  CornerFamilyTest (6). Not verified on a device.
+        versionCode 101
+        versionName "1.10.50"
     }
 
     signingConfigs {
