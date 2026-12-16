@@ -220,8 +220,12 @@ internal fun OnColourSurface(content: @Composable () -> Unit) {
             t3 = base.t1,
             // The brand purple is 1.27:1 on a bright wash as a stroke. As ink it becomes the primary
             // colour; where an accent is needed as a *fill* behind a glyph the caller keeps
-            // `T.c.brand` deliberately outside this block.
+            // `T.c.brand` deliberately outside this block. `brandFill` is that fill — it is not
+            // remapped here, so a filled control inside a wash stays the purple.
             brand = base.t1,
+            // The hollow button's border is an essential control boundary, so on a wash it takes
+            // the same ink as everything else rather than the fixed neutral.
+            controlBorder = base.t1,
         ),
         content = content,
     )

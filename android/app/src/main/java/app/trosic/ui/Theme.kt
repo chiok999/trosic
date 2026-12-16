@@ -44,6 +44,22 @@ data class TrosicColors(
     val t3: Color,
     val brand: Color,
     val brand2: Color,
+    /**
+     * The brand colour as a *fill behind ink*, never remapped by [OnColourSurface].
+     *
+     * `OnColourSurface` turns `brand` into ink (`t1`) because the purple is 1.27:1 on a bright
+     * cover wash. A filled control drawn inside such a block still has to be the purple, so its
+     * background reads this token instead — the same split the player's play disc uses.
+     */
+    val brandFill: Color,
+    /**
+     * The hollow button's 1 dp border.
+     *
+     * deezer.com's measured `#555257` is 2.52:1 on this app's dark background — under the 3:1 an
+     * essential control boundary needs — so dark uses the next measured neutral up, `#6F6D71`
+     * (3.78:1). Light keeps `#555257`, which measures 7.07:1 against `#F5F5F8`.
+     */
+    val controlBorder: Color,
     /** Fixed translucent source-prototype accent used by selected ghost controls. */
     val brandWash: Color,
     /** Fixed dark artwork glyph/text colour, identical in both themes. */
@@ -91,6 +107,8 @@ private val DarkTokens = TrosicColors(
     t3 = Color(0xFF8A8896),
     brand = Color(0xFFA238FF),
     brand2 = Color(0xFF7A1FD6),
+    brandFill = Color(0xFFA238FF),
+    controlBorder = Color(0xFF6F6D71),
     brandWash = Color(0x1AA238FF),
     artInk = Color(0xFF0E0D12),
     coral = Color(0xFFFF6338),
@@ -129,6 +147,8 @@ private val LightTokens = TrosicColors(
     t3 = Color(0xFF777482),
     brand = Color(0xFF7B2FE6),
     brand2 = Color(0xFF6320C1),
+    brandFill = Color(0xFF7B2FE6),
+    controlBorder = Color(0xFF555257),
     brandWash = Color(0x1AA238FF),
     artInk = Color(0xFF0E0D12),
     coral = Color(0xFFE94F2C),

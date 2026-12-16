@@ -26,19 +26,20 @@ import java.io.File
 class SpacingScaleTest {
 
     /**
-     * Off-grid spacing literals in `ui/` as of 1.10.47, after the player's transport dots.
+     * Off-grid spacing literals in `ui/` as of 1.10.49, after the button's measured padding.
      *
-     * Measured, not estimated: the same scan run over the tree reports 212 (213 in 1.10.34 -
-     * two `Spacer(Modifier.height(3.dp))` in DesignPlayer.kt became 4 dp with F2, one under
-     * shuffle's active dot and one under repeat's). Two earlier counts were wrong: 244 matched
-     * `spacedBy` twice inside `Arrangement.spacedBy`, and 207 came from a `[^)]*` pattern that
-     * stopped at the inner `)` of `padding(vertical = if (x) 7.dp else 6.dp)` and could not see
-     * eleven off-grid values it was supposed to police.
+     * Measured, not estimated: the same scan run over the tree reports 210 (212 until DZ1 made the
+     * button's 22 / 18 dp horizontal paddings one 20 dp step = `Spacing.xl`; 213 in 1.10.34 - two
+     * `Spacer(Modifier.height(3.dp))` in DesignPlayer.kt became 4 dp with F2, one under shuffle's
+     * active dot and one under repeat's). Two earlier counts were wrong: 244 matched `spacedBy`
+     * twice inside `Arrangement.spacedBy`, and 207 came from a `[^)]*` pattern that stopped at the
+     * inner `)` of `padding(vertical = if (x) 7.dp else 6.dp)` and could not see eleven off-grid
+     * values it was supposed to police.
      *
      * Lower this when you fix some. Raise it only with a reason in the commit - and expect to be
      * asked what it was.
      */
-    private val allowedOffGrid = 212
+    private val allowedOffGrid = 210
 
     /** The nine steps the brief permits. */
     private val grid = setOf(4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 32.0, 40.0, 56.0)
