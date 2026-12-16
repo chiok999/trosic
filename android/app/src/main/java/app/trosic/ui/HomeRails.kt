@@ -231,13 +231,15 @@ internal val ReleaseCardHeight = 120.dp
 internal val ReleaseCardArtSize = 120.dp
 
 /**
- * The release year a row can honestly print, or `null` when the album carries no usable date.
+ * The release year a release card can honestly print, or `null` when the album carries no usable
+ * date. Named `railReleaseYear` because `DesignScreens.kt` already has a file-private
+ * `releaseYear` with the same signature in this package.
  *
  * Wraps `ArtistDiscography.yearOf`, which already rejects `0000-00-00` and anything outside
  * 1900–2200 (`ArtistDiscography.kt:129-135`). The card prints the year only when this returns
  * one; the plan is explicit that a card never invents a date (`docs/phase-d-plan.md` D4).
  */
-internal fun releaseYear(item: HomePageItem): Int? =
+internal fun railReleaseYear(item: HomePageItem): Int? =
     ArtistDiscography.yearOf(item.album?.releaseDate)
 
 // ----------------------------------------------------------------------------- composables
@@ -450,7 +452,7 @@ private fun RailReleaseCard(
 ) {
     val title = item.title.orEmpty()
     val artist = item.subtitle?.takeIf { it.isNotBlank() }
-    val year = releaseYear(item)
+    val year = railReleaseYear(item)
     val art = designArt(title)
     val shape = RoundedCornerShape(Radius.card)
     val opens: () -> Unit = { if (railOpens(item)) onOpen(item) else onSearch(title) }

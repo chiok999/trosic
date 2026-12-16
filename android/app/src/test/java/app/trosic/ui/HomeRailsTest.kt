@@ -367,13 +367,13 @@ class HomeRailsTest {
             HomePageItemType.ALBUM,
             album = Album(id = "1", title = "T", releaseDate = releaseDate),
         )
-        assertEquals(2026, releaseYear(album("2026-11-05")))
-        assertEquals(1994, releaseYear(album("1994-05-17")))
-        assertNull("no date means no year printed", releaseYear(album(null)))
-        assertNull("an empty date prints nothing", releaseYear(album("")))
-        assertNull("a non-date prints nothing", releaseYear(album("not a date")))
-        assertNull("Deezer's 0000-00-00 unknown is rejected by yearOf", releaseYear(album("0000-00-00")))
-        assertNull("a non-album item has no release date at all", releaseYear(titled(HomePageItemType.ARTIST, "A")))
+        assertEquals(2026, railReleaseYear(album("2026-11-05")))
+        assertEquals(1994, railReleaseYear(album("1994-05-17")))
+        assertNull("no date means no year printed", railReleaseYear(album(null)))
+        assertNull("an empty date prints nothing", railReleaseYear(album("")))
+        assertNull("a non-date prints nothing", railReleaseYear(album("not a date")))
+        assertNull("Deezer's 0000-00-00 unknown is rejected by yearOf", railReleaseYear(album("0000-00-00")))
+        assertNull("a non-album item has no release date at all", railReleaseYear(titled(HomePageItemType.ARTIST, "A")))
     }
 
     @Test
@@ -383,7 +383,7 @@ class HomeRailsTest {
         assertTrue("the card is the 280x120 shape", card.contains(".width(ReleaseCardWidth)") && card.contains(".height(ReleaseCardHeight)"))
         assertTrue("the artwork is the square leading-edge tile", card.contains("Modifier.size(ReleaseCardArtSize)"))
         assertTrue("the click is the shared rule", card.contains("railOpens(item)"))
-        assertTrue("the year is the guarded wrapper, never a raw date", card.contains("val year = releaseYear(item)"))
+        assertTrue("the year is the guarded wrapper, never a raw date", card.contains("val year = railReleaseYear(item)"))
         assertTrue("the year draws only when present", card.contains("if (year != null)"))
         assertTrue("the artist line is the item's own subtitle", card.contains("item.subtitle?.takeIf { it.isNotBlank() }"))
         assertFalse("no explicit badge on an item with no explicit flag", card.contains("ExplicitBadge"))
