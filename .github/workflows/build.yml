@@ -568,7 +568,7 @@ jobs:
       # The apk job already builds and uploads this; downloading it keeps the smoke test installing
       # exactly the artefact CI produced, and removes a second build that had its own ways to fail.
       - name: Fetch the debug APK the build job produced
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: trosic-debug-apk
           path: /tmp/smoke-apk
@@ -604,7 +604,7 @@ jobs:
       # fails, because a failure screenshot is the most useful one.
       - name: Keep the screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: smoke-screens
           # Both directories, and both are created by the script before anything can fail, so a
@@ -653,7 +653,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Fetch the fixture APK
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: trosic-fixture-apk
           path: /tmp/fixture-apk
@@ -679,7 +679,7 @@ jobs:
 
       - name: Keep the screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: home-screens
           path: |
