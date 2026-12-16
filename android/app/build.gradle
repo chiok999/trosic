@@ -220,8 +220,16 @@ android {
         //                  three real artists (chart-artists.json) after "Artists you play", so §12
         //                  still takes the first row and the circles have something to photograph;
         //                  fixture title/hash pins moved with it. Not verified on a device.
-        versionCode 92
-        versionName "1.10.41"
+        // 1.10.42           Phase D4: 280x120 release cards. An album-dominant ROW now draws as a
+        //                  280x120 card (`RailReleaseCards`) with the 120 dp square artwork at the
+        //                  leading edge, the album title, the artist line from the item's own
+        //                  subtitle, and the release year only when `ArtistDiscography.yearOf` returns
+        //                  one (the card never invents a date). No explicit badge: the home feed's
+        //                  album item carries no explicit flag. Fixture gains an "Albums for later"
+        //                  ROW of two real albums (Souvlaki, Echo - chart-albums.json); hash pin moved
+        //                  to 16. Not verified on a device.
+        versionCode 93
+        versionName "1.10.42"
     }
 
     signingConfigs {

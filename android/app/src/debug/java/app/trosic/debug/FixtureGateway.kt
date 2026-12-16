@@ -134,6 +134,12 @@ internal object FixtureGateway {
             {"type":"artist","data":{"ART_ID":"92","ART_NAME":"Linkin Park",
               "ART_PICTURE":"4886905210739af3438990897bad3a98"}}
           ]},
+          {"title":"Albums for later","layout":"row","target":"","hasMoreItems":true,"items":[
+            {"type":"album","data":{"ALB_ID":"224401","ALB_TITLE":"Souvlaki","ART_NAME":"Slowdive",
+              "ALB_PICTURE":"4e045f8b3ff1cfc02bbd6211b87497d8"}},
+            {"type":"album","data":{"ALB_ID":"1139040131","ALB_TITLE":"Echo","ART_NAME":"Ecco2k",
+              "ALB_PICTURE":"4669f5f0dda4fdf49392d2c78ed1f59c"}}
+          ]},
           {"title":"Mix by the mood","layout":"grid","target":"","hasMoreItems":true,"items":[
             {"type":"playlist","data":{"PLAYLIST_ID":"908622995","TITLE":"Late bus home",
               "PLAYLIST_PICTURE":"eab3a7e91f30d8a6f8328a8c98c17070","PICTURE_TYPE":"cover","NB_SONG":40}},

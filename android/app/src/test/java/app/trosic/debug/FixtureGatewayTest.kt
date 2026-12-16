@@ -100,7 +100,7 @@ class FixtureGatewayTest {
         // hand-built object. Anything this test skips is something the screenshot will not have.
         val sections = home().sections
         assertEquals(
-            listOf("Made for you", "Artists you play", "More artists", "Mix by the mood", "New releases"),
+            listOf("Made for you", "Artists you play", "More artists", "Albums for later", "Mix by the mood", "New releases"),
             sections.map { it.title },
         )
         // "ads" is skipped by the parser by design; nothing here declares one, and if that changed
@@ -247,9 +247,10 @@ class FixtureGatewayTest {
             .findAll(FixtureGateway.HOME)
             .map { it.groupValues[1] }
             .toList()
-        // Three artists in their own row, three more in the row the circles rail draws, one
-        // repeated in the albums row, three mood playlists, three albums, one Flow cover.
-        assertEquals("every picture in the fixture must be a hash", 14, hashes.size)
+        // Three artists in their own row, three more in the row the circles rail draws, two
+        // albums in the release-card row (one shares a hash with "Rooted"), one repeated in the
+        // albums row, three mood playlists, three albums, one Flow cover.
+        assertEquals("every picture in the fixture must be a hash", 16, hashes.size)
         for (hash in hashes) {
             assertEquals("$hash is not a 32-character MD5, so no CDN URL can be built from it",
                 32, hash.length)

@@ -1,17 +1,21 @@
 package app.trosic.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -21,6 +25,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.trosic.core.deezer.ArtistDiscography
 import app.trosic.core.deezer.HomePageItem
 import app.trosic.core.deezer.HomePageItemType
 import app.trosic.core.deezer.HomePageSection
@@ -218,6 +223,23 @@ internal fun artistInitials(name: String): String =
         .map { it.first().uppercaseChar().toString() }
         .joinToString("")
 
+/** D4: the release card's size, from the phase-3 plan §3.3 ("280×120 release card"). */
+internal val ReleaseCardWidth = 280.dp
+internal val ReleaseCardHeight = 120.dp
+
+/** D4: the square artwork at the release card's leading edge - the card's own height. */
+internal val ReleaseCardArtSize = 120.dp
+
+/**
+ * The release year a row can honestly print, or `null` when the album carries no usable date.
+ *
+ * Wraps `ArtistDiscography.yearOf`, which already rejects `0000-00-00` and anything outside
+ * 1900–2200 (`ArtistDiscography.kt:129-135`). The card prints the year only when this returns
+ * one; the plan is explicit that a card never invents a date (`docs/phase-d-plan.md` D4).
+ */
+internal fun releaseYear(item: HomePageItem): Int? =
+    ArtistDiscography.yearOf(item.album?.releaseDate)
+
 // ----------------------------------------------------------------------------- composables
 
 /**
@@ -388,6 +410,100 @@ private fun RailArtistCircle(
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
             )
+        }
+    }
+}
+
+/**
+ * D4: an album-dominant row as 280×120 release cards.
+ *
+ * A wide card with the 120 dp square artwork at its leading edge and a 12/16 padded text column:
+ * the album title (two lines, ellipsised), the artist line from the item's own subtitle
+ * (`album.artistString`) and - only when the album actually carries a usable date - the release
+ * year. No explicit badge: the home feed's album item has no explicit flag, so drawing one would
+ * be a guess. The click is the shared `railOpens` rule, like every other shape.
+ */
+@Composable
+internal fun RailReleaseCards(
+    items: List<HomePageItem>,
+    onOpen: (HomePageItem) -> Unit,
+    onSearch: (String) -> Unit,
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        itemsIndexed(
+            items,
+            key = { index, item -> "release:${item.title ?: index}:$index" },
+        ) { _, item ->
+            RailReleaseCard(item, onOpen, onSearch)
+        }
+    }
+}
+
+@Composable
+private fun RailReleaseCard(
+    item: HomePageItem,
+    onOpen: (HomePageItem) -> Unit,
+    onSearch: (String) -> Unit,
+) {
+    val title = item.title.orEmpty()
+    val artist = item.subtitle?.takeIf { it.isNotBlank() }
+    val year = releaseYear(item)
+    val art = designArt(title)
+    val shape = RoundedCornerShape(Radius.card)
+    val opens: () -> Unit = { if (railOpens(item)) onOpen(item) else onSearch(title) }
+    Row(
+        modifier = Modifier
+            .width(ReleaseCardWidth)
+            .height(ReleaseCardHeight)
+            .clip(shape)
+            .background(T.c.s1)
+            .border(1.dp, T.c.line, shape)
+            .pressScale(.97f, opens),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(ReleaseCardArtSize).background(art.color),
+            contentAlignment = Alignment.Center,
+        ) {
+            DesignCoverImage(item.imageUrl, Modifier.fillMaxSize()) {
+                Text(
+                    title.take(1).uppercase(),
+                    style = TrosicType.chartArtInitial,
+                    color = art.onColor(),
+                    maxLines = 1,
+                )
+            }
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(
+                title,
+                style = TrosicType.cardTitle,
+                color = T.c.t1,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (artist != null) {
+                Text(
+                    artist,
+                    style = TrosicType.cardSub,
+                    color = T.c.t3,
+                    modifier = Modifier.padding(top = 4.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (year != null) {
+                Text(
+                    year.toString(),
+                    style = TrosicType.libraryNote,
+                    color = T.c.t3,
+                    modifier = Modifier.padding(top = 4.dp),
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

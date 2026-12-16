@@ -214,7 +214,7 @@ Happy will not, because it is not a real Deezer mood.
 
 ---
 
-## Phase D — Rail vocabulary (Phase 3.3, the largest visible win) (D1–D3 built; 6 releases)
+## Phase D — Rail vocabulary (Phase 3.3, the largest visible win) (D1–D4 built; 6 releases)
 
 Every rail on Home that is not the artists grid or the mood tiles was **one identical `TrosicCard`**.
 That repetition is the last place the app reads as "a card component used nine times" rather than
@@ -248,7 +248,12 @@ number.
   ROW of three real artists (Noah Kahan, Ariana Grande, Linkin Park — `chart-artists.json`) placed
   after §12's row; title/hash pins moved. Tests: size + monogram table + shape source checks +
   fixture classification pin.
-- **D4 — 280×120 release cards** for album-dominant rows. Not built.
+- **D4 — 280×120 release cards** for album-dominant rows — **built (1.10.42).** `RailReleaseCards`:
+  280×120 card, 120 dp square artwork at the leading edge, title + artist line (item subtitle) +
+  the year only when `releaseYear` (`ArtistDiscography.yearOf`) returns one; no explicit badge (the
+  feed's album item has no flag). Fixture gains an "Albums for later" ROW of two real albums
+  (Souvlaki, Echo — `chart-albums.json`); hash pin moved (16). Tests: size constants, the year
+  table (present / null / blank / garbage / 0000-00-00 / non-album), card source checks.
 - **D5 — numbered track rows** for track-dominant rows — numbered by feed order (the private feed
   carries no chart rank; `RANK` is popularity). Not built.
 - **D6 — 140 dp podcast tiles** for show-dominant rows. Not built.
@@ -338,7 +343,7 @@ store-ready.
 | A | Screenshot / probe Home | 1 | low | **yes — A1 or A2** |
 | B | G22 UA, G23 share, dead keys, scan self-tests | 3–4 | low | no |
 | C | §11 equal-width filters | 1–2 | low | **yes — C2** — shipped 1.10.38 |
-| D | Rail vocabulary | 6 (plan: D1–D6, D7 conditional) | medium | no | D1 1.10.39, D2 1.10.40, D3 1.10.41 |
+| D | Rail vocabulary | 6 (plan: D1–D6, D7 conditional) | medium | no | D1 1.10.39 … D4 1.10.42 |
 | E | Greeting | 1 | low | no |
 | F | The player | 4–6 | **highest** | after A only |
 | G | Library, detail, states | 4–5 | medium | no |
