@@ -59,6 +59,21 @@ class HomeRailsTest {
             HomePageItemType.OTHER -> HomePageItem(type, rawTitle = title, target = "target/$id", rawType = "mystery")
         }
 
+    /**
+     * One top-level declaration's text, from its header to the next top-level declaration.
+     *
+     * Source checks must not read past the declaration they are checking: later releases append
+     * composables to the same file, and a slice that runs to EOF starts asserting on them.
+     */
+    private fun decl(name: String): String {
+        val source = File("src/main/java/app/trosic/ui/HomeRails.kt").readText()
+        val start = source.indexOf(name)
+        assertTrue("$name is not declared in HomeRails.kt", start >= 0)
+        val tail = source.substring(start)
+        val next = Regex("""\n(?:/\*\*|@Composable|internal fun|private fun|internal val)""").find(tail, 1)
+        return if (next == null) tail else tail.substring(0, next.range.first)
+    }
+
     private fun untitled(type: HomePageItemType) = HomePageItem(type, rawType = "mystery")
 
     private fun row(title: String?, vararg items: HomePageItem, layout: HomePageSectionLayout = HomePageSectionLayout.ROW) =
@@ -340,9 +355,8 @@ class HomeRailsTest {
 
     @Test
     fun `the artist circle rail is a circular portrait with a monogram fallback`() {
-        val source = File("src/main/java/app/trosic/ui/HomeRails.kt").readText()
-        val rail = source.substringAfter("internal fun RailArtistCircles(").substringBefore("private fun RailArtistCircle(")
-        val circle = source.substringAfter("private fun RailArtistCircle(")
+        val rail = decl("internal fun RailArtistCircles(")
+        val circle = decl("private fun RailArtistCircle(")
         assertTrue(rail.contains("PaddingValues(horizontal = 20.dp, vertical = 2.dp)"))
         assertTrue(rail.contains("Arrangement.spacedBy(12.dp)"))
         assertTrue(rail.contains("RailArtistCircle(item, onOpen, onSearch)"))
@@ -382,8 +396,7 @@ class HomeRailsTest {
 
     @Test
     fun `the release card is a bounded wide card with a square art and no invented badge`() {
-        val source = File("src/main/java/app/trosic/ui/HomeRails.kt").readText()
-        val card = source.substringAfter("private fun RailReleaseCard(")
+        val card = decl("private fun RailReleaseCard(")
         assertTrue("the card is the 280x120 shape", card.contains(".width(ReleaseCardWidth)") && card.contains(".height(ReleaseCardHeight)"))
         assertTrue("the artwork is the square leading-edge tile", card.contains("Modifier.size(ReleaseCardArtSize)"))
         assertTrue("the click is the shared rule", card.contains("railOpens(item)"))
@@ -422,8 +435,7 @@ class HomeRailsTest {
 
     @Test
     fun `the numbered rail is a column of shared numbered rows, with no invented artist target or cap`() {
-        val source = File("src/main/java/app/trosic/ui/HomeRails.kt").readText()
-        val rail = source.substringAfter("internal fun RailNumberedRows(")
+        val rail = decl("internal fun RailNumberedRows(")
         assertTrue("a vertical run inside the LazyColumn item, not a nested LazyRow", rail.contains("Column(Modifier.fillMaxWidth())"))
         assertTrue(rail.contains("TrosicTrackRow("))
         assertTrue(rail.contains("numbered = chartRowNumber(index)"))
@@ -468,8 +480,7 @@ class HomeRailsTest {
         // direct LazyRow item is a no-op (unbounded width), and a fill under heightIn(min) grows
         // to the window. The column is bounded by width(columnWidth), holds two cards with the
         // grid gap, and draws the same RailCardTile as the card rail.
-        val source = File("src/main/java/app/trosic/ui/HomeRails.kt").readText()
-        val grid = source.substringAfter("internal fun RailCompactGrid(")
+        val grid = decl("internal fun RailCompactGrid(")
         assertTrue(grid.contains("Modifier.width(columnWidth)"))
         assertFalse("no fillMaxWidth on a LazyRow item", grid.contains("fillMaxWidth()"))
         assertTrue(grid.contains("Arrangement.spacedBy(HomeSpacing.gridGap)"))
