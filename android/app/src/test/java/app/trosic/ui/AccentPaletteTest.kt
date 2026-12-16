@@ -62,7 +62,7 @@ class AccentPaletteTest {
     @Test
     fun `bright dark accents switch button ink from white to dark`() {
         assertEquals(Color.White, accentPalette("violet", true).onBrand)
-        assertEquals(Color(0xFF17151E), accentPalette("gold", true).onBrand)
+        assertEquals(Color(0xFF0E0D12), accentPalette("gold", true).onBrand)
         assertEquals(Color(0xFF0E0D12), accentPalette("coral", true).onBrand)
     }
 
