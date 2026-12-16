@@ -580,6 +580,8 @@ private fun SearchEmpty(query: String) {
  */
 @Composable
 private fun SearchSkeletonRows(count: Int, circles: Boolean = false) {
+    // One pulse for the whole group, so every block in the skeleton breathes in phase.
+    val alpha = rememberSkeletonAlpha()
     Column(Modifier.fillMaxWidth()) {
         repeat(count) {
             Row(
@@ -587,10 +589,10 @@ private fun SearchSkeletonRows(count: Int, circles: Boolean = false) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                ShimmerBlock(48.dp, if (circles) CircleShape else RoundedCornerShape(Radius.small))
+                ShimmerBlock(48.dp, if (circles) CircleShape else RoundedCornerShape(Radius.small), alpha = alpha)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ShimmerBlock(height = 12.dp, shape = RoundedCornerShape(Radius.micro), widthFraction = .62f)
-                    ShimmerBlock(height = 10.dp, shape = RoundedCornerShape(Radius.micro), widthFraction = .38f)
+                    ShimmerBlock(height = 12.dp, shape = RoundedCornerShape(Radius.micro), widthFraction = .62f, alpha = alpha)
+                    ShimmerBlock(height = 10.dp, shape = RoundedCornerShape(Radius.micro), widthFraction = .38f, alpha = alpha)
                 }
             }
         }
@@ -599,8 +601,9 @@ private fun SearchSkeletonRows(count: Int, circles: Boolean = false) {
 
 @Composable
 private fun SearchSkeleton(circles: Boolean) {
+    val alpha = rememberSkeletonAlpha()
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        ShimmerBlock(height = 14.dp, shape = RoundedCornerShape(Radius.micro), widthFraction = .3f)
+        ShimmerBlock(height = 14.dp, shape = RoundedCornerShape(Radius.micro), widthFraction = .3f, alpha = alpha)
         Box(Modifier.height(14.dp))
         SearchSkeletonRows(count = 3, circles = circles)
     }
@@ -609,8 +612,9 @@ private fun SearchSkeleton(circles: Boolean) {
 /**
  * One grey block that breathes.
  *
- * The alpha is fixed rather than animated: an animated shimmer needs a shader and a measuring
- * pass per block, and at this scale a steady tint reads the same.
+ * DZ4: it pulses between 0.45 and 0.8 alpha on a 900 ms half-pulse (`rememberSkeletonAlpha`),
+ * which is the shared skeleton rhythm G4's real skeletons build on. Reduce-motion holds the old
+ * fixed 0.8. Still no shader: a plain alpha tween on the block itself, not a moving gradient.
  */
 @Composable
 private fun ShimmerBlock(
@@ -618,10 +622,11 @@ private fun ShimmerBlock(
     shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(Radius.micro),
     height: androidx.compose.ui.unit.Dp = 0.dp,
     widthFraction: Float = 1f,
+    alpha: Float = SKELETON_ALPHA_HIGH,
 ) {
     val base = Modifier
         .then(if (size > 0.dp) Modifier.size(size) else Modifier.fillMaxWidth(widthFraction).height(height))
         .clip(shape)
         .background(T.c.s2)
-    Box(Modifier.graphicsLayer { alpha = 0.8f }.then(base))
+    Box(Modifier.graphicsLayer { this.alpha = alpha }.then(base))
 }

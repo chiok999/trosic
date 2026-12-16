@@ -139,7 +139,22 @@ five inline `fontSize =` literals move onto tokens):
 Guarded by the Home captures + overflow probe at 360 / 411 dp (both appearances). If a capture
 fails at 360 dp that is the decision point on the body floor.
 
-### DZ4 — the beating heart (motion)
+### DZ4 — the beating heart (motion) (built, 1.10.52)
+
+**Built (1.10.52):** `Motion.kt` holds the motion vocabulary as pure values and functions — the
+equaliser bars (`equalizerBarHeightDp`: 4→12 dp sweep playing, still 5/9/6 paused), the cover's
+breath (`breathScale`: 1.0↔1.02 playing, 0.92 paused, 1.0 under reduce-motion), the skeleton's
+pulse (`skeletonAlpha`: 0.45↔0.8 over 900 ms, holding the old 0.8 when reduced). The private
+`MiniEqualizer` is promoted to the shared `TrosicEqualizer` and now draws in the mini player (always
+in the row so play/pause cannot shift the title; beats only while playing), beside the player's NOW
+PLAYING line (in ink — a purple stroke on the purple wash is 1.27:1), on the Flow card's DAILY MIX
+glyph (replacing the static `music` icon; beats while `snapshot.playing && snapshot.hasItem` — a
+"music is playing" signal, not a claim that this card is playing), and on the active track row. The
+player cover breathes through `breathScale`; `ShimmerBlock` pulses through one
+`rememberSkeletonAlpha` per skeleton group (still no shader). Everything goes through
+`designMotionDuration`, and every site has a still state under reduce-motion. Spacing ratchet
+210 → 209 (the equaliser's `spacedBy(2.dp)` became a constant). Tests: `MotionLanguageTest` (11).
+Not verified on a device.
 
 Promote the private `MiniEqualizer` to a shared component and put the motif where the accent lives:
 mini player while playing, the player's NOW PLAYING line, the Flow card's DAILY MIX glyph. Breathing

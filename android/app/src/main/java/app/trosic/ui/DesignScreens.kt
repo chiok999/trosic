@@ -909,6 +909,7 @@ internal fun TrosicDesignApp(
                                     recentHistory = recentHistory,
                                     accountName = TrosicSession.api.userName,
                                     savedTrackCount = likedIds.size,
+                                    playing = snapshot.playing && snapshot.hasItem,
                                 )
                                 is BrowseState.Explore -> ExploreDesignScreen(
                                     state = current,
@@ -1728,6 +1729,8 @@ private fun HomeDesignScreen(
     accountName: String? = null,
     /** The number of tracks this account has saved - the only figure the greeting may print. */
     savedTrackCount: Int = 0,
+    /** DZ4: the hero's DAILY MIX equaliser beats while music is playing. */
+    playing: Boolean = false,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // The chip row is the Flow configs Deezer actually offered, plus the two account lists that
@@ -1818,7 +1821,7 @@ private fun HomeDesignScreen(
             // nothing and a 900 dp window still drew a 900 dp Flow feature.
             Column(Modifier.widthIn(max = HOME_CONTENT_MAX_WIDTH).fillMaxWidth()) {
                 HomeGreetingHeader(greeting, gutter)
-                HomeHero(activeMode, onPlay, stats = heroStats, flowTitle = heroFlowTitle, covers = heroCoverArt)
+                HomeHero(activeMode, onPlay, stats = heroStats, flowTitle = heroFlowTitle, covers = heroCoverArt, playing = playing)
                 // §6: the filter row follows the feature by 10 dp, measured to the *visible pill*.
                 // The chip's 5 dp target slack is vertical only (TrosicChip pads top and bottom),
                 // so the row's top padding is the gap minus that slack while its horizontal
@@ -2029,6 +2032,8 @@ private fun HomeHero(
     flowTitle: String? = null,
     /** Real covers for the stack, most personal first. Empty means no artwork zone. */
     covers: List<String> = emptyList(),
+    /** DZ4: whether the shared equaliser glyph next to DAILY MIX beats. */
+    playing: Boolean = false,
 ) {
     // [mode] is already resolved to a real chip by the caller, so the feature never describes a
     // mode that is not in the row below it.
@@ -2085,8 +2090,11 @@ private fun HomeHero(
                 }
                 Spacer(Modifier.weight(1f))
                 // Daily mix, bottom left: an equaliser glyph and a label, 6 dp apart.
+                // DZ4: the glyph is the shared equaliser motif — still bars until something is
+                // playing, beating while the transport is. It reports "music is playing", not
+                // "this card is playing": the home feed does not carry the queue's track ids.
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(HomeSpacing.featureGlyphGap)) {
-                    TrosicIcon("music", size = 18.dp, tint = T.c.brand, contentDescription = null)
+                    TrosicEqualizer(active = playing, heightDp = 16f, tint = T.c.brand)
                     Text("DAILY MIX", style = TrosicType.flowEyebrow, color = T.c.onFeatureMuted, maxLines = 1)
                     // Real figures when the app can compute them, in the slot that is already here.
                     // The previous hero showed nothing at all until a batch was loaded, and rather

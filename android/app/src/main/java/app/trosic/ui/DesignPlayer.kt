@@ -6,7 +6,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -362,6 +366,34 @@ internal fun BoxScope.TrosicFullPlayer(
 
         val currentId = snapshot.nowPlaying.trackId
         val active = actions != null && snapshot.hasItem
+        // DZ4: the cover breathes while it plays - 1.0 <-> 1.02 over 1.8 s, and it rests at 0.92
+        // while paused. Reduce-motion keeps it at 1.0: a shrinking still-frame is a layout change
+        // the user did not ask for, and the transport already says "paused". The maths and the
+        // ranges live in Motion.kt (`breathScale`) so they are asserted on the JVM.
+        val reduceMotion = LocalReduceMotion.current
+        val breathInfinite = rememberInfiniteTransition(label = "playerBreath")
+        val breathPhase = if (snapshot.playing && !reduceMotion) {
+            val animated by breathInfinite.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = designMotionDuration(BREATH_PERIOD_MS), easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "breathPhase",
+            )
+            animated
+        } else {
+            0f
+        }
+        val breath by animateFloatAsState(
+            targetValue = breathScale(snapshot.playing, reduceMotion, breathPhase),
+            animationSpec = tween(
+                durationMillis = designMotionDuration(BREATH_TRANSITION_MS),
+                easing = CubicBezierEasing(.3f, .8f, .3f, 1f),
+            ),
+            label = "playerBreath",
+        )
         // The seek pointerInput runs for the whole time the bar exists, so a lambda captured
         // there would be the first one forever. Read it through a state each move instead.
         val seekHaptic by rememberUpdatedState(onSeekHaptic)
@@ -422,7 +454,15 @@ internal fun BoxScope.TrosicFullPlayer(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 PlayerIconButton("down", "Minimise player", onClose)
-                Text("NOW PLAYING", style = TrosicType.fullLabel, color = T.c.t1, maxLines = 1)
+                // DZ4: the beating-heart motif sits beside NOW PLAYING, in ink rather than purple
+                // because a purple stroke on a purple wash is 1.27:1 (see lowerPalette's note).
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    TrosicEqualizer(active = snapshot.playing, heightDp = 10f, tint = T.c.t1)
+                    Text("NOW PLAYING", style = TrosicType.fullLabel, color = T.c.t1, maxLines = 1)
+                }
                 PlayerIconButton("share", "Share track", onShare)
             }
 
@@ -448,7 +488,11 @@ internal fun BoxScope.TrosicFullPlayer(
                     },
                 ) {
                     Box(
-                        Modifier.fillMaxSize().graphicsLayer { alpha = if (flipDegrees <= 90f) 1f else 0f }
+                        Modifier.fillMaxSize().graphicsLayer {
+                            alpha = if (flipDegrees <= 90f) 1f else 0f
+                            scaleX = breath
+                            scaleY = breath
+                        }
                             .clip(RoundedCornerShape(Radius.hero)).background(art.color).artCircle(art)
                             .padding(20.dp),
                         contentAlignment = Alignment.BottomStart,
