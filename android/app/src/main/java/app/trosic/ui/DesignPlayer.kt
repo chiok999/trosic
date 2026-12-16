@@ -90,7 +90,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.media3.common.Player
 import app.trosic.core.lyrics.LyricsHit
@@ -219,13 +218,9 @@ internal fun seekHapticBucket(fraction: Float): Int {
     return (fraction.coerceIn(0f, 1f) * SEEK_HAPTIC_STEPS).toInt().coerceIn(0, SEEK_HAPTIC_STEPS - 1)
 }
 
-private val LowerTitle = TrosicType.fullTitle.copy(fontSize = 23.sp)
-private val LowerArtist = TrosicType.fullArtist.copy(fontSize = 14.sp)
-// The brief names these two: "the player time is forced to 10 sp (DesignPlayer.kt:238-242)"
-// (trosic-2026-design-direction.md:69), and sets an 11 sp floor with no exceptions (:85). The pill
-// is a time, so it keeps tabular figures from fullTime; only the size changes.
-private val LowerPill = TrosicType.fullTime.copy(fontSize = 11.sp)
-private val LowerToolLabel = TrosicType.settingSub.copy(fontSize = 11.sp)
+// DZ3: the lower section reads the type ladder directly - no inline size overrides. The title is
+// fullTitle (24), the artist fullArtist (14), the format pill fullTime (11, tnum), the tool labels
+// playerToolLabel (11) and the two timestamps playerTime (12, tnum).
 
 /** Full-screen overlay matching the prototype's constrained, shrinking artwork player. */
 @Composable
@@ -327,7 +322,7 @@ internal fun BoxScope.TrosicFullPlayer(
         // the user had NOT asked for larger text, which is the wrong direction: 10 sp light grey
         // on a dark background is hard to read on a budget screen, and a timestamp is exactly the
         // thing someone squints at while deciding whether to skip.
-        val timeStyle = TrosicType.fullTime.copy(fontSize = 12.sp)
+        val timeStyle = TrosicType.playerTime
         val art = designArt(snapshot.nowPlaying.title)
 
         // The colour the player is washed with, taken from the playing cover.
@@ -500,7 +495,7 @@ internal fun BoxScope.TrosicFullPlayer(
                     val title = snapshot.nowPlaying.title
                     Text(
                         if (title.isBlank()) "Nothing playing" else title.uppercase(Locale.ROOT),
-                        style = LowerTitle,
+                        style = TrosicType.fullTitle,
                         color = T.c.t1,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -515,7 +510,7 @@ internal fun BoxScope.TrosicFullPlayer(
                                 if (index > 0) {
                                     Text(
                                         ",",
-                                        style = LowerArtist,
+                                        style = TrosicType.fullArtist,
                                         color = T.c.t2,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -524,7 +519,7 @@ internal fun BoxScope.TrosicFullPlayer(
                                 }
                                 Text(
                                     artistName,
-                                    style = LowerArtist,
+                                    style = TrosicType.fullArtist,
                                     color = T.c.t2,
                                     modifier = Modifier.pressScale(.97f, { onArtistTap(artistId) }),
                                     maxLines = 1,
@@ -537,7 +532,7 @@ internal fun BoxScope.TrosicFullPlayer(
                         if (artist.isNotEmpty()) {
                             Text(
                                 artist,
-                                style = LowerArtist,
+                                style = TrosicType.fullArtist,
                                 color = T.c.t2,
                                 modifier = Modifier.padding(top = 2.dp),
                                 maxLines = 1,
@@ -558,7 +553,7 @@ internal fun BoxScope.TrosicFullPlayer(
                         ) {
                             Text(
                                 format,
-                                style = LowerPill,
+                                style = TrosicType.fullTime,
                                 color = palette.badgeText,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -964,7 +959,7 @@ private fun LowerToolButton(
         Spacer(Modifier.height(4.dp))
         Text(
             label,
-            style = LowerToolLabel,
+            style = TrosicType.playerToolLabel,
             color = labelColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

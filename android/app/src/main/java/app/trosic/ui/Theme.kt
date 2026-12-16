@@ -222,33 +222,34 @@ private fun specText(
 
 /** Named type tokens from the mobile specification; screens should not invent one-off styles. */
 object TrosicType {
-    val brandName = specText(Outfit, FontWeight.W700, 17.sp, spacing = (-0.34).sp)
-    val brandMark = specText(Outfit, FontWeight.W800, 15.sp)
+    val brandName = specText(Outfit, FontWeight.W700, 18.sp, spacing = (-0.34).sp)
+    val brandMark = specText(Outfit, FontWeight.W800, 16.sp)
     val heroKicker = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.sp)
-    val heroTitle = specText(Outfit, FontWeight.W800, 44.sp, 44.sp, (-0.88).sp)
-    val heroDescription = specText(Manrope, FontWeight.W400, 13.sp, 19.sp)
-    val heroStats = specText(Manrope, FontWeight.W700, 11.5.sp)
+    val heroTitle = specText(Outfit, FontWeight.W800, 46.sp, 46.sp, (-0.88).sp)
+    val heroDescription = specText(Manrope, FontWeight.W400, 14.sp, 20.5.sp)
+    val heroStats = specText(Manrope, FontWeight.W700, 12.sp)
     val pageTitle = specText(Outfit, FontWeight.W800, 24.sp, spacing = (-0.48).sp)
     // The hero's own title. The brief's Display size is 40 / 44 sp for a *full-width* hero;
     // this hero shares its card with a fanned cover on the right (~200 dp of copy left on a
-    // 360 dp phone), and heroTitle's 44 sp broke a Flow title mid-word at that width. 30 sp is
-    // the largest size that holds a two-word title on one line there, and it still dominates
-    // pageTitle's 24 sp, so the hierarchy the brief asks for is intact.
-    val pageTitleHero = specText(Outfit, FontWeight.W800, 30.sp, 34.sp, (-0.60).sp)
-    val railTitle = specText(Outfit, FontWeight.W700, 17.sp, spacing = (-0.34).sp)
-    val railSub = specText(Manrope, FontWeight.W500, 11.5.sp)
+    // 360 dp phone), and heroTitle broke a Flow title mid-word at that width.
+    // DZ3 snapped this from its old 30 sp to the ladder's 36 step; it has no call site - the live
+    // Flow title is flowTitle (40), and a screen that wants this size should check the 360 dp width
+    // first.
+    val pageTitleHero = specText(Outfit, FontWeight.W800, 36.sp, 41.sp, (-0.60).sp)
+    val railTitle = specText(Outfit, FontWeight.W700, 18.sp, spacing = (-0.34).sp)
+    val railSub = specText(Manrope, FontWeight.W500, 12.sp)
     val seeAll = specText(Manrope, FontWeight.W700, 12.sp)
-    val chip = specText(Manrope, FontWeight.W700, 12.5.sp)
-    val coverName = specText(Outfit, FontWeight.W800, 13.5.sp, 15.525.sp, (-0.135).sp)
-    val coverNameLarge = specText(Outfit, FontWeight.W800, 15.sp, 17.25.sp, (-0.15).sp)
-    val coverNameSmall = specText(Outfit, FontWeight.W800, 12.sp, 13.8.sp, (-0.12).sp)
-    val cardTitle = specText(Manrope, FontWeight.W700, 12.5.sp, 16.25.sp)
-    val cardSub = specText(Manrope, FontWeight.W400, 11.5.sp, 14.95.sp)
-    val rowTitle = specText(Manrope, FontWeight.W600, 13.5.sp, 19.575.sp)
-    val chartTitle = specText(Manrope, FontWeight.W700, 13.5.sp, 19.575.sp)
-    val rowSub = specText(Manrope, FontWeight.W400, 11.5.sp, 16.675.sp)
-    val duration = specText(Manrope, FontWeight.W400, 11.5.sp, features = "tnum")
-    val chartNumber = specText(Outfit, FontWeight.W800, 15.sp)
+    val chip = specText(Manrope, FontWeight.W700, 12.sp)
+    val coverName = specText(Outfit, FontWeight.W800, 14.sp, 16.sp, (-0.135).sp)
+    val coverNameLarge = specText(Outfit, FontWeight.W800, 16.sp, 18.5.sp, (-0.15).sp)
+    val coverNameSmall = specText(Outfit, FontWeight.W800, 12.sp, 14.sp, (-0.12).sp)
+    val cardTitle = specText(Manrope, FontWeight.W700, 12.sp, 15.5.sp)
+    val cardSub = specText(Manrope, FontWeight.W400, 12.sp, 15.5.sp)
+    val rowTitle = specText(Manrope, FontWeight.W600, 14.sp, 20.5.sp)
+    val chartTitle = specText(Manrope, FontWeight.W700, 14.sp, 20.5.sp)
+    val rowSub = specText(Manrope, FontWeight.W400, 12.sp, 17.5.sp)
+    val duration = specText(Manrope, FontWeight.W400, 12.sp, features = "tnum")
+    val chartNumber = specText(Outfit, FontWeight.W800, 16.sp)
     // The design brief sets an 11 sp floor and says "never below 11 sp" (trosic-2026-design-
     // direction.md:85). Five tokens in this file were under it. Raising the size alone would have
     // made each all-caps label wider, so the tracking comes down by the same proportion and the
@@ -256,10 +257,14 @@ object TrosicType {
     //
     // 1.47 at 10.5 sp -> 1.40 at 11 sp (1.47 x 10.5 / 11)
     val detailKicker = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.sp)
-    val detailTitle = specText(Outfit, FontWeight.W800, 21.sp, 23.52.sp, (-0.42).sp)
-    val fullTitle = specText(Outfit, FontWeight.W800, 22.sp, 25.3.sp, (-0.44).sp)
-    val fullArtist = specText(Manrope, FontWeight.W400, 13.sp)
+    val detailTitle = specText(Outfit, FontWeight.W800, 20.sp, 22.5.sp, (-0.42).sp)
+    val fullTitle = specText(Outfit, FontWeight.W800, 24.sp, 27.5.sp, (-0.44).sp)
+    val fullArtist = specText(Manrope, FontWeight.W400, 14.sp)
     val fullLabel = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.sp)
+    // DZ3: the two lower-player roles that used to be inline `fontSize =` overrides in
+    // DesignPlayer.kt. Both sit on the ladder (12 and 11).
+    val playerTime = specText(Manrope, FontWeight.W600, 12.sp, features = "tnum")
+    val playerToolLabel = specText(Manrope, FontWeight.W400, 11.sp, 16.5.sp)
     // Lyrics do not trim their line box. Every other token in this file is fine with
     // LineHeightStyle.Trim.Both, because a trimmed box is invisible for text that never
     // overshoots its font metrics. Lyrics do overshoot: a "j" hook or a "g" tail descends past
@@ -267,7 +272,7 @@ object TrosicType {
     // exactly that overshoot. In 1.8.3 it severed the hook of a "j" in the first visible line,
     // leaving a triangular dark sliver at the left edge - a stray mark with no obvious cause.
     // Padding above and below the glyphs costs nothing here; a chopped descender is permanent.
-    val lyricLine = specText(Outfit, FontWeight.W700, 17.sp, 22.95.sp).copy(
+    val lyricLine = specText(Outfit, FontWeight.W700, 18.sp, 24.5.sp).copy(
         platformStyle = PlatformTextStyle(includeFontPadding = false),
         lineHeightStyle = LineHeightStyle(
             alignment = LineHeightStyle.Alignment.Center,
@@ -275,50 +280,50 @@ object TrosicType {
         ),
     )
     val sheetTitle = specText(Outfit, FontWeight.W800, 16.sp, spacing = (-0.32).sp)
-    val settingTitle = specText(Manrope, FontWeight.W600, 13.5.sp, 19.575.sp)
-    val settingSub = specText(Manrope, FontWeight.W400, 11.5.sp, 16.675.sp)
+    val settingTitle = specText(Manrope, FontWeight.W600, 14.sp, 20.5.sp)
+    val settingSub = specText(Manrope, FontWeight.W400, 12.sp, 17.5.sp)
     // 11 sp, not 10. A tab label is the only word naming a destination, and 10 sp light grey
     // on the dark background is below what Material considers readable at a glance.
     val tabLabel = specText(Manrope, FontWeight.W700, 11.sp)
-    val miniTitle = specText(Manrope, FontWeight.W700, 12.5.sp, 16.25.sp)
-    val miniSub = specText(Manrope, FontWeight.W400, 11.sp, 14.3.sp)
-    val miniArt = specText(Outfit, FontWeight.W800, 13.sp)
-    val toast = specText(Manrope, FontWeight.W700, 12.5.sp, 18.125.sp)
+    val miniTitle = specText(Manrope, FontWeight.W700, 12.sp, 15.5.sp)
+    val miniSub = specText(Manrope, FontWeight.W400, 11.sp, 14.5.sp)
+    val miniArt = specText(Outfit, FontWeight.W800, 14.sp)
+    val toast = specText(Manrope, FontWeight.W700, 12.sp, 17.5.sp)
     // 9 sp, the worst violation in the file, and it labels explicit content. Raised to the floor
     // with the line height moved with it (13 x 11 / 9) so the row it sits in does not change shape.
     val explicit = specText(Manrope, FontWeight.W800, 11.sp, 15.sp)
     val avatar = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.22.sp)
     // The handoff's §5 artist name: 13 / 18 at weight 600, up from 11.5 sp at 700. It is the
     // only caption under a portrait now, and at 11.5 it read as metadata rather than as a name.
-    val artistName = specText(Manrope, FontWeight.W600, 13.sp, 18.sp)
+    val artistName = specText(Manrope, FontWeight.W600, 14.sp, 19.5.sp)
     val artistFans = specText(Manrope, FontWeight.W400, 11.sp)
     val artistInitials = specText(Outfit, FontWeight.W800, 16.sp)
     val rowArtInitial = specText(Outfit, FontWeight.W800, 14.sp)
-    val chartArtInitial = specText(Outfit, FontWeight.W800, 15.sp)
-    val tileTitle = specText(Manrope, FontWeight.W700, 12.5.sp)
-    val genre = specText(Outfit, FontWeight.W800, 14.sp, 15.4.sp, (-0.14).sp)
-    val genreSmall = specText(Outfit, FontWeight.W800, 12.sp, 13.2.sp, (-0.12).sp)
-    val solidButton = specText(Manrope, FontWeight.W800, 13.5.sp)
-    val ghostButton = specText(Manrope, FontWeight.W700, 13.5.sp)
-    val segment = specText(Manrope, FontWeight.W700, 11.5.sp)
+    val chartArtInitial = specText(Outfit, FontWeight.W800, 16.sp)
+    val tileTitle = specText(Manrope, FontWeight.W700, 12.sp)
+    val genre = specText(Outfit, FontWeight.W800, 14.sp, 15.5.sp, (-0.14).sp)
+    val genreSmall = specText(Outfit, FontWeight.W800, 12.sp, 13.sp, (-0.12).sp)
+    val solidButton = specText(Manrope, FontWeight.W800, 14.sp)
+    val ghostButton = specText(Manrope, FontWeight.W700, 14.sp)
+    val segment = specText(Manrope, FontWeight.W700, 12.sp)
     val groupTitle = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.sp)
     val searchBody = specText(Manrope, FontWeight.W400, 14.sp)
-    val searchHint = specText(Manrope, FontWeight.W400, 12.5.sp)
+    val searchHint = specText(Manrope, FontWeight.W400, 12.sp)
     val action = specText(Manrope, FontWeight.W600, 14.sp)
-    val detailMeta = specText(Manrope, FontWeight.W400, 11.5.sp)
+    val detailMeta = specText(Manrope, FontWeight.W400, 12.sp)
     val queueTitle = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.sp)
     val fullTime = specText(Manrope, FontWeight.W600, 11.sp, features = "tnum")
-    val libraryCount = specText(Manrope, FontWeight.W700, 13.sp)
-    val libraryTitle = specText(Manrope, FontWeight.W700, 13.sp)
+    val libraryCount = specText(Manrope, FontWeight.W700, 14.sp)
+    val libraryTitle = specText(Manrope, FontWeight.W700, 14.sp)
     val librarySub = specText(Manrope, FontWeight.W400, 11.sp)
     val libraryNote = specText(Manrope, FontWeight.W400, 11.sp)
     val sortButton = specText(Manrope, FontWeight.W700, 12.sp)
-    val emptyText = specText(Manrope, FontWeight.W400, 13.sp)
-    val emptyTitle = specText(Outfit, FontWeight.W700, 17.sp)
-    val searchGroupTitle = specText(Manrope, FontWeight.W800, 15.sp)
-    val searchSubhead = specText(Manrope, FontWeight.W800, 13.sp)
-    val detailBar = specText(Manrope, FontWeight.W700, 11.5.sp)
-    val playerCoverLabel = specText(Outfit, FontWeight.W800, 13.sp, 14.95.sp, (-0.13).sp)
+    val emptyText = specText(Manrope, FontWeight.W400, 14.sp)
+    val emptyTitle = specText(Outfit, FontWeight.W700, 18.sp)
+    val searchGroupTitle = specText(Manrope, FontWeight.W800, 16.sp)
+    val searchSubhead = specText(Manrope, FontWeight.W800, 14.sp)
+    val detailBar = specText(Manrope, FontWeight.W700, 12.sp)
+    val playerCoverLabel = specText(Outfit, FontWeight.W800, 14.sp, 16.sp, (-0.13).sp)
 
     // ---------------------------------------------------------------------------------------
     // The home screen's type, from the approved handoff (§5).
@@ -330,17 +335,17 @@ object TrosicType {
     // These sit alongside the tokens above rather than replacing them: every other screen keeps
     // its current type until its own phase, so this cannot regress a screen nobody is looking at.
     // ---------------------------------------------------------------------------------------
-    val hdrWordmark = specText(Manrope, FontWeight.W700, 23.sp, 28.sp)
+    val hdrWordmark = specText(Manrope, FontWeight.W700, 24.sp, 29.sp)
     val hdrLogo = specText(Outfit, FontWeight.W700, 20.sp, 24.sp)
-    val hdrProfile = specText(Manrope, FontWeight.W600, 17.sp, 20.sp)
+    val hdrProfile = specText(Manrope, FontWeight.W600, 18.sp, 21.sp)
     val flowTitle = specText(Manrope, FontWeight.W700, 40.sp, 46.sp)
     val flowCopy = specText(Manrope, FontWeight.W400, 16.sp, 22.sp)
     val flowEyebrow = specText(Manrope, FontWeight.W600, 11.sp, 14.sp)
-    val moodLabel = specText(Manrope, FontWeight.W600, 13.sp, 18.sp)
+    val moodLabel = specText(Manrope, FontWeight.W600, 14.sp, 19.5.sp)
     val sectionTitle = specText(Manrope, FontWeight.W700, 18.sp, 24.sp)
     val seeAllLink = specText(Manrope, FontWeight.W600, 12.sp, 18.sp)
-    val playlistTitle = specText(Manrope, FontWeight.W700, 17.sp, 21.sp)
-    val playerTitle = specText(Manrope, FontWeight.W600, 13.sp, 18.sp)
+    val playlistTitle = specText(Manrope, FontWeight.W700, 18.sp, 22.sp)
+    val playerTitle = specText(Manrope, FontWeight.W600, 14.sp, 19.5.sp)
     val playerArtist = specText(Manrope, FontWeight.W400, 12.sp, 17.sp)
     val navLabel = specText(Manrope, FontWeight.W500, 11.sp, 14.sp)
 }

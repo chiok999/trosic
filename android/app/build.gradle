@@ -289,8 +289,17 @@ android {
         //                  -> Radius.full. The mini player is a 12 dp card, not a capsule — a Nov
         //                  2025 Deezer screenshot's pixels show ~11 dp at 390 dp. Tests:
         //                  CornerFamilyTest (6). Not verified on a device.
-        versionCode 101
-        versionName "1.10.50"
+        // 1.10.51           DZ3 (Deezer-feeling pass): the type ladder. All 82 TrosicType tokens sit
+        //                  on ten steps — 11 / 12 / 14 / 16 / 18 / 20 / 24 / 36 / 40 / 46 — from 19
+        //                  sizes (11 fractional); line heights moved with the size. The five inline
+        //                  fontSize = literals are gone: the player's LowerTitle/LowerArtist/
+        //                  LowerPill/LowerToolLabel/timeStyle now read fullTitle / fullArtist /
+        //                  fullTime / playerToolLabel / playerTime (two new tokens), and TrosicArtTile
+        //                  takes initialStyle: TextStyle instead of fontSize: Int. Tests:
+        //                  TypeLadderTest (7) + PlayerLowerSectionTest updated + TypeFloorTest
+        //                  (11 sp floor) stays. Not verified on a device.
+        versionCode 102
+        versionName "1.10.51"
     }
 
     signingConfigs {

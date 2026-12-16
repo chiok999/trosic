@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -821,7 +822,7 @@ internal fun TrosicArtTile(
     title: String,
     size: Dp,
     corner: Dp = Radius.small,
-    fontSize: Int = 14,
+    initialStyle: TextStyle = TrosicType.rowArtInitial,
     coverUrl: String? = null,
 ) {
     val art = designArt(title)
@@ -833,7 +834,7 @@ internal fun TrosicArtTile(
         DesignCoverImage(coverUrl, Modifier.fillMaxSize()) {
             Text(
                 title.take(1).uppercase(),
-                style = if (fontSize == 15) TrosicType.chartArtInitial else TrosicType.rowArtInitial,
+                style = initialStyle,
                 color = art.onColor(),
                 maxLines = 1,
             )
@@ -869,7 +870,7 @@ internal fun TrosicTrackRow(
     ) {
         if (numbered != null) {
             Text(numbered.toString(), modifier = Modifier.width(18.dp), style = TrosicType.chartNumber, color = T.c.t3, textAlign = TextAlign.Center, maxLines = 1)
-            TrosicArtTile(title, 46.dp, corner = Radius.small, fontSize = 15, coverUrl = coverUrl)
+            TrosicArtTile(title, 46.dp, corner = Radius.small, initialStyle = TrosicType.chartArtInitial, coverUrl = coverUrl)
         } else {
             TrosicArtTile(title, 46.dp, corner = Radius.small, coverUrl = coverUrl)
         }

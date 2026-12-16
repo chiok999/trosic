@@ -351,8 +351,13 @@ lives on a single track row.
   12 dp card, not a capsule** — a Nov 2025 Deezer screenshot's pixels show ~11 dp at 390 dp, so
   the plan's capsule assumption was corrected. Tests: `CornerFamilyTest` (6). Not verified on a
   device.
-- **DZ3 — the type ladder**: the 80 tokens snap to 11 · 12 · 14 · 16 · 18 · 20 · 24 · 36 · 40 · 46
-  (decision recorded in the plan; guarded by the Home captures + overflow probe).
+- **DZ3 — the type ladder** — **built (1.10.51).** All 82 `TrosicType` tokens now sit on ten steps
+  (11 · 12 · 14 · 16 · 18 · 20 · 24 · 36 · 40 · 46), down from 19 sizes, 11 of them fractional;
+  line heights moved with the size. The five inline `fontSize =` literals are gone — the player
+  reads `fullTitle` / `fullArtist` / `fullTime` / `playerToolLabel` / `playerTime` (two new tokens)
+  and `TrosicArtTile` takes `initialStyle: TextStyle`. `TypeLadderTest` (7) fails if a token leaves
+  the ladder or an inline size returns. Guarded by TypeFloorTest (11 sp floor) and the Home
+  captures + overflow probe at 360 / 411 dp. Not verified on a device.
 - **DZ4 — the beating heart**: the equaliser becomes shared (mini player, NOW PLAYING, DAILY MIX
   glyph), breathing cover 1.0↔1.02 playing / 0.92 paused, pulsing skeleton.
 - **DZ5 — user accent palette**: 7 dark + 7 light accents in Settings ▸ Appearance, pure derivation
@@ -411,7 +416,7 @@ store-ready.
 | D | Rail vocabulary | 6 (plan: D1–D6, D7 conditional) | medium | no | D1 1.10.39 … D6 1.10.44 |
 | E | Greeting | 1 | low | no | E shipped 1.10.45 |
 | F | The player | 4–6 | **highest** | after A only | F1 1.10.46, F2 1.10.47, F3 1.10.48 |
-| DZ | Deezer-feeling pass | 6 | low–medium | no | DZ1 1.10.49 |
+| DZ | Deezer-feeling pass | 6 | low–medium | no | DZ3 1.10.51 |
 | G | Library, detail, states | 4–5 | medium | no |
 | H | Brand, platform | 3–4 | medium | optional |
 | I | Parity close-out | 2–3 | low | no |
