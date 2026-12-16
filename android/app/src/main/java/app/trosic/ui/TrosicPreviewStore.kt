@@ -29,6 +29,9 @@ internal data class PreviewSettings(
     val haptics: Boolean = true,
     /** Gates the recently-played writer. */
     val saveHistory: Boolean = true,
+    /** Per-appearance accent selection; each maps to a contrast-checked seven-colour palette. */
+    val darkAccentId: String = "violet",
+    val lightAccentId: String = "violet",
 )
 
 internal data class RecentListen(
@@ -97,6 +100,8 @@ internal class TrosicPreviewStore(context: Context) {
             reduceMotion = json.optBoolean("motion", false),
             haptics = json.optBoolean("haptics", true),
             saveHistory = json.optBoolean("history", true),
+            darkAccentId = json.optString("darkAccent", "violet").ifBlank { "violet" },
+            lightAccentId = json.optString("lightAccent", "violet").ifBlank { "violet" },
         )
     }
 
@@ -108,6 +113,8 @@ internal class TrosicPreviewStore(context: Context) {
             .put("motion", value.reduceMotion)
             .put("haptics", value.haptics)
             .put("history", value.saveHistory)
+            .put("darkAccent", value.darkAccentId)
+            .put("lightAccent", value.lightAccentId)
         preferences.edit { putString(SETTINGS_KEY, json.toString()) }
     }
 

@@ -821,7 +821,21 @@ internal fun TrosicDesignApp(
     // The one place the mini player's presence is known, so the one place that can tell every
     // list how much bottom room to reserve. Signed out there is no chrome worth reserving for.
     val chromeVisible = snapshot.hasItem && state !is BrowseState.SignedOut
+    val baseColors = T.c
+    val currentAccent = accentPalette(
+        if (actualDark) previewSettings.darkAccentId else previewSettings.lightAccentId,
+        actualDark,
+    )
     CompositionLocalProvider(
+        LocalTrosicColors provides baseColors.copy(
+            brand = currentAccent.brand,
+            brandFill = currentAccent.brand,
+            onBrand = currentAccent.onBrand,
+            brand2 = currentAccent.brand.copy(red = currentAccent.brand.red * .76f, green = currentAccent.brand.green * .76f, blue = currentAccent.brand.blue * .76f),
+            brandWash = currentAccent.brandWash,
+            selectedFilter = currentAccent.selectedFilter,
+            onSelectedFilter = currentAccent.onSelectedFilter,
+        ),
         LocalReduceMotion provides (previewSettings.reduceMotion || !systemAnimationsEnabled),
         LocalBottomInset provides bottomInset(chromeVisible),
     ) {

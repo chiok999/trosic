@@ -156,17 +156,19 @@ player cover breathes through `breathScale`; `ShimmerBlock` pulses through one
 210 → 209 (the equaliser's `spacedBy(2.dp)` became a constant). Tests: `MotionLanguageTest` (11).
 Not verified on a device.
 
-Promote the private `MiniEqualizer` to a shared component and put the motif where the accent lives:
-mini player while playing, the player's NOW PLAYING line, the Flow card's DAILY MIX glyph. Breathing
-1.0↔1.02 playing / 0.92 paused. Pulse the search skeleton (G4 builds real skeletons on the same
-pulse). All through `designMotionDuration`; static bars when reduce-motion is on.
+### DZ5 — user accent palette (built, 1.10.53)
 
-### DZ5 — user accent palette
-
-Settings ▸ Appearance gains **Accent colour**: 7 dark + 7 light accents, stored in `PreviewSettings`
-(not `settings.json`). A pure `accentPalette(id, dark)` derives `brand`, `brandFill`, `onBrand`,
-`brandWash`, `selectedFilter`, `onSelectedFilter`; the contrast rule: accent luminance ≥ 3:1 against
-the page and white-on ≥ 4.5:1, otherwise the ink flips to dark. Tests: all 14 palettes asserted.
+**Built (1.10.53):** Settings ▸ Appearance has seven accessible accent swatches for the active
+appearance. Dark and light selections are stored independently in `PreviewSettings` (not
+`settings.json`), so switching appearance restores that appearance's chosen accent. `AccentPalette.kt`
+provides a pure `accentPalette(id, dark)` derivation for `brand`/`brandFill`, `onBrand`, `brandWash`,
+`selectedFilter`, and `onSelectedFilter`; `TrosicColors` receives these roles through the app's
+composition local, so buttons, selected filters, equaliser marks, and other existing brand-token
+consumers update immediately. Every accent meets ≥3:1 against its page. White is used on fills
+when it meets 4.5:1; bright dark-mode coral and gold use dark ink instead (still ≥4.5:1). Violet
+remains the default and preserves the original dark/light brand values. Tests: `AccentPaletteTest`
+(9), covering all 14 hexes, distinct choices, page/ink contrast, fallback and settings wiring. Not
+verified on a device.
 
 ### DZ6 — the player as the identity surface (phone-verified)
 

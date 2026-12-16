@@ -90,8 +90,9 @@ data class TrosicColors(
     val onSelectedFilter: Color,
     /** The inactive part of the mini player's progress hairline. */
     val progressTrack: Color,
+    /** Ink over the selected accent fill; white by default, dark for bright accents. */
+    val onBrand: Color = Color.White,
 ) {
-    val onBrand: Color get() = Color.White
     val onInverse: Color get() = bg
 }
 
