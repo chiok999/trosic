@@ -108,7 +108,17 @@ literals over 19 values became the six steps. The accidental pills (19 / 17 / 22
 and the 2 dp handle, 1 dp equaliser bar, 50 %) are `Radius.full`. Cards 14 → 16 (`Radius.card`,
 decision 1); the Flow feature stays 20; player cards 24 → 20. Tests: `CornerFamilyTest` (6).
 
-### DZ3 — the type ladder
+### DZ3 — the type ladder (built, 1.10.51)
+
+**Built (1.10.51):** all 82 tokens (the 80 that existed plus `playerTime` and `playerToolLabel` the
+player's old inline overrides became) sit on the ten steps below; every step has at least one
+token. Line heights moved with the size (rounded to 0.5 sp), tracking is untouched. **Zero inline
+`fontSize =` literals remain in `ui/`:** `LowerTitle` → `fullTitle` (24), `LowerArtist` →
+`fullArtist` (14), `LowerPill` → `fullTime` (11, tnum), `LowerToolLabel` → `playerToolLabel` (11),
+`timeStyle` → `playerTime` (12, tnum), and `TrosicArtTile` takes `initialStyle: TextStyle`
+(`rowArtInitial` / `chartArtInitial`) instead of `fontSize: Int` with its `== 15` switch.
+`pageTitleHero` (no call site) snapped 30 → 36; its comment was corrected. Tests:
+`TypeLadderTest` (7), `PlayerLowerSectionTest` updated; `TypeFloorTest` (11 sp floor) unchanged.
 
 The 80 `TrosicType` tokens snap to the ladder in decision 2 (size and lineHeight together; the
 five inline `fontSize =` literals move onto tokens):

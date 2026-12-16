@@ -105,8 +105,11 @@ class PlayerLowerSectionTest {
         assertTrue(code.contains("R.drawable.ic_np_heart"))
         assertTrue(code.contains("R.drawable.ic_np_heart_outline"))
         assertTrue(code.contains("LowerIconButton("))
-        assertTrue(code.contains("fontSize = 23.sp"))
-        assertTrue(code.contains("fontSize = 14.sp"))
+        // DZ3: the two inline size overrides (23 and 14 sp) are gone; the title and artist read
+        // ladder tokens directly, so the lower section can no longer drift off the scale.
+        assertTrue(code.contains("style = TrosicType.fullTitle,"))
+        assertTrue(code.contains("style = TrosicType.fullArtist,"))
+        assertFalse("no inline fontSize override may return", code.contains("fontSize = "))
     }
 
     @Test
