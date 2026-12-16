@@ -289,7 +289,7 @@ class HomeRailsTest {
         assertTrue("the rail site must draw from railRowsFor", source.contains("railRowsFor(railSections)"))
         assertTrue("the rail site must branch on railPresentation's output", site.contains("when (row.presentation)"))
         val cardCalls = Regex("""->\s*RailCardRow\(railItems, homeCardWidth, onOpenItem, onSearch\)""").findAll(site).count()
-        assertTrue("CARD and the not-yet-built shapes draw the card rail (got $cardCalls call sites)", cardCalls == 2)
+        assertTrue("every shape has its own composable now; only CARD draws the card rail (got $cardCalls)", cardCalls == 1)
         assertTrue(
             "the compact grid must draw through the live-width column formula",
             site.contains("RailCompactGrid(railItems, compactRailColumnWidth(homeWindowWidth), onOpenItem, onSearch)"),
@@ -305,6 +305,10 @@ class HomeRailsTest {
         assertTrue(
             "the numbered rows branch must draw RailNumberedRows",
             site.contains("RailPresentation.NUMBERED_ROWS -> RailNumberedRows(railItems, onOpenItem, onSearch)"),
+        )
+        assertTrue(
+            "the podcast tiles branch must draw RailPodcastTiles",
+            site.contains("RailPresentation.PODCAST_TILES -> RailPodcastTiles(railItems, onOpenItem, onSearch)"),
         )
         assertFalse("a title comparison must not choose a shape", site.contains("title =="))
         assertFalse("no section title comparison may drive the rail shape", site.contains("section.title == "))
@@ -445,6 +449,24 @@ class HomeRailsTest {
         assertFalse("no artist target: the feed does not guarantee an artist id", rail.contains("onArtist"))
         assertFalse("no cap on the row count (O2)", rail.contains(".take("))
         assertFalse("no chart label is hardcoded", rail.contains("Charts"))
+    }
+
+    // ------------------------------------------------------------ D6: podcast tiles
+
+    @Test
+    fun `the podcast tile is the phase plan's 140 dp and prints no invented figure`() {
+        assertEquals(140f, PodcastTileSize.value, 0.01f)
+        val tile = decl("private fun RailPodcastTile(")
+        val rail = decl("internal fun RailPodcastTiles(")
+        assertTrue("the tile is bounded to 140 dp and clipped to the card radius", tile.contains("Modifier.size(PodcastTileSize).clip(RoundedCornerShape(Radius.card))"))
+        assertTrue(tile.contains("DesignCoverImage(item.imageUrl, Modifier.fillMaxSize()) {"))
+        assertTrue("the show name is the only caption", tile.contains("TrosicType.cardTitle"))
+        assertTrue(tile.contains("maxLines = 2"))
+        assertTrue("the click is the shared rule", tile.contains("railOpens(item)"))
+        assertFalse("a show has no count field; printing a figure would be invented", tile.contains("fans"))
+        assertFalse("SHOW_DESCRIPTION is prose; it must not be printed under the tile", tile.contains("subtitle"))
+        assertTrue(rail.contains("PaddingValues(horizontal = 20.dp, vertical = 2.dp)"))
+        assertTrue(rail.contains("Arrangement.spacedBy(12.dp)"))
     }
 
     // ------------------------------------------------------------ D2: compact grid

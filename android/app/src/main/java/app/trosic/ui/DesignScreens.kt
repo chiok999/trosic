@@ -1921,9 +1921,8 @@ private fun HomeDesignScreen(
                     RailPresentation.RELEASE_CARDS -> RailReleaseCards(railItems, onOpenItem, onSearch)
                     // D5: track-dominant rows draw numbered rows, not cards.
                     RailPresentation.NUMBERED_ROWS -> RailNumberedRows(railItems, onOpenItem, onSearch)
-                    // Not built yet: D6 replaces this with its own composable in HomeRails.kt.
-                    // Until then the row keeps today's card rail.
-                    RailPresentation.PODCAST_TILES -> RailCardRow(railItems, homeCardWidth, onOpenItem, onSearch)
+                    // D6: show-dominant rows draw 140 dp podcast tiles.
+                    RailPresentation.PODCAST_TILES -> RailPodcastTiles(railItems, onOpenItem, onSearch)
                 }
             }
         }
