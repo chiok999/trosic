@@ -351,10 +351,9 @@ private fun RailArtistCircle(
     val title = item.title.orEmpty()
     val art = designArt(title)
     val fans = item.subtitle?.takeIf { it.isNotBlank() }
+    val opens: () -> Unit = { if (railOpens(item)) onOpen(item) else onSearch(title) }
     Column(
-        modifier = Modifier.width(ArtistCircleSize).pressScale(.94f) {
-            if (railOpens(item)) onOpen(item) else onSearch(title)
-        },
+        modifier = Modifier.width(ArtistCircleSize).pressScale(.94f, opens),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(

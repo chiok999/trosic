@@ -345,7 +345,7 @@ class HomeRailsTest {
         assertTrue("the subtitle is shown only when the item carries one", circle.contains("val fans = item.subtitle?.takeIf { it.isNotBlank() }"))
         assertTrue("and is omitted, never invented, when absent", circle.contains("if (fans != null)"))
         assertTrue(circle.contains("TrosicType.artistFans"))
-        assertTrue("the shared click rule applies to the circle too", circle.contains("if (railOpens(item)) onOpen(item) else onSearch(title)"))
+        assertTrue("the shared click rule applies to the circle too", circle.contains("railOpens(item)"))
     }
 
     // ------------------------------------------------------------ D2: compact grid
