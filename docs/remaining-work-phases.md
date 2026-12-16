@@ -171,7 +171,7 @@ tree, so the refactor did not move any number — it only made each rule provabl
 
 ---
 
-## Phase C — The mood filter row (§11) — **built; C2 resolved by reference check**
+## Phase C — The mood filter row (§11) — **built (1.10.38); C2 resolved by reference check**
 
 **C2 resolved by checking the references, not by guessing.** §11 names four fixed labels —
 **Flow · Happy · Workout · Party** — and the no-invented-data rule says a chip exists only when a real
@@ -182,22 +182,31 @@ Party** (or the older You & Me / Motivation set) [1](https://support.deezer.com/
 Deezer Flow mood** — it appears in none of them. So §11's four are three real (Flow, Workout, Party)
 and one invented (Happy), and the no-invented-data rule wins. I will not hardcode these four labels.
 
-- **C1 — equal-width tracks, honestly sized.** `(content − (n−1)·8) / n` per chip, the row scrolls
-  when the count exceeds what fits at a given width, 34/44 geometry already shipped in 1.10.34.
-  Gives the reference's *selector* look with zero invented labels. The width is a pure function
-  (`chipWidthFor`) asserted on the JVM: at 390 dp with four chips each is 85 dp, at 320 dp with four
-  chips each is 68.5 dp — the reference's 82.5 dp at 354 dp is the same formula at a different width,
-  not a different rule. **Built.**
-- **C3 — horizontal scroll guard.** `horizontalScroll()` on the `LazyRow`. With the equal-width
-  formula the chips always fit at the design sizes, so the scroll is a guard against the count
-  exceeding what fits (e.g. a large-font user with many Flow configs) — it must engage instead of
-  clipping, and it does because `LazyRow` + `horizontalScroll` only scrolls when the content is wider
-  than the viewport. **Built.**
+- **C1 — equal-width tracks, honestly sized.** `(content − (n−1)·8) / n` over the gutter-inset
+  column, so at a 390 dp window the column is 354 dp and four tracks are §11's own 82.5 dp. The
+  chip's 5 dp target slack is vertical only, so the row pads by the plain gutter — the first cut
+  subtracted the slack horizontally too, which both started the row 5 dp left of every section and
+  gave 85 dp instead of 82.5. `TrosicChip` fills its bounded track (`fillMaxWidth` is a no-op under
+  a `LazyRow`'s unbounded item width) and ellipsises its label rather than cutting it. The width
+  is a pure function (`chipWidthFor`) asserted on the JVM: 82.5 dp at 390 dp / 4 chips, 354 dp at
+  390 dp / 1 chip, 66 dp at 320 dp / 4 chips, clamped at 0. **Built (1.10.38).**
+- **C1a — equal tracks only when the labels fit.** The tracks are equal-width only when every real
+  label fits its share, measured with the chip's own `TextStyle` plus its 32 dp of pill padding
+  (`chipLabelFits`, unit-tested). "Favourites" and "Recently played" cannot fit 82.5 dp, so with
+  them on the row it falls back to content-width chips instead of truncating the chip the user
+  needs to read. **Built (1.10.38); a deliberate deviation from four fixed equal tracks.**
+- **C3 — horizontal scroll.** The first cut added a bare `Modifier.horizontalScroll()` to the chip
+  `LazyRow`; it did not compile (the modifier takes a `ScrollState`) and a `LazyRow` already owns
+  its own scroll state, so it was deleted rather than given a second state. The row scrolls
+  inherently whenever its content is wider than the viewport — content-width chips at a large font,
+  or many Flow configs. **Built (1.10.38).**
 
-**Exit:** at 390 the row reads as one selector with four equal tracks; at 320 it scrolls when the
-chips overflow (they fit at four, so the guard is for the large-count / large-text case); no chip can
-play a mix it is not named after (the `onMode` handler resolves to the Flow config of its own card,
-already tested in `LiveBrowseTest`).
+**Exit:** with short labels and four chips the row reads as one selector with four equal tracks
+(82.5 dp at 390); with the real account chips it is content-width and scrolls inherently when they
+overflow; no chip can play a mix it is not named after (the `onMode` handler resolves to the Flow
+config of its own card, already tested in `LiveBrowseTest`). **Not verified on a device** — the
+geometry is asserted on the JVM and the fixture screenshot job photographs the row, but nobody has
+looked at it at 1.3× font or in landscape.
 
 **What it does not do:** it does not give you `Happy` and `Party` unless Deezer starts sending those
 configs. Flow, Workout and Party are real moods and will appear on the row when the server sends them;
@@ -302,7 +311,7 @@ store-ready.
 |---|---|---|---|---|
 | A | Screenshot / probe Home | 1 | low | **yes — A1 or A2** |
 | B | G22 UA, G23 share, dead keys, scan self-tests | 3–4 | low | no |
-| C | §11 equal-width filters | 1–2 | low | **yes — C2** |
+| C | §11 equal-width filters | 1–2 | low | **yes — C2** — shipped 1.10.38 |
 | D | Rail vocabulary | 3–4 | medium | no |
 | E | Greeting | 1 | low | no |
 | F | The player | 4–6 | **highest** | after A only |

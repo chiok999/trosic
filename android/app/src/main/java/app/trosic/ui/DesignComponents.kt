@@ -656,6 +656,12 @@ internal fun BoxScope.TrosicFloatingMiniPlayer(
  * Colours come from the handoff's own two roles: pale lilac for the chosen filter, charcoal for
  * the rest. This used to paint the selected chip in `t1` - white in dark mode - which is the one
  * bright surface the reference never uses for a filter.
+ *
+ * Width: the pill fills a *bounded* track and hugs its label when the width is unbounded, which is
+ * what makes the home row's equal-width tracks real (§11's selector look) while leaving the
+ * Library row's content-width chips alone. `fillMaxWidth` is a no-op under an unbounded width -
+ * a `LazyRow` measures its items with `maxWidth = Infinity` - so the same composable serves both.
+ * A label longer than its track ellipsises on the one line rather than being cut mid-glyph.
  */
 @Composable
 internal fun TrosicChip(label: String, selected: Boolean = false, onClick: () -> Unit) {
@@ -668,6 +674,7 @@ internal fun TrosicChip(label: String, selected: Boolean = false, onClick: () ->
     Box(Modifier.padding(vertical = HomeSpacing.chipTargetPad)) {
         Box(
             modifier = Modifier
+                .fillMaxWidth()
                 .height(HomeSpacing.chipHeight)
                 .clip(shape)
                 .background(if (selected) T.c.selectedFilter else T.c.s1)
@@ -681,6 +688,7 @@ internal fun TrosicChip(label: String, selected: Boolean = false, onClick: () ->
                 style = TrosicType.moodLabel,
                 color = if (selected) T.c.onSelectedFilter else T.c.t2,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
