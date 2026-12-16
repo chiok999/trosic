@@ -59,20 +59,32 @@ real (Flow, Workout, Party) and one invented (Happy). The no-invented-data rule 
 hardcode these four labels.
 
 What ships today: `homeModeLabels(sections)` returns whatever Flow configs the server sent **plus**
-`Favourites` and `Recently played`. That is 2–4 chips of **content-driven width** in a `LazyRow`.
+`Favourites` and `Recently played`. That is 2–4 chips in a `LazyRow`.
 
-**C1 built:** equal-width tracks, sized to the chip count (`(content − (n−1)·8) / n`), with the row
-scrolling when the count exceeds what fits at a given width. Each chip is wrapped to its computed
-width; the 34/44 geometry is `TrosicChip`'s own (shipped in 1.10.34). This gives the reference's
-*selector* look with none of its invented labels. The width is a pure function (`chipWidthFor`)
-asserted on the JVM: at 390 dp with four chips each is 85 dp, at 320 dp with four chips each is
-68.5 dp — the reference's 82.5 dp at 354 dp is the same formula at a different width, not a
-different rule.
+**C1 built (1.10.38):** the equal-width formula is the document's own — `(content − (n−1)·8) / n`
+over the gutter-inset column, so at a 390 dp window four tracks are `(354 − 24) / 4 = 82.5` dp.
+The first version of this row subtracted the chip's 5 dp target slack from the *horizontal* gutter
+too; that slack is vertical only (`TrosicChip` pads top and bottom), so the row started 5 dp left of
+every other section and gave 85 dp instead of 82.5. The row now pads by the plain gutter, and
+`TrosicChip` fills its bounded track (`fillMaxWidth` is a no-op under a `LazyRow`'s unbounded item
+width), so the track is the visible pill. The width is a pure function (`chipWidthFor`) asserted on
+the JVM: 82.5 dp at 390 dp / 4 chips, 354 dp at 390 dp / 1 chip, 66 dp at 320 dp / 4, and it
+clamps at 0 rather than going negative.
 
-**C3 built:** a `horizontalScroll()` guard on the `LazyRow`. With the equal-width formula the chips
-always fit at the design sizes, so the scroll is a guard against the count exceeding what fits
-(e.g. a large-font user with many Flow configs) — it must engage instead of clipping, and it does
-because `LazyRow` + `horizontalScroll` only scrolls when the content is wider than the viewport.
+**Equal tracks are conditional, measured.** Tracks are drawn equal-width only when every real label
+fits its share: the label is measured with the chip's own `TextStyle` at the current density and
+font scale plus the pill's 32 dp of horizontal padding (`chipLabelFits`, unit-tested). The row's
+real chips include "Favourites" and "Recently played" (~100 dp of Manrope), which cannot fit an
+82.5 dp track — forcing them in would truncate the chip the user needs to read. When they fit
+(short Flow titles, or two chips) the row reads as the reference's selector; otherwise it falls back
+to content-width chips. This is a deliberate deviation from §11's four equal tracks, because §11's
+four labels are not the labels this app has.
+
+**C3 (1.10.38):** the first cut put a bare `Modifier.horizontalScroll()` on the chip `LazyRow` —
+it did not compile (the modifier takes a `ScrollState`), and a `LazyRow` already owns its own
+scroll state, so the call was deleted rather than given a second state. The row scrolls inherently
+whenever its content (content-width chips at a large font, or many Flow configs) is wider than the
+viewport; with equal tracks that fit it does not need to.
 
 It does not give you `Happy` and `Party` unless Deezer starts sending those configs. Flow, Workout
 and Party are real moods and will appear on the row when the server sends them; Happy will not,
@@ -231,7 +243,10 @@ v3 surfaces, 48 dp is the direction doc's stricter number and not universally me
    at 360 and 411 dp in both appearances, plus a scrolled frame each, through a debug fixture
    transport; the §22 overflow probe runs on every capture. What remains of §21 is the side-by-side
    comparison, which needs a human eye.
-2. **§11 equal-width filter tracks** (with your call on the invented-label question).
+2. ~~**§11 equal-width filter tracks**~~ — **DONE (1.10.38).** Equal-width `(content − (n−1)·8) / n`
+   tracks over the gutter-inset column (§11's 82.5 dp at 390), drawn only when every real label
+   fits its share; otherwise content-width chips in the `LazyRow`. The bare
+   `horizontalScroll()` that broke the build is gone. See §1.2.
 3. **Phase 3.3 rail vocabulary** — the remaining rails still all look identical, which is the one
    place the app still reads as "one card repeated".
 4. **Phase 3.1 greeting.**

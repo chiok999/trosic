@@ -8,6 +8,7 @@ import app.trosic.core.deezer.HomePageItemType
 import app.trosic.core.deezer.HomePageSection
 import app.trosic.core.deezer.HomePageSectionLayout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -262,32 +263,48 @@ class LiveBrowseTest {
 
     @Test
     fun `the filter row gives equal-width chips at the design widths`() {
-        // The reference's 82.5 dp at 354 dp is the same formula at a different width.
-        assertEquals(85.0, chipWidth(390, 4), 0.01)
-        assertEquals(68.5, chipWidth(320, 4), 0.01)
-        assertEquals(90.25, chipWidth(411, 4), 0.01)
+        // §11: at the reference's 390 dp window the content column is 354 dp, so four tracks
+        // are (354 - 3*8) / 4 = 82.5 dp - the document's own number.
+        assertEquals(82.5, chipWidth(390, 4), 0.01)
+        // 320 dp uses the narrow 16 dp gutter: (320 - 32 - 24) / 4 = 66.
+        assertEquals(66.0, chipWidth(320, 4), 0.01)
+        // 411 dp: (411 - 36 - 24) / 4 = 87.75.
+        assertEquals(87.75, chipWidth(411, 4), 0.01)
     }
 
     @Test
     fun `a single mode fills the available width`() {
-        assertEquals(364.0, chipWidth(390, 1), 0.01)
-        assertEquals(298.0, chipWidth(320, 1), 0.01)
+        assertEquals(354.0, chipWidth(390, 1), 0.01)
+        assertEquals(288.0, chipWidth(320, 1), 0.01)
     }
 
     @Test
     fun `narrow widths use the narrow gutter`() {
         // At 359 dp and below the gutter drops from 18 to 16, which increases the available
         // width (less page margin). Both 359 and 358 sit in the narrow gutter.
-        assertEquals(78.25, chipWidth(359, 4), 0.01)
-        assertEquals(78.0, chipWidth(358, 4), 0.01)
+        assertEquals(75.75, chipWidth(359, 4), 0.01)
+        assertEquals(75.5, chipWidth(358, 4), 0.01)
         // Just above 359 the gutter is the wide one, which reduces the available width.
         assertTrue(chipWidth(359, 4) > chipWidth(360, 4))
-        assertEquals(77.5, chipWidth(360, 4), 0.01)
+        assertEquals(75.0, chipWidth(360, 4), 0.01)
     }
 
     @Test
-    fun `more chips shrink each one, and the row scrolls when they would not fit at the minimum`() {
-        // Six chips at 320 dp are still individually visible (43 dp each).
-        assertEquals(43.0, chipWidth(320, 6), 0.01)
+    fun `more chips shrink each one, and never go below zero`() {
+        // Six chips at 320 dp: (288 - 5*8) / 6 = 41.33 dp each.
+        assertEquals(41.33, chipWidth(320, 6), 0.01)
+        // More tracks than the column can hold clamps at zero instead of a negative width.
+        assertEquals(0.0, chipWidth(320, 40), 0.01)
+    }
+
+    @Test
+    fun `a label fits a track only with its pill padding`() {
+        // The pill pads Spacing.lg (16 dp) each side, so a 50 dp label needs 82 dp and fits an
+        // 82.5 dp track; 51 dp needs 83 and does not.
+        assertTrue(chipLabelFits(82.5.dp, 50.dp))
+        assertFalse(chipLabelFits(82.5.dp, 51.dp))
+        // The real account chip is far wider than any equal share of the 354 dp column, which is
+        // why the row falls back to content-width chips instead of truncating it.
+        assertFalse(chipLabelFits(82.5.dp, 99.6.dp))
     }
 }

@@ -77,6 +77,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -1654,24 +1655,43 @@ private fun DesignLoginScreen(error: String?, onSignIn: (String) -> Unit) {
 /**
  * The equal-width chip width for the home filter row, §11.
  *
- * The row reads as one selector regardless of how many modes the server sent: each chip is
- * (available − (n−1)·8) / n wide, where available is the content column minus the page gutter
- * (and the chip's own 5 dp vertical slack). The 34/44 geometry is TrosicChip's own.
+ * The row reads as one selector regardless of how many modes the server sent: each track is
+ * (available − (n−1)·8) / n wide, where available is the content column (the window capped at
+ * 440 dp) minus the page gutter on both sides. The chip's 5 dp target slack is vertical only
+ * (TrosicChip pads top and bottom, never sideways), so it never enters this width. The 34/44
+ * geometry is TrosicChip's own.
  *
- * This is a pure function so the layout claim can be asserted on the JVM: at 390 dp with four
- * chips each is 85 dp, and at 320 dp with four chips each is 68.5 dp — the reference's 82.5 dp
- * at 354 dp is the same formula at a different width, not a different rule.
+ * This is a pure function so the layout claim can be asserted on the JVM: at the reference's
+ * 390 dp window the content column is 354 dp, so four chips are (354 − 3·8) / 4 = 82.5 dp —
+ * §11's own number. At 320 dp with four chips each is 66 dp.
  */
 internal fun chipWidthFor(windowWidth: Dp, modesCount: Int): Dp {
     val homeContentWidth = minOf(windowWidth, HOME_CONTENT_MAX_WIDTH)
     val gutter = if (windowWidth <= 359.dp) HomeSpacing.gutterNarrow else HomeSpacing.gutter
-    val availableWidth = homeContentWidth - 2 * (gutter - HomeSpacing.chipTargetPad)
-    return if (modesCount > 1) {
-        (availableWidth - (modesCount - 1) * HomeSpacing.gridGap) / modesCount
+    val availableWidth = homeContentWidth - gutter * 2
+    val width = if (modesCount > 1) {
+        (availableWidth - HomeSpacing.gridGap * (modesCount - 1)) / modesCount
     } else {
         availableWidth
     }
+    return width.coerceAtLeast(0.dp)
 }
+
+/**
+ * Whether a complete label fits inside one §11 equal-width track.
+ *
+ * The equal tracks are the reference's selector look, drawn for four short labels. The row's
+ * real labels come from the server (Flow titles) plus the two account chips, and "Recently
+ * played" is about 100 dp of Manrope at the chip's own style plus the pill's 32 dp of horizontal
+ * padding - it cannot fit an 82.5 dp track. Forcing it in truncates the chip to "Recently
+ * play…", which is a bug rather than a selector. So the row draws equal tracks only when every
+ * label fits its share and falls back to content-width chips otherwise; the LazyRow still
+ * scrolls if those ever exceed the column. The label width is measured with a TextMeasurer at
+ * TrosicType.moodLabel and the current density and font scale, so the decision is the one a
+ * device would make.
+ */
+internal fun chipLabelFits(trackWidth: Dp, labelWidth: Dp, horizontalPadding: Dp = Spacing.lg): Boolean =
+    labelWidth + horizontalPadding * 2 <= trackWidth
 
 
 
@@ -1775,33 +1795,64 @@ private fun HomeDesignScreen(
             Column(Modifier.widthIn(max = HOME_CONTENT_MAX_WIDTH).fillMaxWidth()) {
                 HomeHero(activeMode, onPlay, stats = heroStats, flowTitle = heroFlowTitle, covers = heroCoverArt)
                 // §6: the filter row follows the feature by 10 dp, measured to the *visible pill*.
-                // Each chip carries 5 dp of its own slack for the 44 dp target, so the row's
-                // padding is the gap minus that slack. The first pill's left edge then sits on the
-                // page gutter like every other section, which is the edge §6 insists on.
+                // The chip's 5 dp target slack is vertical only (TrosicChip pads top and bottom),
+                // so the row's top padding is the gap minus that slack while its horizontal
+                // padding is the plain gutter: the first pill's left edge sits on the page gutter
+                // like every other section, which is the edge §6 insists on. Subtracting the
+                // slack from the horizontal padding too was the first cut's bug: it started the
+                // row 5 dp left of every other section and made the width 85 dp at 390 instead of
+                // §11's 82.5.
                 // §11: four equal-width tracks. Width per chip is the honest remainder after the
                 // gaps — (content − (n−1)·8) / n — so the row reads as one selector regardless of
-                // how many modes the server sent. The 34/44 geometry is TrosicChip's own (shipped
-                // in 1.10.34): 34 dp visible pill, 44 dp target from the 5 dp vertical slack.
+                // how many modes the server sent. TrosicChip fills its bounded slot, so the track
+                // is the pill and the 34/44 geometry is TrosicChip's own (shipped in 1.10.34):
+                // 34 dp visible pill, 44 dp target from the 5 dp vertical slack.
                 //
-                // C3: a horizontal scroll is available below 359 dp and when the system text is
-                // scaled up. With the equal-width formula the chips always fit at the design sizes,
-                // so the scroll is a guard against the count exceeding what fits at a given width
-                // (e.g. a large-font user with many Flow configs) — it must engage instead of
-                // clipping, and it does because LazyRow+horizontalScroll only scrolls when the
-                // content is wider than the viewport.
+                // The tracks are only equal-width when the real labels actually fit them. §11's
+                // four tracks are drawn for short names; this row carries the server's Flow
+                // titles plus "Favourites" and "Recently played", and the latter measures about
+                // 100 dp in the chip's own type before its 32 dp of pill padding - two and a half
+                // times an 82.5 dp track. Forcing it in truncates the chip the user needs to read,
+                // so the row falls back to content-width chips when any label would not fit; the
+                // LazyRow scrolls inherently then. Measured with the same TextStyle the chip
+                // draws with, at the current density and font scale, so a large-font user gets
+                // the scroll the C3 spec asks for rather than clipped text.
+                //
+                // C3: the row is a LazyRow, which already owns a horizontal scroll state — a
+                // second Modifier.horizontalScroll() on it is not applicable (it takes its own
+                // ScrollState and would fight the list's). With the equal-width formula the tracks
+                // fill the column exactly when they fit, so at normal widths the row does not need
+                // to scroll; it does so inherently if content ever exceeds the viewport.
+                val textMeasurer = rememberTextMeasurer()
+                val density = LocalDensity.current
                 val chipWidth = chipWidthFor(homeWindowWidth, modes.size)
+                val equalTracks = remember(modes, chipWidth, density, textMeasurer) {
+                    modes.all { label ->
+                        val labelWidth = with(density) {
+                            textMeasurer.measure(
+                                label,
+                                style = TrosicType.moodLabel,
+                                maxLines = 1,
+                                softWrap = false,
+                            ).size.width.toDp()
+                        }
+                        chipLabelFits(chipWidth, labelWidth)
+                    }
+                }
                 LazyRow(
-                    modifier = Modifier
-                        .padding(top = HomeSpacing.featureToFilters - HomeSpacing.chipTargetPad)
-                        .horizontalScroll(),
-                    contentPadding = PaddingValues(horizontal = gutter - HomeSpacing.chipTargetPad),
+                    modifier = Modifier.padding(top = HomeSpacing.featureToFilters - HomeSpacing.chipTargetPad),
+                    contentPadding = PaddingValues(horizontal = gutter),
                     horizontalArrangement = Arrangement.spacedBy(HomeSpacing.gridGap),
                 ) {
                     // Keyed by the label, not the slot. The modes come from the server, so when the
                     // set changes a positional key lets the selection flash on the wrong chip for a
                     // frame while Compose reuses the slot.
                     items(modes, key = { it }) { label ->
-                        Box(modifier = Modifier.width(chipWidth)) {
+                        if (equalTracks) {
+                            Box(modifier = Modifier.width(chipWidth)) {
+                                TrosicChip(label, selected = label == activeMode) { onMode(label) }
+                            }
+                        } else {
                             TrosicChip(label, selected = label == activeMode) { onMode(label) }
                         }
                     }

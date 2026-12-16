@@ -168,8 +168,27 @@ android {
         //                  publish an APK that has never been launched. The script reads the
         //                  accessibility tree instead of tapping fixed coordinates, because a
         //                  coordinate-driven smoke test silently stops testing after a layout change.
-        versionCode 88
-        versionName "1.10.37"
+        // 1.10.38           Phase C of docs/remaining-work-phases.md, and the compile break that had
+        //                  kept main red since 1.10.37: `:app:compileDebugKotlin` rejected two
+        //                  `Int * Dp` expressions in `chipWidthFor` and an argument-less
+        //                  `Modifier.horizontalScroll()` on the chip `LazyRow` (the modifier takes a
+        //                  ScrollState, and a LazyRow already owns one - the call is deleted, not
+        //                  given a second state). The width formula also counted the chip's 5 dp
+        //                  target slack horizontally when it is only vertical: every section on Home
+        //                  starts at the gutter, so the row now pads by the plain gutter and the
+        //                  chip width is `(content - (n-1)*8) / n` over the gutter-inset column -
+        //                  §11's own `(354 - 3*8) / 4 = 82.5` at a 390 dp window. TrosicChip fills a
+        //                  bounded track and hugs its label under an unbounded width, and its label
+        //                  ellipsises instead of being cut. The equal-width tracks are drawn only
+        //                  when every real label fits its share (measured with the chip's own
+        //                  TextStyle); the row's real chips include "Favourites" and "Recently
+        //                  played", which cannot fit an 82.5 dp track, so those fall back to
+        //                  content-width chips and the LazyRow scrolls inherently when they exceed
+        //                  the column. No invented labels: the four §11 names are not hardcoded.
+        //                  Not verified on a device - the chip row is asserted by arithmetic and the
+        //                  fixture screenshot job only.
+        versionCode 89
+        versionName "1.10.38"
     }
 
     signingConfigs {
