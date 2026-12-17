@@ -1,7 +1,5 @@
 package app.trosic.core.deezer
 
-import java.net.URLDecoder
-import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -114,8 +112,11 @@ class FakeHttp : Http {
         // Home now makes a real profile-tab request for saved artists. Existing presenter tests
         // queue only the endpoint under test; answer this incidental request without consuming
         // the next fixture. Tests specifically covering getArtists() can turn this off.
-        val decodedUrl = URLDecoder.decode(request.url, StandardCharsets.UTF_8.name())
-        if (autoEmptySavedArtists && decodedUrl.contains("\"tab\":\"artists\"")) {
+        if (
+            autoEmptySavedArtists &&
+            request.url.contains("method=deezer.pageProfile") &&
+            request.url.contains("artists")
+        ) {
             return HttpResponse(200, """{"results":{"TAB":{"artists":{"data":[]}}},"error":[]}""", emptyMap())
         }
         return queue.removeFirstOrNull() ?: fallback
