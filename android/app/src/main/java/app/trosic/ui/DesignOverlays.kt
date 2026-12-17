@@ -177,8 +177,8 @@ internal fun BoxScope.TrosicBottomSheet(
                     // outer sheet padding, this keeps the final row reachable above both gesture
                     // and three-button navigation even when the viewport is height-constrained.
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 6.dp),
+                    .padding(horizontal = Spacing.xl)
+                    .padding(bottom = Spacing.step6),
             ) {
                 body()
             }
@@ -292,7 +292,7 @@ internal fun TrosicSettingsContent(
                     "format if your plan does not include it.",
                 style = TrosicType.settingSub,
                 color = T.c.t3,
-                modifier = Modifier.padding(top = 10.dp),
+                modifier = Modifier.padding(top = Spacing.step10),
             )
         }
     }
@@ -381,7 +381,7 @@ internal fun TrosicSettingsContent(
                 },
                 style = TrosicType.settingSub,
                 color = T.c.t2,
-                modifier = Modifier.padding(top = 10.dp),
+                modifier = Modifier.padding(top = Spacing.step10),
             )
         }
         cacheSize?.let { size ->
@@ -389,7 +389,7 @@ internal fun TrosicSettingsContent(
                 "Metadata cache: $size",
                 style = TrosicType.settingSub,
                 color = T.c.t3,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = Spacing.xs),
             )
         }
         Text(
@@ -400,7 +400,7 @@ internal fun TrosicSettingsContent(
             "evicted mid-write.",
             style = TrosicType.settingSub,
             color = T.c.t3,
-            modifier = Modifier.padding(top = 6.dp),
+            modifier = Modifier.padding(top = Spacing.step6),
         )
     }
 
@@ -417,7 +417,7 @@ internal fun TrosicSettingsContent(
                 "see LICENSE and NOTICE.",
             style = TrosicType.settingSub,
             color = T.c.t3,
-            modifier = Modifier.padding(top = 6.dp),
+            modifier = Modifier.padding(top = Spacing.step6),
         )
     }
 
@@ -467,13 +467,13 @@ internal fun TrosicSettingsContent(
     }
 
     // Kept outside the five design-spec groups so the existing signed-update workflow remains reachable.
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(Spacing.step10))
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(Radius.control)).clickable(
             interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onOpenUpdates,
-        ).padding(vertical = 10.dp, horizontal = 2.dp),
+        ).padding(vertical = Spacing.step10, horizontal = Spacing.base),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         TrosicIcon("download", size = 20.dp, tint = T.c.t2)
         Column(Modifier.weight(1f)) {
@@ -505,7 +505,7 @@ private fun qualityValue(label: String): Int = when (label) {
 
 @Composable
 private fun SettingsGroup(title: String, bottomPadding: androidx.compose.ui.unit.Dp = 4.dp, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = bottomPadding)) {
+    Column(Modifier.fillMaxWidth().padding(top = Spacing.step14, bottom = bottomPadding)) {
         DesignSectionLabel(title)
         content()
     }
@@ -526,7 +526,7 @@ private fun SettingToggle(
             Modifier.fillMaxWidth()
                 .toggleable(value = checked, role = Role.Switch, onValueChange = onChecked)
                 .padding(vertical = 11.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -537,7 +537,7 @@ private fun SettingToggle(
                     color = T.c.t3,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
+                    modifier = Modifier.padding(top = Spacing.base),
                 )
             }
             // Display only: the row above owns the gesture.
@@ -554,21 +554,21 @@ private fun SettingsColumnRow(
     bottomPadding: androidx.compose.ui.unit.Dp = 14.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = Spacing.step14)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = TrosicType.settingTitle, color = T.c.t1, modifier = Modifier.weight(1f), maxLines = 1)
             value?.let { Text(it, style = TrosicType.settingSub, color = T.c.t3, maxLines = 1) }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(Spacing.step10))
         content()
-        Spacer(Modifier.height(bottomPadding - 14.dp))
+        Spacer(Modifier.height(bottomPadding - Spacing.step14))
         DesignDivider()
     }
 }
 
 @Composable
 internal fun TrosicSleepTimerContent(onMinutes: (Int) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = Spacing.lg)) {
         listOf(0, 15, 30, 45, 60).forEach { minutes ->
             ActionSettingRow(
                 "clock",
@@ -586,7 +586,7 @@ internal fun TrosicQueueActionsContent(
     onMoveLater: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = Spacing.lg)) {
         ActionSettingRow("play", "Play now", onClick = onPlayNext)
         ActionSettingRow("arrow-up", "Move earlier", onClick = onMoveEarlier)
         ActionSettingRow("next", "Move later", onClick = onMoveLater)
@@ -611,9 +611,9 @@ private fun ActionSettingRow(
             .clip(RoundedCornerShape(Radius.control))
             .background(if (pressed) T.c.s2 else Color.Transparent)
             .clickable(source, indication = null, onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 13.dp),
+            .padding(horizontal = Spacing.base, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.step14),
     ) {
         TrosicIcon(icon, size = 20.dp, tint = tint)
         Text(label, style = if (danger) TrosicType.action.copy(color = T.c.danger) else TrosicType.action, color = tint, modifier = Modifier.weight(1f), maxLines = 1)
@@ -640,9 +640,9 @@ internal fun TrosicTrackActionsContent(
     val title = track.title.orEmpty()
     val artist = track.artistString.orEmpty()
     Row(
-        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 14.dp),
+        Modifier.fillMaxWidth().padding(top = Spacing.step6, bottom = Spacing.step14),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         TrosicArtTile(title, 46.dp, corner = Radius.small)
         Column(Modifier.weight(1f)) {
@@ -666,7 +666,7 @@ internal fun TrosicTrackActionsContent(
         // Ruled order is the case where a listener would reasonably expect to move a row and
         // find nothing, so say why. A silent gap reads as a missing feature rather than a rule.
         reorder?.refusal?.let { why ->
-            Text(why, style = TrosicType.rowSub, color = T.c.t3, modifier = Modifier.padding(top = 10.dp))
+            Text(why, style = TrosicType.rowSub, color = T.c.t3, modifier = Modifier.padding(top = Spacing.step10))
         }
     }
 }
@@ -689,21 +689,21 @@ internal fun TrosicCreditsContent(
             "Looking up credits…",
             style = TrosicType.settingSub,
             color = T.c.t3,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xxl),
             textAlign = TextAlign.Center,
         )
         error != null -> Text(
             error,
             style = TrosicType.settingSub,
             color = T.c.t3,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xxl),
             textAlign = TextAlign.Center,
         )
         rows.isNullOrEmpty() -> Text(
             "Deezer lists nobody beyond the artists on this track.",
             style = TrosicType.settingSub,
             color = T.c.t3,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xxl),
             textAlign = TextAlign.Center,
         )
         else -> {
@@ -715,10 +715,10 @@ internal fun TrosicCreditsContent(
                         style = TrosicType.fullLabel,
                         color = T.c.t3,
                         modifier = Modifier.padding(
-                            start = 2.dp,
-                            end = 2.dp,
-                            top = if (previous == null) 2.dp else 16.dp,
-                            bottom = 6.dp,
+                            start = Spacing.base,
+                            end = Spacing.base,
+                            top = if (previous == null) Spacing.base else Spacing.lg,
+                            bottom = Spacing.step6,
                         ),
                     )
                 }
@@ -731,9 +731,9 @@ internal fun TrosicCreditsContent(
                         .then(
                             if (id != null) Modifier.clickable { onArtist(id) } else Modifier,
                         )
-                        .padding(horizontal = 2.dp, vertical = 8.dp),
+                        .padding(horizontal = Spacing.base, vertical = Spacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -772,9 +772,9 @@ private fun TrackActionRow(icon: String, label: String, onClick: () -> Unit) {
             .clip(RoundedCornerShape(Radius.control))
             .background(if (pressed) T.c.s2 else Color.Transparent)
             .clickable(source, indication = null, onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 13.dp),
+            .padding(horizontal = Spacing.base, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.step14),
     ) {
         TrosicIcon(icon, size = 20.dp, tint = if (icon == "heart" && label.startsWith("Remove")) T.c.brand else T.c.t2, filled = icon == "heart" && label.startsWith("Remove"))
         Text(label, style = TrosicType.action, color = T.c.t1, maxLines = 1)
@@ -840,9 +840,9 @@ internal fun TrosicSectionSheetContent(
                 // A category is a real channel page, not a text search: each tile opens the target
                 // it carries. The grid helper only passes the label back, so the tiles are drawn
                 // here where the target is in scope.
-                Column(Modifier.fillMaxWidth().padding(bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.fillMaxWidth().padding(bottom = Spacing.step22), verticalArrangement = Arrangement.spacedBy(Spacing.step10)) {
                     categories.chunked(2).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.step10)) {
                             row.forEach { tile -> Box(Modifier.weight(1f)) { TrosicGenreTile(tile.genre, small = true) { onOpenCategory(tile.target) } } }
                             if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
@@ -865,7 +865,7 @@ private fun NothingYet(message: String) {
         message,
         style = TrosicType.settingSub,
         color = T.c.t3,
-        modifier = Modifier.padding(vertical = 22.dp),
+        modifier = Modifier.padding(vertical = Spacing.step22),
     )
 }
 
@@ -908,7 +908,7 @@ internal fun ArtistItem(
                 }
             }
         }
-        Text(artist.name, style = TrosicType.artistName, color = T.c.t1, modifier = Modifier.padding(top = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(artist.name, style = TrosicType.artistName, color = T.c.t1, modifier = Modifier.padding(top = Spacing.sm), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(artist.fans, style = TrosicType.artistFans, color = T.c.t3, modifier = Modifier.padding(top = 1.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -925,11 +925,11 @@ private fun SectionCardGrid(
     /** Where a whole card goes, for callers that need more than its id. Takes precedence. */
     onOpenCard: ((DesignCard) -> Unit)? = null,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 22.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = Spacing.step22)) {
         val width = ((maxWidth - 12.dp) / 2).coerceAtLeast(0.dp)
-        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.step18)) {
             cards.chunked(2).forEachIndexed { rowIndex, row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                     row.forEachIndexed { index, card ->
                         val absoluteIndex = rowIndex * 2 + index
                         val target = card.id
@@ -959,9 +959,9 @@ private fun SectionCardGrid(
 
 @Composable
 private fun CategoryGridContent(genres: List<DesignGenre>, small: Boolean, onClick: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = Spacing.step22), verticalArrangement = Arrangement.spacedBy(Spacing.step10)) {
         genres.chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.step10)) {
                 row.forEach { genre ->
                     Box(Modifier.weight(1f)) { TrosicGenreTile(genre, small) { onClick(genre.name) } }
                 }

@@ -175,10 +175,12 @@ Still open:
   playlists with no art, remembered grid/list toggle, pinned Liked-songs card, shrinking headers
   with cover gradient, artist detail full-width photo with 40 sp name and outlined follow pill,
   animated equaliser on the playing row.
-- **Phase 2 typography and spacing audit** — shared semantic type roles are in `Theme.kt`, spacing
-  and radius roles in `Spacing.kt`; the screen-by-screen mapping and explicit unverified list are
-  recorded in `docs/phase-2-design-system-audit.md`. This is an audit/documentation handoff, not
-  proof that every page has passed device review.
+- **Phase 2 typography and spacing** — shared semantic type roles remain centralized in `Theme.kt`;
+  `Spacing.kt` now exposes the measured 2 dp base and exact-value step tokens. 391 same-value spacing
+  call literals were migrated across screens, sheets, dialogs and player/search surfaces; 34 odd
+  legacy values remain explicitly ratcheted rather than rounded. The per-page mapping, double audit
+  and unverified list are in `docs/phase-2-design-system-audit.md`. Built for 1.10.56; pending CI,
+  release and phone review. Source mapping is not device verification.
 - **Phase 6 Motion and states** — shared elements, spring press, like burst, cross-fade on track
   change, skeletons shaped like the real layout with a 1.2 s shimmer, §11 empty/error copy (current
   strings are still developer wording — e.g. `"No categories came back."` at

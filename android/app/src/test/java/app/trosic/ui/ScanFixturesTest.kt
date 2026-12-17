@@ -68,14 +68,14 @@ class ScanFixturesTest {
     fun `the spacing scan sees off-grid values, including inside a conditional`() {
         // The conditional is the shape that undercounted by eleven in the shipped test.
         val source = """
-            Box(Modifier.padding(horizontal = 10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp))
+            Box(Modifier.padding(horizontal = 9.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp))
             Box(Modifier.padding(vertical = if (numbered != null) 7.dp else 6.dp))
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(11.dp))
         """.trimIndent()
-        // 10, 6, 7, 6, 14: five literals, on four lines.
+        // 9, 7, 7, 6, 11: four odd-grid offenders, on four lines.
         val hits = ScanRules.offGridSpacing(source)
-        assertEquals(5, hits.size)
+        assertEquals(4, hits.size)
         assertTrue("the conditional's off-grid values must be visible",
             hits.any { it.second == "7" })
     }
@@ -85,6 +85,9 @@ class ScanFixturesTest {
         val source = """
             Box(Modifier.padding(horizontal = 16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp))
+            Box(Modifier.padding(2.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp))
+            Spacer(Modifier.height(10.dp))
             Spacer(Modifier.height(24.dp))
             Box(Modifier.size(width = 168.dp, height = 58.dp))
         """.trimIndent()

@@ -320,8 +320,12 @@ android {
         //                  missing ids remain visible and fall back to name search. The library UI
         //                  applies no second artist count limit. Unit test:
         //                  ArtistLibraryPresentationTest. Phone visual review remains unverified.
-        versionCode 106
-        versionName "1.10.55"
+        // 1.10.56           Phase 2 type/spacing migration: reuse the central semantic typography
+        //                  ladder and map 391 exact dp spacing literals to shared tokens on a 2 dp
+        //                  base without changing their values. 34 odd legacy spacing exceptions
+        //                  remain on the ratchet; per-page mapping is in docs/phase-2-design-system-audit.md.
+        versionCode 107
+        versionName "1.10.56"
         versionCode 105
         versionName "1.10.54"
     }

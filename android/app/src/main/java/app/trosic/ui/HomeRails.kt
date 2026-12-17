@@ -321,7 +321,7 @@ internal fun RailCardRow(
 ) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         itemsIndexed(
             items,
@@ -355,7 +355,7 @@ internal fun RailCompactGrid(
             key(rowIndex) {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
                 ) {
                     itemsIndexed(
                         rowItems,
@@ -390,7 +390,7 @@ internal fun RailArtistCircles(
 ) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         itemsIndexed(
             items,
@@ -432,7 +432,7 @@ private fun RailArtistCircle(
             title,
             style = TrosicType.artistName,
             color = T.c.t1,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = Spacing.sm),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -442,7 +442,7 @@ private fun RailArtistCircle(
                 fans,
                 style = TrosicType.artistFans,
                 color = T.c.t3,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = Spacing.xs),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -468,7 +468,7 @@ internal fun RailReleaseCards(
 ) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         itemsIndexed(
             items,
@@ -514,7 +514,7 @@ private fun RailReleaseCard(
                 )
             }
         }
-        Column(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(Modifier.weight(1f).padding(horizontal = Spacing.lg, vertical = Spacing.md)) {
             Text(
                 title,
                 style = TrosicType.cardTitle,
@@ -527,7 +527,7 @@ private fun RailReleaseCard(
                     artist,
                     style = TrosicType.cardSub,
                     color = T.c.t3,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = Spacing.xs),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -537,7 +537,7 @@ private fun RailReleaseCard(
                     year.toString(),
                     style = TrosicType.libraryNote,
                     color = T.c.t3,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = Spacing.xs),
                     maxLines = 1,
                 )
             }
@@ -599,7 +599,7 @@ internal fun RailPodcastTiles(
 ) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         itemsIndexed(
             items,
@@ -639,7 +639,7 @@ private fun RailPodcastTile(
             title,
             style = TrosicType.cardTitle,
             color = T.c.t1,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = Spacing.sm),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )

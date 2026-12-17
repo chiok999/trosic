@@ -137,8 +137,8 @@ object ScanRules {
 
     // ------------------------------------------------------------------ the spacing ratchet
 
-    /** The nine steps the brief permits. */
-    val GRID = setOf(4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 32.0, 40.0, 56.0)
+    /** The measured mobile spacing scale: every 2 dp step from 2 through 56. */
+    val GRID = (2..56 step 2).map { it.toDouble() }.toSet()
 
     /** The call openings whose `.dp` arguments count as spacing rather than as a dimension. */
     private val SPACING_CALLS = listOf(

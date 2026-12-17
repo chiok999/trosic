@@ -118,12 +118,12 @@ internal fun SearchResultsContent(
         // answer, and repeating its first row above it would show the same thing twice.
         if (chip == SearchSection.ALL && top != null) {
             item {
-                Column(Modifier.padding(bottom = 6.dp)) {
+                Column(Modifier.padding(bottom = Spacing.step6)) {
                     Text(
                         "Top result",
                         style = TrosicType.searchGroupTitle,
                         color = T.c.t1,
-                        modifier = Modifier.padding(bottom = 10.dp),
+                        modifier = Modifier.padding(bottom = Spacing.step10),
                     )
                     SearchTopResult(
                         hit = top,
@@ -149,7 +149,7 @@ internal fun SearchResultsContent(
             if (!songEmpty || SearchSection.SONGS in pending || SearchSection.SONGS in failed) {
                 item(key = "head:Songs") {
                     Row(
-                        Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp),
+                        Modifier.fillMaxWidth().padding(top = Spacing.xl, bottom = Spacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("Songs", style = TrosicType.searchSubhead, color = T.c.t1, modifier = Modifier.weight(1f))
@@ -157,7 +157,7 @@ internal fun SearchResultsContent(
                             Text("${songRows.size} of ${tracks.size}", style = TrosicType.seeAll, color = T.c.t3)
                         }
                         if (chip == SearchSection.ALL && tracks.size > songRows.size) {
-                            Box(Modifier.pressNow(scale = .96f, onClick = { onChip(SearchSection.SONGS) }).padding(start = 8.dp, top = 4.dp, bottom = 4.dp)) {
+                            Box(Modifier.pressNow(scale = .96f, onClick = { onChip(SearchSection.SONGS) }).padding(start = Spacing.sm, top = Spacing.xs, bottom = Spacing.xs)) {
                                 Text("See all", style = TrosicType.seeAll, color = T.c.t2)
                             }
                         }
@@ -191,7 +191,7 @@ internal fun SearchResultsContent(
             if (!artistEmpty || SearchSection.ARTISTS in pending || SearchSection.ARTISTS in failed) {
                 item(key = "head:Artists") {
                     Row(
-                        Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp),
+                        Modifier.fillMaxWidth().padding(top = Spacing.xl, bottom = Spacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("Artists", style = TrosicType.searchSubhead, color = T.c.t1, modifier = Modifier.weight(1f))
@@ -199,7 +199,7 @@ internal fun SearchResultsContent(
                             Text("${artistRows.size} of ${results.artists.size}", style = TrosicType.seeAll, color = T.c.t3)
                         }
                         if (chip == SearchSection.ALL && results.artists.size > artistRows.size) {
-                            Box(Modifier.pressNow(scale = .96f, onClick = { onChip(SearchSection.ARTISTS) }).padding(start = 8.dp, top = 4.dp, bottom = 4.dp)) {
+                            Box(Modifier.pressNow(scale = .96f, onClick = { onChip(SearchSection.ARTISTS) }).padding(start = Spacing.sm, top = Spacing.xs, bottom = Spacing.xs)) {
                                 Text("See all", style = TrosicType.seeAll, color = T.c.t2)
                             }
                         }
@@ -224,7 +224,7 @@ internal fun SearchResultsContent(
             if (!albumEmpty || SearchSection.ALBUMS in pending || SearchSection.ALBUMS in failed) {
                 item(key = "head:Albums") {
                     Row(
-                        Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp),
+                        Modifier.fillMaxWidth().padding(top = Spacing.xl, bottom = Spacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("Albums", style = TrosicType.searchSubhead, color = T.c.t1, modifier = Modifier.weight(1f))
@@ -232,7 +232,7 @@ internal fun SearchResultsContent(
                             Text("${albumRows.size} of ${results.albums.size}", style = TrosicType.seeAll, color = T.c.t3)
                         }
                         if (chip == SearchSection.ALL && results.albums.size > albumRows.size) {
-                            Box(Modifier.pressNow(scale = .96f, onClick = { onChip(SearchSection.ALBUMS) }).padding(start = 8.dp, top = 4.dp, bottom = 4.dp)) {
+                            Box(Modifier.pressNow(scale = .96f, onClick = { onChip(SearchSection.ALBUMS) }).padding(start = Spacing.sm, top = Spacing.xs, bottom = Spacing.xs)) {
                                 Text("See all", style = TrosicType.seeAll, color = T.c.t2)
                             }
                         }
@@ -257,7 +257,7 @@ internal fun SearchResultsContent(
             if (!playlistEmpty || SearchSection.PLAYLISTS in pending || SearchSection.PLAYLISTS in failed) {
                 item(key = "head:Playlists") {
                     Row(
-                        Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp),
+                        Modifier.fillMaxWidth().padding(top = Spacing.xl, bottom = Spacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("Playlists", style = TrosicType.searchSubhead, color = T.c.t1, modifier = Modifier.weight(1f))
@@ -265,7 +265,7 @@ internal fun SearchResultsContent(
                             Text("${playlistRows.size} of ${results.playlists.size}", style = TrosicType.seeAll, color = T.c.t3)
                         }
                         if (chip == SearchSection.ALL && results.playlists.size > playlistRows.size) {
-                            Box(Modifier.pressNow(scale = .96f, onClick = { onChip(SearchSection.PLAYLISTS) }).padding(start = 8.dp, top = 4.dp, bottom = 4.dp)) {
+                            Box(Modifier.pressNow(scale = .96f, onClick = { onChip(SearchSection.PLAYLISTS) }).padding(start = Spacing.sm, top = Spacing.xs, bottom = Spacing.xs)) {
                                 Text("See all", style = TrosicType.seeAll, color = T.c.t2)
                             }
                         }
@@ -289,7 +289,7 @@ internal fun SearchResultsContent(
         // and on their own, because dropping them would lose results that used to be reachable.
         if (chip == SearchSection.ALL && results.shows.isNotEmpty()) {
             item {
-                Text("Podcasts", style = TrosicType.searchSubhead, color = T.c.t1, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+                Text("Podcasts", style = TrosicType.searchSubhead, color = T.c.t1, modifier = Modifier.padding(top = Spacing.xl, bottom = Spacing.sm))
             }
             itemsIndexed(results.shows.take(PREVIEW_ALBUMS), key = { index, show -> "show:${show.id.orEmpty()}:$index" }) { _, show ->
                 SearchArtRow(
@@ -303,7 +303,7 @@ internal fun SearchResultsContent(
         }
         if (chip == SearchSection.ALL && results.episodes.isNotEmpty()) {
             item {
-                Text("Episodes", style = TrosicType.searchSubhead, color = T.c.t1, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+                Text("Episodes", style = TrosicType.searchSubhead, color = T.c.t1, modifier = Modifier.padding(top = Spacing.xl, bottom = Spacing.sm))
             }
             itemsIndexed(results.episodes.take(PREVIEW_ALBUMS), key = { index, episode -> "episode:${episode.id.orEmpty()}:$index" }) { _, episode ->
                 SearchArtRow(
@@ -448,9 +448,9 @@ private fun SearchArtRow(
 ) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).pressNow(.97f, onClick)
-            .padding(vertical = 7.dp, horizontal = 2.dp),
+            .padding(vertical = 7.dp, horizontal = Spacing.base),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         val art = designArt(title)
         Box(Modifier.size(artSize).clip(if (circle) CircleShape else RoundedCornerShape(Radius.small)).background(art.color)) {
@@ -483,8 +483,8 @@ private fun SearchChips(selected: SearchSection, onSelect: (SearchSection) -> Un
         SearchSection.PLAYLISTS to "Playlists",
     )
     LazyRow(
-        Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().padding(top = Spacing.base, bottom = Spacing.step10),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         contentPadding = PaddingValues(end = 8.dp),
     ) {
         items(labels, key = { it.first.name }) { (section, label) ->
@@ -496,9 +496,9 @@ private fun SearchChips(selected: SearchSection, onSelect: (SearchSection) -> Un
                     .background(if (active) T.c.t1 else T.c.s1)
                     .border(1.dp, if (active) T.c.t1 else T.c.line2, CircleShape)
                     .pressNow(scale = .95f, onClick = { onSelect(section) })
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = Spacing.step14),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.step6),
             ) {
                 Text(label, style = TrosicType.chip, color = if (active) T.c.bg else T.c.t1)
                 // A section that failed says so on its own chip, so the way to it is obvious.
@@ -513,7 +513,7 @@ private fun SearchChips(selected: SearchSection, onSelect: (SearchSection) -> Un
 private fun SearchSectionFailure(onRetry: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).background(T.c.s1)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = Spacing.md, vertical = Spacing.step10),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Couldn't load this section.", style = TrosicType.settingSub, color = T.c.t2, modifier = Modifier.weight(1f))
@@ -522,7 +522,7 @@ private fun SearchSectionFailure(onRetry: () -> Unit) {
         // on the banner's edge and no further.
         Box(
             Modifier.pressNow(.95f, onRetry)
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .padding(horizontal = Spacing.step18, vertical = Spacing.md),
         ) {
             Text("Retry", style = TrosicType.chip, color = T.c.t1)
         }
@@ -533,7 +533,7 @@ private fun SearchSectionFailure(onRetry: () -> Unit) {
 @Composable
 private fun SearchFailure(message: String, onRetry: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().padding(top = 40.dp, bottom = 30.dp),
+        Modifier.fillMaxWidth().padding(top = Spacing.xl40, bottom = Spacing.step30),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("Search didn't work", style = TrosicType.searchGroupTitle, color = T.c.t1)
@@ -542,11 +542,11 @@ private fun SearchFailure(message: String, onRetry: () -> Unit) {
             style = TrosicType.settingSub,
             color = T.c.t3,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 6.dp, start = 12.dp, end = 12.dp),
+            modifier = Modifier.padding(top = Spacing.step6, start = Spacing.md, end = Spacing.md),
         )
         Box(
-            Modifier.padding(top = 16.dp).clip(CircleShape).background(T.c.t1)
-                .pressNow(.95f, onRetry).padding(horizontal = 22.dp, vertical = 10.dp),
+            Modifier.padding(top = Spacing.lg).clip(CircleShape).background(T.c.t1)
+                .pressNow(.95f, onRetry).padding(horizontal = Spacing.step22, vertical = Spacing.step10),
         ) {
             Text("Retry", style = TrosicType.chip, color = T.c.bg)
         }
@@ -557,7 +557,7 @@ private fun SearchFailure(message: String, onRetry: () -> Unit) {
 @Composable
 private fun SearchEmpty(query: String) {
     Column(
-        Modifier.fillMaxWidth().padding(top = 48.dp),
+        Modifier.fillMaxWidth().padding(top = Spacing.step48),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("No results", style = TrosicType.searchGroupTitle, color = T.c.t1)
@@ -566,7 +566,7 @@ private fun SearchEmpty(query: String) {
             style = TrosicType.emptyText,
             color = T.c.t3,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 6.dp),
+            modifier = Modifier.padding(top = Spacing.step6),
         )
     }
 }
@@ -587,10 +587,10 @@ private fun SearchSkeletonRows(count: Int, circles: Boolean = false) {
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
                 ShimmerBlock(48.dp, if (circles) CircleShape else RoundedCornerShape(Radius.small), alpha = alpha)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.step6)) {
                     ShimmerBlock(height = 12.dp, shape = RoundedCornerShape(Radius.micro), widthFraction = .62f, alpha = alpha)
                     ShimmerBlock(height = 10.dp, shape = RoundedCornerShape(Radius.micro), widthFraction = .38f, alpha = alpha)
                 }
@@ -602,7 +602,7 @@ private fun SearchSkeletonRows(count: Int, circles: Boolean = false) {
 @Composable
 private fun SearchSkeleton(circles: Boolean) {
     val alpha = rememberSkeletonAlpha()
-    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = Spacing.step6)) {
         ShimmerBlock(height = 14.dp, shape = RoundedCornerShape(Radius.micro), widthFraction = .3f, alpha = alpha)
         Box(Modifier.height(14.dp))
         SearchSkeletonRows(count = 3, circles = circles)

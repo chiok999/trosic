@@ -5,17 +5,16 @@ import androidx.compose.ui.unit.dp
 /**
  * The spacing and corner-radius scales.
  *
- * Section 15 of the direction doc says: "Grid: 4 dp base. Use only 4, 8, 12, 16, 20, 24, 32, 40
- * and 56". Its radius scale — 8 / 12 / 14 / 20 / 28 / full — was superseded in DZ2 by the measured
- * deezer.com set (3 / 9 / 12 / 16 / 20 / pill), because 62 hand-written radius literals over 19
- * values had grown around it; see [Radius].
+ * The supplied deezer.com measurement specifies a 2 px spacing base. This mobile scale expresses
+ * that as 2 dp increments, retaining semantic names for the common steps and exact-value aliases
+ * for existing gaps so migration does not silently alter layout. The older handoff's 4 dp grid is
+ * therefore treated as a subset, not as the spacing base. Its radius scale was superseded in DZ2 by
+ * the measured deezer.com set (3 / 9 / 12 / 16 / 20 / pill); see [Radius].
  *
- * The point is not the numbers, it is that there is one set of them. Before this there were 71
- * distinct `.dp` values across 795 literals in `ui/`, so "the gap under a rail header" was 12 dp on
- * one screen, 13 on another and 14 on a third, and no one could tell which was intended. These are
- * the only spacing values UI code should introduce from here on; the existing call sites are being
- * moved over where they are wrong, not rewritten wholesale, because a 795-literal refactor is a
- * visual regression risk with no matching benefit before the Home and player work in Phases 3-4.
+ * Phase 2 migrates spacing arguments to these exact-value tokens without changing their dp values.
+ * Remaining odd literals are intentionally left for individually reviewed follow-up; no whole-page
+ * rounding is performed. The scale makes the source of a gap explicit while preserving measured
+ * geometry.
  *
  * Deliberately NOT included: sizes of things. A 58 dp mini player, a 48 dp tap target, a 19 dp icon
  * and a 168 dp card are component dimensions, not steps on a spacing scale, and rounding those to
@@ -23,7 +22,30 @@ import androidx.compose.ui.unit.dp
  * its own constants for that reason.
  */
 object Spacing {
-    /** 4 dp: the tightest step. Icon-to-label inside a chip. */
+    /** The measured deezer.com spacing base: 2 dp in the mobile token system. */
+    val base = 2.dp
+
+    /** 2 dp multiples for exact, no-layout-change migration of existing screen gutters and gaps. */
+    val step6 = 6.dp
+    val step10 = 10.dp
+    val step14 = 14.dp
+    val step18 = 18.dp
+    val step22 = 22.dp
+    val step26 = 26.dp
+    val step28 = 28.dp
+    val step30 = 30.dp
+    val step34 = 34.dp
+    val step36 = 36.dp
+    val step38 = 38.dp
+    val step42 = 42.dp
+    val step44 = 44.dp
+    val step46 = 46.dp
+    val step48 = 48.dp
+    val step50 = 50.dp
+    val step52 = 52.dp
+    val step54 = 54.dp
+
+    /** 4 dp: the tightest named control step. Icon-to-label inside a chip. */
     val xs = 4.dp
 
     /** 8 dp: the common small gap. Title to subtitle. */
@@ -52,16 +74,15 @@ object Spacing {
 }
 
 /**
- * Corner radii from the brief's scale: 8 small, 12 tiles, 14 cards, 20 hero, 28 floating bar,
- * and a full circle for artists and play buttons.
+ * Compatibility aliases for the original handoff's radii. New UI should use the measured
+ * [Radius] family below; these names remain only for any legacy references.
  */
 /**
  * The home screen's spacing, straight from the approved handoff (§6).
  *
- * Separate from [Spacing] on purpose. [Spacing] is the eight-step scale the rest of the app is
- * ratcheted to, and the spec here uses 18 and 14, which are not on it. Mixing them would either
- * break the ratchet or quietly move every other screen. These are named so the 18s and 14s are
- * design decisions with an origin rather than magic numbers.
+ * Kept as semantic aliases for Home-specific geometry from the approved handoff. Their 18 and
+ * 14 dp values now also align to the measured 2 dp base; the named roles preserve provenance and
+ * avoid scattering page-specific constants through the layout.
  */
 object HomeSpacing {
     /** Page gutter. The spec's number at every width down to 360. */

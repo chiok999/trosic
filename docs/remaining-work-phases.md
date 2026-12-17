@@ -402,6 +402,38 @@ made by source tests alone.
 
 ---
 
+## Phase 2 — Shared typography and spacing (1 release)
+
+**Goal.** Use the supplied deezer.com research as a reference for one shared mobile design system,
+not as proof that web CSS pixels equal Android dp. Typography remains semantic in `Theme.kt`;
+`Spacing.kt` now represents a 2 dp base with exact-value increments and semantic aliases. Migrate
+layout gaps and insets to the tokens without changing their values or mechanically rounding visual
+geometry.
+
+**Audit 1 — page mapping.** `docs/phase-2-design-system-audit.md` maps Sign-in, Home, Explore,
+Search, Library, details, Player, Queue/Lyrics, Settings, Sheets/Dialogs and App Updates to their
+`TrosicType`, `Spacing` and `Radius` roles. It marks which rendering claims still need live device
+review.
+
+**Audit 2 — source scan and exception review.** 391 exact dp literals in layout spacing calls were
+replaced by same-value tokens across screen, overlay, player, rail and search composables. The
+spacing scan now recognizes every even step from 2–56 dp. Its fixtures prove even values (including
+2, 6 and 10) are accepted and odd conditional values are still detected. 34 odd-valued legacy
+exceptions remain; they were not rounded without visual evidence. Fixed component sizes are not
+spacing and were not changed.
+
+**Files:** `Spacing.kt`; `DesignComponents.kt`, `DesignOverlays.kt`, `DesignPlayer.kt`,
+`DesignScreens.kt`, `HomeRails.kt`, `SearchResults.kt`; `ScanFixtures.kt`, `ScanFixturesTest.kt`,
+`SpacingScaleTest.kt`; `android/app/build.gradle`; `docs/phase-2-design-system-audit.md`,
+`docs/remaining-work.md`, and this file. `Theme.kt` already centralizes the semantic type ladder in
+the released baseline and remains the source of truth; no duplicate type scale was introduced.
+
+**Exit/gates.** Unit tests, lint, debug/release build, Home screenshots at 360 and 411 dp in both
+themes, and device review of the mapped pages. CI/device visual review is still pending; the source
+migration itself is not proof of visual correctness.
+
+---
+
 ## Phase G — Library, detail pages, states (Phases 5–6) (4–5 releases)
 
 - **G1** — 2×2 mosaics for playlists with no art; remembered grid/list toggle.
