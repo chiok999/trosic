@@ -11,7 +11,7 @@ class AppUpdatesNavigationTest {
     @Test
     fun `settings update destination is tappable and meets minimum touch height`() {
         val settings = source("DesignOverlays.kt")
-        val row = settings.substringAfter("Text(\"App updates\"")
+        val row = settings.substringAfter("// Kept outside the five design-spec groups")
             .substringBefore("private val QUALITY_LABELS")
         assertTrue(row.contains("heightIn(min = 48.dp)"))
         assertTrue(row.contains("clickable("))

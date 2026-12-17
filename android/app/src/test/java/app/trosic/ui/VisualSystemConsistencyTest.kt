@@ -16,7 +16,7 @@ class VisualSystemConsistencyTest {
             .filter { it.readText().contains("MaterialTheme.typography") }
             .map { it.name }
         assertTrue("screen files using Material typography: $outsideTheme", outsideTheme.isEmpty())
-        val activity = source("../MainActivity.kt")
+        val activity = source("MainActivity.kt")
         assertFalse(activity.contains("MaterialTheme.typography"))
     }
 
