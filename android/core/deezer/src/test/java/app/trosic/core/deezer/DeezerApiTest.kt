@@ -718,6 +718,22 @@ class DeezerApiTest {
     }
 
     @Test
+    fun `saved artists use Deezer profile tab with Sonora page size`() = runTest {
+        val http = FakeHttp().apply { autoEmptySavedArtists = false }
+        val api = api(http)
+        http.enqueueResults(userResults)
+        http.enqueueResults("""{"TAB":{"artists":{"data":[{"ART_ID":"27","ART_NAME":"Daft Punk"}]}}}""")
+
+        val artists = api.getArtists()
+
+        assertEquals(listOf("Daft Punk"), artists.map { it.name })
+        assertEquals("deezer.pageProfile", http.methodOf(http.requests.lastIndex))
+        val request = java.net.URLDecoder.decode(http.requests.last().url, java.nio.charset.StandardCharsets.UTF_8.name())
+        assertTrue(request.contains("\"tab\":\"artists\""))
+        assertTrue(request.contains("\"nb\":2000"))
+    }
+
+    @Test
     fun `the home page requests the layouts and item types the native feed can draw`() = runTest {
         val http = FakeHttp()
         val api = api(http)

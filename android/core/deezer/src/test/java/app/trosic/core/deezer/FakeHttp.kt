@@ -1,5 +1,7 @@
 package app.trosic.core.deezer
 
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -18,6 +20,9 @@ class FakeHttp : Http {
 
     /** Answered when the queue runs dry, so a test does not have to predict every call. */
     var fallback: HttpResponse = HttpResponse(200, """{"results":{},"error":[]}""", emptyMap())
+
+    /** Home's separate saved-artist request gets a harmless empty default without shifting fixtures. */
+    var autoEmptySavedArtists: Boolean = true
 
     /**
      * The session id `deezer.ping` answers with.
@@ -105,6 +110,13 @@ class FakeHttp : Http {
             if (failingPublic || path in failingPublicPaths) return HttpResponse(503, """{"error":{"type":"ServiceUnavailable"}}""", emptyMap())
             val body = publicBodies[path] ?: """{"data":[],"total":0}"""
             return HttpResponse(200, body, emptyMap())
+        }
+        // Home now makes a real profile-tab request for saved artists. Existing presenter tests
+        // queue only the endpoint under test; answer this incidental request without consuming
+        // the next fixture. Tests specifically covering getArtists() can turn this off.
+        val decodedUrl = URLDecoder.decode(request.url, StandardCharsets.UTF_8.name())
+        if (autoEmptySavedArtists && decodedUrl.contains("\"tab\":\"artists\"")) {
+            return HttpResponse(200, """{"results":{"TAB":{"artists":{"data":[]}}},"error":[]}""", emptyMap())
         }
         return queue.removeFirstOrNull() ?: fallback
     }

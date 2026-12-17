@@ -910,6 +910,8 @@ internal fun TrosicDesignApp(
                                 is BrowseState.Home -> HomeDesignScreen(
                                     mode = homeMode,
                                     sections = current.sections,
+                                    favoriteArtists = current.favoriteArtists,
+                                    onOpenFavoriteArtists = { presenter.showLibrary(LibrarySection.ARTISTS) },
                                     onMode = { homeMode = it },
                                     onPlay = ::playHomeMode,
                                     onSeeAll = ::onSectionSeeAll,
@@ -1728,6 +1730,8 @@ internal fun chipLabelFits(trackWidth: Dp, labelWidth: Dp, horizontalPadding: Dp
 private fun HomeDesignScreen(
     mode: String,
     sections: List<HomePageSection>,
+    favoriteArtists: List<Artist>,
+    onOpenFavoriteArtists: () -> Unit,
     onMode: (String) -> Unit,
     onPlay: () -> Unit,
     onSeeAll: (String) -> Unit,
@@ -1802,9 +1806,7 @@ private fun HomeDesignScreen(
 
     // Favorite artists come from Deezer's saved-artist profile tab, not from the Home editorial
     // feed. Unlike the feed's two-card featured grid, this preserves every saved artist.
-    val favoriteArtistItems = favoriteArtistHomeItems(
-        (state as? BrowseState.Home)?.favoriteArtists.orEmpty(),
-    )
+    val favoriteArtistItems = favoriteArtistHomeItems(favoriteArtists)
     // The dedicated favorite row owns the artist presentation; the feed may still include
     // unrelated artist-led editorial rails, but must not truncate favorites to the two-tile grid.
     val moodGrid = homeMoodGrid(sections)
@@ -1902,7 +1904,7 @@ private fun HomeDesignScreen(
                         .fillMaxWidth()
                         .padding(top = HomeSpacing.filtersToSection),
                 ) {
-                    RailHeader("Your favourite artists", null, onSeeAll = { presenter.showLibrary(LibrarySection.ARTISTS) })
+                    RailHeader("Your favourite artists", null, onSeeAll = onOpenFavoriteArtists)
                     RailArtistCircles(favoriteArtistItems, onOpenItem, onSearch)
                 }
             }
