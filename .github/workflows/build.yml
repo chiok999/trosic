@@ -689,6 +689,7 @@ jobs:
           script: |
             if ! ./gradlew :app:connectedDebugAndroidTest --console=plain > /tmp/home-grid-android-test.log 2>&1; then
               tail -n 180 /tmp/home-grid-android-test.log
+              { echo '### Compose layout test failure'; echo '```text'; tail -n 240 /tmp/home-grid-android-test.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
               exit 1
             fi
             tail -n 60 /tmp/home-grid-android-test.log
@@ -702,5 +703,8 @@ jobs:
           path: |
             /tmp/screens
             /tmp/smoke-logs
+            /tmp/home-grid-android-test.log
+            android/app/build/reports/androidTests/connected/debug
+            android/app/build/outputs/androidTest-results/connected/debug
           if-no-files-found: warn
           retention-days: 14
