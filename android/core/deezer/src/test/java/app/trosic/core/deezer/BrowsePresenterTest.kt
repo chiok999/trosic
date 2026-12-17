@@ -40,6 +40,8 @@ class BrowsePresenterTest {
         ]}
     """.trimIndent()
 
+    private val savedArtistsResults = """{"TAB":{"artists":{"data":[]}}}"""
+
     private val albumResults = """
         {"DATA":{"ALB_ID":"302127","ALB_TITLE":"Discovery","ART_NAME":"Daft Punk","DIGITAL_RELEASE_DATE":"2001-03-12"},
          "SONGS":{"total":2,"data":[{"SNG_ID":"1","DURATION":"60"},{"SNG_ID":"2","DURATION":"90"}]}}
@@ -83,6 +85,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         val io = RecordingDispatcher(StandardTestDispatcher(testScheduler))
         val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = io)
 
@@ -113,6 +116,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
 
         presenter.start()
@@ -135,6 +139,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         val artistResults = """
             {"DATA":{"ART_ID":"246791","ART_NAME":"NF","NB_FAN":663276,"ART_PICTURE":"abc"},
              "ALBUMS":{"total":4,"data":[
@@ -176,6 +181,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         http.enqueueResults(
             """{"DATA":{"ART_ID":"5","ART_NAME":"A","NB_FAN":1},
                 "ALBUMS":{"total":1,"data":[{"ALB_ID":"1","ALB_TITLE":"First","record_type":"album","DIGITAL_RELEASE_DATE":"2010-01-01"}]},
@@ -211,6 +217,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         http.enqueueResults(
             """{"DATA":{"ART_ID":"5","ART_NAME":"A"},
                 "ALBUMS":{"total":2,"data":[
@@ -238,6 +245,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         val ten = (1..10).joinToString(",") { """{"SNG_ID":"$it","SNG_TITLE":"T$it"}""" }
         http.enqueueResults(
             """{"DATA":{"ART_ID":"5","ART_NAME":"A"},"ALBUMS":{"data":[]},"TOP":{"data":[$ten]}}""",
@@ -262,6 +270,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         val forty = (1..40).joinToString(",") { """{"SNG_ID":"$it","SNG_TITLE":"T$it"}""" }
         http.enqueueResults(
             """{"DATA":{"ART_ID":"5","ART_NAME":"A"},"ALBUMS":{"data":[]},"TOP":{"data":[$forty]}}""",
@@ -309,6 +318,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         // The section page is a `page.get` like any other, so it answers in the gateway envelope.
         http.enqueueResults(
             """{"sections":[
@@ -340,6 +350,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         http.enqueueResults("""{"sections":[{"title":"Albums","layout":"grid","items":[]}]}""")
         val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
         presenter.start()
@@ -381,6 +392,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         http.enqueueResults(
             """{"sections":[{"title":"Mixed","layout":"grid","items":[
                  {"type":"album","data":{"ALB_ID":"1","ALB_TITLE":"Album"}},
@@ -405,6 +417,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         http.enqueueResults("""{"sections":[{"title":"Albums","layout":"grid","items":[]}]}""")
         val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
         presenter.start()
@@ -424,6 +437,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         http.enqueueGarbage()
         val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
 
@@ -495,6 +509,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         val settings = FakeSettings(null)
         val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), settings, io = StandardTestDispatcher(testScheduler))
 
@@ -527,6 +542,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         val settings = FakeSettings(null)
         val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), settings, io = StandardTestDispatcher(testScheduler))
 
@@ -573,6 +589,7 @@ class BrowsePresenterTest {
         // ...then the gateway calls the ARL path makes.
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
 
         val settings = FakeSettings(null)
         val login = DeezerLogin("client-id", "client-secret", http)
@@ -634,6 +651,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         val settings = FakeSettings("the-arL")
         val api = DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined)
         val presenter = BrowsePresenter(this, api, settings, io = StandardTestDispatcher(testScheduler))
@@ -656,6 +674,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         http.enqueueResults(albumResults)
         val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
         presenter.start()
@@ -671,13 +690,13 @@ class BrowsePresenterTest {
         assertEquals("Discovery", detail.title)
         assertEquals("Daft Punk", detail.subtitle)
         assertEquals(2, detail.tracks.size)
-        assertEquals(3, http.callCount)
+        assertEquals(4, http.callCount)
 
         presenter.back()
 
         home(presenter.state.value)
         // `back` must not refetch: it is a navigation, not a refresh.
-        assertEquals(3, http.callCount)
+        assertEquals(4, http.callCount)
     }
 
     @Test
@@ -685,6 +704,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         http.enqueueResults(albumResults)
         val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
         presenter.start()
@@ -701,6 +721,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         http.enqueueResults(homeResults) // channels/explore
         http.enqueueResults(homeResults) // channels/charts
         val api = DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined)
@@ -730,6 +751,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         http.enqueueResults("""
             {"DATA":{"ART_ID":"27","ART_NAME":"Daft Punk","ART_PICTURE":"artist-hash","NB_FAN":"1234"},
              "ALBUMS":{"total":1,"data":[{"ALB_ID":"302127","ALB_TITLE":"Discovery","ART_NAME":"Daft Punk"}]},
@@ -778,6 +800,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         // A Flow is four rounds; the first deals the track and the rest are empty, which is the
         // single-call answer the presenter used to get.
         http.enqueueResults("""{"data":[{"SNG_ID":"11","SNG_TITLE":"Live selection"}]}""")
@@ -806,6 +829,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         http.enqueueResults("""{"DATA":{"SMARTTRACKLIST_ID":"55","TITLE":"Made for you"},
             "SONGS":{"data":[{"SNG_ID":"12","SNG_TITLE":"Live selection"}]}}""")
         val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
@@ -832,6 +856,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         http.enqueueResults("""{"EPISODES":{"data":[
             {"EPISODE_ID":"e1","EPISODE_TITLE":"Live episode","EPISODE_DIRECT_STREAM_URL":"https://cdn.example/episode.mp3",
              "SHOW_ID":"podcast-1","SHOW_NAME":"Live show","SHOW_ART_MD5":"cover"}
@@ -874,6 +899,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
         presenter.start()
         advanceUntilIdle()
@@ -940,6 +966,7 @@ class BrowsePresenterTest {
     private fun TestScope.signedInPresenter(http: FakeHttp): BrowsePresenter {
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
         presenter.start()
         return presenter
@@ -1184,6 +1211,7 @@ class BrowsePresenterTest {
         // A user with no LOVEDTRACKS_ID.
         http.enqueueResults("""{"USER":{"USER_ID":123456},"checkForm":"csrf"}""")
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
         presenter.start()
         advanceUntilIdle()
@@ -1192,7 +1220,7 @@ class BrowsePresenterTest {
         advanceUntilIdle()
 
         assertEquals("This account has no favourites playlist.", library(presenter.state.value).error)
-        assertEquals(2, http.callCount)
+        assertEquals(3, http.callCount)
     }
 
     @Test
@@ -1235,6 +1263,7 @@ class BrowsePresenterTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)
         http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
         http.enqueueGarbage()
         val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
         presenter.start()
