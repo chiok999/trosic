@@ -322,6 +322,8 @@ android {
         //                  ArtistLibraryPresentationTest. Phone visual review remains unverified.
         versionCode 106
         versionName "1.10.55"
+        versionCode 105
+        versionName "1.10.54"
     }
 
     signingConfigs {
