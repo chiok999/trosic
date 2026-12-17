@@ -729,7 +729,7 @@ class DeezerApiTest {
 
         assertEquals(listOf("Daft Punk"), artists.map { it.name })
         assertEquals("deezer.pageProfile", http.methodOf(http.requests.lastIndex))
-        val request = http.requests.last().url
+        val request = http.requests.last().body.orEmpty()
         assertTrue(request.contains("artists"))
         assertTrue(request.contains("2000"))
     }
