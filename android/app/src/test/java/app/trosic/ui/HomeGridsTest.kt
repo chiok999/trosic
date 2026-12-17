@@ -164,6 +164,23 @@ class HomeGridsTest {
     }
 
     @Test
+    fun `saved artist feed duplicate is suppressed while unrelated artist rows remain`() {
+        val saved = listOf(
+            app.trosic.core.deezer.Artist(id = "saved-a", name = "Saved A"),
+            app.trosic.core.deezer.Artist(id = "saved-b", name = "Saved B"),
+            app.trosic.core.deezer.Artist(id = "saved-c", name = "Saved C"),
+        )
+        val duplicate = row("Your favourite artists", artist("Saved A", "saved-a"), artist("Saved B", "saved-b"))
+        val editorial = row("Artists you play", artist("Other A", "other-a"), artist("Other B", "other-b"))
+        val mixedEditorial = row("Artist picks", artist("Saved A", "saved-a"), album("Release"))
+
+        assertEquals(
+            listOf(editorial, mixedEditorial),
+            homeRailSections(listOf(duplicate, editorial, mixedEditorial), emptyList(), saved),
+        )
+    }
+
+    @Test
     fun `the two grids never take the same row`() {
         // One generous row must not fill both slots, so the mood selection is told which section
         // the artists grid consumed - and told by index, not by equality, because two identical

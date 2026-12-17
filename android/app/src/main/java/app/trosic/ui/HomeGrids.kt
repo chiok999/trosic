@@ -158,11 +158,31 @@ internal fun homeMoodGrid(sections: List<HomePageSection>, artistGrid: HomeGrid?
  * The grids sit where §7 puts them - above the feed's other rails - so the rows they were built
  * from must not also appear lower down, or every artist row would be drawn twice on one screen.
  */
-internal fun homeRailSections(sections: List<HomePageSection>, grids: List<HomeGrid?>): List<HomePageSection> {
+internal fun homeRailSections(
+    sections: List<HomePageSection>,
+    grids: List<HomeGrid?>,
+    favoriteArtists: List<Artist> = emptyList(),
+): List<HomePageSection> {
     val consumed = grids.filterNotNull().map { it.index }.toSet()
-    return sections.filterIndexed { index, _ -> index !in consumed }
-}
+    val favoriteIds = favoriteArtists.mapNotNull { it.id }.toSet()
+    return sections.filterIndexed { index, section ->
+        if (index in consumed) return@filterIndexed false
 
+        // The saved-artist profile tab is rendered separately as the complete circular rail.
+        // Deezer can also send a capped artist-only Home row containing those same saved artists;
+        // drawing both duplicates the same set. Suppress only an all-artist row with at least two
+        // real IDs, all of which are already represented by the saved-artist rail. Mixed rows and
+        // rows containing any non-favourite artist remain editorial feed content.
+        val titled = section.items.filter { it.title?.isNotBlank() == true }
+        val duplicateSavedArtists = favoriteIds.isNotEmpty() &&
+            titled.size >= HOME_GRID_TILES &&
+            titled.all { item ->
+                item.type == HomePageItemType.ARTIST &&
+                    item.artist?.id?.let(favoriteIds::contains) == true
+            }
+        !duplicateSavedArtists
+    }
+}
 // ----------------------------------------------------------------------------- geometry
 //
 // §12/§13 are specified at 390 ("each column is 173 pixels wide", "target around 173 x 152"), and

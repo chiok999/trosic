@@ -1811,7 +1811,7 @@ private fun HomeDesignScreen(
     // unrelated artist-led editorial rails, but must not truncate favorites to the two-tile grid.
     val moodGrid = homeMoodGrid(sections)
     val grids = listOf(moodGrid)
-    val railSections = homeRailSections(sections, grids)
+    val railSections = homeRailSections(sections, grids, favoriteArtists)
 
     // §6/§17: one gutter for every section on this screen, 16 at <= 359 wide, and a content
     // column capped at 440 on tablets rather than stretched artwork.
