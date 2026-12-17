@@ -158,15 +158,7 @@ private fun libraryItems(state: BrowseState.Library): List<DesignLibraryItem> = 
             ),
         )
     }
-    state.artists.filter { !it.id.isNullOrEmpty() }.forEach { artist: Artist ->
-        add(
-            DesignLibraryItem(
-                "artist:${artist.id}", artist.name.orEmpty(), "",
-                artist.fans?.let { "$it fans" }.orEmpty(), "Other", DesignLibraryItem.Kind.EDITORIAL,
-                imageUrl = artist.picture?.thumb ?: artist.picture?.full,
-            ),
-        )
-    }
+    addAll(libraryArtistItems(state.artists))
     state.playlists.filter { !it.id.isNullOrEmpty() }.forEach { playlist: Playlist ->
         add(
             DesignLibraryItem(
@@ -182,6 +174,20 @@ private fun libraryItems(state: BrowseState.Library): List<DesignLibraryItem> = 
         )
     }
 }
+
+/**
+ * Preserve every artist returned by getArtists(). Entries with an id open the real detail route;
+ * an id-less response remains visible and its tap falls back to searching its name.
+ */
+internal fun libraryArtistItems(artists: List<Artist>): List<DesignLibraryItem> =
+    artists.mapIndexed { index, artist ->
+        val itemId = artist.id?.takeIf(String::isNotBlank)?.let { "artist:$it" } ?: "artist-search:$index"
+        DesignLibraryItem(
+            itemId, artist.name.orEmpty(), "",
+            artist.fans?.let { "$it fans" }.orEmpty(), "Other", DesignLibraryItem.Kind.ARTIST,
+            imageUrl = artist.picture?.thumb ?: artist.picture?.full,
+        )
+    }
 
 /**
  * Compose implementation of the complete Trosic v3 HTML prototype. The browser design's fixed
@@ -2535,6 +2541,28 @@ private fun LibraryCard(item: DesignLibraryItem, seed: Int, likedCount: Int, mod
                 DesignLibraryItem.Kind.FAVOURITE -> {
                     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(Radius.card)).background(lerp(T.c.brand, T.c.s2, .85f)), contentAlignment = Alignment.Center) {
                         Box(Modifier.size(70.dp), contentAlignment = Alignment.Center) { TrosicIcon("heart", size = 43.dp, tint = T.c.brand, filled = true) }
+                    }
+                }
+                DesignLibraryItem.Kind.ARTIST -> {
+                    val avatarSize = minOf(cardWidth, 112.dp)
+                    val art = designArt(item.title, seed)
+                    Box(
+                        Modifier.fillMaxWidth().aspectRatio(1f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier.size(avatarSize).clip(CircleShape).background(art.color),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            DesignCoverImage(item.imageUrl, Modifier.fillMaxSize()) {
+                                Text(
+                                    artistInitials(item.title),
+                                    style = TrosicType.artistInitials,
+                                    color = art.onColor(),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
                 DesignLibraryItem.Kind.EDITORIAL -> TrosicCard(

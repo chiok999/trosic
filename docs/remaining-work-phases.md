@@ -368,6 +368,40 @@ lives on a single track row.
 
 ---
 
+## Phase 5 — Library artists (1 release)
+
+**Goal.** Every Artist returned by `getArtists()` appears in the Library without a downstream count
+cap, as a circular portrait with its name. Do not mistake the two-letter initials fallback's
+`.take(2)` for an artist-list limit. Artist entries without an id remain visible; their tap searches
+the name rather than inventing a detail id.
+
+**Trace audit 1 — data to UI.** `DeezerApi.getArtists()` reads every object in the gateway's
+`TAB.artists.data` response and maps it to `Artist`; `BrowsePresenter.loadLibraryAll()` stores the
+full result in `BrowseState.Library.artists`; `libraryItems()` calls `libraryArtistItems()` over the
+entire list; the Library page filters by query/category and chunks the resulting list for a
+scrollable two-column grid. No `.take(n)` or `shown` page is applied to this path. The request asks
+for `LIBRARY_PAGE = 2000`, matching Sonora's `profile_tab` implementation; this is an API page-size
+request, not a UI cap, and no claim is made that Deezer returns more than its response contains.
+
+**Trace audit 2 — rendering and navigation.** `DesignLibraryItem.Kind.ARTIST` selects the circular
+portrait branch. `DesignCoverImage` uses the response portrait, initials are only a loading/error
+fallback, and the artist's name is printed beneath it. A real id opens the artist route; an id-less
+artist stays in the list and uses the existing search fallback. `ArtistLibraryPresentationTest`
+asserts order, count preservation, id-less inclusion and item kind. Source review confirms that the
+only artist `.take(2)` calls are initials generation, not data selection.
+
+**Files for this phase:** `android/app/src/main/java/app/trosic/ui/DesignCatalog.kt`,
+`android/app/src/main/java/app/trosic/ui/DesignScreens.kt`,
+`android/app/src/test/java/app/trosic/ui/ArtistLibraryPresentationTest.kt`,
+`android/app/build.gradle`, `docs/remaining-work.md`, and this phase log.
+
+**Exit/gates.** Run the unit test and the complete release CI gates, inspect the phone screenshots
+in both themes, then confirm the real account's full artist list can scroll to its end. Device/live
+account verification is not complete until the user performs that check; no visual-success claim is
+made by source tests alone.
+
+---
+
 ## Phase G — Library, detail pages, states (Phases 5–6) (4–5 releases)
 
 - **G1** — 2×2 mosaics for playlists with no art; remembered grid/list toggle.

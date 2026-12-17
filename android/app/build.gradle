@@ -315,8 +315,13 @@ android {
         //                  PreviewSettings (not settings.json). AccentPalette derives brand fill,
         //                  on-brand ink, wash, and selected-filter roles; bright fills use dark ink.
         //                  Tests: AccentPaletteTest (9). Not verified on a device.
-        versionCode 105
-        versionName "1.10.54"
+        // 1.10.55           Phase 5 artist-library pass: map every item returned by getArtists() to a
+        //                  circular portrait + readable artist name; real ids open artist detail,
+        //                  missing ids remain visible and fall back to name search. The library UI
+        //                  applies no second artist count limit. Unit test:
+        //                  ArtistLibraryPresentationTest. Phone visual review remains unverified.
+        versionCode 106
+        versionName "1.10.55"
     }
 
     signingConfigs {
