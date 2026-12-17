@@ -6,7 +6,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.fetchSemanticsNode
 import app.trosic.core.deezer.Artist
 import app.trosic.core.deezer.HomePageItem
 import app.trosic.core.deezer.HomePageItemType
@@ -37,6 +36,8 @@ class HomeGridRowsUiTest {
 
         val first = compose.onNodeWithTag("home-grid-row-0")
         val second = compose.onNodeWithTag("home-grid-row-1")
+        first.assertExists()
+        second.assertExists()
         assertEquals(0f, horizontalPosition(first.fetchSemanticsNode()), 0f)
         assertEquals(0f, horizontalPosition(second.fetchSemanticsNode()), 0f)
 
