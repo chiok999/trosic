@@ -168,9 +168,17 @@ Still open:
   340, breathing 1.0↔1.02, seek bar 4→8 dp on drag with haptic every 10 %, 72 dp play / 48 dp
   neighbours, swipe-to-skip, swipe-down-to-minimise, karaoke lyrics (28 sp current, 22 sp at 40 %,
   upper third, tap to jump), shared-element morph, 160 dp cover floor. **Risk highest.**
-- **Phase 5 Library and detail** — 2×2 mosaics for playlists with no art, remembered grid/list
-  toggle, pinned Liked-songs card, shrinking headers with cover gradient, artist page full-width
-  photo with 40 sp name and outlined follow pill, animated equaliser on the playing row.
+- **Phase 5 Library and detail** — artist-library coverage is built for 1.10.55: every artist
+  returned from `getArtists()` is mapped to a circular portrait and name with no UI count cap;
+  real ids open detail and id-less entries remain visible with a search fallback. Unit coverage is
+  added; phone/live-account verification is still pending. Remaining Phase G work: 2×2 mosaics for
+  playlists with no art, remembered grid/list toggle, pinned Liked-songs card, shrinking headers
+  with cover gradient, artist detail full-width photo with 40 sp name and outlined follow pill,
+  animated equaliser on the playing row.
+- **Phase 2 typography and spacing audit** — shared semantic type roles are in `Theme.kt`, spacing
+  and radius roles in `Spacing.kt`; the screen-by-screen mapping and explicit unverified list are
+  recorded in `docs/phase-2-design-system-audit.md`. This is an audit/documentation handoff, not
+  proof that every page has passed device review.
 - **Phase 6 Motion and states** — shared elements, spring press, like burst, cross-fade on track
   change, skeletons shaped like the real layout with a 1.2 s shimmer, §11 empty/error copy (current
   strings are still developer wording — e.g. `"No categories came back."` at

@@ -56,7 +56,7 @@ internal data class DesignLibraryItem(
      */
     val imageUrl: String? = null,
 ) {
-    enum class Kind { PEACH, FAVOURITE, EDITORIAL }
+    enum class Kind { PEACH, FAVOURITE, ARTIST, EDITORIAL }
 }
 
 /** A live album, podcast or feed card: the design's shape over data Deezer actually sent. */
