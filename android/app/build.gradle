@@ -315,8 +315,8 @@ android {
         //                  PreviewSettings (not settings.json). AccentPalette derives brand fill,
         //                  on-brand ink, wash, and selected-filter roles; bright fills use dark ink.
         //                  Tests: AccentPaletteTest (9). Not verified on a device.
-        versionCode 104
-        versionName "1.10.53"
+        versionCode 105
+        versionName "1.10.54"
     }
 
     signingConfigs {
