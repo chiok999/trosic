@@ -295,7 +295,7 @@ class HomeGridsTest {
         val grid = File("src/main/java/app/trosic/ui/HomeGrids.kt").readText()
         assertTrue(
             "the grid section must cap before filling",
-            grid.contains("widthIn(max = maxWidth).fillMaxWidth()"),
+            grid.contains("widthIn(max = maxContentWidth).fillMaxWidth()"),
         )
         assertFalse(
             "a fill before the cap silently overrides it",
