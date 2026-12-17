@@ -320,7 +320,7 @@ internal fun RailCardRow(
     onSearch: (String) -> Unit,
 ) {
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
+        contentPadding = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.base),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         itemsIndexed(
@@ -354,7 +354,7 @@ internal fun RailCompactGrid(
         rows.forEachIndexed { rowIndex, rowItems ->
             key(rowIndex) {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
+                    contentPadding = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.base),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.md),
                 ) {
                     itemsIndexed(
@@ -389,7 +389,7 @@ internal fun RailArtistCircles(
     onSearch: (String) -> Unit,
 ) {
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
+        contentPadding = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.base),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         itemsIndexed(
@@ -467,7 +467,7 @@ internal fun RailReleaseCards(
     onSearch: (String) -> Unit,
 ) {
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
+        contentPadding = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.base),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         itemsIndexed(
@@ -598,7 +598,7 @@ internal fun RailPodcastTiles(
     onSearch: (String) -> Unit,
 ) {
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
+        contentPadding = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.base),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         itemsIndexed(

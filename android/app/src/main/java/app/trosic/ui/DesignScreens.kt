@@ -2221,7 +2221,7 @@ private fun ExploreDesignScreen(
                 RailHeader("New releases", onSeeAll = { onSeeAll("releases") })
                 val live = public?.albums.orEmpty().take(5)
                 if (live.isNotEmpty()) {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                    LazyRow(contentPadding = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.base), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                         itemsIndexed(live, key = { index, album -> "new:${album.id ?: album.title ?: index}:$index" }) { _, album ->
                             // coverXl first: these tiles are 146 dp wide, and coverMedium is a
                             // 250 px square, which softens on a 3x display. The artwork was here
@@ -2265,7 +2265,7 @@ private fun ExploreDesignScreen(
                 RailHeader("Podcasts", onSeeAll = { onSeeAll("podcasts") })
                 val live = public?.podcasts.orEmpty().take(4)
                 if (live.isNotEmpty()) {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                    LazyRow(contentPadding = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.base), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                         itemsIndexed(live, key = { index, podcast -> "pod:${podcast.id ?: podcast.title ?: index}:$index" }) { _, podcast ->
                             // Same omission as the releases rail, and the same consequence: the
                             // pictureMedium the gateway sent was never drawn.
@@ -2450,7 +2450,7 @@ private fun LibraryDesignScreen(
             }
         }
         item {
-            LazyRow(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 0.dp), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            LazyRow(contentPadding = PaddingValues(start = Spacing.xl, end = Spacing.xl, top = Spacing.xs, bottom = 0.dp), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 // Only chips that can match something. The Library tab calls showLibrary(TRACKS),
                 // and the presenter loads one section per call, so albums/artists/playlists are
                 // always empty here and "Added"/"Other" could only ever show an empty grid. They
@@ -3527,7 +3527,7 @@ private fun SearchDesignOverlay(
         }
         state.error?.let { error -> Text(error, style = TrosicType.settingSub, color = T.c.danger, modifier = Modifier.padding(horizontal = Spacing.xl)) }
         if (query.isBlank()) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 40.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Spacing.xl, end = Spacing.xl, top = Spacing.xs, bottom = Spacing.xl40)) {
                 // What the listener actually searched. Shown first, because these are the only
                 // entries that reproduce a search - the list below reproduces a play.
                 if (searches.isNotEmpty()) {
@@ -4042,7 +4042,7 @@ private fun ChannelDesignScreen(
                         seeAll = "See all",
                         onSeeAll = if (section.hasMore) ({ section.pagePath?.let { onOpenChannel(it, section.title ?: "") } }) else null,
                     )
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                    LazyRow(contentPadding = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.base), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                         itemsIndexed(
                             section.items.filter { it.title?.isNotBlank() == true },
                             key = { index, item -> "card:${item.title ?: index}:$index" },

@@ -35,7 +35,7 @@ class SpacingScaleTest {
     private val allowedOffGrid = 34
 
     /** Every even 2 dp step in the measured mobile scale. */
-    private val grid = (2..56 step 2).map { it.toDouble() }.toSet()
+    private val grid = (0..56 step 2).map { it.toDouble() }.toSet()
 
     @Test
     fun `shared spacing aliases preserve the complete measured two dp ladder`() {
@@ -47,7 +47,7 @@ class SpacingScaleTest {
             Spacing.step46, Spacing.step48, Spacing.step50, Spacing.step52, Spacing.step54,
             Spacing.hero,
         )
-        assertEquals((2..56 step 2).map(Int::toFloat), steps.map { it.value })
+        assertEquals((2..56 step 2).map { it.toFloat() }, steps.map { it.value })
     }
 
     /**

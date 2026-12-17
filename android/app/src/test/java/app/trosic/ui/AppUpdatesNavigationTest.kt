@@ -26,7 +26,7 @@ class AppUpdatesNavigationTest {
         val scroll = sheet.substringAfter(".verticalScroll(rememberScrollState())")
             .substringBefore("body()")
         assertTrue(scroll.contains("windowInsetsPadding(WindowInsets.navigationBars)"))
-        assertTrue(scroll.contains(".padding(horizontal = 20.dp)"))
+        assertTrue(scroll.contains(".padding(horizontal = Spacing.xl)"))
         assertTrue(!sheet.contains(".padding(bottom = 14.dp)"))
     }
 

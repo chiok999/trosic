@@ -415,9 +415,9 @@ Search, Library, details, Player, Queue/Lyrics, Settings, Sheets/Dialogs and App
 `TrosicType`, `Spacing` and `Radius` roles. It marks which rendering claims still need live device
 review.
 
-**Audit 2 — source scan and exception review.** 391 exact dp literals in layout spacing calls were
+**Audit 2 — source scan and exception review.** 419 exact dp literals in layout spacing calls were
 replaced by same-value tokens across screen, overlay, player, rail and search composables. The
-spacing scan now recognizes every even step from 2–56 dp. Its fixtures prove even values (including
+spacing scan now recognizes zero as a no-gap value and every even step from 2–56 dp. Its fixtures prove even values (including
 2, 6 and 10) are accepted and odd conditional values are still detected. 34 odd-valued legacy
 exceptions remain; they were not rounded without visual evidence. Fixed component sizes are not
 spacing and were not changed.

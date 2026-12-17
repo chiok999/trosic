@@ -328,8 +328,8 @@ class HomeRailsTest {
         val source = File("src/main/java/app/trosic/ui/HomeRails.kt").readText()
         val row = source.substringAfter("internal fun RailCardRow(").substringBefore("internal fun RailCompactGrid(")
         val tile = source.substringAfter("private fun RailCardTile(").substringBefore("internal fun RailCardRow(")
-        assertTrue(row.contains("PaddingValues(horizontal = 20.dp, vertical = 2.dp)"))
-        assertTrue(row.contains("Arrangement.spacedBy(12.dp)"))
+        assertTrue(row.contains("PaddingValues(horizontal = Spacing.xl, vertical = Spacing.base)"))
+        assertTrue(row.contains("Arrangement.spacedBy(Spacing.md)"))
         assertTrue("the card rail draws the shared card tile", row.contains("RailCardTile(item, width, onOpen, onSearch)"))
         assertTrue(tile.contains("TrosicCard("))
         assertTrue(tile.contains("seed = designSeed(item.imageUrl)"))
@@ -361,8 +361,8 @@ class HomeRailsTest {
     fun `the artist circle rail is a circular portrait with a monogram fallback`() {
         val rail = decl("internal fun RailArtistCircles(")
         val circle = decl("private fun RailArtistCircle(")
-        assertTrue(rail.contains("PaddingValues(horizontal = 20.dp, vertical = 2.dp)"))
-        assertTrue(rail.contains("Arrangement.spacedBy(12.dp)"))
+        assertTrue(rail.contains("PaddingValues(horizontal = Spacing.xl, vertical = Spacing.base)"))
+        assertTrue(rail.contains("Arrangement.spacedBy(Spacing.md)"))
         assertTrue(rail.contains("RailArtistCircle(item, onOpen, onSearch)"))
         assertTrue("the portrait is bounded to the 112 dp circle and clipped round", circle.contains("Modifier.size(ArtistCircleSize).clip(CircleShape)"))
         assertTrue("the monogram is the cover's fallback, behind the photo", circle.contains("DesignCoverImage(item.imageUrl, Modifier.fillMaxSize()) {"))
@@ -465,8 +465,8 @@ class HomeRailsTest {
         assertTrue("the click is the shared rule", tile.contains("railOpens(item)"))
         assertFalse("a show has no count field; printing a figure would be invented", tile.contains("fans"))
         assertFalse("SHOW_DESCRIPTION is prose; it must not be printed under the tile", tile.contains("subtitle"))
-        assertTrue(rail.contains("PaddingValues(horizontal = 20.dp, vertical = 2.dp)"))
-        assertTrue(rail.contains("Arrangement.spacedBy(12.dp)"))
+        assertTrue(rail.contains("PaddingValues(horizontal = Spacing.xl, vertical = Spacing.base)"))
+        assertTrue(rail.contains("Arrangement.spacedBy(Spacing.md)"))
     }
 
     // ------------------------------------------------------------ D2: compact grid
@@ -507,7 +507,7 @@ class HomeRailsTest {
         assertTrue(grid.contains("Box(Modifier.width(columnWidth))"))
         assertTrue(grid.contains("Arrangement.spacedBy(Spacing.xs)"))
         assertTrue(grid.contains("RailCardTile(item, columnWidth, onOpen, onSearch)"))
-        assertTrue(grid.contains("PaddingValues(horizontal = 20.dp, vertical = 2.dp)"))
-        assertTrue(grid.contains("Arrangement.spacedBy(12.dp)"))
+        assertTrue(grid.contains("PaddingValues(horizontal = Spacing.xl, vertical = Spacing.base)"))
+        assertTrue(grid.contains("Arrangement.spacedBy(Spacing.md)"))
     }
 }

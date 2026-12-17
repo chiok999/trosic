@@ -2,7 +2,7 @@
 
 Status: **implemented; CI and device review pending**. This record maps the shared `TrosicType` and
 `Spacing` tokens to the visible Compose surfaces and calls out where a source mapping does not yet
-prove the rendered result. Phase 2 migrated 391 exact-value spacing literals in layout calls to
+prove the rendered result. Phase 2 migrated 419 exact-value spacing literals in layout calls to
 shared tokens without changing their dp values; 34 odd-valued legacy spacing literals remain on the
 ratchet pending individual visual review. The supplied designlang research describes deezer.com web measurements
 (12 font sizes from 14–140 px and a 2 px spacing base); those pixel measurements are reference
@@ -49,9 +49,9 @@ numeric spacing arguments in `padding`, `spacedBy` and `Spacer` height/width cal
 same-value spacing tokens. The per-page rows name the corresponding semantic type roles and
 spacing/radius families.
 
-**Audit 2 — regressions and known limits:** the source-scan rule's grid is now every 2 dp step from
-2 through 56; fixtures prove even values such as 2, 6 and 10 are accepted and odd conditional
-values are caught. The tree has 34 remaining odd-valued legacy exceptions, all within the
+**Audit 2 — regressions and known limits:** the source-scan rule's grid accepts 0 dp as no-gap plus
+every 2 dp step from 2 through 56; fixtures prove even values such as 2, 6 and 10 are accepted,
+`PaddingValues` is scanned, and odd conditional values are caught. The tree has 34 remaining odd-valued legacy exceptions, all within the
 pre-existing ratchet; these were deliberately not rounded in bulk. Artwork sizes, touch targets,
 strokes and other component dimensions remain dimensions, not spacing. This source audit does not
 prove visual fit, contrast or large-font behavior.

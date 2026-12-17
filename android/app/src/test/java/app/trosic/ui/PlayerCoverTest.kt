@@ -57,7 +57,7 @@ class PlayerCoverTest {
             .joinToString("\n")
         assertTrue(
             "the player must keep its 22 dp side padding, or the 44 in the formula is a lie",
-            code.contains(".padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 22.dp)"),
+            code.contains(".padding(start = Spacing.step22, end = Spacing.step22, top = Spacing.md, bottom = Spacing.step22)"),
         )
     }
 

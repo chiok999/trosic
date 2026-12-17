@@ -321,7 +321,7 @@ android {
         //                  applies no second artist count limit. Unit test:
         //                  ArtistLibraryPresentationTest. Phone visual review remains unverified.
         // 1.10.56           Phase 2 type/spacing migration: reuse the central semantic typography
-        //                  ladder and map 391 exact dp spacing literals to shared tokens on a 2 dp
+        //                  ladder and map 419 exact dp spacing literals to shared tokens on a 2 dp
         //                  base without changing their values. 34 odd legacy spacing exceptions
         //                  remain on the ratchet; per-page mapping is in docs/phase-2-design-system-audit.md.
         versionCode 107

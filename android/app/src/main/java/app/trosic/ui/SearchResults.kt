@@ -92,9 +92,9 @@ internal fun SearchResultsContent(
         // today, so nothing is hidden yet - but the last row would be the first casualty of any
         // reordering, and a number written here cannot follow that.
         contentPadding = PaddingValues(
-            start = 20.dp,
-            end = 20.dp,
-            top = 4.dp,
+            start = Spacing.xl,
+            end = Spacing.xl,
+            top = Spacing.xs,
             bottom = LocalBottomInset.current + safeBottom,
         ),
     ) {
@@ -485,7 +485,7 @@ private fun SearchChips(selected: SearchSection, onSelect: (SearchSection) -> Un
     LazyRow(
         Modifier.fillMaxWidth().padding(top = Spacing.base, bottom = Spacing.step10),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        contentPadding = PaddingValues(end = 8.dp),
+        contentPadding = PaddingValues(end = Spacing.sm),
     ) {
         items(labels, key = { it.first.name }) { (section, label) ->
             val active = section == selected

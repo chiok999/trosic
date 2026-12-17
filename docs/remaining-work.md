@@ -176,7 +176,7 @@ Still open:
   with cover gradient, artist detail full-width photo with 40 sp name and outlined follow pill,
   animated equaliser on the playing row.
 - **Phase 2 typography and spacing** — shared semantic type roles remain centralized in `Theme.kt`;
-  `Spacing.kt` now exposes the measured 2 dp base and exact-value step tokens. 391 same-value spacing
+  `Spacing.kt` now exposes the measured 2 dp base and exact-value step tokens. 419 same-value spacing
   call literals were migrated across screens, sheets, dialogs and player/search surfaces; 34 odd
   legacy values remain explicitly ratcheted rather than rounded. The per-page mapping, double audit
   and unverified list are in `docs/phase-2-design-system-audit.md`. Built for 1.10.56; pending CI,
