@@ -380,14 +380,14 @@ internal fun HomeGridSection(
     grid: HomeGrid,
     gutter: Dp,
     topPadding: Dp,
-    maxWidth: Dp,
+    maxContentWidth: Dp,
     onSeeAll: () -> Unit,
     onOpenItem: (HomePageItem) -> Unit,
 ) {
     Column(
         // Capped before it fills, for the reason in the search surface: `fillMaxWidth` first
         // pins the width to the parent and leaves a later `widthIn` nothing to cap.
-        Modifier.widthIn(max = maxWidth).fillMaxWidth()
+        Modifier.widthIn(max = maxContentWidth).fillMaxWidth()
             .padding(top = topPadding, start = gutter, end = gutter),
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {

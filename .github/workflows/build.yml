@@ -120,29 +120,36 @@ jobs:
           done
           echo "::notice title=kotlin tests::${count_crypto} :core:crypto, ${count_stream} :core:stream, ${count_deezer} :core:deezer, ${count_lyrics} :core:lyrics and ${count_app} :app tests passed"
 
-      # Lint over the app module. Not fatal: this project carries a lot of legacy Java in
-      # DownloadService, and 84 lint errors predate the native rewrite - a lint opinion is not
-      # a reason to hold a PR. Real problems (missing resources, unresolved manifest
-      # references) still fail the assemble steps below, which is where they should fail.
-      # The count is always reported, because a number that only appears on a red build is a
-      # number nobody tracks.
-      - name: Lint (informational)
+      # Release gate: lint errors and warnings fail CI. Fix them rather than treating them as
+      # informational; a green compile is not the requested zero-warning gate.
+      - name: Lint (zero warnings)
         id: lint
-        continue-on-error: true
         run: |
           set +e
-          ( cd android && ./gradlew :app:lintDebug --console=plain ) 2>&1 | tee /tmp/lint.log | tail -n 40
-          summary=$(grep -oE 'Lint found [0-9]+ errors?, [0-9]+ warnings?' /tmp/lint.log | head -1)
-          [ -n "$summary" ] || summary="no error summary; see lint category counts and report"
-          first=$(grep -m1 -oE '[^[:space:]]+\.(xml|kt|java):[0-9]+: Error: .*\[[A-Za-z]+\]' /tmp/lint.log | head -1)
-          echo "::notice title=lint::$summary | first: ${first:-none}"
+          ( cd android && ./gradlew :app:lintDebug --console=plain ) > /tmp/lint.log 2>&1
+          rc=$?
+          tail -n 40 /tmp/lint.log
           if [ -f build/app/reports/lint-results-debug.xml ]; then
-            python3 -c 'import collections, xml.etree.ElementTree as ET; r=ET.parse("build/app/reports/lint-results-debug.xml"); c=collections.Counter((i.get("severity"), i.get("id")) for i in r.findall("issue")); print("::notice title=lint categories::" + "; ".join(f"{severity} {name}: {count}" for (severity, name), count in sorted(c.items())))'
-            # A count tells you something is wrong; the message tells you what to change. Every
-            # warning gets its first line here, once per id, so a warning is actionable from the
-            # log alone without downloading the report artifact.
-            python3 -c 'import xml.etree.ElementTree as ET; r=ET.parse("build/app/reports/lint-results-debug.xml"); seen={};[seen.setdefault(i.get("id"), (i.get("message") or "").split(chr(10))[0][:220]) for i in r.findall("issue") if i.get("severity")=="Warning"];[print(f"::warning title=lint {k}::{v}") for k, v in sorted(seen.items())]'
+            python3 - <<'PY_LINT'
+          import collections, sys, xml.etree.ElementTree as ET
+          report = ET.parse("build/app/reports/lint-results-debug.xml")
+          issues = report.findall("issue")
+          counts = collections.Counter((item.get("severity"), item.get("id")) for item in issues)
+          for (severity, issue_id), count in sorted(counts.items()):
+              print(f"::notice title=lint category::{severity} {issue_id}: {count}")
+          failed = [item for item in issues if item.get("severity") in {"Error", "Warning"}]
+          for item in failed:
+              message = (item.get("message") or "").splitlines()[0][:220]
+              print(f"::error title=lint {item.get('id')}::{message}")
+          if failed:
+              sys.exit(1)
+          PY_LINT
+            lint_rc=$?
+          else
+            echo "::error title=lint::lint report missing; zero warnings not proven"
+            lint_rc=1
           fi
+          if [ "$rc" -ne 0 ] || [ "$lint_rc" -ne 0 ]; then exit 1; fi
 
       - name: Upload lint reports
         if: always() && steps.lint.outcome != 'skipped'
@@ -172,6 +179,10 @@ jobs:
           if [ -f /tmp/build-release.log ]; then
             warnings=$(grep -E '^w: |^The .* has been deprecated|^The .* is deprecated|^.* is deprecated and is scheduled to be removed' /tmp/build-release.log | head -n 30 | tr '\n' '|' | cut -c1-16000 || true)
             echo "::notice title=build warnings::${warnings:-none captured}"
+            if [ -n "$warnings" ]; then
+              echo "::error title=build warnings::release build emitted compiler or Gradle warnings"
+              exit 1
+            fi
           fi
 
       - name: Report APK sizes
@@ -612,6 +623,7 @@ jobs:
           path: |
             /tmp/screens
             /tmp/smoke-logs
+            /tmp/home-grid-android-test.log
           if-no-files-found: warn
           retention-days: 14
 
@@ -675,7 +687,11 @@ jobs:
           disable-animations: true
           working-directory: android
           script: |
-            ./gradlew :app:connectedDebugAndroidTest --console=plain
+            if ! ./gradlew :app:connectedDebugAndroidTest --console=plain > /tmp/home-grid-android-test.log 2>&1; then
+              tail -n 180 /tmp/home-grid-android-test.log
+              exit 1
+            fi
+            tail -n 60 /tmp/home-grid-android-test.log
             bash ../tools/home_screenshots.sh /tmp/trosic-fixture.apk
 
       - name: Keep the screenshots

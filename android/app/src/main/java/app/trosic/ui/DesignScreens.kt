@@ -1891,7 +1891,7 @@ private fun HomeDesignScreen(
                 HomeGridSection(
                     grid = grid,
                     gutter = gutter,
-                    maxWidth = HOME_CONTENT_MAX_WIDTH,
+                    maxContentWidth = HOME_CONTENT_MAX_WIDTH,
                     // §6: 24 between sections. The heading row is 44 tall with 10 of slack at each
                     // end, so the padding is the gap minus that slack - otherwise the extra touch
                     // target silently adds 20 dp to every section break.
