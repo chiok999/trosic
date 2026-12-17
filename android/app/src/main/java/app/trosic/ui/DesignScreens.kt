@@ -459,14 +459,28 @@ internal fun TrosicDesignApp(
             return
         }
         val tracks = collection.filter { previewSettings.explicit || it.explicit != true }
-        val items = tracks.mapNotNull(::mediaItemFor)
-        val index = items.indexOfFirst { it.mediaId == id }
-        if (index < 0) return toast("This track is not ready to play")
-        player.playQueue(items, index)
-        playerOpen = true
-        runHaptic()
-        noteKnownTracks(listOf(track))
-        noteKnownTracks(collection)
+        scope.launch {
+            try {
+                // Feed/list records are not guaranteed to carry stream credentials. Resolve the
+                // selected row through `song.getData` before building its media item; every
+                // surface that taps a Track comes through this one route.
+                val playable = if (mediaItemFor(track) != null) track else presenter.resolvePlaybackTrack(track)
+                val items = tracks.mapNotNull { candidate ->
+                    if (candidate.id == id) mediaItemFor(playable) else mediaItemFor(candidate)
+                }
+                val index = items.indexOfFirst { it.mediaId == id }
+                check(index >= 0) { "Resolved track $id did not produce a media item" }
+                player.playQueue(items, index)
+                playerOpen = true
+                runHaptic()
+                noteKnownTracks(listOf(playable))
+                noteKnownTracks(collection)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast(e.message ?: e.javaClass.simpleName)
+            }
+        }
     }
 
     fun setFavourite(trackId: String, favourite: Boolean) {
@@ -555,10 +569,17 @@ internal fun TrosicDesignApp(
                 val config = flowItemFor(home?.sections.orEmpty(), mode)?.let(::flowConfigId)
                 if (config != null) {
                     modeScope.launch(Dispatchers.IO) {
-                        val loaded = runCatching { TrosicSession.api.flow(config) }.getOrNull().orEmpty()
-                        withContext(Dispatchers.Main) {
-                            if (loaded.isNotEmpty()) playTrackList(loaded)
-                            else toast("That mix is not ready yet")
+                        try {
+                            val loaded = TrosicSession.api.flow(config)
+                            withContext(Dispatchers.Main) {
+                                if (loaded.isNotEmpty()) playTrackList(loaded)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            withContext(Dispatchers.Main) {
+                                toast(e.message ?: e.javaClass.simpleName)
+                            }
                         }
                     }
                 } else {
@@ -652,9 +673,11 @@ internal fun TrosicDesignApp(
             resolvingPublicTrack = id
             publicTrackError = null
             try {
-                val resolved = presenter.resolvePublicTrack(id)
+                val catalogueTrack = presenter.resolvePublicTrack(id)
+                val resolved = if (mediaItemFor(catalogueTrack) != null) catalogueTrack
+                    else presenter.resolvePlaybackTrack(catalogueTrack)
                 noteKnownTracks(listOf(resolved))
-                val item = mediaItemFor(resolved) ?: throw DeezerApiException("Deezer did not provide playback credentials for this track.")
+                val item = checkNotNull(mediaItemFor(resolved))
                 player.playQueue(listOf(item), 0)
                 playerOpen = true
             } catch (e: CancellationException) {
@@ -700,12 +723,18 @@ internal fun TrosicDesignApp(
         when (action) {
             TrackAction.ToggleFavourite -> toggleFavourite(track)
             TrackAction.AddToQueue -> scope.launch {
-                val id = track.id ?: return@launch
-                val resolved = if (track.playbackDetails == null) presenter.resolvePublicTrack(id) else track
-                val item = mediaItemFor(resolved) ?: return@launch toast("This track is not ready to play")
-                actions?.enqueue(item, playNext = true)
-                runHaptic()
-                toast("Added to queue")
+                try {
+                    val playable = if (mediaItemFor(track) != null) track
+                        else presenter.resolvePlaybackTrack(track)
+                    val item = checkNotNull(mediaItemFor(playable))
+                    actions?.enqueue(item, playNext = true)
+                    runHaptic()
+                    toast("Added to queue")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    toast(e.message ?: e.javaClass.simpleName)
+                }
             }
             TrackAction.Share -> shareTrack(context, track, ::toast)
             TrackAction.GoToArtist -> {
