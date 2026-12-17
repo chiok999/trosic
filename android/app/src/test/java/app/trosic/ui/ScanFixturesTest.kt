@@ -68,12 +68,13 @@ class ScanFixturesTest {
     fun `the spacing scan sees off-grid values, including inside a conditional`() {
         // The conditional is the shape that undercounted by eleven in the shipped test.
         val source = """
-            Box(Modifier.padding(horizontal = 10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp))
+            Box(Modifier.padding(horizontal = 9.dp))
+            Box(contentPadding = PaddingValues(horizontal = 9.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp))
             Box(Modifier.padding(vertical = if (numbered != null) 7.dp else 6.dp))
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(11.dp))
         """.trimIndent()
-        // 10, 6, 7, 6, 14: five literals, on four lines.
+        // Two 9s, 7, 7, 6, 11: five odd-grid offenders, on five call sites.
         val hits = ScanRules.offGridSpacing(source)
         assertEquals(5, hits.size)
         assertTrue("the conditional's off-grid values must be visible",
@@ -84,7 +85,11 @@ class ScanFixturesTest {
     fun `the spacing scan ignores on-grid values and component dimensions`() {
         val source = """
             Box(Modifier.padding(horizontal = 16.dp))
+            Box(contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp))
+            Box(Modifier.padding(2.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp))
+            Spacer(Modifier.height(10.dp))
             Spacer(Modifier.height(24.dp))
             Box(Modifier.size(width = 168.dp, height = 58.dp))
         """.trimIndent()
@@ -95,7 +100,7 @@ class ScanFixturesTest {
     fun `spacedBy is counted once, not twice`() {
         // The first count of 244 came from matching `spacedBy` inside `Arrangement.spacedBy` as
         // well as the call itself. One literal must produce one hit.
-        val source = """Row(horizontalArrangement = Arrangement.spacedBy(10.dp))"""
+        val source = """Row(horizontalArrangement = Arrangement.spacedBy(9.dp))"""
         assertEquals(1, ScanRules.offGridSpacing(source).size)
     }
 

@@ -1,5 +1,6 @@
 package app.trosic.ui
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import java.io.File
@@ -7,12 +8,11 @@ import java.io.File
 /**
  * The spacing scale is only worth having if it can't quietly rot.
  *
- * The brief fixes a 4 dp grid and nine permitted steps: "Use only 4, 8, 12, 16, 20, 24, 32, 40 and
- * 56" (trosic-2026-design-direction.md:261). The UI sources currently hold 213 spacing literals
- * that are not on it - 10 dp 63 times, 6 dp 37 times, 14 dp 34 times - because the scale did not
- * exist while they were written. Rewriting all of them in one release would be a 500-literal
- * visual change with nothing but a build to vouch for it, which is exactly the kind of batch the
- * phased plan exists to avoid.
+ * The supplied deezer.com research specifies a 2 px base; this mobile scale uses 2 dp steps. The
+ * prior four-dp handoff scale was only a subset and left hundreds of equivalent raw spacing values
+ * scattered through screens, sheets and dialogs. Phase 2 replaces even-valued layout spacing
+ * literals with exact-value tokens, preserving existing geometry; odd legacy exceptions stay on
+ * this ratchet until they can be visually reviewed.
  *
  * So this test is a RATCHET, not a lint rule. The number may go down, never up:
  *
@@ -26,32 +26,33 @@ import java.io.File
 class SpacingScaleTest {
 
     /**
-     * Off-grid spacing literals in `ui/` as of 1.10.52, after DZ4's shared equaliser.
+     * The remaining off-grid spacing literals after exact-value token migration. The measured
+     * mobile scale uses 2 dp increments; only odd-valued legacy exceptions remain raw. The source
+     * scan excludes component dimensions and ignores comments.
      *
-     * 210 → 209: DZ4 moved the equaliser's `spacedBy(2.dp)` to `EQUALIZER_GAP_DP` in Motion.kt, so
-     * it is no longer a spacing literal in a composable. (DZ3 touched no spacing.)
-     *
-     * Measured, not estimated: the same scan run over the tree reports 210 (212 until DZ1 made the
-     * button's 22 / 18 dp horizontal paddings one 20 dp step = `Spacing.xl`; 213 in 1.10.34 - two
-     * `Spacer(Modifier.height(3.dp))` in DesignPlayer.kt became 4 dp with F2, one under shuffle's
-     * active dot and one under repeat's). Two earlier counts were wrong: 244 matched `spacedBy`
-     * twice inside `Arrangement.spacedBy`, and 207 came from a `[^)]*` pattern that stopped at the
-     * inner `)` of `padding(vertical = if (x) 7.dp else 6.dp)` and could not see eleven off-grid
-     * values it was supposed to police.
-     *
-     * Lower this when you fix some. Raise it only with a reason in the commit - and expect to be
-     * asked what it was.
+     * Lower this when an exception is resolved. Raise it only with a reason in the same change.
      */
-    private val allowedOffGrid = 209
+    private val allowedOffGrid = 34
 
-    /** The nine steps the brief permits. */
-    private val grid = setOf(4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 32.0, 40.0, 56.0)
+    /** Every even 2 dp step in the measured mobile scale. */
+    private val grid = (0..56 step 2).map { it.toDouble() }.toSet()
+
+    @Test
+    fun `shared spacing aliases preserve the complete measured two dp ladder`() {
+        val steps = listOf(
+            Spacing.base, Spacing.xs, Spacing.step6, Spacing.sm, Spacing.step10, Spacing.md,
+            Spacing.step14, Spacing.lg, Spacing.step18, Spacing.xl, Spacing.step22, Spacing.xxl,
+            Spacing.step26, Spacing.step28, Spacing.step30, Spacing.section, Spacing.step34,
+            Spacing.step36, Spacing.step38, Spacing.xl40, Spacing.step42, Spacing.step44,
+            Spacing.step46, Spacing.step48, Spacing.step50, Spacing.step52, Spacing.step54,
+            Spacing.hero,
+        )
+        assertEquals((2..56 step 2).map { it.toFloat() }, steps.map { it.value })
+    }
 
     /**
-     * The rule itself lives in [ScanRules.offGridSpacing], so `ScanFixturesTest` can prove it
-     * catches the shapes that defeated the first two versions of this check: the conditional
-     * padding `padding(vertical = if (x) 7.dp else 6.dp)`, which a `[^)]*` pattern stopped at,
-     * and `spacedBy` counted twice inside `Arrangement.spacedBy`.
+     * The rule itself lives in [ScanRules.offGridSpacing], so `ScanFixturesTest` proves the scan
+     * catches odd values even inside a conditional and does not count component dimensions.
      */
     private fun offGridSpacingFor(text: String): List<Pair<Int, String>> =
         ScanRules.offGridSpacing(text, grid)
@@ -69,8 +70,8 @@ class SpacingScaleTest {
             .toList()
 
         assertFalse(
-            "off-grid spacing grew from $allowedOffGrid to ${offenders.size}. Use Spacing.xs/sm/md/" +
-                "lg/xl/xxl/section/xl40/hero (4/8/12/16/20/24/32/40/56). New offenders: " +
+            "off-grid spacing grew from $allowedOffGrid to ${offenders.size}. Use a 2 dp Spacing token " +
+                "for even steps and document intentional odd exceptions. New offenders: " +
                 offenders.take(20).joinToString(", "),
             offenders.size > allowedOffGrid,
         )

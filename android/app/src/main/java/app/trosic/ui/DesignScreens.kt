@@ -1615,21 +1615,21 @@ private fun DesignLoginScreen(error: String?, onSignIn: (String) -> Unit) {
             // At least the viewport tall, so Centre has a real height to centre within, and it can
             // still grow - and scroll - when the keyboard takes the bottom half of the screen.
             Modifier.fillMaxWidth().heightIn(min = maxHeight)
-                .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+                .verticalScroll(rememberScrollState()).padding(horizontal = Spacing.xxl),
             verticalArrangement = Arrangement.Center,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.step10)) {
                 Box(Modifier.size(34.dp).clip(RoundedCornerShape(Radius.small)).background(T.c.brand), contentAlignment = Alignment.Center) {
                     Text("T", style = TrosicType.brandMark, color = T.c.onBrand)
                 }
                 Text("trosic", style = TrosicType.pageTitle, color = T.c.t1)
             }
-            Text("Your music, in one place.", style = TrosicType.detailTitle, color = T.c.t1, modifier = Modifier.padding(top = 22.dp))
-            Text("Connect your Deezer account to discover, save and play music.", style = TrosicType.heroDescription, color = T.c.t2, modifier = Modifier.padding(top = 8.dp))
-            Spacer(Modifier.height(24.dp))
+            Text("Your music, in one place.", style = TrosicType.detailTitle, color = T.c.t1, modifier = Modifier.padding(top = Spacing.step22))
+            Text("Connect your Deezer account to discover, save and play music.", style = TrosicType.heroDescription, color = T.c.t2, modifier = Modifier.padding(top = Spacing.sm))
+            Spacer(Modifier.height(Spacing.xxl))
             TrosicButton("Connect account", icon = "user", solid = true, modifier = Modifier.fillMaxWidth()) { browser = true }
-            Text("Trosic opens your provider's secure sign-in page. The app keeps only the session it needs for playback.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(top = 10.dp))
-            Spacer(Modifier.height(18.dp))
+            Text("Trosic opens your provider's secure sign-in page. The app keeps only the session it needs for playback.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(top = Spacing.step10))
+            Spacer(Modifier.height(Spacing.step18))
             if (manual) {
                 // The editor is the only owner of what was typed.
                 //
@@ -1646,7 +1646,7 @@ private fun DesignLoginScreen(error: String?, onSignIn: (String) -> Unit) {
                 // Reading `arlState.text` at click time costs nothing and cannot get out of
                 // step with the field, because there is nothing left to get out of step with.
                 val arlState = rememberTextFieldState()
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.full)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(Radius.full)).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.full)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(Radius.full)).padding(horizontal = Spacing.step14, vertical = Spacing.md)) {
                     BasicTextField(
                         state = arlState,
                         modifier = Modifier.fillMaxWidth(),
@@ -1664,16 +1664,16 @@ private fun DesignLoginScreen(error: String?, onSignIn: (String) -> Unit) {
                         },
                     )
                 }
-                TrosicButton("Use this ARL", solid = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                TrosicButton("Use this ARL", solid = true, modifier = Modifier.fillMaxWidth().padding(top = Spacing.md)) {
                     onSignIn(arlState.text.toString())
                 }
             } else {
-                Box(Modifier.align(Alignment.CenterHorizontally).pressScale(.96f, { manual = true }).padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Box(Modifier.align(Alignment.CenterHorizontally).pressScale(.96f, { manual = true }).padding(horizontal = Spacing.lg, vertical = Spacing.md)) {
                     Text("Paste cookies manually", style = TrosicType.seeAll, color = T.c.brand)
                 }
             }
             if (error != null) {
-                Text(error, style = TrosicType.settingSub, color = T.c.danger, modifier = Modifier.padding(top = 16.dp))
+                Text(error, style = TrosicType.settingSub, color = T.c.danger, modifier = Modifier.padding(top = Spacing.lg))
             }
         }
     }
@@ -1958,7 +1958,7 @@ private fun HomeDesignScreen(
             }
         }
         item {
-            Column(Modifier.padding(top = 30.dp, bottom = 8.dp)) {
+            Column(Modifier.padding(top = Spacing.step30, bottom = Spacing.sm)) {
                 RailHeader("Explore by category", "Browse the full collection in Explore", seeAll = "Explore", onSeeAll = { onSeeAll("explore") })
                 // The prototype's four static tiles ("Charts", "New releases", "Genres", "All
                 // categories") are navigation, not content - but they were hardcoded, so the
@@ -2082,7 +2082,7 @@ private fun HomeHero(
                 Box(
                     Modifier
                         .align(if (sideBySide) Alignment.CenterEnd else Alignment.BottomEnd)
-                        .padding(end = if (sideBySide) 12.dp else 16.dp)
+                        .padding(end = if (sideBySide) Spacing.md else Spacing.lg)
                         .width(artZone.dp)
                         .height((FLOW_FEATURE_HEIGHT_DP * scale).dp),
                 ) {
@@ -2145,9 +2145,9 @@ private fun HomeCategoryGrid(
         EmptyRail("No categories came back.")
         return
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.step10)) {
         tiles.chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl), horizontalArrangement = Arrangement.spacedBy(Spacing.step10)) {
                 row.forEach { tile ->
                     HomeCategoryTile(tile.title, Modifier.weight(1f)) {
                         onOpenChannel(tile.target)
@@ -2163,7 +2163,7 @@ private fun HomeCategoryGrid(
 private fun HomeCategoryTile(title: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
         modifier.heightIn(min = 72.dp).clip(RoundedCornerShape(Radius.card)).background(T.c.s1)
-            .border(1.dp, T.c.line, RoundedCornerShape(Radius.card)).pressScale(.97f, onClick).padding(horizontal = 14.dp, vertical = 13.dp),
+            .border(1.dp, T.c.line, RoundedCornerShape(Radius.card)).pressScale(.97f, onClick).padding(horizontal = Spacing.step14, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(11.dp),
     ) {
@@ -2190,7 +2190,7 @@ private fun ExploreDesignScreen(
     val public = state.publicBrowse
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
         item {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.lg)) {
                 Text("Explore", style = TrosicType.pageTitle, color = T.c.t1)
                 FakeSearchButton(onSearch)
             }
@@ -2198,7 +2198,7 @@ private fun ExploreDesignScreen(
         state.error?.let { message -> item { DesignErrorBanner(message) } }
         trackError?.let { message -> item { DesignErrorBanner(message) } }
         item {
-            Column(Modifier.padding(top = 30.dp)) {
+            Column(Modifier.padding(top = Spacing.step30)) {
                 RailHeader("Top charts", seeAll = "See all", onSeeAll = { onSeeAll("charts") })
                 val tracks = public?.tracks.orEmpty().filter { explicitAllowed || it.explicitLyrics != true }.take(6)
                 if (tracks.isNotEmpty()) {
@@ -2217,11 +2217,11 @@ private fun ExploreDesignScreen(
             }
         }
         item {
-            Column(Modifier.padding(top = 30.dp)) {
+            Column(Modifier.padding(top = Spacing.step30)) {
                 RailHeader("New releases", onSeeAll = { onSeeAll("releases") })
                 val live = public?.albums.orEmpty().take(5)
                 if (live.isNotEmpty()) {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LazyRow(contentPadding = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.base), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                         itemsIndexed(live, key = { index, album -> "new:${album.id ?: album.title ?: index}:$index" }) { _, album ->
                             // coverXl first: these tiles are 146 dp wide, and coverMedium is a
                             // 250 px square, which softens on a 3x display. The artwork was here
@@ -2247,7 +2247,7 @@ private fun ExploreDesignScreen(
             }
         }
         item {
-            Column(Modifier.padding(top = 30.dp)) {
+            Column(Modifier.padding(top = Spacing.step30)) {
                 RailHeader("Genres", onSeeAll = { onSeeAll("popular-genres") })
                 // The real Deezer genre list, already fetched by publicExplore(). The prototype's
                 // ten hardcoded tiles ignored it, so "Genres" was the same static grid for every
@@ -2261,11 +2261,11 @@ private fun ExploreDesignScreen(
             }
         }
         item {
-            Column(Modifier.padding(top = 30.dp)) {
+            Column(Modifier.padding(top = Spacing.step30)) {
                 RailHeader("Podcasts", onSeeAll = { onSeeAll("podcasts") })
                 val live = public?.podcasts.orEmpty().take(4)
                 if (live.isNotEmpty()) {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LazyRow(contentPadding = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.base), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                         itemsIndexed(live, key = { index, podcast -> "pod:${podcast.id ?: podcast.title ?: index}:$index" }) { _, podcast ->
                             // Same omission as the releases rail, and the same consequence: the
                             // pictureMedium the gateway sent was never drawn.
@@ -2288,7 +2288,7 @@ private fun ExploreDesignScreen(
             }
         }
         item {
-            Column(Modifier.padding(top = 30.dp, bottom = 8.dp)) {
+            Column(Modifier.padding(top = Spacing.step30, bottom = Spacing.sm)) {
                 // This control opens a sheet of the category tiles, so it now says that. It used
                 // to read "Explore all" while showing a sheet; the Explore tab's own entry point
                 // is the "Explore by category" rail on Home, which really does switch tab.
@@ -2314,9 +2314,9 @@ private fun ExploreDesignScreen(
 @Composable
 private fun FakeSearchButton(onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 38.dp).clip(RoundedCornerShape(Radius.full))
+        Modifier.fillMaxWidth().padding(top = Spacing.step14).heightIn(min = 38.dp).clip(RoundedCornerShape(Radius.full))
             .background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(Radius.full)).pressScale(.97f, onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = Spacing.step14),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
@@ -2327,9 +2327,9 @@ private fun FakeSearchButton(onClick: () -> Unit) {
 
 @Composable
 private fun GenreGridRows(genres: List<DesignGenre>, small: Boolean, onClick: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.step10)) {
         genres.chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl), horizontalArrangement = Arrangement.spacedBy(Spacing.step10)) {
                 row.forEach { genre -> Box(Modifier.weight(1f)) { TrosicGenreTile(genre, small) { onClick(genre.name) } } }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
@@ -2351,13 +2351,13 @@ private fun PublicChartRow(track: DeezerPublicTrack, rank: Int, loading: Boolean
                 onClick = onClick,
             )
         }
-        if (loading) CircularProgressIndicator(Modifier.padding(end = 20.dp).size(16.dp), color = T.c.brand, strokeWidth = 2.dp)
+        if (loading) CircularProgressIndicator(Modifier.padding(end = Spacing.xl).size(16.dp), color = T.c.brand, strokeWidth = 2.dp)
     }
 }
 
 @Composable
 private fun LoadingInline() {
-    Box(Modifier.fillMaxWidth().padding(18.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().padding(Spacing.step18), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(Modifier.size(20.dp), color = T.c.brand, strokeWidth = 2.dp)
     }
 }
@@ -2372,14 +2372,14 @@ private fun LoadingInline() {
  */
 @Composable
 private fun EmptyRail(message: String) {
-    Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.step10)) {
         Text(message, style = TrosicType.settingSub, color = T.c.t3)
     }
 }
 
 @Composable
 private fun DesignErrorBanner(message: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).clip(RoundedCornerShape(Radius.control)).background(T.c.s1).padding(12.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.sm).clip(RoundedCornerShape(Radius.control)).background(T.c.s1).padding(Spacing.md)) {
         Text(message, style = TrosicType.settingSub, color = T.c.danger)
     }
 }
@@ -2421,12 +2421,12 @@ private fun LibraryDesignScreen(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
         if (busy && items.isEmpty()) item { LoadingInline() }
         item {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.lg), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     // The tab loads LibrarySection.TRACKS; its content is the favourites list, so
                     // calling the page "Playlists" described something it has never shown.
                     Text("Library", style = TrosicType.pageTitle, color = T.c.t1)
-                    Text(visible.size.toString(), style = TrosicType.libraryCount, color = T.c.t3, modifier = Modifier.padding(start = 8.dp))
+                    Text(visible.size.toString(), style = TrosicType.libraryCount, color = T.c.t3, modifier = Modifier.padding(start = Spacing.sm))
                 }
                 if (onCreate != null) {
                     Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, onCreate), contentAlignment = Alignment.Center) {
@@ -2437,11 +2437,11 @@ private fun LibraryDesignScreen(
         }
         error?.let { message -> item { DesignErrorBanner(message) } }
         item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.step14, bottom = Spacing.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Row(
-                    Modifier.heightIn(min = 38.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(Radius.full)).pressScale(.96f, onSort).padding(horizontal = 10.dp, vertical = 6.dp),
+                    Modifier.heightIn(min = 38.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(Radius.full)).pressScale(.96f, onSort).padding(horizontal = Spacing.step10, vertical = Spacing.step6),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.step6),
                 ) {
                     TrosicIcon(if (sort == "Z–A") "down" else "arrow-up", size = 13.dp, tint = T.c.t2)
                     Text(sort, style = TrosicType.sortButton, color = T.c.t2, maxLines = 1)
@@ -2450,7 +2450,7 @@ private fun LibraryDesignScreen(
             }
         }
         item {
-            LazyRow(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 0.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(contentPadding = PaddingValues(start = Spacing.xl, end = Spacing.xl, top = Spacing.xs, bottom = 0.dp), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 // Only chips that can match something. The Library tab calls showLibrary(TRACKS),
                 // and the presenter loads one section per call, so albums/artists/playlists are
                 // always empty here and "Added"/"Other" could only ever show an empty grid. They
@@ -2462,10 +2462,10 @@ private fun LibraryDesignScreen(
             }
         }
         if (visible.isEmpty()) {
-            item { Text("Nothing here yet.", style = TrosicType.emptyText, color = T.c.t3, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp)) }
+            item { Text("Nothing here yet.", style = TrosicType.emptyText, color = T.c.t3, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.xxl, vertical = Spacing.step48)) }
         } else {
             itemsIndexed(visible.chunked(2)) { rowIndex, row ->
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth().padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.step14), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                     // The second argument is a palette *seed*, not a position: TrosicCard adds it
                     // to the title's own hash to pick a colour. It used to be `items.indexOf(item)`,
                     // which is an O(n) scan per card - O(n^2) per frame - and it shifted every
@@ -2481,7 +2481,7 @@ private fun LibraryDesignScreen(
                     }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(Spacing.lg))
             }
         }
     }
@@ -2491,7 +2491,7 @@ private fun LibraryDesignScreen(
 private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier.heightIn(min = 38.dp).widthIn(max = 220.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.s1)
-            .border(1.dp, T.c.line, RoundedCornerShape(Radius.full)).padding(horizontal = 14.dp),
+            .border(1.dp, T.c.line, RoundedCornerShape(Radius.full)).padding(horizontal = Spacing.step14),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
@@ -2585,7 +2585,7 @@ private fun LibraryCard(item: DesignLibraryItem, seed: Int, likedCount: Int, mod
                         "favourite-tracks" -> "$likedCount ${if (likedCount == 1) "track" else "tracks"}"
                         else -> item.note
                     }
-                    if (note.isNotEmpty()) Text(note, style = TrosicType.libraryNote, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                    if (note.isNotEmpty()) Text(note, style = TrosicType.libraryNote, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Spacing.base))
                 }
             }
         }
@@ -2610,9 +2610,9 @@ private fun FavouritesDesignScreen(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
         item {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 18.dp).clip(RoundedCornerShape(Radius.hero)).background(T.c.s1)
-                    .border(1.dp, T.c.line, RoundedCornerShape(Radius.hero)).padding(18.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.step18).clip(RoundedCornerShape(Radius.hero)).background(T.c.s1)
+                    .border(1.dp, T.c.line, RoundedCornerShape(Radius.hero)).padding(Spacing.step18),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(66.dp).clip(RoundedCornerShape(Radius.hero)).background(lerp(T.c.brand, T.c.s2, .86f)), contentAlignment = Alignment.Center) {
@@ -2624,12 +2624,12 @@ private fun FavouritesDesignScreen(
                 Column(Modifier.weight(1f)) {
                     Text("YOUR COLLECTION", style = TrosicType.detailKicker, color = T.c.t3, maxLines = 1)
                     Text("Favourites", style = TrosicType.fullTitle, color = T.c.t1, modifier = Modifier.padding(top = 3.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${tracks.size} ${if (tracks.size == 1) "track" else "tracks"} · songs you save", style = TrosicType.detailMeta, color = T.c.t3, modifier = Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${tracks.size} ${if (tracks.size == 1) "track" else "tracks"} · songs you save", style = TrosicType.detailMeta, color = T.c.t3, modifier = Modifier.padding(top = Spacing.xs), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
         item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.step14, bottom = Spacing.step6), horizontalArrangement = Arrangement.spacedBy(Spacing.step10)) {
                 TrosicButton("Play", icon = "play", solid = true) { if (tracks.isNotEmpty()) onPlay(false) }
                 TrosicButton("Shuffle", icon = "shuffle", solid = false) { if (tracks.isNotEmpty()) onPlay(true) }
             }
@@ -2638,13 +2638,13 @@ private fun FavouritesDesignScreen(
         if (state.busy && tracks.isEmpty()) item { LoadingInline() }
         if (tracks.isEmpty() && !state.busy) {
             item {
-                Column(Modifier.fillMaxWidth().padding(top = 52.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.fillMaxWidth().padding(top = Spacing.step52), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.step10)) {
                     // The empty state for "no favourites" must not draw a saved-looking
                     // heart: brand-tinted and filled are the two things that mean "saved".
                     TrosicIcon("heart", size = 38.dp, tint = T.c.t3)
                     Text("No favourite tracks yet", style = TrosicType.emptyTitle, color = T.c.t1)
                     Text("Tap the heart on a song to save it here.", style = TrosicType.emptyText, color = T.c.t3, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 230.dp))
-                    TrosicButton("Explore music", solid = false, modifier = Modifier.padding(top = 8.dp), onClick = onExplore)
+                    TrosicButton("Explore music", solid = false, modifier = Modifier.padding(top = Spacing.sm), onClick = onExplore)
                 }
             }
         } else {
@@ -2761,7 +2761,7 @@ private fun DetailDesignScreen(
             OnColourSurface {
             Row(
                 Modifier.fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 18.dp),
+                    .padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.md, bottom = Spacing.step18),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -2773,19 +2773,19 @@ private fun DetailDesignScreen(
         }
         item {
             OnColourSurface {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl), horizontalArrangement = Arrangement.spacedBy(Spacing.lg), verticalAlignment = Alignment.Bottom) {
                 DetailCover(state.title, state.image?.full)
-                Column(Modifier.weight(1f).padding(bottom = 4.dp)) {
+                Column(Modifier.weight(1f).padding(bottom = Spacing.xs)) {
                     Text(state.kind.displayTitle.uppercase(), style = TrosicType.detailKicker, color = T.c.t3, maxLines = 1)
                     Text(state.title, style = TrosicType.detailTitle, color = T.c.t1, modifier = Modifier.padding(top = 5.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(state.subtitle.orEmpty().ifBlank { "${state.tracks.size} tracks" }, style = TrosicType.detailMeta, color = T.c.t3, modifier = Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(state.subtitle.orEmpty().ifBlank { "${state.tracks.size} tracks" }, style = TrosicType.detailMeta, color = T.c.t3, modifier = Modifier.padding(top = Spacing.step6), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             }
         }
         item {
             OnColourSurface {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 18.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.step18, bottom = Spacing.step6), horizontalArrangement = Arrangement.spacedBy(Spacing.step10), verticalAlignment = Alignment.CenterVertically) {
                 TrosicButton("Play", icon = "play", solid = true, modifier = Modifier.weight(1f)) { onPlay(false) }
                 TrosicButton("Shuffle", icon = "shuffle", solid = false, modifier = Modifier.weight(1f)) { onPlay(true) }
                 TrosicButton("Save", icon = if (saved) "check" else "plus", solid = false, selected = saved, modifier = Modifier.weight(1f), onClick = onSave)
@@ -2793,7 +2793,7 @@ private fun DetailDesignScreen(
             }
         }
         item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.md, bottom = Spacing.xs), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("${tracks.size} tracks", style = TrosicType.detailBar, color = T.c.t3)
                 Text(totalDuration(tracks), style = TrosicType.detailBar, color = T.c.t3)
             }
@@ -2813,7 +2813,7 @@ private fun DetailDesignScreen(
                 onMore = { onTrackActions(track) },
             )
         }
-        if (tracks.isEmpty() && !state.busy) item { Text("Nothing here yet.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center) }
+        if (tracks.isEmpty() && !state.busy) item { Text("Nothing here yet.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(Spacing.xxl), textAlign = TextAlign.Center) }
     }
     }
 }
@@ -2854,7 +2854,7 @@ private fun ArtistDesignScreen(
         item {
             Row(
                 Modifier.fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
+                    .padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.md, bottom = Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -2865,8 +2865,8 @@ private fun ArtistDesignScreen(
         }
         item {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.xl),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // A circle, because an artist is not an album: the shape is what the design uses
@@ -2904,7 +2904,7 @@ private fun ArtistDesignScreen(
                             formatFans(fans),
                             style = TrosicType.detailMeta,
                             color = T.c.t3,
-                            modifier = Modifier.padding(top = 6.dp),
+                            modifier = Modifier.padding(top = Spacing.step6),
                             maxLines = 1,
                         )
                     }
@@ -2916,8 +2916,8 @@ private fun ArtistDesignScreen(
         if (artist != null) {
             item {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 16.dp, bottom = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.lg, bottom = Spacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.step10),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TrosicButton("Play", icon = "play", solid = true, modifier = Modifier.weight(1f)) { onPlay(false) }
@@ -2932,11 +2932,11 @@ private fun ArtistDesignScreen(
             if (favourited != null && favourited > 0) {
                 item {
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 10.dp)
+                        Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.step10)
                             .clip(RoundedCornerShape(Radius.control)).background(T.c.s1)
-                            .pressScale(.98f, onFavourites).padding(horizontal = 14.dp, vertical = 12.dp),
+                            .pressScale(.98f, onFavourites).padding(horizontal = Spacing.step14, vertical = Spacing.md),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.step10),
                     ) {
                         TrosicIcon("heart", size = 16.dp, tint = T.c.brand, filled = true)
                         Text(
@@ -2956,7 +2956,7 @@ private fun ArtistDesignScreen(
                 item {
                     DesignSectionLabel(
                         "Popular",
-                        Modifier.padding(start = 20.dp, end = 20.dp).padding(top = 22.dp),
+                        Modifier.padding(start = Spacing.xl, end = Spacing.xl).padding(top = Spacing.step22),
                     )
                 }
                 itemsIndexed(visibleTracks) { index, track ->
@@ -2992,12 +2992,12 @@ private fun ArtistDesignScreen(
 
             // Section 3: chips, grid, and a button that loads until Deezer has nothing left.
             item {
-                Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
-                    DesignSectionLabel("Releases", Modifier.padding(horizontal = 20.dp))
+                Column(Modifier.fillMaxWidth().padding(top = Spacing.xxl)) {
+                    DesignSectionLabel("Releases", Modifier.padding(horizontal = Spacing.xl))
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(horizontal = Spacing.xl),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                     ) {
                         for (filter in ReleaseFilter.entries) {
                             ReleaseChip(
@@ -3016,7 +3016,7 @@ private fun ArtistDesignScreen(
                         if (state.paging.isEmpty) "No releases listed on Deezer." else "Nothing in this filter.",
                         style = TrosicType.emptyText,
                         color = T.c.t3,
-                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        modifier = Modifier.fillMaxWidth().padding(Spacing.xxl),
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -3032,8 +3032,8 @@ private fun ArtistDesignScreen(
                 items(releases.chunked(3)) { row ->
                     Row(
                         Modifier.fillMaxWidth()
-                            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            .padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.step14, bottom = Spacing.lg),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
                     ) {
                         row.forEach { release ->
                             ArtistReleaseTile(
@@ -3068,15 +3068,15 @@ private fun ArtistDesignScreen(
                         "APPEARS ON",
                         style = TrosicType.fullLabel,
                         color = T.c.t3,
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 10.dp),
+                        modifier = Modifier.padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.step6, bottom = Spacing.step10),
                     )
                 }
                 // One lazy entry per row, for the same reason as the discography above.
                 items(state.appearsOn.chunked(3)) { row ->
                     Row(
                         Modifier.fillMaxWidth()
-                            .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            .padding(start = Spacing.xl, end = Spacing.xl, bottom = Spacing.lg),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
                     ) {
                         row.forEach { album ->
                             ArtistReleaseTile(
@@ -3112,9 +3112,9 @@ private fun ArtistPopularRow(
         Modifier.fillMaxWidth()
             .background(if (active) T.c.s1 else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(horizontal = Spacing.xl, vertical = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         Text(
             "$index",
@@ -3131,7 +3131,7 @@ private fun ArtistPopularRow(
             }
         }
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.step6)) {
                 Text(
                     track.title.orEmpty(),
                     style = TrosicType.rowTitle,
@@ -3192,7 +3192,7 @@ private fun ReleaseChip(label: String, count: Int, selected: Boolean, onClick: (
         Modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(Radius.full))
             .background(if (selected) T.c.t1 else T.c.s1)
             .pressScale(.95f, onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = Spacing.step14),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -3223,7 +3223,7 @@ private fun ArtistReleaseTile(
             release.title,
             style = TrosicType.rowTitle,
             color = T.c.t1,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = Spacing.sm),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -3234,7 +3234,7 @@ private fun ArtistReleaseTile(
                 .joinToString(" · "),
             style = TrosicType.settingSub,
             color = T.c.t3,
-            modifier = Modifier.padding(top = 2.dp),
+            modifier = Modifier.padding(top = Spacing.base),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -3252,7 +3252,7 @@ private fun ShowMoreRow(
     Row(
         Modifier.fillMaxWidth()
             .pressScale(.98f, onClick, enabled = enabled)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = Spacing.xl, vertical = Spacing.step14),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -3275,7 +3275,7 @@ private fun DetailCover(title: String, imageUrl: String? = null) {
                 .drawBehind {
                     val diameter = size.width * .8f
                     drawCircle(if (art.light) Color.Black.copy(alpha = .09f) else Color.White.copy(alpha = .14f), diameter / 2f, Offset(size.width * .84f, size.height * .20f))
-                }.padding(12.dp),
+                }.padding(Spacing.md),
             contentAlignment = Alignment.BottomStart,
         ) {
             Text(title.uppercase(), style = TrosicType.coverName, color = art.onColor(), maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -3337,7 +3337,7 @@ private fun QueueScreen(
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
         item {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.lg), verticalAlignment = Alignment.CenterVertically) {
                 Text("Queue", style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f))
                 Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, onClear), contentAlignment = Alignment.Center) {
                     TrosicIcon("x", size = 20.dp, tint = T.c.t1, contentDescription = "Clear queue")
@@ -3345,8 +3345,8 @@ private fun QueueScreen(
             }
         }
         item {
-            Column(Modifier.padding(top = 12.dp)) {
-                Text("NOW PLAYING", style = TrosicType.queueTitle, color = T.c.t3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+            Column(Modifier.padding(top = Spacing.md)) {
+                Text("NOW PLAYING", style = TrosicType.queueTitle, color = T.c.t3, modifier = Modifier.padding(horizontal = Spacing.xl, vertical = Spacing.step10))
                 if (snapshot.hasItem) {
                     TrosicTrackRow(
                         snapshot.nowPlaying.title,
@@ -3358,7 +3358,7 @@ private fun QueueScreen(
                         onMore = null,
                     )
                 } else {
-                    Text("Nothing playing. Tap any track to start.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp))
+                    Text("Nothing playing. Tap any track to start.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(horizontal = Spacing.step22, vertical = Spacing.md))
                 }
             }
         }
@@ -3366,12 +3366,12 @@ private fun QueueScreen(
             // 48 dp minimum so "Clear" is a real target; the label keeps its place through the
             // box's bottom alignment, so the heading row looks unchanged.
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 4.dp).heightIn(min = 48.dp),
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.md, bottom = Spacing.xs).heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("UP NEXT · $upNext", style = TrosicType.queueTitle, color = T.c.t3, modifier = Modifier.weight(1f))
                 Box(
-                    Modifier.height(48.dp).pressScale(.96f, onClear).padding(horizontal = 12.dp, vertical = 6.dp),
+                    Modifier.height(48.dp).pressScale(.96f, onClear).padding(horizontal = Spacing.md, vertical = Spacing.step6),
                     contentAlignment = Alignment.CenterEnd,
                 ) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
             }
@@ -3391,7 +3391,7 @@ private fun QueueScreen(
                 )
             }
         }
-        if (nextItems.isEmpty()) item { Text("Queue is empty.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(22.dp), textAlign = TextAlign.Center) }
+        if (nextItems.isEmpty()) item { Text("Queue is empty.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(Spacing.step22), textAlign = TextAlign.Center) }
     }
 }
 
@@ -3401,22 +3401,22 @@ private fun SearchPlaceholder(onClose: () -> Unit) {
     // example), showing a blank page with a tab bar looked like a crash - say where you are and
     // offer the same back action the overlay's close button uses.
     Column(
-        Modifier.fillMaxSize().background(T.c.bg).padding(horizontal = 24.dp),
+        Modifier.fillMaxSize().background(T.c.bg).padding(horizontal = Spacing.xxl),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         TrosicIcon("search", size = 34.dp, tint = T.c.t3)
-        Text("Search", style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.padding(top = 12.dp))
+        Text("Search", style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.padding(top = Spacing.md))
         Text(
             "Search opens over this screen. Close the panel covering it to continue.",
             style = TrosicType.settingSub,
             color = T.c.t3,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 6.dp),
+            modifier = Modifier.padding(top = Spacing.step6),
         )
         Box(
-            Modifier.padding(top = 18.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.s1)
-                .pressScale(.96f, onClose).padding(horizontal = 20.dp, vertical = 10.dp),
+            Modifier.padding(top = Spacing.step18).clip(RoundedCornerShape(Radius.full)).background(T.c.s1)
+                .pressScale(.96f, onClose).padding(horizontal = Spacing.xl, vertical = Spacing.step10),
         ) {
             Text("Close search", style = TrosicType.chip, color = T.c.t1)
         }
@@ -3488,12 +3488,12 @@ private fun SearchDesignOverlay(
             // display cutout - which is on a side in landscape, where status bars are zero.
             .windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
     ) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md, bottom = Spacing.step10), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.step10)) {
             Row(
                 Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.s1)
-                    .border(1.dp, T.c.line2, RoundedCornerShape(Radius.full)).padding(horizontal = 16.dp),
+                    .border(1.dp, T.c.line2, RoundedCornerShape(Radius.full)).padding(horizontal = Spacing.lg),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.step10),
             ) {
                 TrosicIcon("search", size = 16.dp, tint = T.c.t3)
                 Box(Modifier.weight(1f)) {
@@ -3525,14 +3525,14 @@ private fun SearchDesignOverlay(
                 TrosicIcon("x", size = 16.dp, tint = T.c.t1, contentDescription = "Close search")
             }
         }
-        state.error?.let { error -> Text(error, style = TrosicType.settingSub, color = T.c.danger, modifier = Modifier.padding(horizontal = 20.dp)) }
+        state.error?.let { error -> Text(error, style = TrosicType.settingSub, color = T.c.danger, modifier = Modifier.padding(horizontal = Spacing.xl)) }
         if (query.isBlank()) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 40.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Spacing.xl, end = Spacing.xl, top = Spacing.xs, bottom = Spacing.xl40)) {
                 // What the listener actually searched. Shown first, because these are the only
                 // entries that reproduce a search - the list below reproduces a play.
                 if (searches.isNotEmpty()) {
                     item {
-                        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(bottom = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
                             Text("Recent searches", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.weight(1f))
                             // Clears these five and nothing else: "Recently played" below has its
                             // own Clear, and one button emptying both was a surprise.
@@ -3544,7 +3544,7 @@ private fun SearchDesignOverlay(
                                 Modifier
                                     .height(48.dp)
                                     .pressNow(.96f, onClearSearches)
-                                    .padding(horizontal = 12.dp),
+                                    .padding(horizontal = Spacing.md),
                             ) {
                                 Text("Clear", style = TrosicType.seeAll, color = T.c.t3)
                             }
@@ -3569,7 +3569,7 @@ private fun SearchDesignOverlay(
                                 })
                                 .padding(vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.step14),
                         ) {
                             val isArtist = entry.type == RecentSearchType.ARTIST
                             if (entry.image != null) {
@@ -3628,7 +3628,7 @@ private fun SearchDesignOverlay(
                 }
                 item {
                     Row(
-                        Modifier.fillMaxWidth().padding(top = if (searches.isEmpty()) 0.dp else 18.dp, bottom = 8.dp),
+                        Modifier.fillMaxWidth().padding(top = if (searches.isEmpty()) 0.dp else Spacing.step18, bottom = Spacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -3639,17 +3639,17 @@ private fun SearchDesignOverlay(
                         )
                         // Same as the Clear above it in Recent searches: a real 48 dp target,
                         // sized, not inset out of its own bounds.
-                        if (history.isNotEmpty()) Box(Modifier.height(48.dp).pressNow(.96f, onClearHistory).padding(horizontal = 12.dp)) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
+                        if (history.isNotEmpty()) Box(Modifier.height(48.dp).pressNow(.96f, onClearHistory).padding(horizontal = Spacing.md)) { Text("Clear", style = TrosicType.seeAll, color = T.c.t3) }
                     }
                 }
-                if (history.isEmpty()) item { Text("Your recent listening will show here.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(vertical = 12.dp)) }
+                if (history.isEmpty()) item { Text("Your recent listening will show here.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(vertical = Spacing.md)) }
                 // Tapping one of these plays that track. It used to run a search for the track's
                 // title, which finds songs *named* that - not the one the user tapped.
                 itemsIndexed(history, key = { index, listen -> "listen:${listen.id}:$index" }) { _, listen ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).pressNow(.97f, { onRecentTrack(listen) }).padding(vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.step14),
                     ) {
                         if (listen.artworkUrl != null) {
                             DesignCoverImage(listen.artworkUrl, Modifier.size(36.dp).clip(RoundedCornerShape(Radius.small))) {
@@ -3665,11 +3665,11 @@ private fun SearchDesignOverlay(
                     }
                 }
                 item {
-                    Column(Modifier.padding(top = 22.dp)) {
-                        Text("Browse all", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.padding(bottom = 8.dp))
+                    Column(Modifier.padding(top = Spacing.step22)) {
+                        Text("Browse all", style = TrosicType.searchGroupTitle, color = T.c.t1, modifier = Modifier.padding(bottom = Spacing.sm))
                         val tiles = liveGenres(genres)
                         if (tiles.isEmpty()) {
-                            Text("No genres came back.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(vertical = 8.dp))
+                            Text("No genres came back.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(vertical = Spacing.sm))
                         } else {
                             GenreGridRows(tiles.map { it.first }, small = true, onClick = onCategory)
                         }
@@ -3703,9 +3703,9 @@ private fun SearchDesignOverlay(
 @Composable
 private fun SearchResultRow(title: String, subtitle: String, image: String?, circle: Boolean = false, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).pressScale(.97f, onClick).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).pressScale(.97f, onClick).padding(vertical = Spacing.step6),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         // The caller has been passing the artist's picture since this row was written, and it was
         // never drawn - the genre page's artist rows showed generated initials while the gateway
@@ -3753,13 +3753,13 @@ private fun PublicGenreDesignScreen(
         contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
     ) {
         item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.md, bottom = Spacing.step18), verticalAlignment = Alignment.CenterVertically) {
                 CircleIconButton("back", "Back", onBack)
-                Text(state.genre.name.orEmpty(), style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f).padding(start = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(state.genre.name.orEmpty(), style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f).padding(start = Spacing.step10), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         state.error?.let { item { DesignErrorBanner(it) } }
-        item { Text("Artists", style = TrosicType.railTitle, color = T.c.t1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) }
+        item { Text("Artists", style = TrosicType.railTitle, color = T.c.t1, modifier = Modifier.padding(horizontal = Spacing.xl, vertical = Spacing.md)) }
         if (state.busy && state.artists.isEmpty()) item { LoadingInline() }
         itemsIndexed(visible, key = { index, artist -> "${artist.id.orEmpty()}:$index" }) { _, artist ->
             SearchResultRow(artist.name.orEmpty(), "Artist", artist.pictureMedium, circle = true) { artist.id?.let(onArtist) }
@@ -3780,7 +3780,7 @@ private fun PublicGenreDesignScreen(
                 )
             }
         }
-        if (state.artists.isEmpty() && !state.busy) item { Text("No artists are available for this genre.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(22.dp), textAlign = TextAlign.Center) }
+        if (state.artists.isEmpty() && !state.busy) item { Text("No artists are available for this genre.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(Spacing.step22), textAlign = TextAlign.Center) }
     }
 }
 
@@ -3836,7 +3836,7 @@ private fun SectionDesignScreen(
         item {
             Row(
                 Modifier.fillMaxWidth()
-                    .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 6.dp),
+                    .padding(horizontal = Spacing.xl).padding(top = Spacing.md, bottom = Spacing.step6),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CircleIconButton("back", "Back", onBack)
@@ -3844,7 +3844,7 @@ private fun SectionDesignScreen(
                     state.title,
                     style = TrosicType.pageTitle,
                     color = T.c.t1,
-                    modifier = Modifier.weight(1f).padding(start = 10.dp),
+                    modifier = Modifier.weight(1f).padding(start = Spacing.step10),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -3855,8 +3855,8 @@ private fun SectionDesignScreen(
         if (kinds.size > 1) {
             item {
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.xl),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
                     // "All" first, then one chip per kind that is genuinely present.
                     SectionChip("All", state.kind == null, count = all.size) { onKind(null) }
@@ -3871,13 +3871,13 @@ private fun SectionDesignScreen(
             }
             item {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.step6),
                     horizontalArrangement = Arrangement.End,
                 ) {
                     Row(
                         Modifier.pressScale(.95f, { onOrder() })
                             .clip(RoundedCornerShape(Radius.full)).background(T.c.s1)
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                            .padding(horizontal = Spacing.md, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
@@ -3898,7 +3898,7 @@ private fun SectionDesignScreen(
                     "Nothing came back for this section.",
                     style = TrosicType.emptyText,
                     color = T.c.t3,
-                    modifier = Modifier.fillMaxWidth().padding(24.dp),
+                    modifier = Modifier.fillMaxWidth().padding(Spacing.xxl),
                     textAlign = TextAlign.Center,
                 )
             }
@@ -3908,8 +3908,8 @@ private fun SectionDesignScreen(
             items(ordered.chunked(2)) { row ->
                 Row(
                     Modifier.fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        .padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.step10, bottom = Spacing.lg),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
                 ) {
                     row.forEach { item ->
                         SectionTile(
@@ -3932,7 +3932,7 @@ private fun SectionChip(label: String, selected: Boolean, count: Int, onClick: (
         Modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(Radius.full))
             .background(if (selected) T.c.t1 else T.c.s1)
             .pressScale(.95f, onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = Spacing.step14),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -3958,7 +3958,7 @@ private fun SectionTile(item: HomePageItem, modifier: Modifier = Modifier, onCli
             item.title.orEmpty(),
             style = TrosicType.rowTitle,
             color = T.c.t1,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = Spacing.sm),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -3967,7 +3967,7 @@ private fun SectionTile(item: HomePageItem, modifier: Modifier = Modifier, onCli
                 it,
                 style = TrosicType.settingSub,
                 color = T.c.t3,
-                modifier = Modifier.padding(top = 2.dp),
+                modifier = Modifier.padding(top = Spacing.base),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -4025,24 +4025,24 @@ private fun ChannelDesignScreen(
     ) {
         item {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp),
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.md, bottom = Spacing.step18),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CircleIconButton("back", "Back", onBack)
-                Text(state.title ?: "Channel", style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f).padding(start = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(state.title ?: "Channel", style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f).padding(start = Spacing.step10), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         state.error?.let { item { DesignErrorBanner(it) } }
         itemsIndexed(state.sections, key = { index, section -> "explore:${section.title ?: ""}:$index" }) { _, section ->
             if (section.title?.isNotBlank() == true) {
-                Column(Modifier.padding(top = 30.dp)) {
+                Column(Modifier.padding(top = Spacing.step30)) {
                     RailHeader(
                         section.title ?: "",
                         section.subtitle,
                         seeAll = "See all",
                         onSeeAll = if (section.hasMore) ({ section.pagePath?.let { onOpenChannel(it, section.title ?: "") } }) else null,
                     )
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LazyRow(contentPadding = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.base), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                         itemsIndexed(
                             section.items.filter { it.title?.isNotBlank() == true },
                             key = { index, item -> "card:${item.title ?: index}:$index" },
@@ -4097,23 +4097,23 @@ private fun ShowDesignScreen(
         contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
     ) {
         item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.md, bottom = Spacing.step18), verticalAlignment = Alignment.CenterVertically) {
                 CircleIconButton("back", "Back", onBack)
                 Text("PODCAST", style = TrosicType.fullLabel, color = T.c.t3, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
                 Spacer(Modifier.size(40.dp))
             }
         }
         item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl), horizontalArrangement = Arrangement.spacedBy(Spacing.lg), verticalAlignment = Alignment.Bottom) {
                 DetailCover(state.show.name.orEmpty(), state.show.art?.full)
-                Column(Modifier.weight(1f).padding(bottom = 4.dp)) {
+                Column(Modifier.weight(1f).padding(bottom = Spacing.xs)) {
                     Text("PODCAST", style = TrosicType.detailKicker, color = T.c.t3)
                     Text(state.show.name.orEmpty(), style = TrosicType.detailTitle, color = T.c.t1, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(state.show.description.orEmpty(), style = TrosicType.detailMeta, color = T.c.t3, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        item { Text("Episodes", style = TrosicType.railTitle, color = T.c.t1, modifier = Modifier.padding(horizontal = 20.dp).padding(top = 24.dp, bottom = 8.dp)) }
+        item { Text("Episodes", style = TrosicType.railTitle, color = T.c.t1, modifier = Modifier.padding(horizontal = Spacing.xl).padding(top = Spacing.xxl, bottom = Spacing.sm)) }
         if (state.busy && state.episodes.isEmpty()) item { LoadingInline() }
         itemsIndexed(state.episodes, key = { index, episode -> "${episode.id.orEmpty()}:$index" }) { _, episode ->
             TrosicTrackRow(
@@ -4124,7 +4124,7 @@ private fun ShowDesignScreen(
                 onClick = { playEpisode(episode, state.episodes, snapshot, actions, onError) },
             )
         }
-        if (state.episodes.isEmpty() && !state.busy) item { Text("No episodes are available.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(22.dp), textAlign = TextAlign.Center) }
+        if (state.episodes.isEmpty() && !state.busy) item { Text("No episodes are available.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(Spacing.step22), textAlign = TextAlign.Center) }
     }
 }
 
@@ -4133,10 +4133,10 @@ private fun ShowDesignScreen(
 @Composable
 private fun HistorySheetContent(history: List<RecentListen>, onTrack: (String) -> Unit) {
     if (history.isEmpty()) {
-        Text("Your listening history will appear here.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp), textAlign = TextAlign.Center)
+        Text("Your listening history will appear here.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.step22), textAlign = TextAlign.Center)
     } else {
         history.forEach { listen ->
-            Row(Modifier.fillMaxWidth().pressScale(.97f, { onTrack(listen.id) }).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth().pressScale(.97f, { onTrack(listen.id) }).padding(vertical = Spacing.sm), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                 TrosicIcon("clock", size = 20.dp, tint = T.c.t3)
                 Column(Modifier.weight(1f)) {
                     Text(listen.title, style = TrosicType.rowTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)

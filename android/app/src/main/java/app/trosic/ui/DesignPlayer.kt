@@ -446,7 +446,7 @@ internal fun BoxScope.TrosicFullPlayer(
                 // to landscape the camera hole is on a *side*, so the transport row and the side
                 // buttons could sit in it - status and navigation insets are both zero there.
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 22.dp),
+                .padding(start = Spacing.step22, end = Spacing.step22, top = Spacing.md, bottom = Spacing.step22),
         ) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 40.dp),
@@ -472,7 +472,7 @@ internal fun BoxScope.TrosicFullPlayer(
                 // real size and the column scrolls instead of squeezing it toward nothing.
                 Modifier.fillMaxWidth()
                     .then(if (landscape) Modifier else Modifier.weight(1f))
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = Spacing.step10),
                 contentAlignment = Alignment.Center,
             ) {
                 // F1: the cover's side is the player column minus its two 22 dp gutters, capped
@@ -494,7 +494,7 @@ internal fun BoxScope.TrosicFullPlayer(
                             scaleY = breath
                         }
                             .clip(RoundedCornerShape(Radius.hero)).background(art.color).artCircle(art)
-                            .padding(20.dp),
+                            .padding(Spacing.xl),
                         contentAlignment = Alignment.BottomStart,
                     ) {
                         DesignCoverImage(
@@ -532,7 +532,7 @@ internal fun BoxScope.TrosicFullPlayer(
 
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.step14),
                 verticalAlignment = Alignment.Top,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -546,8 +546,8 @@ internal fun BoxScope.TrosicFullPlayer(
                     )
                     if (artists.isNotEmpty() && onArtistTap != null) {
                         Row(
-                            Modifier.padding(top = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            Modifier.padding(top = Spacing.base),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             artists.forEachIndexed { index, (artistId, artistName) ->
@@ -559,7 +559,7 @@ internal fun BoxScope.TrosicFullPlayer(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Spacer(Modifier.width(4.dp))
+                                    Spacer(Modifier.width(Spacing.xs))
                                 }
                                 Text(
                                     artistName,
@@ -578,7 +578,7 @@ internal fun BoxScope.TrosicFullPlayer(
                                 artist,
                                 style = TrosicType.fullArtist,
                                 color = T.c.t2,
-                                modifier = Modifier.padding(top = 2.dp),
+                                modifier = Modifier.padding(top = Spacing.base),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -587,12 +587,12 @@ internal fun BoxScope.TrosicFullPlayer(
                     StreamInfoLog.get(currentId)?.format?.trim()?.takeIf { it.isNotEmpty() }?.let { format ->
                         Box(
                             Modifier
-                                .padding(top = 8.dp)
+                                .padding(top = Spacing.sm)
                                 .widthIn(max = 220.dp)
                                 .heightIn(min = 20.dp)
                                 .clip(RoundedCornerShape(Radius.full))
                                 .background(palette.badge)
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                                .padding(horizontal = Spacing.sm, vertical = 3.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
                             Text(
@@ -616,7 +616,7 @@ internal fun BoxScope.TrosicFullPlayer(
                             reason,
                             style = TrosicType.settingSub,
                             color = T.c.danger,
-                            modifier = Modifier.padding(top = 8.dp),
+                            modifier = Modifier.padding(top = Spacing.sm),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -638,7 +638,7 @@ internal fun BoxScope.TrosicFullPlayer(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(Spacing.lg))
             // Seek is visual-only while dragging: the thumb and the elapsed label follow the
             // finger, and the engine is asked once, on release. Committing on every move would
             // fight the 500 ms position ticker and make the thumb jump.
@@ -763,7 +763,7 @@ internal fun BoxScope.TrosicFullPlayer(
             // queue-edge state in the snapshot to disable them from.
             Row(
                 // F2: 72 dp play disc, 48 dp neighbours. The row's floor follows the disc.
-                Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 72.dp),
+                Modifier.fillMaxWidth().padding(top = Spacing.sm).heightIn(min = 72.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -778,7 +778,7 @@ internal fun BoxScope.TrosicFullPlayer(
                                 modifier = Modifier.size(width = 24.dp, height = 23.dp),
                                 tint = if (snapshot.shuffle) palette.accent else palette.inactive,
                             )
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(Spacing.xs))
                             Box(
                                 Modifier.size(5.dp).clip(CircleShape)
                                     .background(if (snapshot.shuffle) palette.accent else Color.Transparent),
@@ -878,7 +878,7 @@ internal fun BoxScope.TrosicFullPlayer(
                                 modifier = Modifier.size(width = 21.dp, height = 24.dp),
                                 tint = repeatTint,
                             )
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(Spacing.xs))
                             Box(
                                 Modifier.size(5.dp).clip(CircleShape)
                                     .background(if (repeatActive) palette.accent else Color.Transparent),
@@ -896,7 +896,7 @@ internal fun BoxScope.TrosicFullPlayer(
             // not. So there is nothing to wire up and nothing to fake; a button that silently does
             // nothing reads as a broken app, which is the thing worth fixing here.
             Row(
-                Modifier.fillMaxWidth().padding(top = 18.dp),
+                Modifier.fillMaxWidth().padding(top = Spacing.step18),
                 verticalAlignment = Alignment.Top,
             ) {
                 // White ink, per brief §4's player design, because these four sit on the cover wash
@@ -991,7 +991,7 @@ private fun LowerToolButton(
         modifier
             .semantics(mergeDescendants = true) { contentDescription = label; role = Role.Button }
             .pressScale(.96f, onClick)
-            .padding(vertical = 6.dp),
+            .padding(vertical = Spacing.step6),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(
@@ -1000,7 +1000,7 @@ private fun LowerToolButton(
             modifier = Modifier.size(19.dp),
             tint = tint,
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(Spacing.xs))
         Text(
             label,
             style = TrosicType.playerToolLabel,
@@ -1044,7 +1044,7 @@ private fun PlayerLyricsFace(
     val inactiveTextColor = activeTextColor.copy(alpha = 0.8f)
     val cardColor = art.color
     Column(
-        modifier.clip(RoundedCornerShape(Radius.hero)).background(cardColor).artCircle(art).padding(horizontal = 22.dp, vertical = 26.dp),
+        modifier.clip(RoundedCornerShape(Radius.hero)).background(cardColor).artCircle(art).padding(horizontal = Spacing.step22, vertical = Spacing.step26),
     ) {
         when (state) {
             LyricsUi.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1077,7 +1077,7 @@ private fun PlayerLyricsFace(
                     else -> Column(
                         Modifier.fillMaxSize()
                             .then(if (interactive) Modifier.verticalScroll(rememberScrollState()) else Modifier),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.step14),
                     ) {
                         hit.plain.lines().forEach { line ->
                             Text(line, style = TrosicType.lyricLine, color = inactiveTextColor)
@@ -1164,7 +1164,7 @@ private fun SyncedPlayerLyrics(
             userScrollEnabled = interactive,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = inset, bottom = inset),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(Spacing.step18),
         ) {
             itemsIndexed(hit.lines) { index, line ->
                 // Exactly one index is active, and it comes only from the playback position

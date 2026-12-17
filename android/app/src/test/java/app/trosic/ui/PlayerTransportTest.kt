@@ -39,11 +39,11 @@ class PlayerTransportTest {
 
     @Test
     fun `the dots sit on the 4 dp grid and the controls stay 48 dp targets`() {
-        // The two dots' spacers were 3 dp (off the spacing scale); F2 moved them to the grid.
+        // The shared spacing tokens preserve the dots' 4 dp spacing without raw literals.
         assertFalse("no 3 dp spacer left in the player", code.contains("Spacer(Modifier.height(3.dp))"))
         assertTrue(
-            "both dot spacers are on the 4 dp grid",
-            code.split("Spacer(Modifier.height(4.dp))").size - 1 >= 2,
+            "both dot spacers use the 4 dp token",
+            code.split("Spacer(Modifier.height(Spacing.xs))").size - 1 >= 2,
         )
         // Neighbour targets stay 48 dp - the plan does not grow them.
         assertTrue(code.contains("Modifier.size(48.dp).pressScale(.92f, onPrevious, enabled = active)"))

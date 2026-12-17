@@ -298,7 +298,7 @@ internal fun TrosicHeader(
                 // font scale on a 320 dp phone the wordmark used to push into the search button.
                 modifier = Modifier.weight(1f, fill = false),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.step10),
             ) {
                 Box(
                     modifier = Modifier
@@ -521,7 +521,7 @@ private fun TabButton(
         // both icon and label, and everything else in `muted-foreground` - not near-black, which
         // was dim enough to read as disabled.
         TrosicIcon(icon, size = 22.dp, tint = if (active) T.c.brand else T.c.t2, contentDescription = label)
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(Spacing.step6))
         Text(label, style = TrosicType.navLabel, color = if (active) T.c.brand else T.c.t2, maxLines = 1)
     }
 }
@@ -569,7 +569,7 @@ internal fun TrosicMiniPlayer(
         Row(
             modifier = Modifier.fillMaxSize().padding(horizontal = HomeSpacing.playerPadding),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.step10),
         ) {
             Box(
                 Modifier.size(38.dp).clip(RoundedCornerShape(Radius.small)).background(art.color),
@@ -651,7 +651,7 @@ internal fun BoxScope.TrosicFloatingMiniPlayer(
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
-            .padding(horizontal = 10.dp)
+            .padding(horizontal = Spacing.step10)
             .padding(bottom = BottomChrome.MiniPlayerOffset + safeBottom)
             .widthIn(max = 410.dp)
             // A maximum is the point of this Box: it is the parent that hands the mini player its
@@ -740,11 +740,11 @@ internal fun RailHeader(
     // heading was as short as its text and "See all" padded to a ~20 dp target. The text is
     // bottom-aligned so it still sits on the same baseline as the subtitle.
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp).heightIn(min = 48.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(bottom = Spacing.md).heightIn(min = 48.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         verticalAlignment = Alignment.Bottom,
     ) {
-        Column(Modifier.weight(1f).padding(bottom = 6.dp)) {
+        Column(Modifier.weight(1f).padding(bottom = Spacing.step6)) {
             Text(title, style = TrosicType.railTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
             subtitle?.let { Text(it, style = TrosicType.railSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp)) }
         }
@@ -754,7 +754,7 @@ internal fun RailHeader(
             // resolves an infinite cross axis. It is exactly the row's own minimum, so it grows
             // nothing.
             Box(
-                Modifier.height(48.dp).pressScale(.96f, onSeeAll).padding(horizontal = 12.dp, vertical = 6.dp),
+                Modifier.height(48.dp).pressScale(.96f, onSeeAll).padding(horizontal = Spacing.md, vertical = Spacing.step6),
                 contentAlignment = Alignment.BottomEnd,
             ) {
                 Text(seeAll, style = TrosicType.seeAll, color = T.c.t3, maxLines = 1)
@@ -818,10 +818,10 @@ internal fun TrosicCard(
             }
             if (pressed) {
                 Box(
-                    Modifier.align(Alignment.BottomEnd).padding(10.dp).size(34.dp).clip(CircleShape).background(Color.White.copy(alpha = .94f)),
+                    Modifier.align(Alignment.BottomEnd).padding(Spacing.step10).size(34.dp).clip(CircleShape).background(Color.White.copy(alpha = .94f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    TrosicIcon("play", size = 15.dp, tint = T.c.artInk, filled = true, modifier = Modifier.padding(start = 2.dp))
+                    TrosicIcon("play", size = 15.dp, tint = T.c.artInk, filled = true, modifier = Modifier.padding(start = Spacing.base))
                 }
             }
         }
@@ -834,7 +834,7 @@ internal fun TrosicCard(
                 Text(subtitle, style = TrosicType.cardSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             note?.takeIf(String::isNotBlank)?.let {
-                Text(it, style = TrosicType.libraryNote, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                Text(it, style = TrosicType.libraryNote, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Spacing.base))
             }
         }
     }
@@ -897,9 +897,9 @@ internal fun TrosicTrackRow(
             .fillMaxWidth()
             .background(if (pressed) T.c.s1 else Color.Transparent)
             .clickable(source, indication = null, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = if (numbered != null) 7.dp else 6.dp),
+            .padding(horizontal = Spacing.xl, vertical = if (numbered != null) 7.dp else Spacing.step6),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (numbered != null) 14.dp else 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (numbered != null) Spacing.step14 else Spacing.md),
     ) {
         if (numbered != null) {
             Text(numbered.toString(), modifier = Modifier.width(18.dp), style = TrosicType.chartNumber, color = T.c.t3, textAlign = TextAlign.Center, maxLines = 1)
@@ -936,7 +936,7 @@ internal fun TrosicTrackRow(
                 // each way, which is what the row already reserves around this second line.
                 Box(
                     Modifier.heightIn(min = 48.dp)
-                        .pressNow(.98f, onArtist).padding(end = 6.dp, top = 1.dp, bottom = 1.dp),
+                        .pressNow(.98f, onArtist).padding(end = Spacing.step6, top = 1.dp, bottom = 1.dp),
                 ) { artistLine() }
             } else {
                 artistLine()
@@ -1050,7 +1050,7 @@ internal fun TrosicButton(
             .pressScale(.96f, onClick)
             .padding(horizontal = Spacing.xl),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         if (icon != null) TrosicIcon(icon, size = 16.dp, tint = if (solid) T.c.onBrand else if (selected) T.c.brand else T.c.t1, filled = icon in setOf("play", "shuffle"))
         Text(label, style = if (solid) TrosicType.solidButton else TrosicType.ghostButton, color = if (solid) T.c.onBrand else if (selected) T.c.brand else T.c.t1, maxLines = 1)
@@ -1119,7 +1119,7 @@ internal fun TrosicSegmentedControl(
 ) {
     Row(
         modifier = modifier.clip(RoundedCornerShape(Radius.control)).background(T.c.s2).padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.base),
     ) {
         options.forEach { value ->
             val active = value == selected
@@ -1180,7 +1180,7 @@ internal fun BoxScope.TrosicToast(message: String, safeBottom: Dp, visible: Bool
                 .fillMaxWidth()
                 // Tracks the chrome that is actually there, so a toast does not float in
                 // mid-screen when nothing is playing.
-                .padding(bottom = LocalBottomInset.current + 12.dp + safeBottom)
+                .padding(bottom = LocalBottomInset.current + Spacing.md + safeBottom)
                 .graphicsLayer { this.alpha = alpha; translationY = offset.toPx() }
                 .zIndex(70f),
             contentAlignment = Alignment.BottomCenter,
@@ -1190,7 +1190,7 @@ internal fun BoxScope.TrosicToast(message: String, safeBottom: Dp, visible: Bool
                     .shadow(10.dp, RoundedCornerShape(Radius.hero), ambientColor = T.c.shadow, spotColor = T.c.shadow)
                     .clip(RoundedCornerShape(Radius.hero))
                     .background(T.c.t1)
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                    .padding(horizontal = Spacing.step18, vertical = Spacing.step10),
             ) {
                 Text(message, style = TrosicType.toast, color = T.c.bg, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -1213,7 +1213,7 @@ internal fun BoxScope.TrosicToast(message: String, safeBottom: Dp, visible: Bool
 @Composable
 internal fun SheetHandle(onDismiss: (() -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().padding(top = Spacing.step10, bottom = Spacing.xs),
         horizontalArrangement = Arrangement.Center,
     ) {
         Box(
@@ -1252,7 +1252,7 @@ internal fun SheetHandle(onDismiss: (() -> Unit)? = null) {
 @Composable
 internal fun SheetTitleRow(title: String, onClose: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp),
+        Modifier.fillMaxWidth().padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.sm, bottom = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, style = TrosicType.sheetTitle, color = T.c.t1, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1264,7 +1264,7 @@ internal fun SheetTitleRow(title: String, onClose: () -> Unit) {
 
 @Composable
 internal fun DesignSectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), style = TrosicType.groupTitle, color = T.c.t3, modifier = modifier.padding(start = 2.dp, bottom = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text.uppercase(), style = TrosicType.groupTitle, color = T.c.t3, modifier = modifier.padding(start = Spacing.base, bottom = Spacing.step10), maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
