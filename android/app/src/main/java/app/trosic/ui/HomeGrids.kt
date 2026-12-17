@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.trosic.core.deezer.Artist
 import app.trosic.core.deezer.HomePageItem
 import app.trosic.core.deezer.HomePageItemType
 import app.trosic.core.deezer.HomePageSection
@@ -57,6 +58,10 @@ internal const val HOME_GRID_TILES = 2
 
 /** Item types §12 draws as portraits: an artist, with a real id behind the tap. */
 internal val HOME_ARTIST_TYPES: Set<HomePageItemType> = setOf(HomePageItemType.ARTIST)
+
+/** Adapt Deezer's complete saved-artist profile tab for the shared circular Home rail. */
+internal fun favoriteArtistHomeItems(artists: List<Artist>): List<HomePageItem> =
+    artists.map { artist -> HomePageItem(type = HomePageItemType.ARTIST, artist = artist) }
 
 /**
  * Item types §13 draws as mood tiles.

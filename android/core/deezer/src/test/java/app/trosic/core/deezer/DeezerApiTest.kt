@@ -718,6 +718,23 @@ class DeezerApiTest {
     }
 
     @Test
+    fun `saved artists use Deezer profile tab with Sonora page size`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults)
+        http.enqueueResults("""{"TAB":{"artists":{"data":[{"ART_ID":"27","ART_NAME":"Daft Punk"}]}}}""")
+        assertTrue(api.authorize())
+
+        val artists = api.getArtists()
+
+        assertEquals(listOf("Daft Punk"), artists.map { it.name })
+        assertEquals("deezer.pageProfile", http.methodOf(http.requests.lastIndex))
+        val request = http.requests.last().body.orEmpty()
+        assertTrue(request.contains("artists"))
+        assertTrue(request.contains("2000"))
+    }
+
+    @Test
     fun `the home page requests the layouts and item types the native feed can draw`() = runTest {
         val http = FakeHttp()
         val api = api(http)
@@ -733,9 +750,16 @@ class DeezerApiTest {
         // Ads are requested as an empty list, which is the only way to not be sent any.
         assertTrue(url.contains("%22ads%22%3A%5B%5D"))
         assertTrue(url.contains("%22filterable-grid%22"))
+        assertTrue(url.contains("%22grid-preview-one%22"))
+        assertTrue(url.contains("%22grid-preview-two%22"))
         assertTrue(url.contains("%22horizontal-grid%22"))
         assertTrue(url.contains("%22item-highlight%22"))
         assertTrue(url.contains("%22large-card%22"))
+        assertTrue(url.contains("%22long-card-horizontal-grid%22"))
+        assertTrue(url.contains("%22slideshow%22"))
+        assertTrue(url.contains("%22small-horizontal-grid%22"))
+        assertTrue(url.contains("%22horizontal-list%22"))
+        assertTrue(url.contains("%22list%22"))
         assertTrue(url.contains("%22radio%22"))
         assertTrue(url.contains("%22track%22"))
         assertTrue(url.contains("%22user%22"))

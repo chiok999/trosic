@@ -1143,11 +1143,22 @@ class DeezerApi(
                 "PAGE" to target,
                 "VERSION" to "2.5",
                 "SUPPORT" to json(
+                    // Mirror the page layouts Sonora advertises to Deezer: omitting a layout here
+                    // means the gateway omits that entire Home/category section from its answer.
+                    // Grid-like layouts can contain any card type this client decodes; list layouts
+                    // are track rows, matching Deezer's and Sonora's page.get contract.
                     "filterable-grid" to listOf("flow"),
                     "grid" to GRID_TYPES,
+                    "grid-preview-one" to GRID_TYPES,
+                    "grid-preview-two" to GRID_TYPES,
                     "horizontal-grid" to GRID_TYPES,
-                    "item-highlight" to listOf("radio"),
-                    "large-card" to listOf("album", "playlist", "show", "video-link"),
+                    "item-highlight" to GRID_TYPES,
+                    "large-card" to GRID_TYPES,
+                    "long-card-horizontal-grid" to GRID_TYPES,
+                    "slideshow" to GRID_TYPES,
+                    "small-horizontal-grid" to GRID_TYPES,
+                    "horizontal-list" to listOf("track"),
+                    "list" to listOf("track"),
                     // Ads are requested as nothing: Deezer sends whatever is listed here.
                     "ads" to emptyList<String>(),
                 ),
