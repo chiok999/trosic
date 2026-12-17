@@ -134,7 +134,7 @@ Was: the largest honest gap in the project. Now half closed — the part that ne
 
 | Item | State |
 |---|---|
-| 3.1 Greeting header | **built (E, 1.10.45).** `HomeGreeting.kt` (pure, hour-tested): real `LocalTime` bucket, name fallback with no comma, subtitle only `"N tracks saved"` or absent. Above the hero in `HomeDesignScreen`. |
+| 3.1 Greeting header | **Removed after app verification.** Home now starts directly with the Flow hero; no account greeting or saved-track count. `HomeGreeting.kt` and its behavior code were removed; `HomeGreetingTest` pins absence. |
 | 3.2 Living hero | **closed by handoff v3.** The cover-wash hero this plan describes was *deleted* in 1.10.33 — v3 §10 supersedes it (§4 forbids gradients and cover-dependent ink). Do not reopen. |
 | 3.3 Rail vocabulary (`railPresentation`) | **built (D1 1.10.39 – D6 1.10.44; D7 large square mix conditional).** `railPresentation` in `ui/HomeRails.kt` classifies every feed row (layout + dominant type, never title; unknown/tie → `CARD`; no titled items → no rail). **D2 built:** `GRID`/`HORIZONTAL_GRID` → compact 2-row grid (`RailCompactGrid`). **D3 built:** artist rows → 112 dp circles (`RailArtistCircles`). **D4 built:** album rows → 280×120 release cards (`RailReleaseCards`). **D5 built:** track rows → numbered rows (`RailNumberedRows`, feed-order numbers only). **D6 built:** show rows → 140 dp podcast tiles (`RailPodcastTiles`). Every rail shape in `docs/phase-d-plan.md` is built except large square mix (D7), which is deferred until a size exists — no reference in the repo gives one. |
 | 3.4 Mood swipe | **not built**, and still blocked on the dependency question the plan flagged (`HorizontalPager` is not on the compile classpath explicitly). |
@@ -152,7 +152,7 @@ on purpose: §4 forbids text contrast depending on artwork).
 
 Still open:
 
-- **Phase 3 Home** — greeting, rail vocabulary, mood swipe (as above).
+- **Phase 3 Home** — direct-to-hero Home (greeting removed after app verification), rail vocabulary, mood swipe (as above).
 - **Deezer-feeling pass (DZ1–DZ6)** — plan in `docs/deezer-feel-plan.md`, driven by the designlang
   measurement of deezer.com (4 Nov 2026) and the 390×844 capture. The colour identity is already
   Deezer's (`brand #A238FF`, `bg #0E0D12`); the system around it was not: an inverted primary

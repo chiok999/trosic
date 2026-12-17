@@ -236,11 +236,13 @@ number.
   Table tests over all 12 item types, the grid rule, the tie/unknown fallback, title independence,
   `railOpens` == `isOpenable`, and source checks (`HomeRailsTest`, 14 tests).
 - **D2 — compact 2-row grid** for `GRID` / `HORIZONTAL_GRID` — **built (1.10.40).** `RailCompactGrid`
-  in `ui/HomeRails.kt`: a horizontal rail of two-card columns, the column width derived from the live
-  window `(min(w, 440) − 2·20 − 2·12) / 3` (108.67 at 390, 85.33 at 320; no reference gives a size,
-  plan D2/O1), each column bounded with `width(columnWidth)` and drawing the shared `RailCardTile`
-  with the grid's 8 dp gap. The fixture's "New releases" row is the grid; the fixture needed no
-  edit. Tests: width arithmetic at 320–900 dp, `railColumns` chunking, bounded-column source check.
+  in `ui/HomeRails.kt`: the feed's column-major pairs are deinterleaved into two visual rows, each
+  composed as its own keyed horizontal `LazyRow` (a top-row swipe no longer moves the bottom row).
+  Column width remains derived from the live window `(min(w, 440) − 2·20 − 2·12) / 3` (108.67 at
+  390, 85.33 at 320; no reference gives a size, plan D2/O1), with bounded `width(columnWidth)` cards
+  from the shared `RailCardTile`. The fixture's "New releases" row is the grid; the fixture needed
+  no edit. Tests: width arithmetic at 320–900 dp, row deinterleaving/no-loss, separate keyed
+  `LazyRow` source check.
 - **D3 — 112 dp artist circles** for artist-dominant rows that did not qualify as §12's grid — **built
   (1.10.41).** `RailArtistCircles`: 112 dp circular portrait (`ArtistCircleSize`, `CircleShape`),
   the artist's monogram (`artistInitials`) behind the photo as the only fallback, name under it,
@@ -275,23 +277,11 @@ a rail.
 
 ---
 
-## Phase E — The greeting (Phase 3.1) (1 release) — **built (1.10.45)**
+## Phase E — Home greeting (Phase 3.1) — **removed after app verification**
 
-Small, and the only home phase with a real correctness trap: the time bucket must come from
-`LocalTime.now()` and be JVM-tested at each boundary; the name may be blank or a placeholder and
-must degrade to `"Good evening"` with **no comma**; the subtitle is either a figure the app can
-compute or absent. No "3 new releases from artists you love".
-
-**Built (1.10.45):** `ui/HomeGreeting.kt` — `dayPart`, `greetingFor`, `greetingName`, `greetingLine`,
-`greetingSubtitle`, `homeGreeting`; `HomeGreetingHeader` above the hero in `HomeDesignScreen`
-(`pageTitle` + `heroDescription`, one line each, ellipsis). Clock read once per entry; name from
-`TrosicSession.api.userName`; count from `likedIds.size`. Placeholders/e-mails/numeric ids refused
-as names; `"Good evening"` with no comma when absent; subtitle only `"N track(s) saved"`, absent
-at 0. Tests: `HomeGreetingTest` (every hour + literal boundaries, name table, subtitle table,
-render source checks).
-
-**Exit:** boundary tests at each hour, blank name, and the subtitle absent when there is nothing to
-say.
+The personalized greeting and saved-track count above the Flow hero were removed at the user's
+request after app verification. Home now begins with the hero; no name or count line reserves space.
+`HomeGreeting.kt` is removed and `HomeGreetingTest` pins that the greeting cannot return unnoticed.
 
 ---
 
@@ -423,7 +413,7 @@ store-ready.
 | B | G22 UA, G23 share, dead keys, scan self-tests | 3–4 | low | no |
 | C | §11 equal-width filters | 1–2 | low | **yes — C2** — shipped 1.10.38 |
 | D | Rail vocabulary | 6 (plan: D1–D6, D7 conditional) | medium | no | D1 1.10.39 … D6 1.10.44 |
-| E | Greeting | 1 | low | no | E shipped 1.10.45 |
+| E | Home greeting | 1 | low | no | Removed after app verification |
 | F | The player | 4–6 | **highest** | after A only | F1 1.10.46, F2 1.10.47, F3 1.10.48 |
 | DZ | Deezer-feeling pass | 6 | low–medium | no | DZ4 1.10.52 |
 | G | Library, detail, states | 4–5 | medium | no |

@@ -167,7 +167,7 @@ class MotionLanguageTest {
             screens.contains("playing = snapshot.playing && snapshot.hasItem"),
         )
         val call = screens.substringAfter("private fun HomeDesignScreen(")
-            .substringBefore("private fun HomeGreetingHeader(")
+            .substringBefore("private fun HomeHero(")
         assertTrue("the hero receives the playing flag", call.contains("playing = playing"))
     }
 }

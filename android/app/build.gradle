@@ -40,6 +40,7 @@ android {
         // 37: the newest API level, so lint's OldTargetApi is clean; Play requires 36 today and
         // 37 from mid-2027. What targeting 37 opts into is audited in android/build.gradle.
         targetSdk 37
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // These used to be injected into local.properties by `flutter build`; pubspec is gone,
         // so the Android app version lives here now.
         // Bump versionCode for every release; it has to be strictly increasing.
@@ -314,8 +315,8 @@ android {
         //                  PreviewSettings (not settings.json). AccentPalette derives brand fill,
         //                  on-brand ink, wash, and selected-filter roles; bright fills use dark ink.
         //                  Tests: AccentPaletteTest (9). Not verified on a device.
-        versionCode 104
-        versionName "1.10.53"
+        versionCode 105
+        versionName "1.10.54"
     }
 
     signingConfigs {
@@ -397,7 +398,7 @@ android {
 
 dependencies {
     implementation("androidx.activity:activity-ktx:1.13.0")
-    implementation 'androidx.core:core-ktx:1.19.1'
+    implementation 'androidx.core:core-ktx:1.20.0'
     // Playback: ExoPlayer behind a MediaSessionService.
     implementation "androidx.media3:media3-exoplayer:1.11.1"
     implementation "androidx.media3:media3-session:1.11.1"
@@ -441,4 +442,8 @@ dependencies {
     // resolver that was never installed, and a stream-quality read placed after an early return,
     // both reached a phone before anyone noticed.
     testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation platform('androidx.compose:compose-bom:2026.12.00')
+    androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
+    androidTestImplementation 'androidx.test:runner:1.7.0'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }

@@ -3,6 +3,7 @@ package app.trosic.ui
 import androidx.core.net.toUri
 import android.content.Intent
 import android.os.Build
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,12 +18,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import app.trosic.BuildConfig
 import app.trosic.core.deezer.UrlConnectionHttp
 import app.trosic.updates.AppRelease
@@ -88,9 +90,11 @@ internal fun AppUpdatesScreen(onBack: () -> Unit) {
     val newer = currentRelease?.let { hasNewerRelease(it, comparableCurrentVersion) } == true
     val apk = currentRelease?.apkFor(Build.SUPPORTED_ABIS.toList())
 
+    CompositionLocalProvider(LocalContentColor provides T.c.t1) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(T.c.bg)
             // This screen replaces the whole app, including the header that normally carries the
             // status-bar inset - so without this the back arrow and title drew under the clock and
             // the notch. safeDrawing covers status bar, navigation bar and display cutout in one,
@@ -98,52 +102,59 @@ internal fun AppUpdatesScreen(onBack: () -> Unit) {
             // the bottom and only partly.
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .verticalScroll(rememberScrollState())
-            .padding(bottom = 24.dp),
+            .padding(bottom = Spacing.xxl),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+                .padding(start = Spacing.xs, end = Spacing.lg, top = Spacing.sm, bottom = Spacing.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             androidx.compose.material3.IconButton(onClick = onBack) {
-                androidx.compose.material3.Icon(IconBack, contentDescription = "Back")
+                androidx.compose.material3.Icon(IconBack, contentDescription = "Back", tint = T.c.t1)
             }
-            Text("App updates", style = MaterialTheme.typography.headlineSmall)
+            Text("App updates", style = TrosicType.pageTitle, color = T.c.t1)
         }
 
         Text(
             text = "Installed version: ${BuildConfig.VERSION_NAME}",
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(horizontal = 20.dp),
+            style = TrosicType.settingSub,
+            color = T.c.t2,
+            modifier = Modifier.padding(horizontal = Spacing.xl),
         )
         if (BuildConfig.DEBUG) {
             Text(
                 text = "This is a debug build. Stable APKs install as a separate app; update this " +
                     "build from the matching GitHub Actions artifact.",
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp),
+                style = TrosicType.settingSub,
+                color = T.c.t2,
+                modifier = Modifier.padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.xs),
             )
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(Spacing.lg))
 
         when {
             checking -> Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 20.dp),
+                    .padding(vertical = Spacing.xl),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircularProgressIndicator()
-                Text("Checking GitHub releases…", modifier = Modifier.padding(start = 12.dp))
+                CircularProgressIndicator(color = T.c.brand)
+                Text(
+                    "Checking GitHub releases…",
+                    style = TrosicType.settingSub,
+                    color = T.c.t2,
+                    modifier = Modifier.padding(start = Spacing.md),
+                )
             }
 
             checkError != null -> Text(
                 text = "Update check failed: ${checkError}",
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                color = T.c.danger,
+                style = TrosicType.settingSub,
+                modifier = Modifier.padding(horizontal = Spacing.xl, vertical = Spacing.sm),
             )
 
             currentRelease != null -> ReleaseDetails(
@@ -207,16 +218,18 @@ internal fun AppUpdatesScreen(onBack: () -> Unit) {
             )
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(Spacing.lg))
         OutlinedButton(
             onClick = { checkForUpdates() },
             enabled = !checking && !downloading,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = T.c.brand),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = Spacing.xl),
         ) {
-            Text(if (release == null) "Check for updates" else "Check again")
+            Text(if (release == null) "Check for updates" else "Check again", style = TrosicType.ghostButton)
         }
+    }
     }
 }
 
@@ -234,71 +247,82 @@ private fun ReleaseDetails(
     onInstall: () -> Unit,
     onOpenRelease: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.xl)) {
         Text(
             text = if (newer) "Version ${release.tag} is available" else "You are up to date",
-            style = MaterialTheme.typography.titleMedium,
+            style = TrosicType.settingTitle,
+            color = T.c.t1,
         )
         Text(
             text = "Latest stable release: ${release.tag} · installed: $currentVersion",
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(top = 4.dp),
+            style = TrosicType.settingSub,
+            color = T.c.t2,
+            modifier = Modifier.padding(top = Spacing.xs),
         )
         if (newer && !BuildConfig.DEBUG) {
             when {
                 apk == null -> Text(
                     "There is no APK in this release for this device.",
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = 10.dp),
+                    style = TrosicType.settingSub,
+                    color = T.c.danger,
+                    modifier = Modifier.padding(top = Spacing.sm),
                 )
                 downloadedApk == null -> Button(
                     onClick = onDownload,
                     enabled = !downloading,
+                    colors = ButtonDefaults.buttonColors(containerColor = T.c.brandFill, contentColor = T.c.onBrand),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 14.dp),
+                        .padding(top = Spacing.lg),
                 ) {
-                    Text(if (downloading) "Downloading update…" else "Download update")
+                    Text(if (downloading) "Downloading update…" else "Download update", style = TrosicType.solidButton)
                 }
                 else -> Button(
                     onClick = onInstall,
+                    colors = ButtonDefaults.buttonColors(containerColor = T.c.brandFill, contentColor = T.c.onBrand),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 14.dp),
+                        .padding(top = Spacing.lg),
                 ) {
-                    Text("Install update")
+                    Text("Install update", style = TrosicType.solidButton)
                 }
             }
         }
         if (downloadError != null) {
             Text(
                 downloadError,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 8.dp),
+                style = TrosicType.settingSub,
+                color = T.c.danger,
+                modifier = Modifier.padding(top = Spacing.sm),
             )
         }
         if (installMessage != null) {
             Text(
                 installMessage,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 8.dp),
+                style = TrosicType.settingSub,
+                color = T.c.t2,
+                modifier = Modifier.padding(top = Spacing.sm),
             )
         }
         TextButton(
             onClick = onOpenRelease,
-            modifier = Modifier.padding(top = 2.dp),
-        ) { Text("View release on GitHub") }
+            colors = ButtonDefaults.textButtonColors(contentColor = T.c.brand),
+            modifier = Modifier.padding(top = Spacing.xs),
+        ) {
+            Text("View release on GitHub", style = TrosicType.seeAll)
+        }
         if (release.notes.isNotBlank()) {
             Text(
                 "Release notes",
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(top = 14.dp),
+                style = TrosicType.settingTitle,
+                color = T.c.t1,
+                modifier = Modifier.padding(top = Spacing.lg),
             )
             Text(
                 release.notes,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 6.dp),
+                style = TrosicType.settingSub,
+                color = T.c.t2,
+                modifier = Modifier.padding(top = Spacing.xs),
             )
         }
     }

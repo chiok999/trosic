@@ -36,7 +36,8 @@ and the constraint tests `SpacingScaleTest`, `TypeFloorTest`, `MinHeightContaine
 | Rails | Every section is the same `LazyRow` of `TrosicCard` | `:1712-1747` |
 
 So §4D is **already done** except the artist-circle radius, and the "duplicate title" complaint was
-fixed earlier. The remaining work is the greeting, the hero, and the rail vocabulary.
+fixed earlier. The greeting proposal below has since been withdrawn after app verification; the remaining work is
+the hero and the rail vocabulary.
 
 ## 2. The finding that shapes the plan
 
@@ -83,18 +84,12 @@ type can never blank a rail.
 One visible change each, each through the double audit and a green CI + device smoke before merge.
 Order is chosen so that each one is shippable on its own and the app is never broken.
 
-### 3.1 — Greeting header
+### 3.1 — Greeting header — withdrawn after app verification
 
-- §4A: `"Good evening, <name>"` in `TrosicType.pageTitle`, with a subtitle.
-- Name comes from `TrosicSession.api.userName` (`DeezerApi.kt:72`, populated from `USER.BLOG_NAME`
-  at `:742`) — already trusted, already used in the header at `DesignScreens.kt:843`.
-- **Time of day must be real**: `LocalTime.now()` → morning/afternoon/evening/night. Pure function,
-  JVM-tested at the boundaries.
-- Name may be blank or a placeholder. Falls back to `"Good evening"` with no comma, never
-  `"Good evening, "`.
-- Subtitle: only a fact the app has. With nothing to say, it is absent rather than fabricated.
-- **Risk:** low. **Tests:** greeting function at each hour boundary; blank/null name; the render
-  uses `pageTitle`, not a new token.
+The previous proposal to add a personalized greeting and saved-track count above the hero was
+implemented, then removed at the user's request after checking the app. Home now begins directly
+with the Flow hero. `HomeGreeting.kt` was removed; `HomeGreetingTest` guards the no-greeting
+contract. The older §4A proposal is not a current requirement.
 
 ### 3.2 — The living hero
 

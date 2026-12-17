@@ -114,10 +114,25 @@ class HomeGridsTest {
     }
 
     @Test
-    fun `only two tiles are drawn and the rest stay behind See all`() {
-        val grid = homeArtistGrid(listOf(row("Artists", artist("A"), artist("B"), artist("C"))))
-        assertEquals(2, grid?.cards?.size)
-        assertEquals(listOf("A", "B"), grid?.cards?.map { it.title })
+    fun `multi-row display splits the feed sequence into two ordered row lists`() {
+        val cards = (1..8).map { index ->
+            val item = artist("Artist $index")
+            HomeGridCard(item, item.title!!, item.imageUrl)
+        }
+        val rows = homeGridRows(cards)
+        assertEquals(2, rows.size)
+        assertEquals(listOf("Artist 1", "Artist 2", "Artist 3", "Artist 4"), rows[0].map { it.title })
+        assertEquals(listOf("Artist 5", "Artist 6", "Artist 7", "Artist 8"), rows[1].map { it.title })
+        assertEquals(cards, rows.flatten())
+    }
+
+    @Test
+    fun `one-row display keeps the existing card order`() {
+        val cards = (1..2).map { index ->
+            val item = artist("Artist $index")
+            HomeGridCard(item, item.title!!, item.imageUrl)
+        }
+        assertEquals(listOf(cards), homeGridRows(cards))
     }
 
     @Test
@@ -280,7 +295,7 @@ class HomeGridsTest {
         val grid = File("src/main/java/app/trosic/ui/HomeGrids.kt").readText()
         assertTrue(
             "the grid section must cap before filling",
-            grid.contains("widthIn(max = maxWidth).fillMaxWidth()"),
+            grid.contains("widthIn(max = maxContentWidth).fillMaxWidth()"),
         )
         assertFalse(
             "a fill before the cap silently overrides it",

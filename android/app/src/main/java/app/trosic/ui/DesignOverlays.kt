@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxSize
@@ -162,10 +164,7 @@ internal fun BoxScope.TrosicBottomSheet(
                 // from search - keyboard still up - sat entirely behind the keyboard. The openers
                 // now hide the keyboard first, and this keeps the sheet above it for any path that
                 // cannot: a sheet is always better over the IME than under it.
-                .imePadding()
-                // The nav-bar height is already inside maxHeight above. Adding it again here would
-                // reserve the gesture bar twice and leave a dead strip under the last row.
-                .padding(bottom = 14.dp),
+                .imePadding(),
         ) {
             SheetHandle(onDismiss = onDismiss)
             if (title != null) SheetTitleRow(title, onDismiss)
@@ -174,6 +173,10 @@ internal fun BoxScope.TrosicBottomSheet(
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
+                    // Spend the actual system navigation inset inside the scroll range. Unlike
+                    // outer sheet padding, this keeps the final row reachable above both gesture
+                    // and three-button navigation even when the viewport is height-constrained.
+                    .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 6.dp),
             ) {
@@ -466,7 +469,7 @@ internal fun TrosicSettingsContent(
     // Kept outside the five design-spec groups so the existing signed-update workflow remains reachable.
     Spacer(Modifier.height(10.dp))
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).clickable(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(Radius.control)).clickable(
             interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onOpenUpdates,
         ).padding(vertical = 10.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,

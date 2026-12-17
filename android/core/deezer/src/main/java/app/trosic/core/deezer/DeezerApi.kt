@@ -1282,8 +1282,14 @@ class DeezerApi(
             .objects("results", "TAB", "albums", "data")
             .map { Album.fromPrivateJson(it, library = true) }
 
+    /**
+     * Favorite artists use the same large profile-tab page size as Sonora's `profile_tab`.
+     * Match Sonora's current `profile_tab` request size so this client asks the gateway for the
+     * same full practical page rather than imposing a smaller client-side cap. The UI can then
+     * render every artist the profile tab provides in its response.
+     */
     suspend fun getArtists(): List<Artist> =
-        callGwApi("deezer.pageProfile", json("nb" to 40, "tab" to "artists", "user_id" to userId))
+        callGwApi("deezer.pageProfile", json("nb" to LIBRARY_PAGE, "tab" to "artists", "user_id" to userId))
             .objects("results", "TAB", "artists", "data")
             .map { Artist.fromPrivateJson(it, library = true) }
 
