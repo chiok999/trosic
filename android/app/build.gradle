@@ -326,8 +326,6 @@ android {
         //                  remain on the ratchet; per-page mapping is in docs/phase-2-design-system-audit.md.
         versionCode 107
         versionName "1.10.56"
-        versionCode 105
-        versionName "1.10.54"
     }
 
     signingConfigs {
