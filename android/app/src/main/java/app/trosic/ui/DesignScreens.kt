@@ -1800,14 +1800,15 @@ private fun HomeDesignScreen(
     }
     val heroCoverArt = heroCovers(heroItemCovers + listOfNotNull(heroFlowCover))
 
-    // §12 and §13, as the feed's own rows. Both are *selected*, never created: `homeGrid` returns
-    // null unless the server sent a row whose items really are artists (or really are playlists),
-    // so an account whose feed has no such row gets no such section - the document's headings are
-    // not printed over invented content. The mood grid is told which section the artists grid
-    // took, so one generous playlist row cannot fill both slots.
-    val artistGrid = homeArtistGrid(sections)
-    val moodGrid = homeMoodGrid(sections, artistGrid)
-    val grids = listOf(artistGrid, moodGrid)
+    // Favorite artists come from Deezer's saved-artist profile tab, not from the Home editorial
+    // feed. Unlike the feed's two-card featured grid, this preserves every saved artist.
+    val favoriteArtistItems = favoriteArtistHomeItems(
+        (state as? BrowseState.Home)?.favoriteArtists.orEmpty(),
+    )
+    // The dedicated favorite row owns the artist presentation; the feed may still include
+    // unrelated artist-led editorial rails, but must not truncate favorites to the two-tile grid.
+    val moodGrid = homeMoodGrid(sections)
+    val grids = listOf(moodGrid)
     val railSections = homeRailSections(sections, grids)
 
     // §6/§17: one gutter for every section on this screen, 16 at <= 359 wide, and a content
@@ -1890,7 +1891,23 @@ private fun HomeDesignScreen(
                 }
             }
         }
-        // §12 artists, then §13 moods, then the feed's remaining rows - the document's order.
+        // The complete saved-artist list is independent of Deezer's editorial Home sections.
+        // Sonora's page shelves use circular artist cards in sideways rails; use the same shape
+        // here, fed by getArtists(), and do not cap the saved list at the featured-grid's two cards.
+        if (favoriteArtistItems.isNotEmpty()) {
+            item(key = "home:favourite-artists") {
+                Column(
+                    Modifier
+                        .widthIn(max = HOME_CONTENT_MAX_WIDTH)
+                        .fillMaxWidth()
+                        .padding(top = HomeSpacing.filtersToSection),
+                ) {
+                    RailHeader("Your favourite artists", null, onSeeAll = { presenter.showLibrary(LibrarySection.ARTISTS) })
+                    RailArtistCircles(favoriteArtistItems, onOpenItem, onSearch)
+                }
+            }
+        }
+        // §13 moods, then the feed's remaining rows - the document's order.
         grids.forEachIndexed { slot, grid ->
             if (grid == null) return@forEachIndexed
             item(key = "grid:$slot:${grid.title}") {

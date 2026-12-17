@@ -57,6 +57,24 @@ class HomeGridsTest {
     // ------------------------------------------------------------------ selection
 
     @Test
+    fun `the saved artist profile list is adapted in full for the circular Home rail`() {
+        val artists = (1..7).map { index ->
+            app.trosic.core.deezer.Artist(id = "id-$index", name = "Artist $index")
+        }
+        val items = favoriteArtistHomeItems(artists)
+        assertEquals(7, items.size)
+        assertEquals(artists, items.map { it.artist })
+        assertTrue(items.all { it.type == HomePageItemType.ARTIST })
+    }
+
+    @Test
+    fun `an id-less saved artist remains visible for the rail fallback`() {
+        val items = favoriteArtistHomeItems(listOf(app.trosic.core.deezer.Artist(name = "No ID")))
+        assertEquals(1, items.size)
+        assertEquals("No ID", items.single().title)
+    }
+
+    @Test
     fun `an artist row becomes the artists grid`() {
         val grid = homeArtistGrid(listOf(row("Your favourite artists", artist("Juice WRLD"), artist("The Weeknd"))))
         assertEquals(HomeGridKind.ARTISTS, grid?.kind)

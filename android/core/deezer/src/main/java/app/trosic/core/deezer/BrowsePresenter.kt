@@ -116,6 +116,8 @@ sealed interface BrowseState {
 
     data class Home(
         val sections: List<HomePageSection>,
+        /** The complete saved-artist profile tab, independent of whichever cards Home's feed includes. */
+        val favoriteArtists: List<Artist> = emptyList(),
         val busy: Boolean = false,
         val error: String? = null,
     ) : BrowseState
@@ -1752,10 +1754,22 @@ class BrowsePresenter(
         val previous = home
         _state.value = BrowseState.Home(
             sections = previous?.sections ?: emptyList(),
+            favoriteArtists = previous?.favoriteArtists.orEmpty(),
             busy = true,
         )
         try {
-            val next = BrowseState.Home(sections = api.homePage().sections)
+            val sections = api.homePage().sections
+            // Deezer's Home page feed is not the saved-artists profile tab. Load that real tab
+            // separately so every saved artist is available, rather than mistaking a two-card
+            // editorial/feed section for the user's favorites.
+            val favoriteArtists = try {
+                api.getArtists()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                previous?.favoriteArtists.orEmpty()
+            }
+            val next = BrowseState.Home(sections = sections, favoriteArtists = favoriteArtists)
             if (generation != navigationGeneration) return
             home = next
             _state.value = next
@@ -1817,6 +1831,7 @@ class BrowsePresenter(
             // worse than one that says so and keeps showing what it had.
             _state.value = BrowseState.Home(
                 sections = previous?.sections ?: emptyList(),
+                favoriteArtists = previous?.favoriteArtists.orEmpty(),
                 error = describe(e),
             )
         }
