@@ -120,7 +120,6 @@ import app.trosic.core.deezer.ShowEpisode
 import app.trosic.core.deezer.Track
 import app.trosic.core.deezer.normalizationGain
 import app.trosic.core.lyrics.LyricsLookup
-import java.time.LocalTime
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -920,8 +919,6 @@ internal fun TrosicDesignApp(
                                     // durations are actually in hand.
                                     likedTracks = likedIds.mapNotNull(knownTracks::get),
                                     recentHistory = recentHistory,
-                                    accountName = TrosicSession.api.userName,
-                                    savedTrackCount = likedIds.size,
                                     playing = snapshot.playing && snapshot.hasItem,
                                 )
                                 is BrowseState.Explore -> ExploreDesignScreen(
@@ -1229,8 +1226,10 @@ internal fun TrosicDesignApp(
                     )
                 }
 
-                TrosicBottomSheet(
-                    visible = activeSheet != null && !settingsPage,
+                // App updates is a full-screen destination; do not leave the outgoing sheet's
+                // animated scrim composed over it during the route transition.
+                if (!settingsPage) TrosicBottomSheet(
+                    visible = activeSheet != null,
                     title = when (val sheet = activeSheet) {
                         DesignSheet.Settings -> "Settings"
                         is DesignSheet.Section -> sheet.title
@@ -1738,10 +1737,6 @@ private fun HomeDesignScreen(
      */
     likedTracks: List<Track> = emptyList(),
     recentHistory: List<RecentListen> = emptyList(),
-    /** The signed-in account's display name, straight from the session. May be blank. */
-    accountName: String? = null,
-    /** The number of tracks this account has saved - the only figure the greeting may print. */
-    savedTrackCount: Int = 0,
     /** DZ4: the hero's DAILY MIX equaliser beats while music is playing. */
     playing: Boolean = false,
 ) {
@@ -1812,16 +1807,6 @@ private fun HomeDesignScreen(
     // §6/§17: one gutter for every section on this screen, 16 at <= 359 wide, and a content
     // column capped at 440 on tablets rather than stretched artwork.
     val gutter = if (homeWindowWidth <= 359.dp) HomeSpacing.gutterNarrow else HomeSpacing.gutter
-    // Phase E (3.1): the greeting. The clock is read once, when this screen enters composition,
-    // rather than on every recomposition - a `LocalTime.now()` inside the text wouldn't just be
-    // wasteful, it could flip "Good evening" to "Good night" halfway through a scroll. The line
-    // and its subtitle come from HomeGreeting.kt, which is pure and tested at every hour. The
-    // name and the saved count are keys, not captured values: the account name arrives after the
-    // first frame, and a remember without keys would keep the anonymous greeting forever.
-    val greetingTime = remember { LocalTime.now() }
-    val greeting = remember(greetingTime, accountName, savedTrackCount) {
-        homeGreeting(greetingTime, accountName, savedTrackCount)
-    }
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1833,7 +1818,6 @@ private fun HomeDesignScreen(
             // after it has nothing left to cap. Written the other way round first - the cap did
             // nothing and a 900 dp window still drew a 900 dp Flow feature.
             Column(Modifier.widthIn(max = HOME_CONTENT_MAX_WIDTH).fillMaxWidth()) {
-                HomeGreetingHeader(greeting, gutter)
                 HomeHero(activeMode, onPlay, stats = heroStats, flowTitle = heroFlowTitle, covers = heroCoverArt, playing = playing)
                 // §6: the filter row follows the feature by 10 dp, measured to the *visible pill*.
                 // The chip's 5 dp target slack is vertical only (TrosicChip pads top and bottom),
@@ -1979,43 +1963,6 @@ private fun HomeDesignScreen(
                     onOpenChannel = { target -> onSeeAll("explore:" + target) },
                 )
             }
-        }
-    }
-}
-
-/**
- * Phase E (3.1): the Home greeting, above the hero.
- *
- * One line in `TrosicType.pageTitle` (the handoff's \u00a74A) and an optional subtitle that exists
- * only when the account has saved tracks. Both strings are decided by `homeGreeting` in
- * HomeGreeting.kt - this composable only paints them, so it holds no clock and no fallback copy
- * of its own. The line is one line: a long account name ellipsises rather than wrapping into the
- * hero underneath.
- */
-@Composable
-private fun HomeGreetingHeader(greeting: HomeGreeting, gutter: Dp) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = gutter)
-            .padding(top = HomeSpacing.headerToFeature),
-    ) {
-        Text(
-            greeting.line,
-            style = TrosicType.pageTitle,
-            color = T.c.t1,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (greeting.subtitle != null) {
-            Text(
-                greeting.subtitle,
-                style = TrosicType.heroDescription,
-                color = T.c.t2,
-                modifier = Modifier.padding(top = 4.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }

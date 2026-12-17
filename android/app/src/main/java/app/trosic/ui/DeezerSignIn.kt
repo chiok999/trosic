@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -110,7 +109,7 @@ internal fun DeezerBrowserSignIn(onArl: (String) -> Unit, onCancel: () -> Unit) 
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = Spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onCancel) {
@@ -118,8 +117,9 @@ internal fun DeezerBrowserSignIn(onArl: (String) -> Unit, onCancel: () -> Unit) 
             }
             Text(
                 text = status,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(start = 8.dp),
+                style = TrosicType.settingSub,
+                color = T.c.t1,
+                modifier = Modifier.padding(start = Spacing.sm),
             )
         }
 

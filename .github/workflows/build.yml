@@ -636,7 +636,6 @@ jobs:
     name: Home screenshots (fixture)
     runs-on: ubuntu-latest
     needs: apk
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v5
 
@@ -675,7 +674,9 @@ jobs:
           # a misleading pixel comparison.
           disable-animations: true
           working-directory: android
-          script: bash ../tools/home_screenshots.sh /tmp/trosic-fixture.apk
+          script: |
+            ./gradlew :app:connectedDebugAndroidTest --console=plain
+            bash ../tools/home_screenshots.sh /tmp/trosic-fixture.apk
 
       - name: Keep the screenshots
         if: always()

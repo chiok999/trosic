@@ -28,7 +28,7 @@ import java.io.File
  * written, before any shape has drawing code. That ordering is the point — a classifier proven on
  * the JVM first means D2–D6 each add a composable to a branch that was already tested, instead of
  * inventing a rule and a drawing in the same release. D2's geometry (`compactRailColumnWidth`,
- * `railColumns`) is tested here with the same arithmetic-not-pixels rule.
+ * compact-grid row order is tested here with the same arithmetic-not-pixels rule.
  *
  * What this file is **not**: a claim about how a rail looks. Nothing here sees pixels. The two
  * promises that matter most are honesty ones:
@@ -486,28 +486,29 @@ class HomeRailsTest {
     }
 
     @Test
-    fun `railColumns chunks the items two to a column, in feed order, dropping nothing`() {
-        val items = (1..5).map { titled(HomePageItemType.ALBUM, "A$it") }
-        val columns = railColumns(items)
-        assertEquals(3, columns.size)
-        assertEquals(listOf(2, 2, 1), columns.map { it.size })
-        assertEquals(listOf("A1", "A2", "A3", "A4", "A5"), columns.flatten().map { it.title })
-        assertTrue(railColumns(emptyList()).isEmpty())
-        assertEquals(1, railColumns(listOf(titled(HomePageItemType.ALBUM, "Only"))).size)
+    fun `compact grid pairs become independent display rows without losing cards`() {
+        val items = (1..7).map { titled(HomePageItemType.ALBUM, "A$it") }
+        val rows = railGridRows(items)
+        assertEquals(2, rows.size)
+        assertEquals(listOf("A1", "A3", "A5", "A7"), rows[0].map { it.title })
+        assertEquals(listOf("A2", "A4", "A6"), rows[1].map { it.title })
+        assertEquals(items.map { it.title }.toSet(), rows.flatten().map { it.title }.toSet())
+        assertTrue(railGridRows(emptyList()).isEmpty())
+        assertEquals(listOf("Only"), railGridRows(listOf(titled(HomePageItemType.ALBUM, "Only"))).single().map { it.title })
     }
 
     @Test
-    fun `the compact grid is a bounded column of shared cards, not a second scroll axis`() {
-        // Source checks for the two traps this repo has already paid for: a fillMaxWidth on a
-        // direct LazyRow item is a no-op (unbounded width), and a fill under heightIn(min) grows
-        // to the window. The column is bounded by width(columnWidth), holds two cards with the
-        // grid gap, and draws the same RailCardTile as the card rail.
+    fun `each compact-grid row owns its own keyed horizontal LazyRow`() {
         val grid = decl("internal fun RailCompactGrid(")
+        assertTrue(grid.contains("rows.forEachIndexed { rowIndex, rowItems ->"))
+        assertTrue(grid.contains("key(rowIndex)"))
+        assertEquals("one LazyRow call site is composed once for each keyed visual row", 1, Regex("LazyRow\\(").findAll(grid).count())
+        assertTrue(grid.contains("itemsIndexed(\n                        rowItems"))
         assertTrue(grid.contains("Modifier.width(columnWidth)"))
         assertFalse("no fillMaxWidth on a LazyRow item", grid.contains("fillMaxWidth()"))
-        assertTrue(grid.contains("Arrangement.spacedBy(HomeSpacing.gridGap)"))
-        assertTrue(grid.contains("column.forEach { item -> RailCardTile(item, columnWidth, onOpen, onSearch) }"))
-        assertTrue("the rail's own gutter and gap, as the card rail", grid.contains("PaddingValues(horizontal = 20.dp, vertical = 2.dp)"))
+        assertTrue(grid.contains("Arrangement.spacedBy(Spacing.xs)"))
+        assertTrue(grid.contains("RailCardTile(item, columnWidth, onOpen, onSearch)"))
+        assertTrue(grid.contains("PaddingValues(horizontal = 20.dp, vertical = 2.dp)"))
         assertTrue(grid.contains("Arrangement.spacedBy(12.dp)"))
     }
 }

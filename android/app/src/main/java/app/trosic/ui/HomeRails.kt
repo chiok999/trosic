@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,7 +63,7 @@ internal enum class RailPresentation {
     /** Today's `TrosicCard` rail at `homeCardWidth`. The default for anything unrecognised. */
     CARD,
 
-    /** D2: a horizontal rail of two-row columns for `GRID` / `HORIZONTAL_GRID` rows. */
+    /** D2: a two-row `GRID` / `HORIZONTAL_GRID`, each visual row independently scrollable. */
     COMPACT_GRID,
 
     /** D3: 112 dp circular portraits for rows whose items are artists and §12's grid did not take them. */
@@ -203,9 +204,20 @@ internal fun compactRailColumnWidth(windowWidth: Dp): Dp {
     return ((content - 40.dp - gaps) / COMPACT_GRID_COLUMNS_VISIBLE).coerceAtLeast(0.dp)
 }
 
-/** The rail's items as compact-grid columns, two cards each, in feed order. Pure, so it is tested. */
-internal fun railColumns(items: List<HomePageItem>): List<List<HomePageItem>> =
-    items.chunked(COMPACT_GRID_ROWS)
+/**
+ * Two independent scroll rows for a compact grid, preserving the feed's column-major ordering.
+ *
+ * The feed serializes cards in pairs: A(top), B(bottom), C(top), D(bottom). Deinterleave into
+ * [A, C] and [B, D] so each visual row can own a separate horizontal LazyRow. No item is capped
+ * or discarded; an odd final card remains in the top row.
+ */
+internal fun railGridRows(items: List<HomePageItem>): List<List<HomePageItem>> {
+    if (items.isEmpty()) return emptyList()
+    val rows = List(COMPACT_GRID_ROWS) { row ->
+        items.filterIndexed { index, _ -> index % COMPACT_GRID_ROWS == row }
+    }
+    return rows.filter { it.isNotEmpty() }
+}
 
 /** D3: the artist circle's diameter, from the phase-3 plan §3.3 ("112 dp artist circle"). */
 internal val ArtistCircleSize = 112.dp
@@ -321,13 +333,11 @@ internal fun RailCardRow(
 }
 
 /**
- * D2: a `GRID`/`HORIZONTAL_GRID` row as a horizontal rail of two-row columns.
+ * D2: the compact two-row grid, with one independent LazyRow per visual row.
  *
- * Each column is bounded with `Modifier.width(columnWidth)` - a `fillMaxWidth()` on a direct
- * `LazyRow` item is a no-op, because the row measures its items with an unbounded width - and
- * holds two [RailCardTile]s stacked with the home grid's own gap, so the grid reads as a grid
- * without becoming a second scroll axis. The column's key comes from its first card, so the row
- * does not shuffle when its chunk boundaries move.
+ * A single LazyRow of two-card columns made a swipe move both lines together. The feed still
+ * arrives in column-major pairs; [railGridRows] deinterleaves it, and each keyed LazyRow owns its
+ * own horizontal scroll state. Card width stays bounded and every item is drawn.
  */
 @Composable
 internal fun RailCompactGrid(
@@ -336,20 +346,26 @@ internal fun RailCompactGrid(
     onOpen: (HomePageItem) -> Unit,
     onSearch: (String) -> Unit,
 ) {
-    val columns = railColumns(items)
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    val rows = railGridRows(items)
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
-        itemsIndexed(
-            columns,
-            key = { index, column -> "grid:${column.firstOrNull()?.title ?: index}:$index" },
-        ) { _, column ->
-            Column(
-                modifier = Modifier.width(columnWidth),
-                verticalArrangement = Arrangement.spacedBy(HomeSpacing.gridGap),
-            ) {
-                column.forEach { item -> RailCardTile(item, columnWidth, onOpen, onSearch) }
+        rows.forEachIndexed { rowIndex, rowItems ->
+            key(rowIndex) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    itemsIndexed(
+                        rowItems,
+                        key = { index, item -> "grid:$rowIndex:${item.title ?: index}:$index" },
+                    ) { _, item ->
+                        Box(Modifier.width(columnWidth)) {
+                            RailCardTile(item, columnWidth, onOpen, onSearch)
+                        }
+                    }
+                }
             }
         }
     }

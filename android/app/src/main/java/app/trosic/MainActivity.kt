@@ -23,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +55,9 @@ import app.trosic.playback.PlaybackService
 import app.trosic.ui.FileLyricsCacheStore
 import app.trosic.ui.PlayerActions
 import app.trosic.ui.StreamQuality
+import app.trosic.ui.Spacing
+import app.trosic.ui.TrosicType
+import app.trosic.ui.T
 import app.trosic.ui.TrosicDesignApp
 import app.trosic.ui.TrosicTheme
 import app.trosic.ui.mediaItemFor
@@ -288,9 +290,14 @@ class MainActivity : ComponentActivity() {
                             CircularProgressIndicator()
                         } else {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(failure, modifier = Modifier.padding(horizontal = 24.dp))
+                                Text(
+                                    failure,
+                                    style = TrosicType.settingSub,
+                                    color = T.c.t1,
+                                    modifier = Modifier.padding(horizontal = Spacing.xxl),
+                                )
                                 Button(onClick = { connectController() }, modifier = Modifier.padding(top = 12.dp)) {
-                                    Text("Try again")
+                                    Text("Try again", style = TrosicType.solidButton)
                                 }
                             }
                         }
@@ -561,32 +568,32 @@ class MainActivity : ComponentActivity() {
                 .fillMaxSize()
                 .background(Color(0xFF111114))
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(24.dp),
+                .padding(Spacing.xxl),
             verticalArrangement = Arrangement.Center,
         ) {
             Text(
                 "Trosic closed before it could start",
                 color = Color.White,
-                style = MaterialTheme.typography.titleMedium,
+                style = TrosicType.detailTitle,
             )
             Text(
                 "This is what the last launch reported. Settings > Diagnostics can share the " +
                     "full log once the app is open.",
                 color = Color(0xFFB9B9C4),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 8.dp),
+                style = TrosicType.settingSub,
+                modifier = Modifier.padding(top = Spacing.sm),
             )
             Text(
                 detail,
                 color = Color(0xFFFFAFAF),
-                style = MaterialTheme.typography.bodySmall,
+                style = TrosicType.settingSub,
                 modifier = Modifier
-                    .padding(top = 16.dp)
+                    .padding(top = Spacing.lg)
                     .heightIn(max = 360.dp)
                     .verticalScroll(rememberScrollState()),
             )
-            Button(onClick = onDismiss, modifier = Modifier.padding(top = 20.dp)) {
-                Text("Continue")
+            Button(onClick = onDismiss, modifier = Modifier.padding(top = Spacing.xl)) {
+                Text("Continue", style = TrosicType.solidButton)
             }
         }
     }

@@ -3,24 +3,30 @@ package app.trosic.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -215,22 +221,56 @@ internal fun HomeGridHeading(title: String, onSeeAll: (() -> Unit)?) {
     }
 }
 
+/** Number of cards shown in each visual line of a multi-row Home grid. */
+internal const val HOME_GRID_ROW_SIZE = 3
+
+/** Split feed order into display rows without reordering or dropping entries. */
+internal fun homeGridRows(cards: List<HomeGridCard>): List<List<HomeGridCard>> =
+    if (cards.size <= HOME_GRID_ROW_SIZE) listOf(cards).filter { it.isNotEmpty() }
+    else cards.chunked((cards.size + 1) / 2)
+
 /**
- * §12's artist grid: two portraits per row, 1.14:1, radius 6, caption 6 dp below, names 13/18.
- *
- * No card background, border, shadow or outer padding - "cards have no extra background, shadow,
- * border, or outer padding". The artwork is the card.
+ * One separate LazyRow and remembered LazyListState per visual row. Distinct row keys and item
+ * keys keep Compose state local to that row while the containing Home LazyColumn scrolls vertically.
  */
 @Composable
-internal fun HomeArtistGrid(cards: List<HomeGridCard>, onOpen: (HomeGridCard) -> Unit) {
+private fun <T> IndependentGridRows(
+    rows: List<List<T>>,
+    rowKey: (T) -> String,
+    content: @Composable (T, Modifier) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(HomeSpacing.gridGap)) {
-        cards.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(HomeSpacing.gridGap)) {
-                row.forEach { card ->
-                    ArtistPortrait(card, Modifier.weight(1f)) { onOpen(card) }
+        rows.forEachIndexed { rowIndex, rowItems ->
+            key(rowIndex) {
+                val state = rememberLazyListState()
+                LazyRow(
+                    state = state,
+                    modifier = Modifier.testTag("home-grid-row-$rowIndex"),
+                    horizontalArrangement = Arrangement.spacedBy(HomeSpacing.gridGap),
+                ) {
+                    itemsIndexed(rowItems, key = { index, item -> "grid:$rowIndex:${rowKey(item)}:$index" }) { _, item ->
+                        content(item, Modifier)
+                    }
                 }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
+        }
+    }
+}
+
+/** §12's artist rows. A single visual row retains the prior static layout. */
+@Composable
+internal fun HomeArtistGrid(
+    cards: List<HomeGridCard>,
+    cardWidth: Dp,
+    onOpen: (HomeGridCard) -> Unit,
+) {
+    if (cards.size <= 2) {
+        Row(horizontalArrangement = Arrangement.spacedBy(HomeSpacing.gridGap)) {
+            cards.forEach { card -> ArtistPortrait(card, Modifier.width(cardWidth)) { onOpen(card) } }
+        }
+    } else {
+        IndependentGridRows(homeGridRows(cards), { it.item.artist?.id ?: it.title }) { card, _ ->
+            ArtistPortrait(card, Modifier.width(cardWidth)) { onOpen(card) }
         }
     }
 }
@@ -278,15 +318,18 @@ private fun ArtistPortrait(card: HomeGridCard, modifier: Modifier, onClick: () -
  * 5.7:1 against white - so the title is legible over *any* picture, not just the reference's.
  */
 @Composable
-internal fun HomeMoodGrid(cards: List<HomeGridCard>, onOpen: (HomeGridCard) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(HomeSpacing.gridGap)) {
-        cards.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(HomeSpacing.gridGap)) {
-                row.forEach { card ->
-                    MoodTile(card, Modifier.weight(1f)) { onOpen(card) }
-                }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
-            }
+internal fun HomeMoodGrid(
+    cards: List<HomeGridCard>,
+    cardWidth: Dp,
+    onOpen: (HomeGridCard) -> Unit,
+) {
+    if (cards.size <= 2) {
+        Row(horizontalArrangement = Arrangement.spacedBy(HomeSpacing.gridGap)) {
+            cards.forEach { card -> MoodTile(card, Modifier.width(cardWidth)) { onOpen(card) } }
+        }
+    } else {
+        IndependentGridRows(homeGridRows(cards), { it.item.playlist?.id ?: it.item.smartTrackList?.id ?: it.title }) { card, _ ->
+            MoodTile(card, Modifier.width(cardWidth)) { onOpen(card) }
         }
     }
 }
@@ -347,15 +390,20 @@ internal fun HomeGridSection(
         Modifier.widthIn(max = maxWidth).fillMaxWidth()
             .padding(top = topPadding, start = gutter, end = gutter),
     ) {
-        HomeGridHeading(grid.title) { onSeeAll() }
-        // No spacer here. The heading row is 44 dp for its touch target while its text is 24 dp,
-        // so it already leaves 10 dp of space below the text - which is §6's 8 dp heading-to-
-        // artwork gap with the 2 dp of optical round-off a 24 dp line box carries anyway. Adding
-        // the token on top of that is what would make the gap 18.
-        when (grid.kind) {
-            HomeGridKind.ARTISTS -> HomeArtistGrid(grid.cards) { onOpenItem(it.item) }
-            HomeGridKind.MOODS -> HomeMoodGrid(grid.cards) { onOpenItem(it.item) }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val cardWidth = if (grid.cards.size <= HOME_GRID_ROW_SIZE) {
+                (maxWidth - HomeSpacing.gridGap * (grid.cards.size - 1)).coerceAtLeast(0.dp) / grid.cards.size.coerceAtLeast(1)
+            } else {
+                (maxWidth - HomeSpacing.gridGap * (HOME_GRID_ROW_SIZE - 1)).coerceAtLeast(0.dp) / HOME_GRID_ROW_SIZE
+            }
+            HomeGridHeading(grid.title) { onSeeAll() }
+            when (grid.kind) {
+                HomeGridKind.ARTISTS -> HomeArtistGrid(grid.cards, cardWidth) { onOpenItem(it.item) }
+                HomeGridKind.MOODS -> HomeMoodGrid(grid.cards, cardWidth) { onOpenItem(it.item) }
+            }
         }
+        // The heading and its section content share BoxWithConstraints so rail card widths use
+        // the actual capped content width, not a guessed device width.
     }
 }
 
