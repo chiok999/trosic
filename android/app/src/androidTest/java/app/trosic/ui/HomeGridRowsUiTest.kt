@@ -1,6 +1,5 @@
 package app.trosic.ui
 
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
@@ -38,8 +37,6 @@ class HomeGridRowsUiTest {
 
         val first = compose.onNodeWithTag("home-grid-row-0")
         val second = compose.onNodeWithTag("home-grid-row-1")
-        first.assertExists()
-        second.assertExists()
         assertEquals(0f, horizontalPosition(first.fetchSemanticsNode()), 0f)
         assertEquals(0f, horizontalPosition(second.fetchSemanticsNode()), 0f)
 
