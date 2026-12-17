@@ -22,10 +22,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -224,7 +222,7 @@ internal fun AppUpdatesScreen(onBack: () -> Unit) {
         OutlinedButton(
             onClick = { checkForUpdates() },
             enabled = !checking && !downloading,
-            colors = OutlinedButtonDefaults.colors(contentColor = T.c.brand),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = T.c.brand),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = Spacing.xl),
@@ -308,7 +306,7 @@ private fun ReleaseDetails(
         }
         TextButton(
             onClick = onOpenRelease,
-            colors = TextButtonDefaults.textButtonColors(contentColor = T.c.brand),
+            colors = ButtonDefaults.textButtonColors(contentColor = T.c.brand),
             modifier = Modifier.padding(top = Spacing.xs),
         ) {
             Text("View release on GitHub", style = TrosicType.seeAll)
