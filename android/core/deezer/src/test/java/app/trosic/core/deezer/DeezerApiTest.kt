@@ -720,8 +720,7 @@ class DeezerApiTest {
     @Test
     fun `saved artists use Deezer profile tab with Sonora page size`() = runTest {
         val http = FakeHttp().apply { autoEmptySavedArtists = false }
-        val api = api(http)
-        http.enqueueResults(userResults)
+        val api = api(http).apply { userId = "123456" }
         http.enqueueResults("""{"TAB":{"artists":{"data":[{"ART_ID":"27","ART_NAME":"Daft Punk"}]}}}""")
 
         val artists = api.getArtists()

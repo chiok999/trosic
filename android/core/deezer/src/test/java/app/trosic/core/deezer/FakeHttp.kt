@@ -114,7 +114,7 @@ class FakeHttp : Http {
         // the next fixture. Tests specifically covering getArtists() can turn this off.
         if (
             autoEmptySavedArtists &&
-            request.url.contains("method=deezer.pageProfile") &&
+            request.url.contains("deezer.pageProfile") &&
             request.url.contains("artists")
         ) {
             return HttpResponse(200, """{"results":{"TAB":{"artists":{"data":[]}}},"error":[]}""", emptyMap())
