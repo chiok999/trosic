@@ -324,8 +324,8 @@ android {
         //                  ladder and map 419 exact dp spacing literals to shared tokens on a 2 dp
         //                  base without changing their values. 34 odd legacy spacing exceptions
         //                  remain on the ratchet; per-page mapping is in docs/phase-2-design-system-audit.md.
-        versionCode 108
-        versionName "1.10.57"
+        versionCode 109
+        versionName "1.10.58"
     }
 
     signingConfigs {
