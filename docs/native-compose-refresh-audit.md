@@ -12,7 +12,7 @@ The Compose port therefore uses the HTML for layout cues only. It does not impor
 
 | Reference area | Native implementation and data source | Wiring check |
 | --- | --- | --- |
-| Brand header | Trosic wordmark plus the original `assets/icon.png` mark packaged as `R.drawable.trosic_mark`; no Deezer logo/wordmark is shown. | Search, refresh, and Settings buttons open the native actions. |
+| Brand header | The supplied music-note app icon and `Trosic` wordmark are rendered from generated `R.drawable.trosic_brand_icon` and `R.drawable.trosic_wordmark` artwork; no Deezer logo/wordmark is shown. | Search, theme, and profile controls remain native actions. |
 | Home feed / “For you” | `DeezerApi.homePage()` (`page.get`, `PAGE=home`) supplies sections and items at runtime. | Cards open their corresponding album, artist, playlist, channel, Flow, smart track list, or show. “View all” is only rendered when the service returns a target. |
 | Explore | `DeezerApi.getChannel("channels/explore")` supplies the page. Static decorative category cards were removed. | Service section targets open channels; search submits through `BrowsePresenter.search()`. |
 | Search | `DeezerApi.search()` supplies tracks, albums, artists, playlists, shows, and episodes. | IDs route to details; playable tracks and direct-stream episodes enter the Media3 queue. Results containing only shows/episodes are not treated as empty. |

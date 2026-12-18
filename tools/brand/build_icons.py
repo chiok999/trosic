@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Generate every Trosic brand asset from one source mark.
+"""Generate every Trosic brand asset from the supplied music-note mark.
 
-The mark (a T whose stem is a stack of equalizer bars) lives in
-``assets/brand/trosic_mark_source.png`` as pure white on flat #14142A.
-Everything else - launcher icons per density, adaptive-icon layers,
-monochrome layers, in-app logos, icon-picker previews and the README
-banner - is derived from it here, so the whole brand stays consistent
-and can be regenerated after any tweak to the mark.
+Source artwork:
+- ``assets/brand/trosic_mark_source.png``: the blue/cyan note on black.
+- ``assets/brand/trosic_logo_lockup_source.jpg``: the supplied app-icon + wordmark lockup.
+
+The black-backed note is extracted as a transparency mask and recoloured for each theme.
+Launcher icons, adaptive layers, in-app branding, icon-picker previews and the README banner are
+all regenerated here so the new mark is used consistently.
 
 Usage:  python3 tools/brand/build_icons.py     (needs Pillow)
 """
@@ -14,19 +15,22 @@ Usage:  python3 tools/brand/build_icons.py     (needs Pillow)
 from __future__ import annotations
 
 import pathlib
-import sys
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageOps
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "assets/brand/trosic_mark_source.png"
+LOCKUP_SOURCE = ROOT / "assets/brand/trosic_logo_lockup_source.jpg"
 RES = ROOT / "android/app/src/main/res"
 
-# Brand palette
-INDIGO = (20, 20, 40)  # #141428 - primary background
-CORAL = (255, 122, 90)  # #FF7A5A
-VIOLET = (123, 92, 255)  # #7B5CFF
-PAPER = (244, 244, 246)  # #F4F4F6 - "Ink" variant background
+# New brand palette, sampled to stay close to the supplied icon.
+NAVY = (8, 25, 68)  # #081944
+CYAN = (0, 229, 224)
+BLUE = (0, 133, 255)
+CORAL = (255, 122, 90)
+VIOLET = (123, 92, 255)
+PAPER = (244, 244, 246)
+INK = (18, 21, 35)
 
 DENSITIES = {  # dir suffix: (legacy icon px, adaptive 108dp px)
     "mdpi": (48, 108),
@@ -38,18 +42,23 @@ DENSITIES = {  # dir suffix: (legacy icon px, adaptive 108dp px)
 
 
 def mark_alpha() -> Image.Image:
-    """Extract the mark as an L-mode alpha mask, cropped to its bounding box."""
-    src = Image.open(SOURCE).convert("RGB")
-    lum = src.convert("L")
-    # Flat #14142A background -> 0 alpha, white mark -> 255, anti-aliased edges in between.
-    alpha = lum.point(lambda v: max(0, min(255, int((v - 40) * 255 / (255 - 40)))))
-    bbox = alpha.getbbox()
+    """Extract the note silhouette from its black background, preserving antialiased edges."""
+    src = Image.open(SOURCE).convert("RGBA")
+    # The supplied PNG already carries the note's antialiased transparency. Preserve that channel:
+    # its transparent pixels contain arbitrary RGB values that must not be mistaken for artwork.
+    alpha = src.getchannel("A")
+    # The transparent background includes a little low-alpha image noise. Find the actual symbol
+    # with a conservative coverage threshold, then suppress that noise while retaining antialiased
+    # edges inside the symbol's bounds.
+    bbox = alpha.point(lambda value: 255 if value >= 32 else 0).getbbox()
     if bbox is None:
-        sys.exit("source mark is empty")
-    return alpha.crop(bbox)
+        raise SystemExit("source note mark is empty")
+    return alpha.crop(bbox).point(
+        lambda value: 0 if value < 16 else round((value - 16) * 255 / (255 - 16))
+    )
 
 
-def gradient(size: tuple[int, int], c1=CORAL, c2=VIOLET) -> Image.Image:
+def gradient(size: tuple[int, int], c1=CYAN, c2=BLUE) -> Image.Image:
     """Diagonal two-colour gradient."""
     w, h = size
     grad = Image.new("RGB", (w, h))
@@ -62,11 +71,11 @@ def gradient(size: tuple[int, int], c1=CORAL, c2=VIOLET) -> Image.Image:
 
 
 def tinted_mark(mask: Image.Image, height: int, fill) -> Image.Image:
-    """Scale the mask to `height` and paint it with a colour or an image."""
+    """Scale the note to `height` and paint it with a colour or image."""
     w = max(1, round(mask.width * height / mask.height))
-    m = mask.resize((w, height), Image.LANCZOS)
+    m = mask.resize((w, height), Image.Resampling.LANCZOS)
     if isinstance(fill, Image.Image):
-        art = fill.convert("RGB").resize((w, height), Image.LANCZOS).convert("RGBA")
+        art = fill.convert("RGB").resize((w, height), Image.Resampling.LANCZOS).convert("RGBA")
     else:
         art = Image.new("RGBA", (w, height), fill)
     art.putalpha(m)
@@ -88,28 +97,25 @@ def circle_mask(size: int) -> Image.Image:
 
 
 def app_icon(size: int, background, art_fill, round_: bool = False) -> Image.Image:
-    """A plain launcher icon: coloured background + centred mark."""
-    bg = gradient((size, size)) if background == "gradient" else Image.new("RGB", (size, size), background)
+    """A complete launcher icon: a themed field with the supplied music-note mark."""
+    bg = gradient((size, size), CORAL, VIOLET) if background == "gradient" else Image.new("RGB", (size, size), background)
     canvas = bg.convert("RGBA")
-    art = tinted_mark(MARK, round(size * 0.60), art_fill)
+    art = tinted_mark(MARK, round(size * 0.68), art_fill)
     canvas.alpha_composite(art, ((size - art.width) // 2, (size - art.height) // 2))
     canvas.putalpha(circle_mask(size) if round_ else rounded_mask(size))
     return canvas
 
 
 def adaptive_foreground(size: int, art_fill) -> Image.Image:
-    """108dp adaptive foreground, mark inside the 66% safe zone."""
+    """108dp adaptive foreground with the note inside Android's safe zone."""
     canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    art = tinted_mark(MARK, round(size * 0.60), art_fill)
+    art = tinted_mark(MARK, round(size * 0.66), art_fill)
     canvas.alpha_composite(art, ((size - art.width) // 2, (size - art.height) // 2))
     return canvas
 
 
 def mono_layer(size: int) -> Image.Image:
-    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    art = tinted_mark(MARK, round(size * 0.60), (255, 255, 255, 255))
-    canvas.alpha_composite(art, ((size - art.width) // 2, (size - art.height) // 2))
-    return canvas
+    return adaptive_foreground(size, (255, 255, 255, 255))
 
 
 def write(img: Image.Image, path: pathlib.Path) -> None:
@@ -117,70 +123,81 @@ def write(img: Image.Image, path: pathlib.Path) -> None:
     img.save(path, optimize=True)
 
 
+def wordmark_image() -> Image.Image:
+    """Extract the supplied Trosic wordmark as transparent artwork, not recreated type."""
+    source = Image.open(LOCKUP_SOURCE).convert("RGB")
+    # The lockup's wordmark sits below the app tile. Invert luminance to turn its white paper
+    # background into alpha while keeping the supplied lettering and its antialiased edges.
+    crop = source.crop((250, 700, 775, 875))
+    alpha = ImageOps.invert(ImageOps.grayscale(crop)).point(
+        lambda value: max(0, min(255, round((value - 14) * 255 / (255 - 14))))
+    )
+    bbox = alpha.getbbox()
+    if bbox is None:
+        raise SystemExit("wordmark could not be extracted from the lockup source")
+    alpha = alpha.crop(bbox)
+    wordmark = Image.new("RGBA", alpha.size, INK + (255,))
+    wordmark.putalpha(alpha)
+    return wordmark
+
+
 def banner() -> Image.Image:
-    """README banner: mark + TROSIC wordmark + tagline."""
-    W, H = 1754, 500
-    canvas = Image.new("RGBA", (W, H), INDIGO + (255,))
-    # subtle corner glow
-    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(glow)
-    for i in range(90, 0, -1):
-        gd.ellipse(
-            (W - 520 - i * 6, -260 - i * 6, W + 220 + i * 6, 460 + i * 6),
-            fill=(123, 92, 255, 1),
-        )
-    canvas.alpha_composite(glow)
+    """Wide README banner using the new icon and the exact supplied wordmark artwork."""
+    width, height = 1754, 500
+    canvas = Image.new("RGBA", (width, height), (255, 255, 255, 255))
 
-    art = tinted_mark(MARK, 300, gradient((400, 400)))
-    canvas.alpha_composite(art, (150, (H - art.height) // 2))
+    icon = app_icon(380, NAVY, gradient((380, 380), CYAN, BLUE))
+    canvas.alpha_composite(icon, (125, 60))
 
-    bold = ROOT / "assets/fonts/MabryProBlack.otf"
-    regular = ROOT / "assets/fonts/MabryPro.otf"
-    if bold.exists():
-        draw = ImageDraw.Draw(canvas)
-        f_big = ImageFont.truetype(str(bold), 150)
-        f_small = ImageFont.truetype(str(regular), 40)
-        draw.text((560, 168), "TROSIC", font=f_big, fill=(255, 255, 255, 255))
-        draw.text((566, 330), "music, unfrozen", font=f_small, fill=(200, 195, 230, 255))
+    wordmark = WORDMARK.copy()
+    target_height = 190
+    target_width = round(wordmark.width * target_height / wordmark.height)
+    wordmark = wordmark.resize((target_width, target_height), Image.Resampling.LANCZOS)
+    canvas.alpha_composite(wordmark, (610, (height - target_height) // 2))
     return canvas
 
 
 MARK = mark_alpha()
+WORDMARK = wordmark_image()
 
 if __name__ == "__main__":
-    # Launcher icons + adaptive layers, per density
+    cyan_blue = gradient((512, 512), CYAN, BLUE)
+
+    # Launcher icons + adaptive layers, per density. The three legacy choices remain available;
+    # every style now uses the new note mark rather than the retired equaliser-T artwork.
     for density, (legacy, fg) in DENSITIES.items():
         mip = RES / f"mipmap-{density}"
 
-        # Default: gradient mark on deep indigo
-        write(app_icon(legacy, INDIGO, gradient((legacy, legacy))), mip / "ic_launcher.png")
-        write(app_icon(legacy, INDIGO, gradient((legacy, legacy)), round_=True), mip / "ic_launcher_round.png")
-        write(adaptive_foreground(fg, gradient((fg, fg))), mip / "ic_launcher_foreground.png")
+        write(app_icon(legacy, NAVY, gradient((legacy, legacy), CYAN, BLUE)), mip / "ic_launcher.png")
+        write(app_icon(legacy, NAVY, gradient((legacy, legacy), CYAN, BLUE), round_=True), mip / "ic_launcher_round.png")
+        write(adaptive_foreground(fg, gradient((fg, fg), CYAN, BLUE)), mip / "ic_launcher_foreground.png")
 
-        # Aurora: white mark on coral -> violet gradient
         write(app_icon(legacy, "gradient", (255, 255, 255, 255)), mip / "ic_launcher_aurora.png")
         write(app_icon(legacy, "gradient", (255, 255, 255, 255), round_=True), mip / "ic_launcher_aurora_round.png")
         write(adaptive_foreground(fg, (255, 255, 255, 255)), mip / "ic_launcher_aurora_foreground.png")
 
-        # Ink: dark mark on paper
-        write(app_icon(legacy, PAPER, INDIGO + (255,)), mip / "ic_launcher_ink.png")
-        write(app_icon(legacy, PAPER, INDIGO + (255,), round_=True), mip / "ic_launcher_ink_round.png")
-        write(adaptive_foreground(fg, INDIGO + (255,)), mip / "ic_launcher_ink_foreground.png")
+        write(app_icon(legacy, PAPER, INK + (255,)), mip / "ic_launcher_ink.png")
+        write(app_icon(legacy, PAPER, INK + (255,), round_=True), mip / "ic_launcher_ink_round.png")
+        write(adaptive_foreground(fg, INK + (255,)), mip / "ic_launcher_ink_foreground.png")
 
-    # In-app logo (home screen title, settings header): transparent gradient mark
-    logo = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
-    art = tinted_mark(MARK, 440, gradient((512, 512)))
-    logo.alpha_composite(art, ((512 - art.width) // 2, (512 - art.height) // 2))
-    write(logo, ROOT / "assets/icon.png")
+    # Full-color app icon and transparent note used by the actual Compose header and sign-in UI.
+    icon = app_icon(512, NAVY, cyan_blue)
+    write(icon, ROOT / "assets/icon.png")
+    write(icon, RES / "drawable-nodpi/trosic_brand_icon.png")
+    write(adaptive_foreground(512, cyan_blue), RES / "drawable-nodpi/trosic_brand_mark.png")
 
-    # Icon-picker previews
+    # Exact wordmark art from the supplied reference; generated once for README and Android UI.
+    write(WORDMARK, ROOT / "assets/brand/trosic_wordmark.png")
+    write(WORDMARK, RES / "drawable-nodpi/trosic_wordmark.png")
+
+    # Icon-picker previews retain the three existing styles but carry the replacement mark.
     for name, bg, fill in (
-        ("DefaultIcon", INDIGO, gradient((192, 192))),
+        ("DefaultIcon", NAVY, gradient((192, 192), CYAN, BLUE)),
         ("AuroraIcon", "gradient", (255, 255, 255, 255)),
-        ("InkIcon", PAPER, INDIGO + (255,)),
+        ("InkIcon", PAPER, INK + (255,)),
     ):
         write(app_icon(192, bg, fill), ROOT / f"assets/icons/{name}.png")
 
-    # README banner
+    # README banner: new app icon + the supplied logo wordmark.
     write(banner(), ROOT / "assets/banner.png")
-    print("brand assets written")
+    print("new Trosic brand assets written")

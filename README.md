@@ -27,19 +27,22 @@ verbatim at [`docs/upstream-README.md`](./docs/upstream-README.md).
 
 ## What's ours
 
-- **Logo & brand assets** — the mark (a *T* whose stem is a stack of equalizer bars), the indigo /
-  coral / violet palette, launcher icons and banner. Source mark:
-  [`assets/brand/trosic_mark_source.png`](./assets/brand/trosic_mark_source.png); every derived asset
-  is generated from it by [`tools/brand/build_icons.py`](./tools/brand/build_icons.py):
+- **Logo & brand assets** — the supplied cyan-to-blue music note and `Trosic` wordmark, deep-navy
+  launcher icon, previews and README banner. The source artwork is kept in
+  [`assets/brand/`](./assets/brand/): the standalone mark at
+  [`trosic_mark_source.png`](./assets/brand/trosic_mark_source.png) and the supplied icon/wordmark
+  lockup at [`trosic_logo_lockup_source.jpg`](./assets/brand/trosic_logo_lockup_source.jpg).
+  [`tools/brand/build_icons.py`](./tools/brand/build_icons.py) regenerates the launcher, adaptive,
+  Compose UI, preview and banner images from those actual image sources:
 
   ```bash
   python3 -m pip install pillow
-  python3 tools/brand/build_icons.py     # rewrites all icons, in-app logos, banner
+  python3 tools/brand/build_icons.py
   ```
 
-- **Three launcher-icon styles** — `Default` (gradient mark on indigo), `Aurora` (white mark on the
-  brand gradient), `Ink` (dark mark on paper). Each ships as a legacy PNG per density, an adaptive
-  icon (background + 108dp foreground + monochrome layer). Preview images live in `assets/icons/`,
+- **Three launcher-icon styles** — `Default` (cyan/blue note on navy), `Aurora` (white note on the
+  existing coral/violet gradient), `Ink` (dark note on paper). Each ships as a legacy PNG per
+  density and an adaptive icon (background + 108dp foreground + monochrome layer). Preview images live in `assets/icons/`,
   but there is no in-app picker: they are `activity-alias` entries in the manifest and the system
   remembers the choice across updates. Enable one by hand with `adb shell pm enable
   app.trosic/.AuroraIconActivity` if you want it today.

@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,7 +68,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
@@ -88,6 +92,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import app.trosic.BuildConfig
+import app.trosic.R
 import app.trosic.SettingsPreferences
 import app.trosic.SleepTimer
 import app.trosic.TrosicSession
@@ -1650,10 +1655,19 @@ private fun DesignLoginScreen(error: String?, onSignIn: (String) -> Unit) {
             verticalArrangement = Arrangement.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.step10)) {
-                Box(Modifier.size(34.dp).clip(RoundedCornerShape(Radius.small)).background(T.c.brand), contentAlignment = Alignment.Center) {
-                    Text("T", style = TrosicType.brandMark, color = T.c.onBrand)
-                }
-                Text("trosic", style = TrosicType.pageTitle, color = T.c.t1)
+                Image(
+                    painter = painterResource(R.drawable.trosic_brand_icon),
+                    contentDescription = null,
+                    modifier = Modifier.size(34.dp),
+                    contentScale = ContentScale.Crop,
+                )
+                Image(
+                    painter = painterResource(R.drawable.trosic_wordmark),
+                    contentDescription = "Trosic",
+                    modifier = Modifier.width(84.dp).height(24.dp),
+                    contentScale = ContentScale.Fit,
+                    colorFilter = ColorFilter.tint(T.c.t1),
+                )
             }
             Text("Your music, in one place.", style = TrosicType.detailTitle, color = T.c.t1, modifier = Modifier.padding(top = Spacing.step22))
             Text("Connect your Deezer account to discover, save and play music.", style = TrosicType.heroDescription, color = T.c.t2, modifier = Modifier.padding(top = Spacing.sm))
