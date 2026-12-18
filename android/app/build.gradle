@@ -324,11 +324,11 @@ android {
         //                  ladder and map 419 exact dp spacing literals to shared tokens on a 2 dp
         //                  base without changing their values. 34 odd legacy spacing exceptions
         //                  remain on the ratchet; per-page mapping is in docs/phase-2-design-system-audit.md.
-        // 1.10.61           Settings is an isolated full-screen destination with the same controls,
+        // 1.10.62           Settings is an isolated full-screen destination with the same controls,
         //                  safe-drawing insets and page typography as App updates; background taps
         //                  are consumed instead of reaching the underlying app.
-        versionCode 112
-        versionName "1.10.61"
+        versionCode 113
+        versionName "1.10.62"
     }
 
     signingConfigs {
@@ -409,7 +409,7 @@ android {
 }
 
 dependencies {
-    implementation("androidx.activity:activity-ktx:1.13.0")
+    implementation("androidx.activity:activity-ktx:1.13.1")
     implementation 'androidx.core:core-ktx:1.20.0'
     // Playback: ExoPlayer behind a MediaSessionService.
     implementation "androidx.media3:media3-exoplayer:1.11.1"
@@ -428,7 +428,7 @@ dependencies {
     implementation 'androidx.compose.animation:animation'
     implementation 'androidx.compose.ui:ui'
     implementation 'androidx.compose.ui:ui-tooling-preview'
-    implementation 'androidx.activity:activity-compose:1.13.0'
+    implementation 'androidx.activity:activity-compose:1.13.1'
     implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.11.1'
     // Cover art. Coil rather than a hand-rolled loader: it is a few hundred KB, does the disk
     // cache and the request coalescing a grid of 150dp tiles needs, and unlike Glide it has no
