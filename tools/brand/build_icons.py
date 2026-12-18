@@ -32,12 +32,12 @@ VIOLET = (123, 92, 255)
 PAPER = (244, 244, 246)
 INK = (18, 21, 35)
 
-DENSITIES = {  # dir suffix: (legacy icon px, adaptive 108dp px)
-    "mdpi": (48, 108),
-    "hdpi": (72, 162),
-    "xhdpi": (96, 216),
-    "xxhdpi": (144, 324),
-    "xxxhdpi": (192, 432),
+DENSITIES = {  # dir suffix: adaptive foreground px for a 108dp icon layer
+    "mdpi": 108,
+    "hdpi": 162,
+    "xhdpi": 216,
+    "xxhdpi": 324,
+    "xxxhdpi": 432,
 }
 
 
@@ -163,21 +163,12 @@ WORDMARK = wordmark_image()
 if __name__ == "__main__":
     cyan_blue = gradient((512, 512), CYAN, BLUE)
 
-    # Launcher icons + adaptive layers, per density. The three legacy choices remain available;
-    # every style now uses the new note mark rather than the retired equaliser-T artwork.
-    for density, (legacy, fg) in DENSITIES.items():
+    # Adaptive icon foregrounds per density. minSdk is 26, so no legacy launcher bitmaps are
+    # needed; avoiding duplicate `anydpi` XML and density-specific names keeps lint clean.
+    for density, fg in DENSITIES.items():
         mip = RES / f"mipmap-{density}"
-
-        write(app_icon(legacy, NAVY, gradient((legacy, legacy), CYAN, BLUE)), mip / "ic_launcher.png")
-        write(app_icon(legacy, NAVY, gradient((legacy, legacy), CYAN, BLUE), round_=True), mip / "ic_launcher_round.png")
         write(adaptive_foreground(fg, gradient((fg, fg), CYAN, BLUE)), mip / "ic_launcher_foreground.png")
-
-        write(app_icon(legacy, "gradient", (255, 255, 255, 255)), mip / "ic_launcher_aurora.png")
-        write(app_icon(legacy, "gradient", (255, 255, 255, 255), round_=True), mip / "ic_launcher_aurora_round.png")
         write(adaptive_foreground(fg, (255, 255, 255, 255)), mip / "ic_launcher_aurora_foreground.png")
-
-        write(app_icon(legacy, PAPER, INK + (255,)), mip / "ic_launcher_ink.png")
-        write(app_icon(legacy, PAPER, INK + (255,), round_=True), mip / "ic_launcher_ink_round.png")
         write(adaptive_foreground(fg, INK + (255,)), mip / "ic_launcher_ink_foreground.png")
 
     # Full-color app icon and transparent note used by the actual Compose header and sign-in UI.

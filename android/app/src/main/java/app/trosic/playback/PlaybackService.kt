@@ -225,7 +225,11 @@ class PlaybackService : MediaLibraryService() {
         if (!watchRegistered) return
         watchRegistered = false
         val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-        runCatching { manager.unregisterNetworkCallback(networkWatcher) }
+        try {
+            manager.unregisterNetworkCallback(networkWatcher)
+        } catch (error: Exception) {
+            android.util.Log.d("PlaybackService", "Network callback was already unregistered", error)
+        }
     }
 
     /**
@@ -252,9 +256,11 @@ class PlaybackService : MediaLibraryService() {
         held = false
         player.currentMediaItem?.mediaId?.let(arbiter::retryAfterHold)
         val position = player.currentPosition.coerceAtLeast(0)
-        runCatching {
+        try {
             player.seekTo(position)
             player.prepare()
+        } catch (error: Exception) {
+            android.util.Log.w("PlaybackService", "Could not resume after the network returned", error)
         }
     }
 
@@ -426,7 +432,7 @@ class PlaybackService : MediaLibraryService() {
      * grow without limit or to fail a stream.
      */
     private fun recordFailure(trouble: StreamTrouble, action: FailureAction, reason: String) {
-        runCatching {
+        try {
             val file = File(filesDir, ERROR_LOG_FILE)
             val existing = if (file.isFile) file.readLines() else emptyList()
             val line = "${System.currentTimeMillis()} ${trouble.name} $action ${reason.take(200)}"
@@ -437,6 +443,8 @@ class PlaybackService : MediaLibraryService() {
                 file.delete()
                 temp.renameTo(file)
             }
+        } catch (error: Exception) {
+            android.util.Log.w("PlaybackService", "Could not persist the stream failure record", error)
         }
     }
 

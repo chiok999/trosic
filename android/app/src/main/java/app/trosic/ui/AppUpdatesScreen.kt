@@ -203,7 +203,7 @@ internal fun AppUpdatesScreen(onBack: () -> Unit) {
                     }
                 },
                 onOpenRelease = {
-                    val releasePage = currentRelease.pageUrl
+                    val releasePage = currentRelease.pageUrl.takeIf(String::isNotBlank)
                     if (releasePage != null) {
                         runCatching {
                             context.startActivity(

@@ -41,8 +41,9 @@ verbatim at [`docs/upstream-README.md`](./docs/upstream-README.md).
   ```
 
 - **Three launcher-icon styles** — `Default` (cyan/blue note on navy), `Aurora` (white note on the
-  existing coral/violet gradient), `Ink` (dark note on paper). Each ships as a legacy PNG per
-  density and an adaptive icon (background + 108dp foreground + monochrome layer). Preview images live in `assets/icons/`,
+  existing coral/violet gradient), `Ink` (dark note on paper). With the app's min SDK of 26, each
+  ships as an adaptive icon with a background, density-scaled foreground, and monochrome layer;
+  preview images live in `assets/icons/`,
   but there is no in-app picker: they are `activity-alias` entries in the manifest and the system
   remembers the choice across updates. Enable one by hand with `adb shell pm enable
   app.trosic/.AuroraIconActivity` if you want it today.
