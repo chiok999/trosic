@@ -44,7 +44,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -187,6 +186,16 @@ internal fun BoxScope.TrosicBottomSheet(
     }
 }
 
+/**
+ * A non-consuming pointer node makes this full-screen destination the hit-test target over
+ * underlying siblings, without stealing events from its own controls or scroll container.
+ */
+internal fun Modifier.fullScreenInputFence(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent()
+    }
+}
+
 @Composable
 internal fun TrosicSettingsPage(
     onBack: () -> Unit,
@@ -196,16 +205,10 @@ internal fun TrosicSettingsPage(
         modifier = Modifier
             .fillMaxSize()
             .background(T.c.bg)
-            // Compose hit-tests only pointer-input nodes, not painted backgrounds. Consume the
-            // final pass at the page boundary so taps on empty space cannot reach sibling app UI;
-            // controls inside Settings still handle their events during the main pass.
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        awaitPointerEvent(PointerEventPass.Final).changes.forEach { it.consume() }
-                    }
-                }
-            }
+            // A no-op pointer node keeps empty-space hits on this full-screen page instead of
+            // letting Compose fall through to an underlying sibling. It must not consume events:
+            // doing so cancels nested scrolling and every control's click gesture.
+            .fullScreenInputFence()
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .verticalScroll(rememberScrollState()),
     ) {

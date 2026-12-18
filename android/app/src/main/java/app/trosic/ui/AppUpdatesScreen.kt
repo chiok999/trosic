@@ -95,6 +95,7 @@ internal fun AppUpdatesScreen(onBack: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .background(T.c.bg)
+            .fullScreenInputFence()
             // This screen replaces the whole app, including the header that normally carries the
             // status-bar inset - so without this the back arrow and title drew under the clock and
             // the notch. safeDrawing covers status bar, navigation bar and display cutout in one,

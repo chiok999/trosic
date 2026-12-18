@@ -324,11 +324,11 @@ android {
         //                  ladder and map 419 exact dp spacing literals to shared tokens on a 2 dp
         //                  base without changing their values. 34 odd legacy spacing exceptions
         //                  remain on the ratchet; per-page mapping is in docs/phase-2-design-system-audit.md.
-        // 1.10.62           Settings is an isolated full-screen destination with the same controls,
-        //                  safe-drawing insets and page typography as App updates; background taps
-        //                  are consumed instead of reaching the underlying app.
-        versionCode 113
-        versionName "1.10.62"
+        // 1.10.63           Full-screen Settings and App updates share a non-consuming hit-test
+        //                  fence, so page controls and scrolling work without exposing content
+        //                  underneath either destination.
+        versionCode 114
+        versionName "1.10.63"
     }
 
     signingConfigs {
