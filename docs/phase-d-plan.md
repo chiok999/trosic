@@ -1,8 +1,12 @@
-# Phase D — Rail vocabulary: build plan
+# Phase D — Rail vocabulary: historical build plan
 
-Written after reading every file the phase touches, before any code. Every claim below is either
-quoted from a reference in this repo or measured in the source; where a reference is silent, the
-document says so and marks the value as an open decision rather than inventing one.
+> **Plan snapshot, not a live backlog.** This plan predates the rail work and its baseline. Later
+> release notes record that D1–D6 shipped and D7 was conditional; see
+> [`docs/remaining-work-phases.md`](remaining-work-phases.md). For current app status, use
+> [`docs/current-state.md`](current-state.md).
+
+The notes below preserve the original source audit and design decisions. They are not a fresh audit
+of today's code.
 
 Baseline: `main` @ `bee78ae4` (v1.10.38 / code 89). Next release is `1.10.39 (90)`.
 

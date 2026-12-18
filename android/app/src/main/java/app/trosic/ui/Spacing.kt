@@ -138,9 +138,6 @@ object HomeSpacing {
     /** The gap between the daily-mix glyph and its label, §10. */
     val featureGlyphGap = 6.dp
 
-    /** §12: the gap between a portrait and the artist's name under it. Off the 4 dp grid by design. */
-    val captionGap = 6.dp
-
     /** §13: the mood title's inset from the tile's top and left edges. */
     val moodTitleInset = 14.dp
 
@@ -170,21 +167,6 @@ object HomeSpacing {
      */
     val chipTargetPad = 5.dp
 }
-
-/**
- * One column of the home screen's two-column grid, in dp.
- *
- * §12 of the handoff: `repeat(2, minmax(0, 1fr))` with a [HomeSpacing.gridGap] gap between, inside
- * the page gutters. Written as a function rather than a constant so it tracks the width - a fixed
- * 173 dp column is what puts a 320 dp phone into horizontal overflow.
- */
-internal fun homeColumnWidth(pageWidth: Float): Float {
-    val gutter = if (pageWidth <= 359f) 16f else 18f
-    return (pageWidth - gutter * 2 - 8f) / 2f
-}
-
-/** §7: the artist portraits are slightly landscape. */
-internal const val HOME_ARTIST_ASPECT = 1.14f
 
 /** §13: the mood tiles are 173 x 94 at the reference width. */
 internal const val HOME_MOOD_ASPECT = 1.84f

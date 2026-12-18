@@ -11,6 +11,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -59,9 +60,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +79,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.zIndex
+import app.trosic.R
 import coil3.compose.AsyncImage
 
 /**
@@ -261,14 +265,10 @@ internal fun TrosicHeader(
     onToggleTheme: () -> Unit,
     onSettings: () -> Unit,
 ) {
-    // The approved home header (handoff §8): an outlined square holding `T`, the lowercase
-    // wordmark, then search, the theme switch, and the profile circle - in that order.
-    //
-    // Two things differ from the reference on purpose, both required by the handoff's own
-    // accessibility rules:
-    //   - the visible icons are 22 dp inside 44 dp targets, not 22 dp buttons;
-    //   - the logo box is an *outline*, not the solid white tile it used to be. On the graphite
-    //     page a solid white square out-shouted the wordmark.
+    // The supplied music-note mark and wordmark lead the home header, followed by search, the
+    // theme switch, and the profile circle. The brand image is deliberately artwork (not a text
+    // initial in a decorative box), while the wordmark is tinted to the active text color.
+    // The visible tool icons remain 22 dp inside 44 dp targets for accessibility.
     val headerLine = T.c.line
     // 16 dp of visual inset plus whatever the status bar actually occupies. One owner for the
     // inset: this composable, not the shell above it.
@@ -300,21 +300,18 @@ internal fun TrosicHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.step10),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(Radius.logoBox))
-                        .border(1.dp, T.c.line2, RoundedCornerShape(Radius.logoBox)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("T", style = TrosicType.hdrLogo, color = T.c.t1, maxLines = 1)
-                }
-                Text(
-                    "trosic",
-                    style = TrosicType.hdrWordmark,
-                    color = T.c.t1,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Image(
+                    painter = painterResource(R.drawable.trosic_brand_icon),
+                    contentDescription = null,
+                    modifier = Modifier.size(28.dp),
+                    contentScale = ContentScale.Crop,
+                )
+                Image(
+                    painter = painterResource(R.drawable.trosic_wordmark),
+                    contentDescription = "Trosic",
+                    modifier = Modifier.width(74.dp).height(20.dp),
+                    contentScale = ContentScale.Fit,
+                    colorFilter = ColorFilter.tint(T.c.t1),
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

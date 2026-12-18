@@ -89,7 +89,7 @@ def main():
         for i, label in enumerate(("Home", "Explore", "Library", "Favourites"))
     )
     header = (
-        node("[100,30][300,90]", text="trosic")
+        node("[100,30][300,90]", desc="Trosic")
         + node("[700,20][820,140]", desc="Search")
         + node("[820,20][940,140]", desc="Switch to dark theme")
         + node("[940,20][1060,140]", desc="Open profile")
@@ -119,10 +119,10 @@ def main():
             "clipped inside a scrollable ancestor",
         ),
 
-        # §8/§23: at a large font scale the wordmark is what pushes into the tools.
+        # §8/§23: the accessible wordmark bounds must not overlap the tool targets.
         (
             "header-overlap",
-            tree(node("[100,30][760,90]", text="trosic") + node("[700,20][820,140]", desc="Search") + nav),
+            tree(node("[100,30][760,90]", desc="Trosic") + node("[700,20][820,140]", desc="Search") + nav),
             False,
             "overlaps",
         ),

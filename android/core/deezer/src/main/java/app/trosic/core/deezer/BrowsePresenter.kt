@@ -760,6 +760,11 @@ class BrowsePresenter(
         return withContext(io) { api.track(id) }
     }
 
+    /** Resolve the playback credentials for one row using `song.getData` and its FALLBACK. */
+    suspend fun resolvePlaybackTrack(track: Track): Track = withContext(io) {
+        api.resolvePlaybackTrack(track)
+    }
+
     suspend fun resolvePublicTracks(ids: List<String>): List<Track> = withContext(io) {
         api.tracks(ids.filter { it.toLongOrNull() != null })
     }

@@ -23,7 +23,11 @@ class TrosicApp : Application() {
         TrosicSession.installStorage(filesDir, this)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            runCatching { append(thread, error) }
+            try {
+                append(thread, error)
+            } catch (loggingError: Exception) {
+                Log.e("TrosicCrash", "Could not persist the uncaught exception", loggingError)
+            }
             previous?.uncaughtException(thread, error)
         }
     }
@@ -62,7 +66,14 @@ class TrosicApp : Application() {
 
         /** Called once the first frame is on screen. */
         fun markBootComplete(context: Context) {
-            runCatching { bootMarker(context).delete() }
+            val marker = bootMarker(context)
+            try {
+                if (marker.exists() && !marker.delete()) {
+                    Log.w("TrosicBoot", "Could not clear the completed-launch marker")
+                }
+            } catch (error: Exception) {
+                Log.w("TrosicBoot", "Could not clear the completed-launch marker", error)
+            }
         }
 
         /** The last crash written by the handler, if any, as the text to show. */

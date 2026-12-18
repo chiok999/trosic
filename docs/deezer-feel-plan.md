@@ -1,8 +1,11 @@
-# The Deezer-feeling pass (DZ) — build plan
+# The Deezer-feeling pass (DZ) — historical plan and outcomes
 
-Written after reading the code and two references, before any code. The user's direction: the
-functional pieces are Sonora's and stay; the *feeling* should be Deezer's, because the app currently
-reads plain.
+> **Historical plan.** DZ1–DZ6 were written as upcoming releases from the v1.10.48 baseline. Later
+> releases and the current app have moved beyond that plan. See [`docs/current-state.md`](current-state.md)
+> for today's feature and verification status; the sections below preserve the original design
+> choices and recorded outcomes.
+
+The original direction was to keep Sonora-derived functionality and refine the visual presentation.
 
 Baseline: `main` @ `6720d78` (v1.10.48 / code 99). Next release is `1.10.49 (100)`.
 

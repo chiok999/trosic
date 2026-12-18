@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,7 +68,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
@@ -88,6 +92,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import app.trosic.BuildConfig
+import app.trosic.R
 import app.trosic.SettingsPreferences
 import app.trosic.SleepTimer
 import app.trosic.TrosicSession
@@ -237,6 +242,7 @@ internal fun TrosicDesignApp(
     var queueOpen by remember { mutableStateOf(false) }
     var playerOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(false) }
+    var appUpdatesPage by remember { mutableStateOf(false) }
     var activeSheet by remember { mutableStateOf<DesignSheet?>(null) }
     // Credits are fetched per opening, not cached: a track's contributors never change within a
     // session, but the list is one small document and a stale one would be a lie.
@@ -406,10 +412,9 @@ internal fun TrosicDesignApp(
         }
     }
 
-    LaunchedEffect(activeSheet, signedIn) {
-        // Only a family plan gets a picker, and only when the settings sheet is actually shown:
-        // asking for the child list on every sign-in would spend a gateway call on every user.
-        if (signedIn && activeSheet is DesignSheet.Settings && presenter.familyEnabled) {
+    LaunchedEffect(settingsPage, signedIn) {
+        // Only load the family picker when Settings is shown, not on every sign-in.
+        if (signedIn && settingsPage && presenter.familyEnabled) {
             familyProfiles = presenter.familyProfiles()
             activeProfileId = presenter.activeProfileId
         }
@@ -427,6 +432,7 @@ internal fun TrosicDesignApp(
         queueOpen = false
         playerOpen = false
         settingsPage = false
+        appUpdatesPage = false
         activeSheet = null
         runHaptic()
         when (index) {
@@ -459,14 +465,28 @@ internal fun TrosicDesignApp(
             return
         }
         val tracks = collection.filter { previewSettings.explicit || it.explicit != true }
-        val items = tracks.mapNotNull(::mediaItemFor)
-        val index = items.indexOfFirst { it.mediaId == id }
-        if (index < 0) return toast("This track is not ready to play")
-        player.playQueue(items, index)
-        playerOpen = true
-        runHaptic()
-        noteKnownTracks(listOf(track))
-        noteKnownTracks(collection)
+        scope.launch {
+            try {
+                // Feed/list records are not guaranteed to carry stream credentials. Resolve the
+                // selected row through `song.getData` before building its media item; every
+                // surface that taps a Track comes through this one route.
+                val playable = if (mediaItemFor(track) != null) track else presenter.resolvePlaybackTrack(track)
+                val items = tracks.mapNotNull { candidate ->
+                    if (candidate.id == id) mediaItemFor(playable) else mediaItemFor(candidate)
+                }
+                val index = items.indexOfFirst { it.mediaId == id }
+                check(index >= 0) { "Resolved track $id did not produce a media item" }
+                player.playQueue(items, index)
+                playerOpen = true
+                runHaptic()
+                noteKnownTracks(listOf(playable))
+                noteKnownTracks(collection)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast(e.message ?: e.javaClass.simpleName)
+            }
+        }
     }
 
     fun setFavourite(trackId: String, favourite: Boolean) {
@@ -555,10 +575,17 @@ internal fun TrosicDesignApp(
                 val config = flowItemFor(home?.sections.orEmpty(), mode)?.let(::flowConfigId)
                 if (config != null) {
                     modeScope.launch(Dispatchers.IO) {
-                        val loaded = runCatching { TrosicSession.api.flow(config) }.getOrNull().orEmpty()
-                        withContext(Dispatchers.Main) {
-                            if (loaded.isNotEmpty()) playTrackList(loaded)
-                            else toast("That mix is not ready yet")
+                        try {
+                            val loaded = TrosicSession.api.flow(config)
+                            withContext(Dispatchers.Main) {
+                                if (loaded.isNotEmpty()) playTrackList(loaded)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            withContext(Dispatchers.Main) {
+                                toast(e.message ?: e.javaClass.simpleName)
+                            }
                         }
                     }
                 } else {
@@ -652,9 +679,11 @@ internal fun TrosicDesignApp(
             resolvingPublicTrack = id
             publicTrackError = null
             try {
-                val resolved = presenter.resolvePublicTrack(id)
+                val catalogueTrack = presenter.resolvePublicTrack(id)
+                val resolved = if (mediaItemFor(catalogueTrack) != null) catalogueTrack
+                    else presenter.resolvePlaybackTrack(catalogueTrack)
                 noteKnownTracks(listOf(resolved))
-                val item = mediaItemFor(resolved) ?: throw DeezerApiException("Deezer did not provide playback credentials for this track.")
+                val item = checkNotNull(mediaItemFor(resolved))
                 player.playQueue(listOf(item), 0)
                 playerOpen = true
             } catch (e: CancellationException) {
@@ -679,7 +708,11 @@ internal fun TrosicDesignApp(
         val actual = (state as? BrowseState.Explore)?.publicBrowse?.podcasts?.firstOrNull { it.id == id }
         val link = actual?.link?.takeIf { it.isNotBlank() }
         if (actual?.available != false && link != null && isSafePodcastUri(link)) {
-            runCatching { uriHandler.openUri(link) }
+            try {
+                uriHandler.openUri(link)
+            } catch (error: Exception) {
+                toast(error.message ?: "Couldn't open this podcast.")
+            }
         } else {
             searchFor(title)
         }
@@ -700,12 +733,18 @@ internal fun TrosicDesignApp(
         when (action) {
             TrackAction.ToggleFavourite -> toggleFavourite(track)
             TrackAction.AddToQueue -> scope.launch {
-                val id = track.id ?: return@launch
-                val resolved = if (track.playbackDetails == null) presenter.resolvePublicTrack(id) else track
-                val item = mediaItemFor(resolved) ?: return@launch toast("This track is not ready to play")
-                actions?.enqueue(item, playNext = true)
-                runHaptic()
-                toast("Added to queue")
+                try {
+                    val playable = if (mediaItemFor(track) != null) track
+                        else presenter.resolvePlaybackTrack(track)
+                    val item = checkNotNull(mediaItemFor(playable))
+                    actions?.enqueue(item, playNext = true)
+                    runHaptic()
+                    toast("Added to queue")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    toast(e.message ?: e.javaClass.simpleName)
+                }
             }
             TrackAction.Share -> shareTrack(context, track, ::toast)
             TrackAction.GoToArtist -> {
@@ -858,8 +897,88 @@ internal fun TrosicDesignApp(
             Box(
                 Modifier.align(Alignment.TopCenter).widthIn(max = contentWidth).fillMaxSize(),
             ) {
-                if (settingsPage) {
-                    AppUpdatesScreen(onBack = { settingsPage = false })
+                if (appUpdatesPage) {
+                    AppUpdatesScreen(onBack = { appUpdatesPage = false })
+                } else if (settingsPage) {
+                    TrosicSettingsPage(onBack = { settingsPage = false }) {
+                        TrosicSettingsContent(
+                            preview = previewSettings,
+                            theme = settings.theme,
+                            wifiQuality = settings.wifiQuality,
+                            mobileQuality = settings.mobileQuality,
+                            signedIn = signedIn,
+                            repeatMode = if (actions != null) snapshot.repeatMode else null,
+                            familyProfiles = familyProfiles,
+                            activeProfileId = activeProfileId,
+                            cacheSizeRefreshKey = cacheSizeRefreshKey,
+                            onSelectProfile = { id ->
+                                scope.launch {
+                                    val error = presenter.selectFamilyProfile(id)
+                                    activeProfileId = presenter.activeProfileId
+                                    if (error == null) {
+                                        toast("Switched family profile")
+                                    } else {
+                                        toast(error)
+                                    }
+                                }
+                            },
+                            version = BuildConfig.VERSION_NAME,
+                            onPreview = ::savePreview,
+                            onWifiQuality = onWifiQuality,
+                            onMobileQuality = onMobileQuality,
+                            onTheme = onTheme,
+                            cacheSizeMb = settings.cacheSizeMb,
+                            onCacheSizeMb = onCacheSizeMb,
+                            onClearCache = {
+                                // Deleting a grid of Coil images on Main would jank the sheet.
+                                clearCacheScope.launch(Dispatchers.IO) {
+                                    // Only delete app-owned caches, never the update download
+                                    // stored in cacheDir/updates/ - that would break "Install
+                                    // update" after the user has already downloaded the APK.
+                                    val coilDir = File(context.cacheDir, "coil")
+                                    val streamVaultDir = File(context.cacheDir, "stream-vault")
+                                    val metadataFile = File(context.cacheDir, "metadata.json")
+                                    var deleted = false
+                                    try {
+                                        listOf(coilDir, streamVaultDir, metadataFile).forEach { file ->
+                                            if (file.isDirectory && file.deleteRecursively()) deleted = true
+                                            else if (file.isFile && file.delete()) deleted = true
+                                        }
+                                    } catch (e: Exception) {
+                                        android.util.Log.w("TrosicCache", "cache clear failed", e)
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        toast(if (deleted) "Cache cleared" else "Nothing to clear")
+                                        cacheSizeRefreshKey++
+                                    }
+                                }
+                            },
+                            onSignOut = {
+                                activeSheet = null
+                                settingsPage = false
+                                appUpdatesPage = false
+                                loadedLikedIds = false
+                                likedIds = emptySet()
+                                store.writeFavourites(emptySet())
+                                // The queue belongs to the account that built it. Leaving it in
+                                // the player meant the previous account's track kept playing,
+                                // and was still selected after signing in as someone else.
+                                actions?.clearQueue()
+                                // The next account must not see the previous account's listening
+                                // history or recent searches. Clear both the in-memory state and
+                                // the persisted entries so a fresh sign-in starts clean.
+                                recentHistory = emptyList()
+                                recentSearches = emptyList()
+                                store.clearHistory()
+                                store.clearRecentSearches()
+                                presenter.signOut()
+                            },
+                            onOpenUpdates = {
+                                appUpdatesPage = true
+                            },
+                            onToast = ::toast,
+                        )
+                    }
                 } else if (loading) {
                     LoadingScreen()
                 } else if (signedOut) {
@@ -888,7 +1007,7 @@ internal fun TrosicDesignApp(
                                         },
                                     )
                                 },
-                                onSettings = { activeSheet = DesignSheet.Settings },
+                                onSettings = { activeSheet = null; queueOpen = false; playerOpen = false; settingsPage = true },
                             )
                         }
                         Box(Modifier.fillMaxSize().weight(1f)) {
@@ -946,7 +1065,11 @@ internal fun TrosicDesignApp(
                                         // Only open https URLs to a Deezer host - a gateway-supplied URL
                                         // must not launch an arbitrary handler outside the app.
                                         if (actual?.available != false && link != null && isSafePodcastUri(link)) {
-                                            runCatching { uriHandler.openUri(link) }
+                                            try {
+                                                uriHandler.openUri(link)
+                                            } catch (error: Exception) {
+                                                toast(error.message ?: "Couldn't open this podcast.")
+                                            }
                                         } else {
                                             searchFor(podcast.title.orEmpty())
                                         }
@@ -1239,7 +1362,6 @@ internal fun TrosicDesignApp(
                 if (!settingsPage) TrosicBottomSheet(
                     visible = activeSheet != null,
                     title = when (val sheet = activeSheet) {
-                        DesignSheet.Settings -> "Settings"
                         is DesignSheet.Section -> sheet.title
                         is DesignSheet.TrackActions -> null
                         is DesignSheet.QueueActions -> "Queue actions"
@@ -1250,82 +1372,7 @@ internal fun TrosicDesignApp(
                     onDismiss = { activeSheet = null },
                 ) {
                     when (val sheet = activeSheet) {
-                        DesignSheet.Settings -> TrosicSettingsContent(
-                            preview = previewSettings,
-                            theme = settings.theme,
-                            wifiQuality = settings.wifiQuality,
-                            mobileQuality = settings.mobileQuality,
-                            signedIn = signedIn,
-                            repeatMode = if (actions != null) snapshot.repeatMode else null,
-                            familyProfiles = familyProfiles,
-                            activeProfileId = activeProfileId,
-                            cacheSizeRefreshKey = cacheSizeRefreshKey,
-                            onSelectProfile = { id ->
-                                scope.launch {
-                                    val error = presenter.selectFamilyProfile(id)
-                                    activeProfileId = presenter.activeProfileId
-                                    if (error == null) {
-                                        toast("Switched family profile")
-                                    } else {
-                                        toast(error)
-                                    }
-                                }
-                            },
-                            version = BuildConfig.VERSION_NAME,
-                            onPreview = ::savePreview,
-                            onWifiQuality = onWifiQuality,
-                            onMobileQuality = onMobileQuality,
-                            onTheme = onTheme,
-                            cacheSizeMb = settings.cacheSizeMb,
-                            onCacheSizeMb = onCacheSizeMb,
-                            onClearCache = {
-                                // Deleting a grid of Coil images on Main would jank the sheet.
-                                clearCacheScope.launch(Dispatchers.IO) {
-                                    // Only delete app-owned caches, never the update download
-                                    // stored in cacheDir/updates/ - that would break "Install
-                                    // update" after the user has already downloaded the APK.
-                                    val coilDir = File(context.cacheDir, "coil")
-                                    val streamVaultDir = File(context.cacheDir, "stream-vault")
-                                    val metadataFile = File(context.cacheDir, "metadata.json")
-                                    var deleted = false
-                                    try {
-                                        listOf(coilDir, streamVaultDir, metadataFile).forEach { file ->
-                                            if (file.isDirectory && file.deleteRecursively()) deleted = true
-                                            else if (file.isFile && file.delete()) deleted = true
-                                        }
-                                    } catch (e: Exception) {
-                                        android.util.Log.w("TrosicCache", "cache clear failed", e)
-                                    }
-                                    withContext(Dispatchers.Main) {
-                                        toast(if (deleted) "Cache cleared" else "Nothing to clear")
-                                        cacheSizeRefreshKey++
-                                    }
-                                }
-                            },
-                            onSignOut = {
-                                activeSheet = null
-                                loadedLikedIds = false
-                                likedIds = emptySet()
-                                store.writeFavourites(emptySet())
-                                // The queue belongs to the account that built it. Leaving it in
-                                // the player meant the previous account's track kept playing,
-                                // and was still selected after signing in as someone else.
-                                actions?.clearQueue()
-                                // The next account must not see the previous account's listening
-                                // history or recent searches. Clear both the in-memory state and
-                                // the persisted entries so a fresh sign-in starts clean.
-                                recentHistory = emptyList()
-                                recentSearches = emptyList()
-                                store.clearHistory()
-                                store.clearRecentSearches()
-                                presenter.signOut()
-                            },
-                            onOpenUpdates = {
-                                activeSheet = null
-                                settingsPage = true
-                            },
-                            onToast = ::toast,
-                        )
+
                         is DesignSheet.Section -> if (sheet.key == "history") {
                             HistorySheetContent(
                                 history = recentHistory,
@@ -1476,18 +1523,19 @@ internal fun TrosicDesignApp(
                     },
                 )
 
-                TrosicToast(toastText, safeBottom, toastText.isNotBlank())
+                if (!settingsPage) TrosicToast(toastText, safeBottom, toastText.isNotBlank())
             }
         }
     }
 
-    val canNavigateBack = playerOpen || queueOpen || activeSheet != null || settingsPage ||
+    val canNavigateBack = playerOpen || queueOpen || activeSheet != null || settingsPage || appUpdatesPage ||
         searchState != null || state is BrowseState.Detail || state is BrowseState.PublicGenrePage ||
         state is BrowseState.Channel || state is BrowseState.ShowPage || state is BrowseState.SectionPage
     BackHandler(enabled = canNavigateBack) {
         when {
             playerOpen -> playerOpen = false
             activeSheet != null -> activeSheet = null
+            appUpdatesPage -> appUpdatesPage = false
             settingsPage -> settingsPage = false
             queueOpen -> queueOpen = false
             searchState != null -> presenter.back()
@@ -1621,10 +1669,19 @@ private fun DesignLoginScreen(error: String?, onSignIn: (String) -> Unit) {
             verticalArrangement = Arrangement.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.step10)) {
-                Box(Modifier.size(34.dp).clip(RoundedCornerShape(Radius.small)).background(T.c.brand), contentAlignment = Alignment.Center) {
-                    Text("T", style = TrosicType.brandMark, color = T.c.onBrand)
-                }
-                Text("trosic", style = TrosicType.pageTitle, color = T.c.t1)
+                Image(
+                    painter = painterResource(R.drawable.trosic_brand_icon),
+                    contentDescription = null,
+                    modifier = Modifier.size(34.dp),
+                    contentScale = ContentScale.Crop,
+                )
+                Image(
+                    painter = painterResource(R.drawable.trosic_wordmark),
+                    contentDescription = "Trosic",
+                    modifier = Modifier.width(84.dp).height(24.dp),
+                    contentScale = ContentScale.Fit,
+                    colorFilter = ColorFilter.tint(T.c.t1),
+                )
             }
             Text("Your music, in one place.", style = TrosicType.detailTitle, color = T.c.t1, modifier = Modifier.padding(top = Spacing.step22))
             Text("Connect your Deezer account to discover, save and play music.", style = TrosicType.heroDescription, color = T.c.t2, modifier = Modifier.padding(top = Spacing.sm))
@@ -1805,13 +1862,13 @@ private fun HomeDesignScreen(
     val heroCoverArt = heroCovers(heroItemCovers + listOfNotNull(heroFlowCover))
 
     // Favorite artists come from Deezer's saved-artist profile tab, not from the Home editorial
-    // feed. Unlike the feed's two-card featured grid, this preserves every saved artist.
+    // feed. This preserves the complete saved list rather than relying on an editorial shelf.
     val favoriteArtistItems = favoriteArtistHomeItems(favoriteArtists)
     // The dedicated favorite row owns the artist presentation; the feed may still include
     // unrelated artist-led editorial rails, but must not truncate favorites to the two-tile grid.
     val moodGrid = homeMoodGrid(sections)
     val grids = listOf(moodGrid)
-    val railSections = homeRailSections(sections, grids)
+    val railSections = homeRailSections(sections, grids, favoriteArtists)
 
     // §6/§17: one gutter for every section on this screen, 16 at <= 359 wide, and a content
     // column capped at 440 on tablets rather than stretched artwork.
@@ -3496,7 +3553,14 @@ private fun SearchDesignOverlay(
     }
     var chip by remember { mutableStateOf(SearchSection.ALL) }
     val results = state.results
-    LaunchedEffect(Unit) { delay(150); runCatching { focusRequester.requestFocus() } }
+    LaunchedEffect(Unit) {
+        delay(150)
+        try {
+            focusRequester.requestFocus()
+        } catch (_: IllegalStateException) {
+            // The search sheet may already have been dismissed before its delayed focus request.
+        }
+    }
     // Same content measure as the screens underneath: on a tablet this is a full-screen surface
     // and pinning it to 430 dp left the results in a narrow strip over a wide empty background.
     Column(
@@ -4048,7 +4112,7 @@ private fun ChannelDesignScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CircleIconButton("back", "Back", onBack)
-                Text(state.title ?: "Channel", style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f).padding(start = Spacing.step10), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(state.title, style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f).padding(start = Spacing.step10), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         state.error?.let { item { DesignErrorBanner(it) } }

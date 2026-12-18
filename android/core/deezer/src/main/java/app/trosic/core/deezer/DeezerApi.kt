@@ -1248,6 +1248,31 @@ class DeezerApi(
     }
 
     /**
+     * Enrich a catalogue/list row with the exact gateway record used for playback.
+     *
+     * Smart-tracklist, Flow and other list responses can contain a track id and display metadata
+     * without the stream credentials. Sonora resolves each opened track with `song.getData`,
+     * applies `FALLBACK`, then uses that effective record's id and token for `get_url`. Do the
+     * same here while retaining the tapped row's identity and display metadata.
+     */
+    suspend fun resolvePlaybackTrack(track: Track): Track {
+        val id = track.id?.toLongOrNull()?.toString()
+            ?: throw DeezerApiException("Track id is not numeric")
+        val effective = Track.fromPrivateJson(trackData(id))
+        val source = effective.playbackDetails
+        if (effective.id.isNullOrBlank() || source?.isComplete != true) {
+            throw DeezerApiException("song.getData did not return complete stream credentials for track $id")
+        }
+        val fallback = effective.takeIf { it.id != id }
+        return track.copy(
+            fallback = fallback,
+            playbackDetails = if (fallback == null) source else track.playbackDetails,
+            playbackDetailsFallback = fallback?.playbackDetails,
+            gainLufs = effective.gainLufs ?: track.gainLufs,
+        )
+    }
+
+    /**
      * Who made a track, grouped for display.
      *
      * Mirror of the reference's `credits` (`crates/deezer/src/client.rs:1516`): one

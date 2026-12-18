@@ -1,7 +1,9 @@
 # Deezer parity plan — Trosic vs Sonora `crates/deezer` @ `cf9f1e3`
 
-Status: **being implemented phase by phase**; the table below is the living record.
-Written 2026-12-08 against branch `arena/d6457603-trosic` (base `22ec411`).
+Status: **historical parity audit and plan**, written 2026-12-08 against branch
+`arena/d6457603-trosic` (base `22ec411`). The table below records that audit's findings; it is not a
+living record of the current app. Releases since that baseline may have closed or changed items.
+For the current Trosic feature set and limitations, see [`docs/current-state.md`](current-state.md).
 **Rev 2** — re-cited against `cf9f1e3` after review caught wrong line numbers and a
 miscounted table in rev 1. Every citation below was read from that commit.
 

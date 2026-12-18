@@ -1,10 +1,12 @@
-# The path from 1.10.34 to done — phases
+# The path from 1.10.34 to done — historical phase record
 
-Companion to `docs/remaining-work.md`. That file says **what** is left; this one says **what order**,
-**one release at a time**, and **how each one is proven**.
+> **Historical plan.** The milestones below were drafted from the v1.10.34 baseline and later
+> received outcome notes; the original ordering and remaining-work language is not a live backlog.
+> The app is now at v1.10.63. See [`docs/current-state.md`](current-state.md) for today's feature
+> inventory and verification limits.
 
-Baseline: `main` @ `e0c5919` (v1.10.34 / code 85). Working branch is at `1.10.35` (86) and only adds
-this pair of documents.
+This document records the phase plan and evidence as they were added. Its original baseline was
+`main` @ `e0c5919` (v1.10.34 / code 85); later sections record subsequent outcomes.
 
 ---
 

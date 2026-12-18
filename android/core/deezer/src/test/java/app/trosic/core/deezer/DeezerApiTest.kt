@@ -58,6 +58,49 @@ class DeezerApiTest {
         assertTrue(call.body.orEmpty().contains("\"2\""))
     }
 
+    @Test
+    fun `playback hydration uses song getData and the effective FALLBACK record`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        val catalogueTrack = Track(id = "100", title = "Catalogue title")
+        http.enqueueResults(
+            """{"SNG_ID":"100","FALLBACK":{"SNG_ID":"200","SNG_TITLE":"Effective title",
+                "MD5_ORIGIN":"effective-md5","MEDIA_VERSION":"7","TRACK_TOKEN":"effective-token"}}""",
+        )
+
+        val playable = api.resolvePlaybackTrack(catalogueTrack)
+
+        assertEquals("100", playable.id)
+        assertEquals("Catalogue title", playable.title)
+        assertEquals("200", playable.fallback?.id)
+        assertEquals("effective-md5", playable.fallback?.playbackDetails?.md5Origin)
+        assertEquals("7", playable.playbackDetailsFallback?.mediaVersion)
+        assertEquals("effective-token", playable.playbackDetailsFallback?.trackToken)
+        val call = http.callsTo("song.getData").single()
+        assertTrue(call.body.orEmpty().contains("\"SNG_ID\":\"100\""))
+        assertTrue(http.callsTo("song.getListData").isEmpty())
+    }
+
+    @Test
+    fun `playback hydration keeps a normal track record and refuses missing credentials`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(
+            """{"SNG_ID":"42","MD5_ORIGIN":"md5","MEDIA_VERSION":"2","TRACK_TOKEN":"token"}""",
+        )
+        val playable = api.resolvePlaybackTrack(Track(id = "42", title = "Song"))
+        assertNull(playable.fallback)
+        assertTrue(playable.playbackDetails?.isComplete == true)
+
+        http.enqueueResults("""{"SNG_ID":"43","SNG_TITLE":"No credentials"}""")
+        try {
+            api.resolvePlaybackTrack(Track(id = "43", title = "No credentials"))
+            fail("song.getData without a complete stream record must fail at the source")
+        } catch (expected: DeezerApiException) {
+            assertTrue(expected.message.orEmpty().contains("song.getData"))
+        }
+    }
+
     // ------------------------------------------------------------------ authorization
 
     @Test

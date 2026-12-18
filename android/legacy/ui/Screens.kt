@@ -564,7 +564,7 @@ private fun HomeHeader(onRefresh: () -> Unit, onSearch: () -> Unit, onSettings: 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(
-            painter = painterResource(R.drawable.trosic_mark),
+            painter = painterResource(R.drawable.trosic_brand_icon),
             contentDescription = "Trosic",
             contentScale = ContentScale.Fit,
             modifier = Modifier.size(34.dp),

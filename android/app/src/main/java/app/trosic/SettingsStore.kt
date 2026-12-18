@@ -121,7 +121,7 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
     }
 
     override fun saveArl(arl: String?) {
-        runCatching {
+        try {
             synchronized(writeLock) {
                 val current = if (file.exists()) file.readText() else null
                 var updated = SettingsFile.withArl(json = current, arl = arl)
@@ -133,6 +133,8 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
                 dir.mkdirs()
                 AtomicFile.write(file, updated)
             }
+        } catch (error: Exception) {
+            android.util.Log.w("TrosicSettings", "Could not save the account credentials", error)
         }
         // A failure to persist is not worth crashing the app over: the session still works for
         // as long as this process lives, and the sign-in screen shows again on next launch.

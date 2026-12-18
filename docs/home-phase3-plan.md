@@ -1,7 +1,13 @@
-# Phase 3 — Home: build plan
+# Phase 3 — Home: historical build plan
 
-Written after reading every file the phase touches plus the standing references, before any code.
-Nothing below is estimated; each claim is either quoted from a reference or measured in the source.
+> **Plan snapshot, not current implementation status.** This document was written before the Home
+> work it describes. Some proposals were built, some were withdrawn, and the app has changed since.
+> Use [`docs/current-state.md`](current-state.md) for the current release and
+> [`docs/remaining-work-phases.md`](remaining-work-phases.md) for the recorded outcomes of earlier
+> Home phases.
+
+The original plan was written after reading the files it touched and its references. The notes below
+preserve that design reasoning; they should not be read as a fresh source audit.
 
 References read:
 

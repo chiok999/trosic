@@ -52,6 +52,20 @@ class SearchRegressionTest {
         assertFalse(wiring.contains("searchFor(listen.title)"))
     }
 
+    @Test fun `track taps resolve missing stream credentials before queue construction`() {
+        val tap = player.substringAfter("fun playTrack(track: Track")
+            .substringBefore("fun setFavourite(")
+        assertTrue(tap.contains("mediaItemFor(track) != null"))
+        assertTrue(tap.contains("presenter.resolvePlaybackTrack(track)"))
+        assertTrue(tap.contains("player.playQueue(items, index)"))
+        assertFalse(player.contains("This track is not ready to play"))
+        assertFalse(player.contains("That mix is not ready yet"))
+
+        val queued = player.substringAfter("TrackAction.AddToQueue ->")
+            .substringBefore("TrackAction.Share ->")
+        assertTrue(queued.contains("presenter.resolvePlaybackTrack(track)"))
+    }
+
     @Test fun `filtered song results include the top song and reset scroll`() {
         assertTrue(results.contains("else tracks"))
         assertTrue(results.contains("LaunchedEffect(query, chip)"))

@@ -166,8 +166,8 @@ ensure_dark() {
 #  1. **Nothing crosses the screen edge.** The declared behaviour is no horizontal document scroll at
 #     320/360/390/412; a node whose right edge exceeds the display width is that bug.
 #  2. **The header's tools do not overlap the wordmark.** §8 budgets the tool cluster at 132 px and
-#     §23 says target boxes must not overlap adjacent controls. At a large font scale the wordmark
-#     is the thing that used to push into the search button.
+#     §23 says target boxes must not overlap adjacent controls. The check follows the actual image
+#     wordmark's accessibility bounds, so layout regressions are still visible in the device dump.
 #  3. **The four navigation destinations are all inside the viewport.** §22 names this explicitly.
 #
 # It is a diagnostic that FAILS ONLY on (1) and (3). Overlap is reported, because a node that
@@ -278,9 +278,9 @@ def find(pred):
     return [(b, t) for b, t, _ in nodes if pred(t)]
 
 
-# §8/§23: the wordmark must not push into the tools, and at a large font scale it is the thing that
-# does. Compared against every tool target, not only the search button.
-for (wbox, _) in find(lambda t: t == 'trosic'):
+# §8/§23: the image wordmark must not overlap any tool target. Compare against every target,
+# not only the search button.
+for (wbox, _) in find(lambda t: t == 'Trosic'):
     for (tbox, ttext) in find(lambda t: t in ('Search', 'Switch to light theme',
                                              'Switch to dark theme', 'Open profile')):
         if wbox[2] > tbox[0] and tbox[2] > wbox[0]:

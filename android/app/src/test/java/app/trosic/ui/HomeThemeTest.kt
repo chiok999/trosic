@@ -1,7 +1,6 @@
 package app.trosic.ui
 
 import androidx.compose.ui.graphics.Color
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -171,22 +170,4 @@ class HomeThemeTest {
         assertTrue("the selected filter must be much lighter than the page", contrast(darkSelected, darkBg) > 8.0)
     }
 
-    @Test
-    fun `the two-column grid is computed, not fixed`() {
-        // §12: at a 390 page with 18 gutters and an 8 gap, each column is (390 - 36 - 8) / 2 = 173.
-        assertEquals(173f, homeColumnWidth(390f), 0.01f)
-        // It has to track the width rather than be pinned, or a 320 phone overflows.
-        assertEquals(140f, homeColumnWidth(320f), 0.01f)
-        // And the narrow gutter is 16, per §6.
-        assertEquals(320f - 32f - 8f, homeColumnWidth(320f) * 2f, 0.01f)
-    }
-
-    @Test
-    fun `the artist aspect ratio is landscape, not square or circular`() {
-        // §7: "The image's portraits are slightly landscape, not perfectly square. For closest
-        // matching use an aspect ratio around 1.14:1."
-        assertEquals(1.14f, HOME_ARTIST_ASPECT, 0.001f)
-        // §13: the mood tiles are 1.84:1.
-        assertEquals(1.84f, HOME_MOOD_ASPECT, 0.001f)
-    }
 }

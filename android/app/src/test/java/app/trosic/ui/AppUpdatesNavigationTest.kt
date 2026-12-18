@@ -17,7 +17,33 @@ class AppUpdatesNavigationTest {
         assertTrue(row.contains("clickable("))
         assertTrue(row.contains("onClick = onOpenUpdates"))
         val screens = source("DesignScreens.kt")
-        assertTrue(screens.contains("if (!settingsPage) TrosicBottomSheet("))
+        val overlays = source("DesignOverlays.kt")
+        assertTrue(screens.contains("TrosicSettingsPage(onBack = { settingsPage = false })"))
+        assertTrue(screens.contains("onSettings = { activeSheet = null; queueOpen = false; playerOpen = false; settingsPage = true }"))
+        assertTrue(!screens.contains("DesignSheet.Settings"))
+        assertTrue(!overlays.contains("data object Settings : DesignSheet"))
+        assertTrue(overlays.contains(".background(T.c.bg)"))
+        assertTrue(overlays.contains(".fullScreenInputFence()"))
+        val fence = overlays.substringAfter("internal fun Modifier.fullScreenInputFence()")
+            .substringBefore("@Composable\ninternal fun TrosicSettingsPage")
+        assertTrue(fence.contains("awaitPointerEvent()"))
+        assertTrue(!fence.contains("consume()"))
+        assertTrue(overlays.contains("WindowInsets.safeDrawing"))
+        assertTrue(overlays.contains("Text(\"Settings\", style = TrosicType.pageTitle"))
+    }
+
+    @Test
+    fun `settings and app updates keep their own hit target without consuming gestures`() {
+        val settings = source("DesignOverlays.kt")
+        val updates = source("AppUpdatesScreen.kt")
+        assertTrue(settings.contains(".fullScreenInputFence()"))
+        assertTrue(updates.contains(".fullScreenInputFence()"))
+        assertTrue(settings.contains(".verticalScroll(rememberScrollState())"))
+        assertTrue(updates.contains(".verticalScroll(rememberScrollState())"))
+        assertTrue(settings.contains("IconButton(onClick = onBack)"))
+        assertTrue(updates.contains("IconButton(onClick = onBack)"))
+        assertTrue(!settings.contains("PointerEventPass.Final"))
+        assertTrue(!updates.contains("PointerEventPass.Final"))
     }
 
     @Test
