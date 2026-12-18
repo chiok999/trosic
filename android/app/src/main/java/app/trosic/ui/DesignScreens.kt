@@ -1229,29 +1229,6 @@ internal fun TrosicDesignApp(
                             TrosicTabBar(selectedTab) { switchTab(it) }
                         }
                     }
-                    // Keyed on the track for the same reason the full player is: the mini
-                    // player's progress bar showed the previous track's position for up to half a
-                    // second after the queue advanced.
-                    val miniPosition = rememberTickingPosition(
-                        controller = actions?.controller,
-                        active = snapshot.playing && snapshot.hasItem,
-                        trackId = snapshot.nowPlaying.trackId,
-                    )
-                    TrosicFloatingMiniPlayer(
-                        visible = snapshot.hasItem && state !is BrowseState.SignedOut,
-                        title = snapshot.nowPlaying.title,
-                        artist = snapshot.nowPlaying.subtitle.orEmpty(),
-                        coverUrl = snapshot.nowPlaying.coverUrl,
-                        progress = if (snapshot.durationMs > 0L) {
-                            (if (snapshot.playing) miniPosition else snapshot.positionMs).toFloat() / snapshot.durationMs
-                        } else 0f,
-                        playing = snapshot.playing,
-                        liked = snapshot.nowPlaying.trackId in likedIds,
-                        onOpen = { playerOpen = true },
-                        onLike = { snapshot.nowPlaying.trackId.takeIf(String::isNotBlank)?.let { setFavourite(it, it !in likedIds) } },
-                        onPlayPause = { actions?.togglePlay(); runHaptic() },
-                        onNext = { actions?.next(); runHaptic() },
-                    )
                 }
 
                 if (searchState != null && !settingsPage && !signedOut) {
@@ -1356,6 +1333,32 @@ internal fun TrosicDesignApp(
                         genres = searchGenres,
                     )
                 }
+
+                // Keep the one shared mini player above Search's full-screen overlay as well as
+                // the page beneath it. Sheets and the full player are composed later and stay on
+                // top; this placement keeps the same mini-player behavior on every browse route.
+                val miniPlayerVisible = snapshot.hasItem && !signedOut && !loading &&
+                    !settingsPage && !appUpdatesPage
+                val miniPosition = rememberTickingPosition(
+                    controller = actions?.controller,
+                    active = miniPlayerVisible && snapshot.playing,
+                    trackId = snapshot.nowPlaying.trackId,
+                )
+                TrosicFloatingMiniPlayer(
+                    visible = miniPlayerVisible,
+                    title = snapshot.nowPlaying.title,
+                    artist = snapshot.nowPlaying.subtitle.orEmpty(),
+                    coverUrl = snapshot.nowPlaying.coverUrl,
+                    progress = if (snapshot.durationMs > 0L) {
+                        (if (snapshot.playing) miniPosition else snapshot.positionMs).toFloat() / snapshot.durationMs
+                    } else 0f,
+                    playing = snapshot.playing,
+                    liked = snapshot.nowPlaying.trackId in likedIds,
+                    onOpen = { playerOpen = true },
+                    onLike = { snapshot.nowPlaying.trackId.takeIf(String::isNotBlank)?.let { setFavourite(it, it !in likedIds) } },
+                    onPlayPause = { actions?.togglePlay(); runHaptic() },
+                    onNext = { actions?.next(); runHaptic() },
+                )
 
                 // App updates is a full-screen destination; do not leave the outgoing sheet's
                 // animated scrim composed over it during the route transition.

@@ -556,6 +556,10 @@ internal fun TrosicMiniPlayer(
             // cap the row filled the screen and the player became a full-page card.
             .heightIn(min = BottomChrome.MiniPlayer, max = BottomChrome.MiniPlayerTouch)
             .clip(RoundedCornerShape(Radius.player))
+            // Make the whole visible card the open-player target. The transport controls below
+            // are nested clickables, so their own actions remain the more specific hit targets.
+            .clickable(role = Role.Button, onClick = onOpen)
+            .semantics { contentDescription = "Open player" }
             .background(T.c.s1)
             .border(1.dp, T.c.line2, RoundedCornerShape(Radius.player))
             .zIndex(39f),
@@ -580,7 +584,7 @@ internal fun TrosicMiniPlayer(
                 // min-width: 0 is a web idiom; in Compose it is `weight(1f)` with no fillMaxWidth
                 // on the texts, which is what lets a long title ellipsize instead of pushing the
                 // controls off the row.
-                modifier = Modifier.weight(1f).pressScale(.96f, onOpen),
+                modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.Center,
             ) {
                 // DZ4: the beating-heart motif on the mini player. It is always in the row so
