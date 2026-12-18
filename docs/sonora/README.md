@@ -1,10 +1,14 @@
 # Sonora reference
 
+> **Port-status notes are an older audit, not a current gap register.** The reference documents
+> describe Sonora; the Trosic mapping below has not been re-audited line-by-line against v1.10.63.
+> Do not treat its "still open" bullets as verified current gaps. See
+> [`../current-state.md`](../current-state.md) for current Trosic feature and verification claims.
+
 Sonora (`github.com/sonorahq/sonora`, GPL-3.0-or-later, Rust desktop client) is the source of
-several subsystems in this app. Three reference documents are kept here verbatim, and this file
-says what each is for and — more importantly — which of their recommendations are **already
-implemented** and which are still open. The documents were written against an older tree; read
-them for the protocol detail, not for the to-do list.
+several subsystems in this app. Three reference documents are kept here verbatim. This file
+explains their scope and preserves an earlier port-status audit; the documents were written against
+older trees and are retained for protocol detail, not as a current task list.
 
 Trosic is a GPL-3.0 derivative and the attribution for Sonora-derived work lives in `NOTICE`.
 

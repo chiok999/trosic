@@ -1,8 +1,13 @@
-# Remaining work, from every reference document
+# Remaining work — historical audit snapshot
 
-Audited at `main` @ `e0c5919` (v1.10.34 / code 85), 2026-12-08.
-Every line below is either **verified in the source today** or marked **unverified** — I did not
-run the app, so nothing here claims a device check.
+> **Not the current backlog.** This audit records the source and open questions at `main` commit
+> `e0c5919` (v1.10.34 / code 85), 2026-12-08. The app has advanced since then; later changes and
+> releases may have closed, changed, or superseded its findings. Read
+> [`docs/current-state.md`](current-state.md) for the current app and its verification limits.
+
+At the time of this audit, findings were checked against that source snapshot; device checks had
+not been run for this audit. Historical statements below should not be read as claims about today's
+source.
 
 Documents read for this audit:
 

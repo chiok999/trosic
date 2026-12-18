@@ -1,8 +1,11 @@
-# Trosic v3 native port — reconnaissance
+# Trosic v3 native port — historical reconnaissance
 
-Date: 2026-11-24 (UTC)
+Date of original survey: 2026-11-24 (UTC)
 
-This document records the initial read-only Phase 0 survey of the supplied `trosic.html` and the Android tree. The survey and HTML-to-native map were completed before the source changes documented below. Work continues on Arena's active branch; no branch switch or rename was made.
+This document records the initial Phase 0 survey of the supplied `trosic.html` and Android tree, plus
+notes from the port at the time. It is historical, not a description of the current branch or a live
+implementation checklist. The native port has advanced; use [`../current-state.md`](../current-state.md)
+for current app facts and verification limits.
 
 ## 1. Project and runtime
 

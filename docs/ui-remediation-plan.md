@@ -1,9 +1,11 @@
 # UI remediation — phased plan
 
-Status: **plan only. No code written.** Companion to `docs/ui-audit-verification.md`, which
-verified the three audits claim by claim.
+Status: **historical remediation plan with outcome notes.** It is not an accurate description of
+all current UI code or tests. The audit and plan were written against `main` @ `703cea3` on
+2026-12-09; subsequent releases changed the app substantially. See
+[`docs/current-state.md`](current-state.md) for the current surface and verification limits.
 
-Branch `arena/d6457603-trosic` · `main` @ `703cea3` · 2026-12-09
+Original branch: `arena/d6457603-trosic` · original baseline: `main` @ `703cea3` · 2026-12-09.
 
 ---
 

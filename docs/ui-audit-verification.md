@@ -1,4 +1,9 @@
-# Weapon check — verifying the three UI audits
+# Weapon check — historical verification of three UI audits
+
+> **Historical source audit.** The findings below describe the code reviewed on 2026-12-09, not the
+> current release. Some observations were corrected or fixed later; do not use this as a live defect
+> list. See [`docs/current-state.md`](current-state.md) for the present feature and verification
+> status.
 
 Date: 2026-12-09 · Branch `arena/d6457603-trosic` · `main` @ `703cea3`
 ---

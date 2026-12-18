@@ -1,9 +1,11 @@
-# Trosic UI — 2026 direction, phased
+# Trosic UI — 2026 direction, historical phased plan
 
-Source: `trosic-2026-design-direction.md`. This file turns it into phases that can each be
-shipped, verified and reverted **on their own**.
+> **Historical roadmap snapshot.** This plan was based on v1.10.21 (code 72). Subsequent releases
+> completed or changed multiple phases. It is retained as design history, not as a current task
+> list; see [`docs/current-state.md`](current-state.md) for the present app and its known limits.
 
-Baseline: `main` @ `ab15ec3` (v1.10.21, code 72).
+Source: `trosic-2026-design-direction.md`. The original intent was to split changes into shippable,
+independently verifiable phases.
 
 ---
 

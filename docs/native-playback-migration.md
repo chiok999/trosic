@@ -1,10 +1,14 @@
-# Trosic → native Android: the plan we are executing
+# Trosic → native Android: migration record
 
-This document is authoritative. It supersedes `docs/audio-migration.md` (the earlier
-"Stage A only, keep the Flutter UI" plan), which is kept only for its notes on the Dart seam
-and the 16 KB work.
+> **Historical plan and implementation record.** The native migration is complete: the current app
+> is Kotlin/Compose with Media3, and the Flutter UI is no longer shipped. The phase table and
+> implementation notes below describe the migration at their recorded baselines; they are not a
+> live task list. For current features, omissions, and verification limits, see
+> [`docs/current-state.md`](current-state.md).
 
-Every number in the facts section was measured in this repo, not estimated.
+This document supersedes `docs/audio-migration.md` as a record of the migration that actually
+shipped. The earlier proposal is retained for its notes on the Dart seam and 16 KB work.
+
 
 ## 1. What the repo actually contains
 

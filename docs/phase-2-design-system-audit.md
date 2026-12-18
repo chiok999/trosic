@@ -1,10 +1,12 @@
 # Phase 2 — Shared typography and spacing audit
 
-Status: **implemented; CI and device review pending**. This record maps the shared `TrosicType` and
-`Spacing` tokens to the visible Compose surfaces and calls out where a source mapping does not yet
-prove the rendered result. Phase 2 migrated 419 exact-value spacing literals in layout calls to
-shared tokens without changing their dp values; 34 odd-valued legacy spacing literals remain on the
-ratchet pending individual visual review. The supplied designlang research describes deezer.com web measurements
+Status: **migration implemented; this audit is a historical source map.** It records the 419 exact-value
+spacing literals mapped to shared `TrosicType` and `Spacing` tokens at the time. CI checks the current
+source, but a source map is not proof of pixel-perfect rendering on all devices. The 34 odd-valued
+legacy spacing literals noted here are a baseline finding, not a verified current count. For current
+app status and verification limits, see [`docs/current-state.md`](current-state.md).
+
+The supplied designlang research describes deezer.com web measurements
 (12 font sizes from 14–140 px and a 2 px spacing base); those pixel measurements are reference
 material, not a claim that CSS pixels equal Android dp or that Deezer's font files are available.
 The app's Android type ladder and spacing steps remain named in `Theme.kt` and `Spacing.kt`.
