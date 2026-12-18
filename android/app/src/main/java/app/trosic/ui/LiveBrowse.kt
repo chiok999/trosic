@@ -42,7 +42,7 @@ internal fun designGenreFor(channel: DeezerChannel): DesignGenre? {
 private fun luminance(argb: Int): Float {
     fun channel(shift: Int): Float {
         val value = ((argb shr shift) and 0xFF) / 255f
-        return if (value <= 0.03928f) value / 12.92f else Math.pow(((value + 0.055) / 1.055).toDouble(), 2.4).toFloat()
+        return if (value <= 0.03928f) value / 12.92f else Math.pow((value + 0.055) / 1.055, 2.4).toFloat()
     }
     return 0.2126f * channel(16) + 0.7152f * channel(8) + 0.0722f * channel(0)
 }

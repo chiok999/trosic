@@ -184,7 +184,6 @@ if __name__ == "__main__":
     icon = app_icon(512, NAVY, cyan_blue)
     write(icon, ROOT / "assets/icon.png")
     write(icon, RES / "drawable-nodpi/trosic_brand_icon.png")
-    write(adaptive_foreground(512, cyan_blue), RES / "drawable-nodpi/trosic_brand_mark.png")
 
     # Exact wordmark art from the supplied reference; generated once for README and Android UI.
     write(WORDMARK, ROOT / "assets/brand/trosic_wordmark.png")

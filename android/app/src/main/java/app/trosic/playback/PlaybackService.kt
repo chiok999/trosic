@@ -997,7 +997,7 @@ class PlaybackService : MediaLibraryService() {
         saveJob?.cancel()
         stopWatchingNetwork()
         clearRetries()
-        runCatching {
+        try {
             session?.player?.let { player ->
                 QueueStore.snapshotOf(
                     items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) },
@@ -1013,6 +1013,8 @@ class PlaybackService : MediaLibraryService() {
                     if (!owner.isNullOrBlank()) settings.saveQueueAccount(owner)
                 }
             }
+        } catch (error: Exception) {
+            android.util.Log.w("PlaybackService", "Could not persist the final queue snapshot", error)
         }
         libraryScope.cancel()
         session?.run {

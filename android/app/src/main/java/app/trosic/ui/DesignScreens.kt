@@ -707,7 +707,11 @@ internal fun TrosicDesignApp(
         val actual = (state as? BrowseState.Explore)?.publicBrowse?.podcasts?.firstOrNull { it.id == id }
         val link = actual?.link?.takeIf { it.isNotBlank() }
         if (actual?.available != false && link != null && isSafePodcastUri(link)) {
-            runCatching { uriHandler.openUri(link) }
+            try {
+                uriHandler.openUri(link)
+            } catch (error: Exception) {
+                toast(error.message ?: "Couldn't open this podcast.")
+            }
         } else {
             searchFor(title)
         }
@@ -980,7 +984,11 @@ internal fun TrosicDesignApp(
                                         // Only open https URLs to a Deezer host - a gateway-supplied URL
                                         // must not launch an arbitrary handler outside the app.
                                         if (actual?.available != false && link != null && isSafePodcastUri(link)) {
-                                            runCatching { uriHandler.openUri(link) }
+                                            try {
+                                                uriHandler.openUri(link)
+                                            } catch (error: Exception) {
+                                                toast(error.message ?: "Couldn't open this podcast.")
+                                            }
                                         } else {
                                             searchFor(podcast.title.orEmpty())
                                         }
@@ -3539,7 +3547,14 @@ private fun SearchDesignOverlay(
     }
     var chip by remember { mutableStateOf(SearchSection.ALL) }
     val results = state.results
-    LaunchedEffect(Unit) { delay(150); runCatching { focusRequester.requestFocus() } }
+    LaunchedEffect(Unit) {
+        delay(150)
+        try {
+            focusRequester.requestFocus()
+        } catch (_: IllegalStateException) {
+            // The search sheet may already have been dismissed before its delayed focus request.
+        }
+    }
     // Same content measure as the screens underneath: on a tablet this is a full-screen surface
     // and pinning it to 430 dp left the results in a narrow strip over a wide empty background.
     Column(
@@ -4091,7 +4106,7 @@ private fun ChannelDesignScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CircleIconButton("back", "Back", onBack)
-                Text(state.title ?: "Channel", style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f).padding(start = Spacing.step10), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(state.title, style = TrosicType.pageTitle, color = T.c.t1, modifier = Modifier.weight(1f).padding(start = Spacing.step10), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         state.error?.let { item { DesignErrorBanner(it) } }
