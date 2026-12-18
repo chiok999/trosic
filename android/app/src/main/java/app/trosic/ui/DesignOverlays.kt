@@ -44,6 +44,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.consume
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -83,7 +86,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal sealed interface DesignSheet {
-    data object Settings : DesignSheet
     data class Section(val key: String, val title: String) : DesignSheet
     data class TrackActions(val track: Track) : DesignSheet
     /** A queued entry. The screen resolves its current index when an action is chosen. */
@@ -182,6 +184,50 @@ internal fun BoxScope.TrosicBottomSheet(
             ) {
                 body()
             }
+        }
+    }
+}
+
+@Composable
+internal fun TrosicSettingsPage(
+    onBack: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(T.c.bg)
+            // Compose hit-tests only pointer-input nodes, not painted backgrounds. Consume the
+            // final pass at the page boundary so taps on empty space cannot reach sibling app UI;
+            // controls inside Settings still handle their events during the main pass.
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Final).changes.forEach { it.consume() }
+                    }
+                }
+            }
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .verticalScroll(rememberScrollState()),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = Spacing.xs, end = Spacing.lg, top = Spacing.sm, bottom = Spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.IconButton(onClick = onBack) {
+                androidx.compose.material3.Icon(IconBack, contentDescription = "Back", tint = T.c.t1)
+            }
+            Text("Settings", style = TrosicType.pageTitle, color = T.c.t1)
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.xl)
+                .padding(bottom = Spacing.xxl),
+        ) {
+            content()
         }
     }
 }

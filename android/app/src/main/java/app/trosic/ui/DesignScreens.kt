@@ -242,6 +242,7 @@ internal fun TrosicDesignApp(
     var queueOpen by remember { mutableStateOf(false) }
     var playerOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(false) }
+    var appUpdatesPage by remember { mutableStateOf(false) }
     var activeSheet by remember { mutableStateOf<DesignSheet?>(null) }
     // Credits are fetched per opening, not cached: a track's contributors never change within a
     // session, but the list is one small document and a stale one would be a lie.
@@ -411,10 +412,9 @@ internal fun TrosicDesignApp(
         }
     }
 
-    LaunchedEffect(activeSheet, signedIn) {
-        // Only a family plan gets a picker, and only when the settings sheet is actually shown:
-        // asking for the child list on every sign-in would spend a gateway call on every user.
-        if (signedIn && activeSheet is DesignSheet.Settings && presenter.familyEnabled) {
+    LaunchedEffect(settingsPage, signedIn) {
+        // Only load the family picker when Settings is shown, not on every sign-in.
+        if (signedIn && settingsPage && presenter.familyEnabled) {
             familyProfiles = presenter.familyProfiles()
             activeProfileId = presenter.activeProfileId
         }
@@ -432,6 +432,7 @@ internal fun TrosicDesignApp(
         queueOpen = false
         playerOpen = false
         settingsPage = false
+        appUpdatesPage = false
         activeSheet = null
         runHaptic()
         when (index) {
@@ -896,8 +897,88 @@ internal fun TrosicDesignApp(
             Box(
                 Modifier.align(Alignment.TopCenter).widthIn(max = contentWidth).fillMaxSize(),
             ) {
-                if (settingsPage) {
-                    AppUpdatesScreen(onBack = { settingsPage = false })
+                if (appUpdatesPage) {
+                    AppUpdatesScreen(onBack = { appUpdatesPage = false })
+                } else if (settingsPage) {
+                    TrosicSettingsPage(onBack = { settingsPage = false }) {
+                        TrosicSettingsContent(
+                            preview = previewSettings,
+                            theme = settings.theme,
+                            wifiQuality = settings.wifiQuality,
+                            mobileQuality = settings.mobileQuality,
+                            signedIn = signedIn,
+                            repeatMode = if (actions != null) snapshot.repeatMode else null,
+                            familyProfiles = familyProfiles,
+                            activeProfileId = activeProfileId,
+                            cacheSizeRefreshKey = cacheSizeRefreshKey,
+                            onSelectProfile = { id ->
+                                scope.launch {
+                                    val error = presenter.selectFamilyProfile(id)
+                                    activeProfileId = presenter.activeProfileId
+                                    if (error == null) {
+                                        toast("Switched family profile")
+                                    } else {
+                                        toast(error)
+                                    }
+                                }
+                            },
+                            version = BuildConfig.VERSION_NAME,
+                            onPreview = ::savePreview,
+                            onWifiQuality = onWifiQuality,
+                            onMobileQuality = onMobileQuality,
+                            onTheme = onTheme,
+                            cacheSizeMb = settings.cacheSizeMb,
+                            onCacheSizeMb = onCacheSizeMb,
+                            onClearCache = {
+                                // Deleting a grid of Coil images on Main would jank the sheet.
+                                clearCacheScope.launch(Dispatchers.IO) {
+                                    // Only delete app-owned caches, never the update download
+                                    // stored in cacheDir/updates/ - that would break "Install
+                                    // update" after the user has already downloaded the APK.
+                                    val coilDir = File(context.cacheDir, "coil")
+                                    val streamVaultDir = File(context.cacheDir, "stream-vault")
+                                    val metadataFile = File(context.cacheDir, "metadata.json")
+                                    var deleted = false
+                                    try {
+                                        listOf(coilDir, streamVaultDir, metadataFile).forEach { file ->
+                                            if (file.isDirectory && file.deleteRecursively()) deleted = true
+                                            else if (file.isFile && file.delete()) deleted = true
+                                        }
+                                    } catch (e: Exception) {
+                                        android.util.Log.w("TrosicCache", "cache clear failed", e)
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        toast(if (deleted) "Cache cleared" else "Nothing to clear")
+                                        cacheSizeRefreshKey++
+                                    }
+                                }
+                            },
+                            onSignOut = {
+                                activeSheet = null
+                                settingsPage = false
+                                appUpdatesPage = false
+                                loadedLikedIds = false
+                                likedIds = emptySet()
+                                store.writeFavourites(emptySet())
+                                // The queue belongs to the account that built it. Leaving it in
+                                // the player meant the previous account's track kept playing,
+                                // and was still selected after signing in as someone else.
+                                actions?.clearQueue()
+                                // The next account must not see the previous account's listening
+                                // history or recent searches. Clear both the in-memory state and
+                                // the persisted entries so a fresh sign-in starts clean.
+                                recentHistory = emptyList()
+                                recentSearches = emptyList()
+                                store.clearHistory()
+                                store.clearRecentSearches()
+                                presenter.signOut()
+                            },
+                            onOpenUpdates = {
+                                appUpdatesPage = true
+                            },
+                            onToast = ::toast,
+                        )
+                    }
                 } else if (loading) {
                     LoadingScreen()
                 } else if (signedOut) {
@@ -926,7 +1007,7 @@ internal fun TrosicDesignApp(
                                         },
                                     )
                                 },
-                                onSettings = { activeSheet = DesignSheet.Settings },
+                                onSettings = { activeSheet = null; queueOpen = false; playerOpen = false; settingsPage = true },
                             )
                         }
                         Box(Modifier.fillMaxSize().weight(1f)) {
@@ -1281,7 +1362,6 @@ internal fun TrosicDesignApp(
                 if (!settingsPage) TrosicBottomSheet(
                     visible = activeSheet != null,
                     title = when (val sheet = activeSheet) {
-                        DesignSheet.Settings -> "Settings"
                         is DesignSheet.Section -> sheet.title
                         is DesignSheet.TrackActions -> null
                         is DesignSheet.QueueActions -> "Queue actions"
@@ -1292,82 +1372,7 @@ internal fun TrosicDesignApp(
                     onDismiss = { activeSheet = null },
                 ) {
                     when (val sheet = activeSheet) {
-                        DesignSheet.Settings -> TrosicSettingsContent(
-                            preview = previewSettings,
-                            theme = settings.theme,
-                            wifiQuality = settings.wifiQuality,
-                            mobileQuality = settings.mobileQuality,
-                            signedIn = signedIn,
-                            repeatMode = if (actions != null) snapshot.repeatMode else null,
-                            familyProfiles = familyProfiles,
-                            activeProfileId = activeProfileId,
-                            cacheSizeRefreshKey = cacheSizeRefreshKey,
-                            onSelectProfile = { id ->
-                                scope.launch {
-                                    val error = presenter.selectFamilyProfile(id)
-                                    activeProfileId = presenter.activeProfileId
-                                    if (error == null) {
-                                        toast("Switched family profile")
-                                    } else {
-                                        toast(error)
-                                    }
-                                }
-                            },
-                            version = BuildConfig.VERSION_NAME,
-                            onPreview = ::savePreview,
-                            onWifiQuality = onWifiQuality,
-                            onMobileQuality = onMobileQuality,
-                            onTheme = onTheme,
-                            cacheSizeMb = settings.cacheSizeMb,
-                            onCacheSizeMb = onCacheSizeMb,
-                            onClearCache = {
-                                // Deleting a grid of Coil images on Main would jank the sheet.
-                                clearCacheScope.launch(Dispatchers.IO) {
-                                    // Only delete app-owned caches, never the update download
-                                    // stored in cacheDir/updates/ - that would break "Install
-                                    // update" after the user has already downloaded the APK.
-                                    val coilDir = File(context.cacheDir, "coil")
-                                    val streamVaultDir = File(context.cacheDir, "stream-vault")
-                                    val metadataFile = File(context.cacheDir, "metadata.json")
-                                    var deleted = false
-                                    try {
-                                        listOf(coilDir, streamVaultDir, metadataFile).forEach { file ->
-                                            if (file.isDirectory && file.deleteRecursively()) deleted = true
-                                            else if (file.isFile && file.delete()) deleted = true
-                                        }
-                                    } catch (e: Exception) {
-                                        android.util.Log.w("TrosicCache", "cache clear failed", e)
-                                    }
-                                    withContext(Dispatchers.Main) {
-                                        toast(if (deleted) "Cache cleared" else "Nothing to clear")
-                                        cacheSizeRefreshKey++
-                                    }
-                                }
-                            },
-                            onSignOut = {
-                                activeSheet = null
-                                loadedLikedIds = false
-                                likedIds = emptySet()
-                                store.writeFavourites(emptySet())
-                                // The queue belongs to the account that built it. Leaving it in
-                                // the player meant the previous account's track kept playing,
-                                // and was still selected after signing in as someone else.
-                                actions?.clearQueue()
-                                // The next account must not see the previous account's listening
-                                // history or recent searches. Clear both the in-memory state and
-                                // the persisted entries so a fresh sign-in starts clean.
-                                recentHistory = emptyList()
-                                recentSearches = emptyList()
-                                store.clearHistory()
-                                store.clearRecentSearches()
-                                presenter.signOut()
-                            },
-                            onOpenUpdates = {
-                                activeSheet = null
-                                settingsPage = true
-                            },
-                            onToast = ::toast,
-                        )
+
                         is DesignSheet.Section -> if (sheet.key == "history") {
                             HistorySheetContent(
                                 history = recentHistory,
@@ -1518,18 +1523,19 @@ internal fun TrosicDesignApp(
                     },
                 )
 
-                TrosicToast(toastText, safeBottom, toastText.isNotBlank())
+                if (!settingsPage) TrosicToast(toastText, safeBottom, toastText.isNotBlank())
             }
         }
     }
 
-    val canNavigateBack = playerOpen || queueOpen || activeSheet != null || settingsPage ||
+    val canNavigateBack = playerOpen || queueOpen || activeSheet != null || settingsPage || appUpdatesPage ||
         searchState != null || state is BrowseState.Detail || state is BrowseState.PublicGenrePage ||
         state is BrowseState.Channel || state is BrowseState.ShowPage || state is BrowseState.SectionPage
     BackHandler(enabled = canNavigateBack) {
         when {
             playerOpen -> playerOpen = false
             activeSheet != null -> activeSheet = null
+            appUpdatesPage -> appUpdatesPage = false
             settingsPage -> settingsPage = false
             queueOpen -> queueOpen = false
             searchState != null -> presenter.back()

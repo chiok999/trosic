@@ -17,7 +17,16 @@ class AppUpdatesNavigationTest {
         assertTrue(row.contains("clickable("))
         assertTrue(row.contains("onClick = onOpenUpdates"))
         val screens = source("DesignScreens.kt")
-        assertTrue(screens.contains("if (!settingsPage) TrosicBottomSheet("))
+        val overlays = source("DesignOverlays.kt")
+        assertTrue(screens.contains("TrosicSettingsPage(onBack = { settingsPage = false })"))
+        assertTrue(screens.contains("onSettings = { activeSheet = null; queueOpen = false; playerOpen = false; settingsPage = true }"))
+        assertTrue(!screens.contains("DesignSheet.Settings"))
+        assertTrue(!overlays.contains("data object Settings : DesignSheet"))
+        assertTrue(overlays.contains(".background(T.c.bg)"))
+        assertTrue(overlays.contains(".pointerInput(Unit)"))
+        assertTrue(overlays.contains("PointerEventPass.Final"))
+        assertTrue(overlays.contains("WindowInsets.safeDrawing"))
+        assertTrue(overlays.contains("Text(\"Settings\", style = TrosicType.pageTitle"))
     }
 
     @Test
