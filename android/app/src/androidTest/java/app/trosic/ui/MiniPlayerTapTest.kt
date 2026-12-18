@@ -22,13 +22,14 @@ class MiniPlayerTapTest {
         showPlayer(onOpen = { opened.incrementAndGet() })
 
         val card = compose.onNodeWithContentDescription("Open player", useUnmergedTree = true)
-        card.performTouchInput {
-            click(Offset(width * 0.05f, height * 0.5f)) // cover area
-            click(Offset(width * 0.50f, height * 0.5f)) // title/artist area
-            click(Offset(width * 0.50f, height * 0.96f)) // progress/card edge
-        }
+        card.performTouchInput { click(Offset(width * 0.05f, height * 0.5f)) } // cover area
+        compose.runOnIdle { assertEquals("cover tap opens player", 1, opened.get()) }
 
-        compose.runOnIdle { assertEquals(3, opened.get()) }
+        card.performTouchInput { click(Offset(width * 0.35f, height * 0.5f)) } // title/artist area
+        compose.runOnIdle { assertEquals("title tap opens player", 2, opened.get()) }
+
+        card.performTouchInput { click(Offset(width * 0.50f, height * 0.96f)) } // progress/card edge
+        compose.runOnIdle { assertEquals("progress-area tap opens player", 3, opened.get()) }
     }
 
     @Test
