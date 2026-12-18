@@ -1834,7 +1834,7 @@ private fun HomeDesignScreen(
     val heroCoverArt = heroCovers(heroItemCovers + listOfNotNull(heroFlowCover))
 
     // Favorite artists come from Deezer's saved-artist profile tab, not from the Home editorial
-    // feed. Unlike the feed's two-card featured grid, this preserves every saved artist.
+    // feed. This preserves the complete saved list rather than relying on an editorial shelf.
     val favoriteArtistItems = favoriteArtistHomeItems(favoriteArtists)
     // The dedicated favorite row owns the artist presentation; the feed may still include
     // unrelated artist-led editorial rails, but must not truncate favorites to the two-tile grid.

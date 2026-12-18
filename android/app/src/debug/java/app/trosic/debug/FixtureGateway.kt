@@ -27,8 +27,8 @@ package app.trosic.debug
  *     tracks and no recent history, which is exactly what the app renders as "no figure" - so the
  *     screenshot proves the honest path rather than papering over it.
  *  4. **It cannot mask a UI bug.** It answers the network seam and nothing above it. Every section
- *     on the screenshot went through `HomePageSection.fromPrivateJson`, `homeArtistGrid`,
- *     `homeMoodGrid`, the Flow feature and the player, unmodified.
+ *     on the screenshot went through `HomePageSection.fromPrivateJson`, the Home mood selection,
+ *     the Flow feature and the player, unmodified.
  *
  *  5. **The headings are deliberately NOT the reference's.** "Your favourite artists" and "Made
  *     for your mood" exist only in `trosic_design_handoff_v3.md`; if this fixture used them, a
@@ -37,11 +37,10 @@ package app.trosic.debug
  *     They are worded differently on purpose, so the screenshot demonstrates the section heading
  *     arriving from the feed. `FixtureGatewayTest` pins that difference.
  *
- *  6. **It is shaped to exercise the rules it is used to check, not shaped to look nice.** One
- *     row deliberately repeats "Drake" in a different item type, so the §12 grid gets the real
- *     duplicate-dropping path rather than a clean case; the artist and playlist rows carry at least
- *     the two eligible cards §12/§13 require before they draw at all. A fixture that only showed
- *     the easy path would produce a screenshot that flatters the code.
+ *  6. **It exercises feed-derived presentations.** The artist and playlist rows are supplied by
+ *     the same serialized Home response as every other section. Saved artists are separately
+ *     provided by the profile response, and the active mood grid selects only eligible playlist
+ *     or smart-tracklist items. Other feed sections use the live rail presentations.
  *
  * The one thing a fixture can never prove is that the *live* feed produces these sections - the
  * shape below is one Deezer could return, evidenced field-by-field by the sample captures, and it
