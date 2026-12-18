@@ -139,7 +139,7 @@ class HomeGridsTest {
         val tile = source.substringAfter("private fun MoodTile(").substringBefore("internal const val MOOD_SCRIM_ALPHA")
         assertTrue(tile.contains("Brush.verticalGradient"))
 
-        val code = source.readLines()
+        val code = source.lines()
             .filterNot { it.trimStart().startsWith("//") || it.trimStart().startsWith("*") }
             .joinToString("\n")
         assertFalse(code.contains("Your favourite artists"))
