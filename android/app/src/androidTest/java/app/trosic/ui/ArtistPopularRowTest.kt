@@ -1,9 +1,10 @@
 package app.trosic.ui
 
-import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.fetchSemanticsNode
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -62,7 +63,7 @@ class ArtistPopularRowTest {
             abs(heartBounds.center.y - textCenter) <= 1f,
         )
 
-        compose.onNodeWithText("Album title must not appear", useUnmergedTree = true).assertDoesNotExist()
+        compose.onAllNodesWithText("Album title must not appear", useUnmergedTree = true).assertCountEquals(0)
         compose.onNodeWithText("4", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("3:45", useUnmergedTree = true).assertExists()
         heart.performClick()
