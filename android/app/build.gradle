@@ -324,10 +324,14 @@ android {
         //                  ladder and map 419 exact dp spacing literals to shared tokens on a 2 dp
         //                  base without changing their values. 34 odd legacy spacing exceptions
         //                  remain on the ratchet; per-page mapping is in docs/phase-2-design-system-audit.md.
-        // 1.10.64           Mainline consolidation of the released native app and its docs. The
-        //                  latest published APK remains v1.10.63 until a v1.10.64 release is cut.
-        versionCode 115
-        versionName "1.10.64"
+        // 1.10.64           Mainline consolidation of the released native app and its docs.
+        // 1.10.65           Streaming/sign-in reliability: preserve full encrypted blocks for
+        //                  bounded reads, pin the served representation across URL renewal,
+        //                  distinguish clean unknown-length EOF from truncation, and wait for
+        //                  cookie removal before exposing the browser sign-in flow. Regression
+        //                  tests cover the stream boundaries and served-format reporting.
+        versionCode 116
+        versionName "1.10.65"
     }
 
     signingConfigs {

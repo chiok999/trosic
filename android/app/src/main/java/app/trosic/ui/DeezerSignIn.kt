@@ -33,7 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import app.trosic.core.deezer.arlFromInput
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
  * Deezer's own login page, in a throwaway browser, watching for the session cookie.
@@ -52,38 +55,51 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun DeezerBrowserSignIn(onArl: (String) -> Unit, onCancel: () -> Unit) {
     val cookieManager = remember { CookieManager.getInstance() }
-    var status by remember { mutableStateOf("Opening secure sign-in…") }
+    val active = remember { AtomicBoolean(true) }
+    var cookiesCleared by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Preparing a clean sign-in session…") }
     var webView by remember { mutableStateOf<WebView?>(null) }
     // The reference reloads the login URL exactly once when a page on Deezer's domain arrives
     // without the proof cookie, recovering a skipped sign-in hand-off. Once, not in a loop: a
     // login page that reloads itself forever is worse than one that waits.
     val reloaded = remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(cookieManager) {
         cookieManager.setAcceptCookie(true)
-        // Clear Deezer's own cookies before login so a stale `arl` from an earlier attempt is
-        // not captured instead. This jar is process-wide, so we clear once at the start of a
-        // sign-in flow rather than keeping a persistent Deezer session behind the user's back.
-        cookieManager.removeAllCookies(null)
+        // Android's cookie jar is process-wide and this removal is asynchronous. Do not create or
+        // navigate the WebView, or poll for an ARL, until its completion callback has fired.
+        awaitOneShotCallback { completed ->
+            cookieManager.removeAllCookies { completed() }
+        }
+        if (active.get()) {
+            status = "Opening secure sign-in…"
+            cookiesCleared = true
+        }
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
+    LaunchedEffect(cookiesCleared) {
+        if (!cookiesCleared) return@LaunchedEffect
+        while (active.get()) {
             delay(POLL_INTERVAL_MS)
+            if (!active.get()) return@LaunchedEffect
             val header = cookieManager.getCookie(SIGN_IN_URL)
-            val found = header?.let { arlFromInput(it) }
-            if (found != null) {
-                // Leave nothing behind: this jar is shared, and a captured credential sitting in
-                // it after sign-in is a secret with no owner.
-                cookieManager.removeAllCookies(null)
-                onArl(found)
-                return@LaunchedEffect
+            val found = header?.let { arlFromInput(it) } ?: continue
+
+            // Remove the credential from Android's shared jar before handing it to the app. If
+            // the user cancels while removal is pending, this effect is cancelled and no late ARL
+            // callback can sign them in behind their back.
+            awaitOneShotCallback { completed ->
+                cookieManager.removeAllCookies { completed() }
             }
+            if (!active.get()) return@LaunchedEffect
+            onArl(found)
+            return@LaunchedEffect
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
+            active.set(false)
             // A WebView holds a renderer; letting the garbage collector find it leaks one per
             // cancelled sign-in.
             webView?.destroy()
@@ -123,7 +139,7 @@ internal fun DeezerBrowserSignIn(onArl: (String) -> Unit, onCancel: () -> Unit) 
             )
         }
 
-        AndroidView(
+        if (cookiesCleared) AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { context ->
                 WebView(context).apply {
@@ -178,6 +194,16 @@ internal fun DeezerBrowserSignIn(onArl: (String) -> Unit, onCancel: () -> Unit) 
 
 /** The reference polls every 300 ms; faster is noise, slower feels unresponsive after login. */
 private const val POLL_INTERVAL_MS = 300L
+
+/** Waits for asynchronous platform callbacks without allowing a late callback to resume twice. */
+private suspend fun awaitOneShotCallback(register: ((() -> Unit) -> Unit)) {
+    suspendCancellableCoroutine { continuation ->
+        val resumed = AtomicBoolean(false)
+        register {
+            if (resumed.compareAndSet(false, true) && continuation.isActive) continuation.resume(Unit)
+        }
+    }
+}
 
 private const val SIGN_IN_URL = "https://www.deezer.com/login"
 

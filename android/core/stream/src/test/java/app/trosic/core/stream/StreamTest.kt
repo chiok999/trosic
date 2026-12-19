@@ -2,6 +2,7 @@ package app.trosic.core.stream
 
 import app.trosic.core.crypto.DeezerCrypto
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -184,8 +185,10 @@ class ChunkedDecryptingStreamTest {
     }
 
     @Test
-    fun `a known length bounds the reads and then ends the stream`() {
-        val stream = newStream(start = 3000, maxRead = 100, length = 100)
+    fun `a bounded read inside an encrypted chunk decrypts the whole chunk before slicing`() {
+        val start = chunk * 3L + 1234L
+        val length = 100
+        val stream = newStream(start = start, maxRead = chunk, length = length.toLong())
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(64)
         while (true) {
@@ -193,7 +196,10 @@ class ChunkedDecryptingStreamTest {
             if (read == -1) break
             out.write(buffer, 0, read)
         }
-        assertEquals(plaintext.copyOfRange(3000, 3100).toList(), out.toByteArray().toList())
+        assertEquals(
+            plaintext.copyOfRange(start.toInt(), start.toInt() + length).toList(),
+            out.toByteArray().toList(),
+        )
         assertEquals(-1, stream.read(buffer, 0, 1))
     }
 
@@ -222,6 +228,40 @@ class ChunkedDecryptingStreamTest {
             plaintext.toList(),
             readAll(start = 0L, bufferSize = 97, maxRead = 61).toList(),
         )
+    }
+
+    @Test
+    fun `temporary zero reads preserve the partial encrypted block`() {
+        for (zeroAtCalls in listOf(setOf(0), setOf(1))) {
+            val source = ZeroOnReadSource(
+                FakeSource(ciphertext, maxRead = 61),
+                zeroAtCalls,
+            )
+            val stream = ChunkedDecryptingStream(source, key, ChunkAlignment.of(0))
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(97)
+            while (true) {
+                val read = stream.read(buffer, 0, buffer.size)
+                if (read == -1) break
+                out.write(buffer, 0, read)
+            }
+            assertEquals("zero on calls $zeroAtCalls", plaintext.toList(), out.toByteArray().toList())
+        }
+    }
+
+    @Test
+    fun `a permanently stalled byte source fails instead of spinning forever`() {
+        val source = object : ByteSource {
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int = 0
+            override fun close() = Unit
+        }
+        val stream = ChunkedDecryptingStream(source, key, ChunkAlignment.of(0))
+        try {
+            stream.read()
+            throw AssertionError("expected stalled source to fail")
+        } catch (expected: IOException) {
+            assertTrue(expected.message.orEmpty().contains("made no progress"))
+        }
     }
 
     @Test
@@ -321,5 +361,19 @@ class ChunkedDecryptingStreamTest {
         override fun close() {
             closed = true
         }
+    }
+
+    private class ZeroOnReadSource(
+        private val delegate: ByteSource,
+        private val zeroAtCalls: Set<Int>,
+    ) : ByteSource {
+        private var calls = 0
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            val call = calls++
+            return if (call in zeroAtCalls) 0 else delegate.read(buffer, offset, length)
+        }
+
+        override fun close() = delegate.close()
     }
 }

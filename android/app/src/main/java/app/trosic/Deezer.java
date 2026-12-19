@@ -21,6 +21,7 @@ import java.io.DataOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URL;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Scanner;
@@ -238,7 +239,7 @@ public class Deezer {
      */
     public Resolved resolve(String trackId, String trackToken, String md5origin, String mediaVersion,
             int quality, int planIndex) {
-        return resolve(trackId, trackToken, md5origin, mediaVersion, quality, planIndex, 0);
+        return resolveInternal(trackId, trackToken, md5origin, mediaVersion, quality, planIndex, null, 0);
     }
 
     /**
@@ -247,14 +248,38 @@ public class Deezer {
      */
     public Resolved resolve(String trackId, String trackToken, String md5origin, String mediaVersion,
             int quality, int planIndex, int refreshAttempt) {
+        return resolveInternal(trackId, trackToken, md5origin, mediaVersion, quality, planIndex, null, refreshAttempt);
+    }
+
+    /** Renews a stream in its original exact format instead of walking down the quality ladder. */
+    public Resolved resolvePinned(String trackId, String trackToken, String md5origin, String mediaVersion,
+            int quality, int planIndex, String requiredFormat) {
+        if (requiredFormat == null || requiredFormat.isEmpty()) return null;
+        return resolveInternal(trackId, trackToken, md5origin, mediaVersion, quality, planIndex, requiredFormat, 0);
+    }
+
+    private Resolved resolveInternal(String trackId, String trackToken, String md5origin, String mediaVersion,
+            int quality, int planIndex, String requiredFormat, int refreshAttempt) {
         // Legit url gen
         if (this.licenseToken != null && (quality > 0)) {
             String url = null;
-            // One rung at a time, best first, capped by the plan. The broker answers a format
-            // it will not licence with an empty `media`/non-empty `errors`, which moves the
-            // walk down a rung; when the rungs run out the track genuinely has no stream.
-            for (app.trosic.core.deezer.DeezerFormat offer :
-                    app.trosic.core.deezer.PlayableKt.offerFormats(trackId, planIndex, quality)) {
+            // On initial resolution walk the licensed quality ladder. Renewal pins the exact
+            // previously served format: a signed URL is replaceable, the encoded bytes are not.
+            Iterable<app.trosic.core.deezer.DeezerFormat> offers;
+            if (requiredFormat == null) {
+                offers = app.trosic.core.deezer.PlayableKt.offerFormats(trackId, planIndex, quality);
+            } else {
+                app.trosic.core.deezer.DeezerFormat pinned = null;
+                for (app.trosic.core.deezer.DeezerFormat candidate : app.trosic.core.deezer.DeezerFormat.values()) {
+                    if (requiredFormat.equals(candidate.getWire())) {
+                        pinned = candidate;
+                        break;
+                    }
+                }
+                if (pinned == null) return null;
+                offers = Collections.singletonList(pinned);
+            }
+            for (app.trosic.core.deezer.DeezerFormat offer : offers) {
                 String format = offer.getWire();
                 try {
                     //arl cookie
@@ -289,8 +314,8 @@ public class Deezer {
                                         // Retry the walk with refreshed track data. The guard is
                                         // the `refreshAttempt < 1` above: a token that expires
                                         // twice is a session problem, not a token one.
-                                        return resolve(trackId, trackToken, md5origin, mediaVersion,
-                                                quality, planIndex, refreshAttempt + 1);
+                                        return resolveInternal(trackId, trackToken, md5origin, mediaVersion,
+                                                quality, planIndex, requiredFormat, refreshAttempt + 1);
                                     }
                                 }
                                 logger.warn("Deezer refused " + format + ": " + data.get("errors"));
@@ -411,13 +436,20 @@ public class Deezer {
         boolean encrypted;
         /** The format the broker actually licensed, e.g. {@code MP3_320}. */
         String format;
+        /** Non-null only for a URL renewal that must preserve the original byte representation. */
+        final String requiredFormat;
 
         QualityInfo(int quality, String trackId, String trackToken, String md5origin, String mediaVersion, DownloadLog logger) {
-            this(quality, trackId, trackToken, md5origin, mediaVersion, planIndexForQuality(quality), logger);
+            this(quality, trackId, trackToken, md5origin, mediaVersion, planIndexForQuality(quality), logger, null);
         }
 
         QualityInfo(int quality, String trackId, String trackToken, String md5origin, String mediaVersion,
                 int planIndex, DownloadLog logger) {
+            this(quality, trackId, trackToken, md5origin, mediaVersion, planIndex, logger, null);
+        }
+
+        QualityInfo(int quality, String trackId, String trackToken, String md5origin, String mediaVersion,
+                int planIndex, DownloadLog logger, String requiredFormat) {
             this.quality = quality;
             this.initialQuality = quality;
             this.planIndex = planIndex;
@@ -426,6 +458,7 @@ public class Deezer {
             this.mediaVersion = mediaVersion;
             this.md5origin = md5origin;
             this.logger = logger;
+            this.requiredFormat = requiredFormat;
         }
 
         String fallback(Deezer deezer) {
@@ -435,8 +468,10 @@ public class Deezer {
             // No HEAD probe: signed CDN URLs can answer 403 to HEAD and 200 to GET, so a HEAD
             // check would wrongly kill a working stream.
             try {
-                Deezer.Resolved resolved = deezer.resolve(
-                        trackId, trackToken, md5origin, mediaVersion, quality, planIndex);
+                Deezer.Resolved resolved = requiredFormat == null
+                        ? deezer.resolve(trackId, trackToken, md5origin, mediaVersion, quality, planIndex)
+                        : deezer.resolvePinned(
+                                trackId, trackToken, md5origin, mediaVersion, quality, planIndex, requiredFormat);
                 if (resolved != null) {
                     this.encrypted = resolved.encrypted;
                     this.format = resolved.format;

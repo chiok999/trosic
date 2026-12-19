@@ -58,7 +58,29 @@ interface StreamUrlResolver {
      * the stale entry; the default covers a resolver that always fetches.
      */
     fun renew(uri: DeezerStreamUri): ResolvedStream = resolve(uri)
+
+    /**
+     * Renews the exact representation already being read. Implementations should pin format and
+     * effective track id; the default keeps older resolvers source-compatible, while the data
+     * source still rejects any changed representation before splicing bytes.
+     */
+    fun renew(uri: DeezerStreamUri, current: ResolvedStream): ResolvedStream = renew(uri)
 }
+
+/** True only when two signed URLs name the same byte representation. */
+internal fun sameStreamRepresentation(current: ResolvedStream, fresh: ResolvedStream): Boolean =
+    current.effectiveTrackId == fresh.effectiveTrackId &&
+        current.encrypted == fresh.encrypted &&
+        current.quality == fresh.quality &&
+        current.format != null && current.format == fresh.format
+
+/** Unknown length ends normally; a known length ends normally only after all expected bytes. */
+internal fun isCleanStreamEof(expectedLength: Long, delivered: Long): Boolean =
+    expectedLength == C.LENGTH_UNSET.toLong() || delivered >= expectedLength
+
+/** Cipher reads are bounded after decryption, never at an arbitrary HTTP range boundary. */
+internal fun upstreamLengthFor(encrypted: Boolean, requestedLength: Long): Long =
+    if (encrypted) C.LENGTH_UNSET.toLong() else requestedLength
 
 /**
  * The [StreamUrlResolver] backed by the existing Java [Deezer] client.
@@ -99,7 +121,18 @@ class DeezerUrlResolver(private val api: DeezerApi) : StreamUrlResolver {
         return fresh
     }
 
-    private fun resolveFresh(uri: DeezerStreamUri): ResolvedStream {
+    @Synchronized
+    override fun renew(uri: DeezerStreamUri, current: ResolvedStream): ResolvedStream {
+        val format = current.format
+            ?: throw IOException("cannot safely renew a stream without its served format")
+        val key = uri.toUriString()
+        resolvedCache.remove(key)
+        val fresh = resolveFresh(uri, requiredFormat = format)
+        resolvedCache[key] = fresh
+        return fresh
+    }
+
+    private fun resolveFresh(uri: DeezerStreamUri, requiredFormat: String? = null): ResolvedStream {
         // media3 can resolve several tracks in parallel; the Java client underneath holds five
         // mutable session fields. adoptSession writes them non-atomically, so resolves have to
         // be serialized or two loaders can read a half-updated session.
@@ -121,6 +154,7 @@ class DeezerUrlResolver(private val api: DeezerApi) : StreamUrlResolver {
             uri.mediaVersion,
             api.planIndex,
             logger,
+            requiredFormat,
         )
         val url = info.fallback(deezer)
             ?: throw IOException("no playable quality for track ${uri.trackId}")
@@ -224,11 +258,10 @@ class DeezerDataSource(
         val alignment = ChunkAlignment.of(dataSpec.position)
         val skip = if (served.encrypted) alignment.skipBytes else 0
         val upstreamPosition = if (served.encrypted) alignment.alignedPosition else dataSpec.position
-        val upstreamLength = when {
-            !served.encrypted -> dataSpec.length
-            dataSpec.length == C.LENGTH_UNSET.toLong() -> C.LENGTH_UNSET.toLong()
-            else -> dataSpec.length + skip
-        }
+        // The caller's bound is a plaintext bound, not an upstream cipher-range boundary. Keep
+        // encrypted reads open through the end of the response so the decryptor can obtain a whole
+        // 2048-byte block (or the real file tail) before deciding what bytes to expose.
+        val upstreamLength = upstreamLengthFor(served.encrypted, dataSpec.length)
 
         // A vault hit is already the bytes the CDN sent; it needs no socket at all. A damaged
         // or unreadable entry is a miss, never a failed stream.
@@ -279,7 +312,7 @@ class DeezerDataSource(
         }
 
         if (sourceLength != C.LENGTH_UNSET.toLong()) {
-            StreamInfoLog.recordStream(parsed.trackId, served.quality, upstreamPosition + sourceLength)
+            StreamInfoLog.recordStream(parsed.trackId, served.format, served.quality, upstreamPosition + sourceLength)
         }
 
         stream = if (served.encrypted) {
@@ -400,9 +433,12 @@ class DeezerDataSource(
             if (renewals >= SonoraStream.RENEWALS) {
                 throw IOException("cdn keeps refusing the signed url")
             }
-            val fresh = resolver.renew(parsed)
+            val fresh = resolver.renew(parsed, current)
             if (fresh.effectiveTrackId != initialEffectiveId) {
                 throw IOException("stream source changed during renewal; refusing to splice")
+            }
+            if (!sameStreamRepresentation(current, fresh)) {
+                throw IOException("stream representation changed during renewal; refusing to splice")
             }
             current = fresh
             renewals++
@@ -458,9 +494,7 @@ class DeezerDataSource(
                         }
                     }
                     closeSource()
-                    if (read == C.RESULT_END_OF_INPUT && expected != C.LENGTH_UNSET.toLong() &&
-                        delivered >= expected
-                    ) return -1
+                    if (read == C.RESULT_END_OF_INPUT && isCleanStreamEof(expected, delivered)) return -1
                     if (failure == null && read == C.RESULT_END_OF_INPUT) {
                         failure = IOException(
                             "cdn stream ended ${left} bytes early",
