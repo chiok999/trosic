@@ -34,6 +34,16 @@ object StreamInfoLog {
         else -> "MP3 128 kbps"
     }
 
+    /** Translate the broker's winning wire format into the player chip's label. */
+    fun formatForWireFormat(format: String?, fallbackQuality: Int): String = when (format) {
+        "FLAC_24" -> "FLAC 24"
+        "FLAC" -> "FLAC"
+        "MP3_320" -> "MP3 320 kbps"
+        "MP3_128" -> "MP3 128 kbps"
+        "MP3_MISC" -> "Upload"
+        else -> formatFor(fallbackQuality)
+    }
+
     private const val QUALITY_FLAC = 9
     private const val QUALITY_MP3_320 = 3
     private const val QUALITY_ASK = 8
@@ -42,11 +52,19 @@ object StreamInfoLog {
     private val infos = ConcurrentHashMap<String, StreamInfo>()
 
     /** Records a streamed track. @param size the whole file, not the range that was opened. */
-    fun recordStream(trackId: String, quality: Int, size: Long) {
+    fun recordStream(trackId: String, quality: Int, size: Long) =
+        recordStream(trackId, formatFor(quality), size)
+
+    /** Records the resolver's actual wire format, falling back only for legacy/unknown formats. */
+    fun recordStream(trackId: String, format: String?, quality: Int, size: Long) {
+        recordStream(trackId, formatForWireFormat(format, quality), size)
+    }
+
+    private fun recordStream(trackId: String, label: String, size: Long) {
         if (trackId.isEmpty()) return
         // A queue can be thousands of tracks long; the chip only ever asks about the current one.
         if (infos.size >= MAX_ENTRIES) infos.clear()
-        infos[trackId] = StreamInfo(formatFor(quality), size, "Stream")
+        infos[trackId] = StreamInfo(label, size, "Stream")
     }
 
     fun get(trackId: String): StreamInfo? = infos[trackId]

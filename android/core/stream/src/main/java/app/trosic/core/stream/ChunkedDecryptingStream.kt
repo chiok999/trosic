@@ -11,7 +11,11 @@ import java.io.InputStream
  * client stays in `:app` where it has an Android context.
  */
 interface ByteSource {
-    /** Returns the number of bytes read, 0 if none are available yet, or -1 at the end. */
+    /**
+     * Returns the number of bytes read, 0 if none are available yet, or -1 at the end.
+     * A zero-byte result is temporary: callers must not treat it as EOF or discard bytes already
+     * read for the current encrypted block.
+     */
     fun read(buffer: ByteArray, offset: Int, length: Int): Int
 
     fun close()
@@ -118,10 +122,28 @@ class ChunkedDecryptingStream(
     /** Pulls the next chunk from upstream. Returns false at the end of the stream. */
     private fun fillChunk(): Boolean {
         var total = 0
+        var idleReads = 0
         while (total < chunk.size) {
             val read = upstream.read(chunk, total, chunk.size - total)
-            if (read <= 0) break
-            total += read
+            when {
+                read > 0 -> {
+                    total += read
+                    idleReads = 0
+                }
+                read == 0 -> {
+                    if (++idleReads > MAX_IDLE_READS) {
+                        throw IOException("byte source made no progress while filling an encrypted block")
+                    }
+                    try {
+                        Thread.sleep(IDLE_READ_DELAY_MS)
+                    } catch (interrupted: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw IOException("interrupted while waiting for encrypted block bytes", interrupted)
+                    }
+                }
+                read == -1 -> break
+                else -> throw IOException("byte source returned invalid read count $read")
+            }
         }
         if (total <= 0) return false
 
@@ -151,5 +173,7 @@ class ChunkedDecryptingStream(
 
     companion object {
         const val UNKNOWN_LENGTH = -1L
+        private const val MAX_IDLE_READS = 1_000
+        private const val IDLE_READ_DELAY_MS = 1L
     }
 }
