@@ -1,7 +1,6 @@
 package app.trosic.ui
 
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.fetchSemanticsNode
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -64,8 +63,8 @@ class ArtistPopularRowTest {
         )
 
         compose.onAllNodesWithText("Album title must not appear", useUnmergedTree = true).assertCountEquals(0)
-        compose.onNodeWithText("4", useUnmergedTree = true).assertExists()
-        compose.onNodeWithText("3:45", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("4", useUnmergedTree = true).fetchSemanticsNode()
+        compose.onNodeWithText("3:45", useUnmergedTree = true).fetchSemanticsNode()
         heart.performClick()
         compose.runOnIdle {
             assertEquals(1, favourited.get())
