@@ -1,16 +1,16 @@
 # Trosic current state
 
 **Status snapshot: 2026-12-17.** This is the current-state reference for the Android app. The source
-configuration in this branch is v1.10.65 (version code 116), not yet released. The latest published
-release is v1.10.64. The README summarizes this page. Older plans and audits in `docs/` preserve what
+configuration in this branch is v1.10.66 (version code 117), not yet released. The latest published
+release is v1.10.65. The README summarizes this page. Older plans and audits in `docs/` preserve what
 was proposed or found at their own baselines; they are not a current backlog unless explicitly
 re-audited here.
 
 ## Release and platform
 
-- Source build configuration: **v1.10.65 (116), unreleased**. Latest published release: **v1.10.64
-  (115)** — [release page](https://github.com/chiok999/trosic/releases/tag/v1.10.64), [APK
-  download](https://github.com/chiok999/trosic/releases/download/v1.10.64/app-release.apk).
+- Source build configuration: **v1.10.66 (117), unreleased**. Latest published release: **v1.10.65
+  (116)** — [release page](https://github.com/chiok999/trosic/releases/tag/v1.10.65), [APK
+  download](https://github.com/chiok999/trosic/releases/download/v1.10.65/app-release.apk).
 - Android application ID: `app.trosic`; debug screenshot-fixture application ID: `app.trosic.debug`.
 - Native Kotlin/Jetpack Compose app. The former Flutter UI/playback implementation is not the shipped
   app.
@@ -64,11 +64,11 @@ cache** is separate from a user-facing offline library.
 
 ## What CI verifies—and does not
 
-The latest completed release workflow is v1.10.64:
-[run 50412614829](https://github.com/chiok999/trosic/actions/runs/50412614829). Its test/build job,
-zero-warning lint gate, debug and R8 release builds, 16 KB check, device smoke test, Home screenshots,
-signing verification, and release publication all succeeded. Those results belong to v1.10.64; they
-are not a CI result for the unreleased v1.10.65 source configuration.
+The latest completed release workflow is v1.10.65:
+[run 50421932210](https://github.com/chiok999/trosic/actions/runs/50421932210). It passed 941 JVM
+unit tests, zero-warning lint, debug and R8 release builds, the 16 KB check, device smoke test, Home
+screenshots, signing verification, and release publication. Those results belong to v1.10.65; they
+are not a CI result for the unreleased v1.10.66 source configuration.
 
 That is not equivalent to end-to-end validation of every feature:
 

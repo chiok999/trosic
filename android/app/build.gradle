@@ -330,8 +330,11 @@ android {
         //                  distinguish clean unknown-length EOF from truncation, and wait for
         //                  cookie removal before exposing the browser sign-in flow. Regression
         //                  tests cover the stream boundaries and served-format reporting.
-        versionCode 116
-        versionName "1.10.65"
+        // 1.10.66           Artist Popular rows: remove the album line and the false title/artist
+        //                  gap caused by the inline favourite hit target; keep the number,
+        //                  duration, and action while centering the two-line label beside the art.
+        versionCode 117
+        versionName "1.10.66"
     }
 
     signingConfigs {

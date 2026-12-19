@@ -3177,9 +3177,9 @@ private fun ArtistDesignScreen(
     }
 }
 
-/** The two-row popular table entry: #, cover, title with heart, artist, album, length. */
+/** Popular artist track row: rank, cover, title and artist, favourite action, and duration. */
 @Composable
-private fun ArtistPopularRow(
+internal fun ArtistPopularRow(
     index: Int,
     track: Track,
     active: Boolean,
@@ -3209,51 +3209,46 @@ private fun ArtistPopularRow(
                 Box(Modifier.fillMaxSize().background(art.color))
             }
         }
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.step6)) {
+        Row(
+            Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.step6),
+        ) {
+            Column(Modifier.weight(1f)) {
                 Text(
                     track.title.orEmpty(),
                     style = TrosicType.rowTitle,
                     color = if (active) T.c.brand else T.c.t1,
-                    modifier = Modifier.weight(1f, fill = false),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                // Always render the heart so the layout never shifts when a track becomes liked,
-                // and so a user can add a new favourite from the artist page. The heart's own
-                // pressScale (clickable) consumes the tap, so it never triggers the row's play.
-                //
-                // 16 dp was the worst target in the app - barely bigger than the 13 dp glyph and a
-                // third of the 48 dp a finger is meant to get. The glyph stays 13 dp; the box
-                // around it is a real 52 dp, so the target is honest and nothing outside the
-                // heart reacts to a press.
-                Box(
-                    Modifier
-                        .size(52.dp)
-                        .pressScale(.88f, onFavourite),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    TrosicIcon(
-                        "heart",
-                        size = 13.dp,
-                        tint = if (favourite) T.c.brand else T.c.t3,
-                        filled = favourite,
-                        contentDescription = if (favourite) "Remove from favourites" else "Add to favourites",
-                    )
-                }
+                Text(
+                    track.artistString.orEmpty(),
+                    style = TrosicType.rowSub,
+                    color = T.c.t3,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Text(
-                track.artistString.orEmpty(),
-                style = TrosicType.settingSub,
-                color = T.c.t3,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            track.album?.title?.let { album ->
-                Text(album, style = TrosicType.settingSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Keep the full-size hit target beside, not inside, the text column: its height must
+            // not stretch the title line and create a false gap before the artist name.
+            // Always render it so liking state never shifts the title or artist horizontally.
+            Box(
+                Modifier
+                    .size(52.dp)
+                    .pressScale(.88f, onFavourite),
+                contentAlignment = Alignment.Center,
+            ) {
+                TrosicIcon(
+                    "heart",
+                    size = 13.dp,
+                    tint = if (favourite) T.c.brand else T.c.t3,
+                    filled = favourite,
+                    contentDescription = if (favourite) "Remove from favourites" else "Add to favourites",
+                )
             }
         }
-        Text(track.durationString.orEmpty(), style = TrosicType.detailBar, color = T.c.t3, maxLines = 1)
+        Text(track.durationString.orEmpty(), style = TrosicType.duration, color = T.c.t3, maxLines = 1)
     }
 }
 
