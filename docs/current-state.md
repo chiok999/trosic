@@ -1,16 +1,15 @@
 # Trosic current state
 
 **Status snapshot: 2026-12-17.** This is the current-state reference for the Android app. The source
-configuration in this branch is v1.10.74 (version code 125), not yet released. The latest published
-release is v1.10.73 (version code 124). The README summarizes this page. Older plans and audits in `docs/` preserve what
-was proposed or found at their own baselines; they are not a current backlog unless explicitly
+configuration and latest published release are v1.10.74 (version code 125). The README summarizes
+this page. Older plans and audits in `docs/` preserve what was proposed or found at their own
+baselines; they are not a current backlog unless explicitly
 re-audited here.
 
 ## Release and platform
 
-- Source build configuration: **v1.10.74 (125), unreleased**. Latest published release: **v1.10.73
-  (124)** — [release page](https://github.com/chiok999/trosic/releases/tag/v1.10.73), [APK
-  download](https://github.com/chiok999/trosic/releases/download/v1.10.73/app-release.apk).
+- Source build configuration and latest published release: **v1.10.74 (125)** — [release page](https://github.com/chiok999/trosic/releases/tag/v1.10.74), [APK
+  download](https://github.com/chiok999/trosic/releases/download/v1.10.74/app-release.apk).
 - Android application ID: `app.trosic`; debug screenshot-fixture application ID: `app.trosic.debug`.
 - Native Kotlin/Jetpack Compose app. The former Flutter UI/playback implementation is not the shipped
   app.
@@ -42,9 +41,9 @@ catalogue.
   Dark/Light theme, accent choices, reduced motion and haptics, cache-size and cache-clear controls,
   listening-history preference, account/family actions, crash-log sharing when a log exists,
   app-updates entry, and About. Downloads lists explicit offline saves, can play them and remove
-  them; Local
-  music remains a discoverable placeholder and does not scan device audio. Storage shows the
-  automatic playback-cache and metadata-cache sizes and exposes the existing cache-limit setting;
+  them; Local music remains a discoverable placeholder and does not scan device audio. Storage
+  shows the automatic playback-cache and metadata-cache sizes and exposes the existing cache-limit
+  setting;
   the page's clear-cache actions remain placeholders. The feature list reflects current source, not
   complete parity with all historical ReFreezer settings.
 - **App updates:** a separate full-screen page that checks GitHub releases and can download and
@@ -71,11 +70,13 @@ cache** is separate from a user-facing offline library.
 
 ## What CI verifies—and does not
 
-The completed PR workflow for v1.10.73 is
-[run 50616291867](https://github.com/chiok999/trosic/actions/runs/50616291867). Its test/build,
-zero-warning lint, device-smoke, and Home-screenshot jobs passed. Those results belong to the merged
-v1.10.73 source; they do not verify the offline-save additions in v1.10.74. This environment has no
-Java/JDK or `adb`, so local Gradle execution and a live offline playback run were not possible.
+The v1.10.74 release workflow
+[run 50636066531](https://github.com/chiok999/trosic/actions/runs/50636066531) passed the 961 JVM
+tests, zero-warning lint, instrumentation-test compilation, debug and signed R8 release builds,
+16 KB alignment, device smoke test, Home screenshots, signing verification, and release publication.
+The APK is 3,642,747 bytes. This environment has no Java/JDK or `adb`, so local Gradle execution and
+a live-account offline-playback run were not possible; the device smoke test covers an invalid-ARL
+rejection flow, not playback using a valid account.
 
 That is not equivalent to end-to-end validation of every feature:
 
