@@ -29,7 +29,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import app.trosic.BuildConfig
@@ -401,7 +401,13 @@ internal fun StorageSettingsContent(
     LaunchedEffect(context) {
         usage = withContext(Dispatchers.IO) { phaseFourStorageUsage(context) }
     }
-    var sliderValue by remember(cacheSizeMb) { mutableFloatStateOf(cacheSizeMb.toFloat().coerceIn(50f, 512f)) }
+    val sliderState = rememberSliderState(
+        value = cacheSizeMb.toFloat().coerceIn(50f, 512f),
+        trackRange = 50f..512f,
+    )
+    LaunchedEffect(cacheSizeMb) {
+        sliderState.value = cacheSizeMb.toFloat().coerceIn(50f, 512f)
+    }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         SettingsCard {
             Column(
@@ -409,12 +415,11 @@ internal fun StorageSettingsContent(
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
                 Text("Song cache limit", style = TrosicType.settingTitle, color = T.c.t1)
-                Text("${sliderValue.roundToInt()} MB", style = TrosicType.settingSub, color = T.c.t2)
+                Text("${sliderState.value.roundToInt()} MB", style = TrosicType.settingSub, color = T.c.t2)
                 Slider(
-                    value = sliderValue,
-                    onValueChange = { sliderValue = it },
-                    onValueChangeFinished = { onCacheSizeMb(sliderValue.roundToInt().toLong()) },
-                    valueRange = 50f..512f,
+                    state = sliderState,
+                    onValueChange = { sliderState.value = it },
+                    onValueChangeFinished = { onCacheSizeMb(sliderState.value.roundToInt().toLong()) },
                 )
                 Text(
                     "Sets the automatic encrypted playback-cache limit. The running playback service may keep its current limit until it restarts.",

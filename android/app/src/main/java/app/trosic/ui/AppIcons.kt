@@ -147,7 +147,7 @@ internal fun AppIconPickerContent() {
                             contentDescription = null,
                             modifier = Modifier
                                 .size(72.dp)
-                                .clip(RoundedCornerShape(16.dp)),
+                                .clip(RoundedCornerShape(Radius.card)),
                         )
                     }
                     Text(icon.title, style = TrosicType.settingTitle, color = T.c.t1)
