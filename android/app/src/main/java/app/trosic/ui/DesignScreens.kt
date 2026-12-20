@@ -94,6 +94,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import app.trosic.R
+import app.trosic.SealedStreamCache
 import app.trosic.SettingsPreferences
 import app.trosic.SleepTimer
 import app.trosic.TrosicSession

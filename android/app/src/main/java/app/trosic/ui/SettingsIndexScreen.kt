@@ -57,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import app.trosic.BuildConfig
+import app.trosic.SealedStreamCache
 import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.METADATA_CACHE_FILE_NAME
 import app.trosic.core.deezer.SettingsFile
@@ -65,6 +66,7 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal enum class SettingsIndexGroup {
