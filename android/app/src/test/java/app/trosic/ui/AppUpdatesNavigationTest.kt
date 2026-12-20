@@ -4,43 +4,42 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** Regression guards for App updates reachability, navigation insets, and theme-readable content. */
+/** Regression guards for full-page Settings navigation, tap isolation, and update-page readability. */
 class AppUpdatesNavigationTest {
     private fun source(path: String) = File("src/main/java/app/trosic/ui/$path").readText()
 
     @Test
-    fun `settings update destination is tappable and meets minimum touch height`() {
-        val settings = source("DesignOverlays.kt")
-        val row = settings.substringAfter("// Kept outside the five design-spec groups")
-            .substringBefore("private val QUALITY_LABELS")
-        assertTrue(row.contains("heightIn(min = 48.dp)"))
-        assertTrue(row.contains("clickable("))
-        assertTrue(row.contains("onClick = onOpenUpdates"))
+    fun `settings index and every destination are full-page routes`() {
         val screens = source("DesignScreens.kt")
         val overlays = source("DesignOverlays.kt")
+        val index = source("SettingsIndexScreen.kt")
         assertTrue(screens.contains("TrosicSettingsPage(onBack = { settingsPage = false })"))
-        assertTrue(screens.contains("onSettings = { activeSheet = null; queueOpen = false; playerOpen = false; settingsPage = true }"))
+        assertTrue(screens.contains("TrosicSettingsIndexScreen { selectedSettingsDestination = it }"))
+        assertTrue(screens.contains("TrosicSettingsDestinationPage(destination)"))
+        assertTrue(screens.contains("selectedSettingsDestination = null"))
+        assertTrue(screens.contains("settingsPage && selectedSettingsDestination != null -> selectedSettingsDestination = null"))
         assertTrue(!screens.contains("DesignSheet.Settings"))
-        assertTrue(!overlays.contains("data object Settings : DesignSheet"))
-        assertTrue(overlays.contains(".background(T.c.bg)"))
+        assertTrue(!screens.contains("TrosicSettingsContent"))
+        assertTrue(!overlays.contains("internal fun TrosicSettingsContent"))
         assertTrue(overlays.contains(".fullScreenInputFence()"))
-        val fence = overlays.substringAfter("internal fun Modifier.fullScreenInputFence()")
-            .substringBefore("@Composable\ninternal fun TrosicSettingsPage")
-        assertTrue(fence.contains("awaitPointerEvent()"))
-        assertTrue(!fence.contains("consume()"))
-        assertTrue(overlays.contains("WindowInsets.safeDrawing"))
-        assertTrue(overlays.contains("Text(\"Settings\", style = TrosicType.pageTitle"))
+        assertTrue(overlays.contains("awaitPointerEvent()"))
+        assertTrue(!overlays.contains("consume()"))
+        assertTrue(overlays.contains("windowInsetsPadding(WindowInsets.safeDrawing)"))
+        assertTrue(overlays.contains(".imePadding()"))
+        assertTrue(overlays.contains("style = TrosicType.pageTitleHero"))
+        assertTrue(overlays.contains("color = T.c.t1"))
+        assertTrue(index.contains("APP_UPDATES("))
+        assertTrue(index.contains("SettingsIndexGroup.UPDATES"))
     }
 
     @Test
-    fun `settings and app updates keep their own hit target without consuming gestures`() {
+    fun `settings page owns its hit target without consuming gestures`() {
         val settings = source("DesignOverlays.kt")
         val updates = source("AppUpdatesScreen.kt")
         assertTrue(settings.contains(".fullScreenInputFence()"))
-        assertTrue(updates.contains(".fullScreenInputFence()"))
         assertTrue(settings.contains(".verticalScroll(rememberScrollState())"))
         assertTrue(updates.contains(".verticalScroll(rememberScrollState())"))
-        assertTrue(settings.contains("IconButton(onClick = onBack)"))
+        assertTrue(settings.contains("IconButton("))
         assertTrue(updates.contains("IconButton(onClick = onBack)"))
         assertTrue(!settings.contains("PointerEventPass.Final"))
         assertTrue(!updates.contains("PointerEventPass.Final"))

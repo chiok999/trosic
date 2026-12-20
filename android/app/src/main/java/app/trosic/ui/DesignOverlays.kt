@@ -1,7 +1,5 @@
 package app.trosic.ui
 
-import android.content.Intent
-import androidx.core.content.FileProvider
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -16,7 +14,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -61,27 +58,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import app.trosic.SealedStreamCache
-import app.trosic.TrosicApp
 import app.trosic.core.deezer.CreditRow
 import app.trosic.core.deezer.CreditSection
-import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.Reorder
-import app.trosic.core.deezer.SettingsFile
-import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Track
-import java.io.File
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 internal sealed interface DesignSheet {
     data class Section(val key: String, val title: String) : DesignSheet
@@ -198,6 +185,7 @@ internal fun Modifier.fullScreenInputFence(): Modifier = pointerInput(Unit) {
 
 @Composable
 internal fun TrosicSettingsPage(
+    title: String = "Settings",
     onBack: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -205,23 +193,34 @@ internal fun TrosicSettingsPage(
         modifier = Modifier
             .fillMaxSize()
             .background(T.c.bg)
-            // A no-op pointer node keeps empty-space hits on this full-screen page instead of
-            // letting Compose fall through to an underlying sibling. It must not consume events:
-            // doing so cancels nested scrolling and every control's click gesture.
+            // Keep this full-screen page in the hit test without consuming control or scroll input.
             .fullScreenInputFence()
             .windowInsetsPadding(WindowInsets.safeDrawing)
+            .imePadding()
             .verticalScroll(rememberScrollState()),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = Spacing.xs, end = Spacing.lg, top = Spacing.sm, bottom = Spacing.md),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = Spacing.xl)
+                .padding(top = Spacing.sm, bottom = Spacing.md),
         ) {
-            androidx.compose.material3.IconButton(onClick = onBack) {
+            androidx.compose.material3.IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(T.c.s1)
+                    .border(1.dp, T.c.line, CircleShape),
+            ) {
                 androidx.compose.material3.Icon(IconBack, contentDescription = "Back", tint = T.c.t1)
             }
-            Text("Settings", style = TrosicType.pageTitle, color = T.c.t1)
+            Text(
+                title,
+                style = TrosicType.pageTitleHero,
+                color = T.c.t1,
+                modifier = Modifier.padding(top = Spacing.xs),
+            )
         }
         Column(
             modifier = Modifier
@@ -231,386 +230,6 @@ internal fun TrosicSettingsPage(
         ) {
             content()
         }
-    }
-}
-
-@Composable
-internal fun TrosicSettingsContent(
-    preview: PreviewSettings,
-    theme: SettingsTheme,
-    wifiQuality: Int,
-    mobileQuality: Int,
-    signedIn: Boolean,
-    /**
-     * The player's real repeat mode, so the Autoplay switch reports what the transport's repeat
-     * button has done. Keeping a second copy of this in `PreviewSettings` let the two disagree:
-     * tap repeat on the player, and the Settings switch kept showing the stored value.
-     */
-    repeatMode: Int? = null,
-    familyProfiles: List<FamilyProfile> = emptyList(),
-    activeProfileId: String? = null,
-    onSelectProfile: (String) -> Unit = {},
-    version: String,
-    onPreview: (PreviewSettings) -> Unit,
-    onWifiQuality: (Int) -> Unit,
-    onMobileQuality: (Int) -> Unit,
-    onTheme: (SettingsTheme) -> Unit,
-    /** Current metadata cache size tier in MB (50 Low / 200 Normal). */
-    cacheSizeMb: Long,
-    /** Called when the user picks a different cache size tier. */
-    onCacheSizeMb: (Long) -> Unit,
-    onClearCache: () -> Unit,
-    /** Current cache-size refresh key; incremented externally to recompute the displayed size. */
-    cacheSizeRefreshKey: Int = 0,
-    onSignOut: () -> Unit,
-    onOpenUpdates: () -> Unit,
-    onToast: (String) -> Unit,
-) {
-    var selectedTheme by remember(theme) { mutableStateOf(theme) }
-    val context = LocalContext.current
-    var cacheSize by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(cacheSizeRefreshKey) {
-        cacheSize = withContext(Dispatchers.IO) {
-            val bytes = context.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-            "%.0f MB".format(bytes / (1024f * 1024f))
-        }
-    }
-    // The stream vault's own figures. Opened here only to read them, which is safe: the vault
-    // creates its directory and sweeps on first open, and returns null rather than throwing when
-    // the KeyStore refuses - the same reason DeezerDataSource treats it as optional.
-    var vaultUsed by remember { mutableStateOf<Long?>(null) }
-    var vaultLimit by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(cacheSizeRefreshKey) {
-        val vault = withContext(Dispatchers.IO) {
-            runCatching { SealedStreamCache.get(context, cacheSizeMb * 1024L * 1024L) }.getOrNull()
-        }
-        vaultUsed = vault?.let { withContext(Dispatchers.IO) { runCatching { it.used() }.getOrNull() } }
-        vaultLimit = vault?.let { withContext(Dispatchers.IO) { runCatching { it.limit() }.getOrNull() } }
-    }
-
-    if (familyProfiles.isNotEmpty()) {
-        SettingsGroup("Family profiles") {
-            familyProfiles.forEach { profile ->
-                ActionSettingRow(
-                    icon = "user",
-                    label = profile.name,
-                    trailing = if (profile.id == activeProfileId) "Current" else null,
-                    onClick = { onSelectProfile(profile.id) },
-                )
-            }
-        }
-    }
-
-    // Every switch here is read by something. The prototype's version of this group shipped
-    // "Crossfade" and "Normalise volume" with the subtitle "…for the audio mock" - settings that
-    // literally said they were for a mock - plus a "Gapless" switch media3 already guarantees.
-    // Those three are gone rather than left looking broken. Autoplay and Normalise are wired to
-    // the player; Explicit already filtered content in nine places and moves to its own group.
-    SettingsGroup("Playback") {
-        SettingToggle("Autoplay", "Keep playing after the queue ends", preview.autoplay) { onPreview(preview.copy(autoplay = it)) }
-        SettingToggle("Normalise volume", "Even out loudness between tracks", preview.normalize) { onPreview(preview.copy(normalize = it)) }
-    }
-
-    SettingsGroup("Content") {
-        SettingToggle("Allow explicit content", "Turn off to hide tracks marked [E]", preview.explicit) { onPreview(preview.copy(explicit = it)) }
-    }
-
-    // Two real settings, not one preview choice: Wi-Fi and mobile data have different quality
-    // defaults for a reason. Writing one value to both used to turn "Balanced" into 128 kbps on
-    // Wi-Fi as well, and the control always showed the prototype's "Auto" instead of what was
-    // actually stored in settings.json.
-    SettingsGroup("Streaming quality") {
-        SettingsColumnRow(title = "Wi-Fi") {
-            TrosicSegmentedControl(
-                options = QUALITY_LABELS,
-                selected = qualityLabel(wifiQuality),
-                modifier = Modifier.fillMaxWidth(),
-                onSelected = { onWifiQuality(qualityValue(it)) },
-            )
-        }
-        SettingsColumnRow(title = "Mobile data", bottomPadding = 16.dp) {
-            TrosicSegmentedControl(
-                options = QUALITY_LABELS,
-                selected = qualityLabel(mobileQuality),
-                modifier = Modifier.fillMaxWidth(),
-                onSelected = { onMobileQuality(qualityValue(it)) },
-            )
-            Text(
-                "Saved on this device. HiFi uses up to 4× more data; Deezer may serve a lower " +
-                    "format if your plan does not include it.",
-                style = TrosicType.settingSub,
-                color = T.c.t3,
-                modifier = Modifier.padding(top = Spacing.step10),
-            )
-        }
-    }
-
-    SettingsGroup("Appearance") {
-        val appearanceDark = when (theme) {
-            SettingsTheme.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
-            SettingsTheme.DARK -> true
-            SettingsTheme.LIGHT -> false
-        }
-        val selectedAccentId = accentPalette(
-            if (appearanceDark) preview.darkAccentId else preview.lightAccentId,
-            appearanceDark,
-        ).id
-        SettingsColumnRow(title = "Theme") {
-            TrosicSegmentedControl(
-                options = listOf("System", "Dark", "Light"),
-                selected = selectedTheme.designLabel,
-                modifier = Modifier.fillMaxWidth(),
-                onSelected = { label ->
-                    selectedTheme = label.toSettingsTheme()
-                    onTheme(selectedTheme)
-                    onToast("$label theme")
-                },
-            )
-        }
-        SettingsColumnRow(title = "Accent colour", value = if (appearanceDark) "Dark" else "Light") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                accentChoices(appearanceDark).forEach { palette ->
-                    val selected = palette.id == selectedAccentId
-                    Box(
-                        Modifier.size(44.dp)
-                            .clip(CircleShape)
-                            .background(palette.brand)
-                            .then(if (selected) Modifier.border(2.dp, T.c.t1, CircleShape) else Modifier)
-                            .semantics {
-                                contentDescription = "${palette.label} accent"
-                                this.selected = selected
-                            }
-                            .clickable(role = Role.RadioButton) {
-                                onPreview(
-                                    if (appearanceDark) preview.copy(darkAccentId = palette.id)
-                                    else preview.copy(lightAccentId = palette.id),
-                                )
-                                onToast("${palette.label} accent")
-                            },
-                    )
-                }
-            }
-        }
-        SettingToggle("Reduce motion", "Disable interface animations", preview.reduceMotion) { onPreview(preview.copy(reduceMotion = it)) }
-        SettingToggle("Haptic feedback", "Vibrate on tap when supported by your device", preview.haptics, divider = false) { onPreview(preview.copy(haptics = it)) }
-    }
-
-    SettingsGroup("Cache") {
-        val cacheSizeLabel = when (cacheSizeMb) {
-            SettingsFile.CACHE_SIZE_LOW_MB -> "Low (50 MB)"
-            SettingsFile.CACHE_SIZE_NORMAL_MB -> "Normal (200 MB)"
-            else -> "${cacheSizeMb} MB"
-        }
-        TrosicSegmentedControl(
-            options = listOf("Low (50 MB)", "Normal (200 MB)"),
-            selected = cacheSizeLabel,
-            modifier = Modifier.fillMaxWidth(),
-            onSelected = { label ->
-                val mb = when (label) {
-                    "Low (50 MB)" -> SettingsFile.CACHE_SIZE_LOW_MB
-                    else -> SettingsFile.CACHE_SIZE_NORMAL_MB
-                }
-                onCacheSizeMb(mb)
-                onToast("Cache limit set to $label")
-            },
-        )
-        // The vault's real numbers, instead of a tier name standing in for them. "keeps" is
-        // what the cache is for: a track that played once plays again without a download.
-        vaultUsed?.let { used ->
-            val limit = vaultLimit
-            Text(
-                if (limit != null && limit > 0) {
-                    "Kept tracks: %.0f of %.0f MB".format(
-                        used / (1024f * 1024f),
-                        limit / (1024f * 1024f),
-                    )
-                } else {
-                    "Kept tracks: %.0f MB".format(used / (1024f * 1024f))
-                },
-                style = TrosicType.settingSub,
-                color = T.c.t2,
-                modifier = Modifier.padding(top = Spacing.step10),
-            )
-        }
-        cacheSize?.let { size ->
-            Text(
-                "Metadata cache: $size",
-                style = TrosicType.settingSub,
-                color = T.c.t3,
-                modifier = Modifier.padding(top = Spacing.xs),
-            )
-        }
-        Text(
-            "Cached home, library and favourites load instantly on launch. " +
-            "Older than 3 days is refreshed in the background. " +
-            "Under 1 GB free storage switches to Low automatically. " +
-            "A cache limit change applies from the next launch, so a track being played is never " +
-            "evicted mid-write.",
-            style = TrosicType.settingSub,
-            color = T.c.t3,
-            modifier = Modifier.padding(top = Spacing.step6),
-        )
-    }
-
-    // NOTICE requires the upstream attribution to be visible in the app itself; it used to
-    // live in a settings screen that no longer ships, which left the obligation unmet.
-    SettingsGroup("About", bottomPadding = 16.dp) {
-        Text(
-            "Trosic $version — a Deezer client for your own account.",
-            style = TrosicType.settingSub,
-            color = T.c.t2,
-        )
-        Text(
-            "Based on ReFreezer and Freezer by DJDoubleD. Licensed GPL-3.0-or-later; " +
-                "see LICENSE and NOTICE.",
-            style = TrosicType.settingSub,
-            color = T.c.t3,
-            modifier = Modifier.padding(top = Spacing.step6),
-        )
-    }
-
-    val crashLog = File(context.filesDir, TrosicApp.CRASH_LOG)
-    if (crashLog.isFile && crashLog.length() > 0) {
-        SettingsGroup("Diagnostics") {
-            ActionSettingRow(
-                icon = "share",
-                label = "Send crash log",
-                trailing = "${crashLog.length() / 1024} KB",
-            ) {
-                runCatching {
-                    val uri = FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.fileprovider",
-                        crashLog,
-                    )
-                    val share = Intent(Intent.ACTION_SEND).apply {
-                        type = "application/octet-stream"
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        // Share only the URI, not the full log text as EXTRA_TEXT: the text would
-                        // be visible to any app the user picks, and the crash log can contain
-                        // internal URLs and stack traces. The URI is protected by a temporary
-                        // read permission granted to the chosen target.
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(
-                        Intent.createChooser(share, "Send crash log")
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                    )
-                }.onFailure { onToast(it.message ?: "Cannot share crash log") }
-            }
-        }
-    }
-
-    // The prototype had a "Data saver" switch and a 1-10 GB "Cache limit" slider here, neither of
-    // which was read by anything: the slider never reached Coil's disk cache or the stream vault,
-    // and no code path lowered bandwidth. A control that cannot keep its promise is removed, not
-    // relabelled. "Clear cache" is real and stays.
-    SettingsGroup("Data & storage") {
-        ActionSettingRow("dl", "Clear cache", trailing = cacheSize ?: "…", onClick = onClearCache)
-    }
-
-    SettingsGroup("Privacy", bottomPadding = 24.dp) {
-        SettingToggle("Save listening history", "Used to build your Recently played mix", preview.saveHistory) { onPreview(preview.copy(saveHistory = it)) }
-        ActionSettingRow("x", "Sign out", danger = true, onClick = onSignOut)
-    }
-
-    // Kept outside the five design-spec groups so the existing signed-update workflow remains reachable.
-    Spacer(Modifier.height(Spacing.step10))
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(Radius.control)).clickable(
-            interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onOpenUpdates,
-        ).padding(vertical = Spacing.step10, horizontal = Spacing.base),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-    ) {
-        TrosicIcon("download", size = 20.dp, tint = T.c.t2)
-        Column(Modifier.weight(1f)) {
-            Text("App updates", style = TrosicType.settingTitle, color = T.c.t1, maxLines = 1)
-            Text("Check for updates and review release notes", style = TrosicType.settingSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Text("v$version", style = TrosicType.settingSub, color = T.c.t3, maxLines = 1)
-        TrosicIcon("right", size = 16.dp, tint = T.c.t3)
-    }
-}
-
-
-private val QUALITY_LABELS = listOf("Auto", "Balanced", "High", "HiFi")
-
-private fun qualityLabel(value: Int): String = when (value) {
-    SettingsFile.QUALITY_ASK -> "Auto"
-    SettingsFile.QUALITY_MP3_128 -> "Balanced"
-    SettingsFile.QUALITY_MP3_320 -> "High"
-    SettingsFile.QUALITY_FLAC -> "HiFi"
-    else -> "High"
-}
-
-private fun qualityValue(label: String): Int = when (label) {
-    "Auto" -> SettingsFile.QUALITY_ASK
-    "Balanced" -> SettingsFile.QUALITY_MP3_128
-    "HiFi" -> SettingsFile.QUALITY_FLAC
-    else -> SettingsFile.QUALITY_MP3_320
-}
-
-@Composable
-private fun SettingsGroup(title: String, bottomPadding: androidx.compose.ui.unit.Dp = 4.dp, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(top = Spacing.step14, bottom = bottomPadding)) {
-        DesignSectionLabel(title)
-        content()
-    }
-}
-
-@Composable
-private fun SettingToggle(
-    title: String,
-    description: String,
-    checked: Boolean,
-    divider: Boolean = true,
-    onChecked: (Boolean) -> Unit,
-) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            // The whole row is the control, not just the 26 dp switch. Before this, tapping the
-            // label did nothing - which reads as a broken setting, not a small target.
-            Modifier.fillMaxWidth()
-                .toggleable(value = checked, role = Role.Switch, onValueChange = onChecked)
-                .padding(vertical = 11.dp),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = TrosicType.settingTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "${if (checked) "On" else "Off"} · $description",
-                    style = TrosicType.settingSub,
-                    color = T.c.t3,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = Spacing.base),
-                )
-            }
-            // Display only: the row above owns the gesture.
-            TrosicToggle(checked)
-        }
-        if (divider) DesignDivider()
-    }
-}
-
-@Composable
-private fun SettingsColumnRow(
-    title: String,
-    value: String? = null,
-    bottomPadding: androidx.compose.ui.unit.Dp = 14.dp,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(Modifier.fillMaxWidth().padding(vertical = Spacing.step14)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = TrosicType.settingTitle, color = T.c.t1, modifier = Modifier.weight(1f), maxLines = 1)
-            value?.let { Text(it, style = TrosicType.settingSub, color = T.c.t3, maxLines = 1) }
-        }
-        Spacer(Modifier.height(Spacing.step10))
-        content()
-        Spacer(Modifier.height(bottomPadding - Spacing.step14))
-        DesignDivider()
     }
 }
 
@@ -1018,17 +637,3 @@ private fun CategoryGridContent(genres: List<DesignGenre>, small: Boolean, onCli
         }
     }
 }
-
-private val SettingsTheme.designLabel: String
-    get() = when (this) {
-        SettingsTheme.SYSTEM -> "System"
-        SettingsTheme.DARK -> "Dark"
-        SettingsTheme.LIGHT -> "Light"
-    }
-
-private fun String.toSettingsTheme(): SettingsTheme = when (this) {
-    "System" -> SettingsTheme.SYSTEM
-    "Light" -> SettingsTheme.LIGHT
-    else -> SettingsTheme.DARK
-}
-
