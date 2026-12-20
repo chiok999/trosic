@@ -428,6 +428,10 @@ class BinimumProvider(private val http: Http) : LyricsProvider {
             .sortedByDescending { match -> match.optString("timing_type") in WORD_TIMINGS }
             .firstOrNull { match -> !match.optString("lyricsUrl").isNullOrBlank() }
             ?: return emptyList()
+        val title = best.optString("track_name")?.takeIf(String::isNotBlank) ?: return emptyList()
+        val artist = best.optString("artist_name")?.takeIf(String::isNotBlank) ?: return emptyList()
+        val durationMs = best.secondsAsMs("duration")?.takeIf { it > 0 }
+        if (!strictRecordingMatch(query, title, artist, durationMs)) return emptyList()
         val sheetUrl = best.optString("lyricsUrl").orEmpty()
         // Never fetch a sheet over plain http, whatever the catalogue says, and do not go looking
         // for another one: a sheet served insecurely is not a sheet this app will read.
@@ -437,10 +441,6 @@ class BinimumProvider(private val http: Http) : LyricsProvider {
         val sheet = parseTtml(response.body) ?: return emptyList()
         if (sheet.isEmpty) return emptyList()
 
-        val title = best.optString("track_name")?.takeIf(String::isNotBlank) ?: return emptyList()
-        val artist = best.optString("artist_name")?.takeIf(String::isNotBlank) ?: return emptyList()
-        val durationMs = best.secondsAsMs("duration")?.takeIf { it > 0 }
-        if (!strictRecordingMatch(query, title, artist, durationMs)) return emptyList()
         val albumName = best.optString("album_name")
         return listOf(
             LyricsHit(
