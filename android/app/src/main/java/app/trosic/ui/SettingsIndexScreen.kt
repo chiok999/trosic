@@ -22,11 +22,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -711,13 +710,13 @@ private fun SettingsCardDivider() {
 
 @Composable
 internal fun TrosicSettingsIndexScreen(onOpen: (SettingsDestination) -> Unit) {
-    var query by remember { mutableStateOf("") }
+    val searchState = rememberTextFieldState()
+    val query = searchState.text.toString()
     val visible = settingsDestinationsMatching(query).toSet()
 
     Column(Modifier.fillMaxWidth()) {
         SettingsSearchField(
-            query = query,
-            onQuery = { query = it },
+            state = searchState,
             modifier = Modifier.padding(bottom = Spacing.lg),
         )
 
@@ -752,8 +751,7 @@ internal fun TrosicSettingsIndexScreen(onOpen: (SettingsDestination) -> Unit) {
 
 @Composable
 private fun SettingsSearchField(
-    query: String,
-    onQuery: (String) -> Unit,
+    state: TextFieldState,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -769,13 +767,12 @@ private fun SettingsSearchField(
     ) {
         TrosicIcon("search", size = 20.dp, tint = T.c.t3)
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (query.isEmpty()) {
+            if (state.text.isEmpty()) {
                 Text("Search settings", style = TrosicType.settingTitle, color = T.c.t3)
             }
             BasicTextField(
-                value = query,
-                onValueChange = onQuery,
-                singleLine = true,
+                state = state,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 textStyle = TrosicType.settingTitle.copy(color = T.c.t1),
                 cursorBrush = SolidColor(T.c.brand),
                 modifier = Modifier
@@ -783,12 +780,12 @@ private fun SettingsSearchField(
                     .semantics { contentDescription = "Search settings" },
             )
         }
-        if (query.isNotEmpty()) {
+        if (state.text.isNotEmpty()) {
             Box(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .clickable(role = Role.Button) { onQuery("") },
+                    .clickable(role = Role.Button) { state.setTextAndPlaceCursorAtEnd("") },
                 contentAlignment = Alignment.Center,
             ) {
                 TrosicIcon("x", size = 16.dp, tint = T.c.t2, contentDescription = "Clear search")
