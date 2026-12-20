@@ -275,6 +275,8 @@ data class Album(
     val offline: Boolean? = null,
     val library: Boolean? = null,
     val type: AlbumType? = null,
+    /** Deezer genre identifier when the saved catalogue record includes it. */
+    val genreId: Int? = null,
     val releaseDate: String? = null,
     val favoriteDate: String? = null,
     /**
@@ -334,6 +336,7 @@ data class Album(
                 fans = json.optInt("NB_FAN"),
                 library = library,
                 type = type,
+                genreId = json.firstInt("genre_id", "GENRE_ID", "ALB_GENRE_ID")?.takeIf { it > 0 },
                 releaseDate = json.firstText("release_date", "DIGITAL_RELEASE_DATE", "PHYSICAL_RELEASE_DATE"),
                 favoriteDate = json.optString("DATE_FAVORITE"),
             )

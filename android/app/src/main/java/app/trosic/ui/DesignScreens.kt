@@ -218,6 +218,7 @@ internal fun TrosicDesignApp(
     var previewSettings by remember(store) { mutableStateOf(store.readSettings()) }
     var likedIds by remember(store) { mutableStateOf(store.readFavourites()) }
     var recentHistory by remember(store) { mutableStateOf(store.readHistory()) }
+    var replayHistory by remember(store) { mutableStateOf(store.readReplayHistory()) }
     var recentSearches by remember(store) { mutableStateOf(store.readRecentSearches()) }
     val knownTracks = remember { mutableStateMapOf<String, Track>() }
     var searchGenres by remember { mutableStateOf<List<DeezerPublicGenre>>(emptyList()) }
@@ -300,7 +301,9 @@ internal fun TrosicDesignApp(
         // on screen for the next account to see.
         if (!next.saveHistory) {
             recentHistory = emptyList()
+            replayHistory = emptyList()
             store.clearHistory()
+            store.clearReplayHistory()
         }
     }
 
@@ -436,11 +439,30 @@ internal fun TrosicDesignApp(
         val durationMs = snapshot.durationMs
         val listenFor = if (durationMs > 0L) minOf(30_000L, durationMs / 2L) else 30_000L
         delay(listenFor.coerceAtLeast(5_000L))
-        val duration = (durationMs / 1000L).toInt().coerceAtLeast(0)
+        val metadata = knownTracks[current.trackId]
+        val duration = (if (durationMs > 0L) durationMs / 1000L else metadata?.durationSeconds?.toLong() ?: 0L)
+            .toInt().coerceAtLeast(0)
         store.remember(
             RecentListen(current.trackId, current.title, current.subtitle.orEmpty(), current.coverUrl, duration),
         )
         recentHistory = store.readHistory()
+        val artistNames = metadata?.artists.orEmpty()
+            .mapNotNull { it.name?.trim()?.takeIf(String::isNotBlank) }
+            .ifEmpty { current.subtitle?.trim()?.takeIf(String::isNotBlank)?.let(::listOf).orEmpty() }
+        store.recordReplayListen(
+            ReplayListen(
+                trackId = current.trackId,
+                title = current.title,
+                artistNames = artistNames,
+                albumId = metadata?.album?.id,
+                albumTitle = metadata?.album?.title,
+                genreId = metadata?.album?.genreId,
+                artworkUrl = current.coverUrl,
+                durationSeconds = (listenFor / 1_000L).toInt().coerceAtLeast(0),
+                playedAtEpochMs = System.currentTimeMillis(),
+            ),
+        )
+        replayHistory = store.readReplayHistory()
     }
 
     LaunchedEffect(toastSerial) {
@@ -983,6 +1005,12 @@ internal fun TrosicDesignApp(
                                         familyProfilesLoading = false
                                     }
                                 }
+                            },
+                            replayHistory = replayHistory,
+                            onResetReplayData = {
+                                store.clearReplayHistory()
+                                replayHistory = emptyList()
+                                toast("Replay data reset")
                             },
                             onSignOut = {
                                 settingsPage = false

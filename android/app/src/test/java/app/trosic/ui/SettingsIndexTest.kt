@@ -88,6 +88,8 @@ class SettingsIndexTest {
         assertTrue(index.contains("SettingsDestination.LYRICS -> LyricsSettingsContent"))
         assertTrue(index.contains("SettingsDestination.CONTENT -> ContentSettingsContent"))
         assertTrue(index.contains("SettingsDestination.STREAMING_QUALITY -> StreamingQualitySettingsContent"))
+        assertTrue(index.contains("destination == SettingsDestination.REPLAYS"))
+        assertTrue(index.contains("TrosicReplaySettingsPage("))
         assertTrue(index.contains("APP_ICONS(\"App icons\""))
         assertTrue(index.contains("LYRICS_PROVIDERS(\"Lyrics providers\""))
         assertTrue(screens.contains("selectedSettingsDestination = null"))

@@ -1265,6 +1265,8 @@ class DeezerApi(
         }
         val fallback = effective.takeIf { it.id != id }
         return track.copy(
+            album = track.album?.let { album -> album.copy(genreId = album.genreId ?: effective.album?.genreId) }
+                ?: effective.album,
             fallback = fallback,
             playbackDetails = if (fallback == null) source else track.playbackDetails,
             playbackDetailsFallback = fallback?.playbackDetails,

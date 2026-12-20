@@ -2,6 +2,7 @@ package app.trosic.ui
 
 import androidx.core.content.edit
 import android.content.Context
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -40,6 +41,19 @@ internal data class RecentListen(
     val artist: String,
     val artworkUrl: String?,
     val durationSeconds: Int,
+)
+
+/** One locally confirmed playback record used by Replays; never fetched from a service. */
+internal data class ReplayListen(
+    val trackId: String,
+    val title: String,
+    val artistNames: List<String>,
+    val albumId: String?,
+    val albumTitle: String?,
+    val genreId: Int?,
+    val artworkUrl: String?,
+    val durationSeconds: Int,
+    val playedAtEpochMs: Long,
 )
 
 /**
@@ -89,6 +103,7 @@ internal enum class RecentSearchType { QUERY, ARTIST, ALBUM, PLAYLIST }
  */
 internal class TrosicPreviewStore(context: Context) {
     private val preferences = context.getSharedPreferences("trosic.prototype", Context.MODE_PRIVATE)
+    private val replayFile = File(context.filesDir, "trosic-replays.jsonl")
 
     fun readSettings(): PreviewSettings {
         val json = runCatching { JSONObject(preferences.getString(SETTINGS_KEY, "{}") ?: "{}") }
@@ -276,7 +291,73 @@ internal class TrosicPreviewStore(context: Context) {
         preferences.edit { putString(HISTORY_KEY, "[]") }
     }
 
+    /** Replay records are append-only local events; unlike RecentListen, repeated plays remain distinct. */
+    fun readReplayHistory(): List<ReplayListen> = synchronized(REPLAY_LOCK) {
+        runCatching {
+            if (!replayFile.isFile) emptyList()
+            else replayFile.readLines().mapNotNull(::parseReplayLine)
+        }.getOrDefault(emptyList())
+    }
+
+    fun recordReplayListen(listen: ReplayListen) {
+        if (listen.trackId.isBlank() || listen.title.isBlank() || listen.playedAtEpochMs < 0L) return
+        synchronized(REPLAY_LOCK) {
+            runCatching {
+                replayFile.parentFile?.mkdirs()
+                replayFile.appendText("${replayLine(listen)}\n")
+            }
+        }
+    }
+
+    fun clearReplayHistory() {
+        synchronized(REPLAY_LOCK) {
+            runCatching {
+                replayFile.parentFile?.mkdirs()
+                replayFile.writeText("")
+            }
+        }
+    }
+
+    private fun parseReplayLine(line: String): ReplayListen? = runCatching {
+        val item = JSONObject(line)
+        val trackId = item.optString("trackId").takeIf(String::isNotBlank) ?: return@runCatching null
+        val title = item.optString("title").takeIf(String::isNotBlank) ?: return@runCatching null
+        val playedAt = item.optLong("playedAt", -1L)
+        if (playedAt < 0L) return@runCatching null
+        val artists = item.optJSONArray("artists")?.let { values ->
+            buildList {
+                for (artistIndex in 0 until values.length()) {
+                    values.optString(artistIndex).trim().takeIf(String::isNotBlank)?.let(::add)
+                }
+            }
+        }.orEmpty()
+        ReplayListen(
+            trackId = trackId,
+            title = title,
+            artistNames = artists,
+            albumId = item.optString("albumId").takeIf(String::isNotBlank),
+            albumTitle = item.optString("albumTitle").takeIf(String::isNotBlank),
+            genreId = item.optString("genreId").toIntOrNull()?.takeIf { it > 0 },
+            artworkUrl = item.optString("artwork").takeIf(String::isNotBlank),
+            durationSeconds = item.optInt("duration").coerceAtLeast(0),
+            playedAtEpochMs = playedAt,
+        )
+    }.getOrNull()
+
+    private fun replayLine(item: ReplayListen): String = JSONObject()
+        .put("trackId", item.trackId)
+        .put("title", item.title)
+        .put("artists", JSONArray(item.artistNames))
+        .put("albumId", item.albumId)
+        .put("albumTitle", item.albumTitle)
+        .put("genreId", item.genreId)
+        .put("artwork", item.artworkUrl)
+        .put("duration", item.durationSeconds.coerceAtLeast(0))
+        .put("playedAt", item.playedAtEpochMs)
+        .toString()
+
     private companion object {
+        val REPLAY_LOCK = Any()
         const val SETTINGS_KEY = "trosic.settings.v3"
         const val FAVOURITES_KEY = "trosic.favourites.v3"
         const val HISTORY_KEY = "trosic.history.v3"
