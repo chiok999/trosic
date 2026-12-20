@@ -335,8 +335,11 @@ android {
         //                  duration, and action while centering the two-line label beside the art.
         // 1.10.67           Replace the single Settings sheet with a searchable index and full-page
         //                  destinations; details are delivered in the following settings phases.
-        versionCode 118
-        versionName "1.10.67"
+        // 1.10.68           Implement real Account, Content, and Streaming quality settings using
+        //                  Deezer family profiles, existing explicit-content filtering, and saved
+        //                  Wi-Fi/mobile quality values.
+        versionCode 119
+        versionName "1.10.68"
     }
 
     signingConfigs {

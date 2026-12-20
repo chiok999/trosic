@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -40,6 +42,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Text
 import androidx.compose.ui.unit.dp
+import app.trosic.core.deezer.FamilyProfile
+import app.trosic.core.deezer.SettingsFile
 import java.util.Locale
 
 internal enum class SettingsIndexGroup {
@@ -149,8 +153,305 @@ internal fun settingsDestinationsMatching(query: String): List<SettingsDestinati
 internal fun TrosicSettingsDestinationPage(
     destination: SettingsDestination,
     onBack: () -> Unit,
+    preview: PreviewSettings,
+    wifiQuality: Int,
+    mobileQuality: Int,
+    accountName: String?,
+    signedIn: Boolean,
+    familyEnabled: Boolean,
+    familyProfiles: List<FamilyProfile>,
+    activeProfileId: String?,
+    familyProfilesLoading: Boolean,
+    familyProfilesError: String?,
+    onPreview: (PreviewSettings) -> Unit,
+    onWifiQuality: (Int) -> Unit,
+    onMobileQuality: (Int) -> Unit,
+    onSelectFamilyProfile: (String) -> Unit,
+    onSignOut: () -> Unit,
 ) {
-    TrosicSettingsPage(title = destination.title, onBack = onBack) { }
+    TrosicSettingsPage(title = destination.title, onBack = onBack) {
+        when (destination) {
+            SettingsDestination.ACCOUNT -> AccountSettingsContent(
+                accountName = accountName,
+                signedIn = signedIn,
+                familyEnabled = familyEnabled,
+                familyProfiles = familyProfiles,
+                activeProfileId = activeProfileId,
+                familyProfilesLoading = familyProfilesLoading,
+                familyProfilesError = familyProfilesError,
+                onSelectFamilyProfile = onSelectFamilyProfile,
+                onSignOut = onSignOut,
+            )
+            SettingsDestination.CONTENT -> ContentSettingsContent(
+                preview = preview,
+                onPreview = onPreview,
+            )
+            SettingsDestination.STREAMING_QUALITY -> StreamingQualitySettingsContent(
+                wifiQuality = wifiQuality,
+                mobileQuality = mobileQuality,
+                onWifiQuality = onWifiQuality,
+                onMobileQuality = onMobileQuality,
+            )
+            else -> Unit
+        }
+    }
+}
+
+internal fun streamingQualityLabel(value: Int): String = when (value) {
+    SettingsFile.QUALITY_ASK -> "Auto"
+    SettingsFile.QUALITY_MP3_128 -> "Balanced"
+    SettingsFile.QUALITY_FLAC -> "HiFi"
+    else -> "High"
+}
+
+internal fun streamingQualityValue(label: String): Int = when (label) {
+    "Auto" -> SettingsFile.QUALITY_ASK
+    "Balanced" -> SettingsFile.QUALITY_MP3_128
+    "HiFi" -> SettingsFile.QUALITY_FLAC
+    "High" -> SettingsFile.QUALITY_MP3_320
+    else -> throw IllegalArgumentException("Unknown streaming quality option: $label")
+}
+
+private val STREAMING_QUALITY_OPTIONS = listOf("Auto", "Balanced", "High", "HiFi")
+
+@Composable
+private fun ContentSettingsContent(
+    preview: PreviewSettings,
+    onPreview: (PreviewSettings) -> Unit,
+) {
+    SettingsCard {
+        SettingsSwitchRow(
+            title = "Allow explicit content",
+            description = "Hide tracks marked [E] from lists, search, and playback when off.",
+            checked = preview.explicit,
+            onCheckedChange = { onPreview(preview.copy(explicit = it)) },
+        )
+    }
+}
+
+@Composable
+private fun StreamingQualitySettingsContent(
+    wifiQuality: Int,
+    mobileQuality: Int,
+    onWifiQuality: (Int) -> Unit,
+    onMobileQuality: (Int) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+        SettingsCard {
+            SettingsQualitySelector(
+                title = "Wi-Fi",
+                selected = streamingQualityLabel(wifiQuality),
+                onSelected = { onWifiQuality(streamingQualityValue(it)) },
+            )
+        }
+        SettingsCard {
+            SettingsQualitySelector(
+                title = "Mobile data",
+                selected = streamingQualityLabel(mobileQuality),
+                onSelected = { onMobileQuality(streamingQualityValue(it)) },
+            )
+        }
+        Text(
+            "Saved on this device. HiFi uses more data and may require a Deezer plan that includes it.",
+            style = TrosicType.settingSub,
+            color = T.c.t3,
+            modifier = Modifier.padding(horizontal = Spacing.xs),
+        )
+    }
+}
+
+@Composable
+private fun SettingsQualitySelector(
+    title: String,
+    selected: String,
+    onSelected: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Text(title, style = TrosicType.settingTitle, color = T.c.t1)
+        TrosicSegmentedControl(
+            options = STREAMING_QUALITY_OPTIONS,
+            selected = selected,
+            onSelected = onSelected,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun AccountSettingsContent(
+    accountName: String?,
+    signedIn: Boolean,
+    familyEnabled: Boolean,
+    familyProfiles: List<FamilyProfile>,
+    activeProfileId: String?,
+    familyProfilesLoading: Boolean,
+    familyProfilesError: String?,
+    onSelectFamilyProfile: (String) -> Unit,
+    onSignOut: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+        SettingsCard {
+            SettingsCardHeading(
+                title = "Deezer account",
+                description = accountName?.takeIf(String::isNotBlank) ?: "Account name unavailable",
+            )
+        }
+
+        if (familyEnabled) {
+            SettingsCard {
+                Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.md)) {
+                    Text("Family profiles", style = TrosicType.settingTitle, color = T.c.t1)
+                    when {
+                        familyProfilesLoading -> Text(
+                            "Loading profiles…",
+                            style = TrosicType.settingSub,
+                            color = T.c.t3,
+                            modifier = Modifier.padding(top = Spacing.xs),
+                        )
+                        familyProfilesError != null -> Text(
+                            familyProfilesError,
+                            style = TrosicType.settingSub,
+                            color = T.c.danger,
+                            modifier = Modifier.padding(top = Spacing.xs),
+                        )
+                        familyProfiles.isEmpty() -> Text(
+                            "No switchable profiles were returned by Deezer.",
+                            style = TrosicType.settingSub,
+                            color = T.c.t3,
+                            modifier = Modifier.padding(top = Spacing.xs),
+                        )
+                    }
+                }
+                if (!familyProfilesLoading && familyProfilesError == null) {
+                    familyProfiles.forEachIndexed { index, profile ->
+                        SettingsFamilyProfileRow(
+                            profile = profile,
+                            selected = profile.id == activeProfileId,
+                            onClick = if (profile.id == activeProfileId) null else {
+                                { onSelectFamilyProfile(profile.id) }
+                            },
+                        )
+                        if (index != familyProfiles.lastIndex) SettingsCardDivider()
+                    }
+                }
+            }
+        }
+
+        if (signedIn) {
+            SettingsCard {
+                SettingsActionRow(
+                    title = "Sign out",
+                    description = "Remove this Deezer account from this device.",
+                    onClick = onSignOut,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(Radius.card)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(T.c.s1)
+            .border(1.dp, T.c.line, shape),
+        content = content,
+    )
+}
+
+@Composable
+private fun SettingsCardHeading(title: String, description: String) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        Text(title, style = TrosicType.settingTitle, color = T.c.t1)
+        Text(description, style = TrosicType.settingSub, color = T.c.t3)
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(horizontal = Spacing.md, vertical = Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Text(title, style = TrosicType.settingTitle, color = T.c.t1)
+            Text(description, style = TrosicType.settingSub, color = T.c.t3)
+        }
+        TrosicToggle(checked)
+    }
+}
+
+@Composable
+private fun SettingsFamilyProfileRow(
+    profile: FamilyProfile,
+    selected: Boolean,
+    onClick: (() -> Unit)?,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick == null) Modifier
+                else Modifier.clickable(role = Role.Button, onClick = onClick),
+            )
+            .padding(horizontal = Spacing.md, vertical = Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        Text(profile.name, style = TrosicType.settingTitle, color = T.c.t1, modifier = Modifier.weight(1f))
+        if (selected) Text("Current", style = TrosicType.settingSub, color = T.c.t3)
+    }
+}
+
+@Composable
+private fun SettingsActionRow(
+    title: String,
+    description: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = Spacing.md, vertical = Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Text(title, style = TrosicType.settingTitle, color = T.c.danger)
+            Text(description, style = TrosicType.settingSub, color = T.c.t3)
+        }
+        TrosicIcon("right", size = 16.dp, tint = T.c.t3, contentDescription = null)
+    }
+}
+
+@Composable
+private fun SettingsCardDivider() {
+    Spacer(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 56.dp, end = Spacing.md)
+            .height(1.dp)
+            .background(T.c.line),
+    )
 }
 
 @Composable
