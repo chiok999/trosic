@@ -1,14 +1,15 @@
 # Trosic current state
 
 **Status snapshot: 2026-12-17.** This is the current-state reference for the Android app. The source
-configuration and latest published release are v1.10.74 (version code 125). The README summarizes
-this page. Older plans and audits in `docs/` preserve what was proposed or found at their own
-baselines; they are not a current backlog unless explicitly
+configuration is v1.10.75 (version code 126); the latest published release is v1.10.74 (version
+code 125). The README summarizes this page. Older plans and audits in `docs/` preserve what was
+proposed or found at their own baselines; they are not a current backlog unless explicitly
 re-audited here.
 
 ## Release and platform
 
-- Source build configuration and latest published release: **v1.10.74 (125)** — [release page](https://github.com/chiok999/trosic/releases/tag/v1.10.74), [APK
+- Source build configuration: **v1.10.75 (126), unreleased**. Latest published release: **v1.10.74
+  (125)** — [release page](https://github.com/chiok999/trosic/releases/tag/v1.10.74), [APK
   download](https://github.com/chiok999/trosic/releases/download/v1.10.74/app-release.apk).
 - Android application ID: `app.trosic`; debug screenshot-fixture application ID: `app.trosic.debug`.
 - Native Kotlin/Jetpack Compose app. The former Flutter UI/playback implementation is not the shipped
