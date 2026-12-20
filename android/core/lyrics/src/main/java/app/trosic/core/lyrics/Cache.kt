@@ -29,8 +29,8 @@ interface LyricsCacheStore {
  * One cache slot: either a sheet, or "we asked and nothing was usable".
  *
  * A *miss* is cached too, and that is the whole reason this class exists. Without it, a track
- * nobody has transcribed re-queries four providers every single time the screen opens — four HTTP
- * round trips per open, forever, for an answer that will not change.
+ * nobody has transcribed re-queries every enabled provider every time the screen opens — several
+ * HTTP requests per open, forever, for an answer that will not change.
  */
 data class CachedLyrics(
     val storedMs: Long,
@@ -239,6 +239,14 @@ internal fun LyricsHit.toJson(): JsonObject = JsonObject().apply {
     durationMs?.let { addProperty("durationMs", it) }
     addProperty("plain", plain)
     addProperty("instrumental", instrumental)
+    attribution?.let { credit ->
+        add("attribution", JsonObject().apply {
+            addProperty("name", credit.name)
+            addProperty("url", credit.url)
+            credit.contributorName?.let { addProperty("contributorName", it) }
+            credit.contributorUrl?.let { addProperty("contributorUrl", it) }
+        })
+    }
     add("writers", JsonArray().apply { writers.forEach { add(it) } })
     add(
         "lines",
@@ -306,6 +314,16 @@ internal fun lyricsHitFromJson(json: JsonObject): LyricsHit? {
         instrumental = json.get("instrumental")?.takeIf { it.isJsonPrimitive }?.asBoolean == true,
         writers = json.elements("writers").mapNotNull { element ->
             element.takeIf { it.isJsonPrimitive }?.asString
+        },
+        attribution = (json.get("attribution") as? JsonObject)?.let { credit ->
+            val name = credit.string("name") ?: return@let null
+            val url = credit.string("url") ?: return@let null
+            LyricsAttribution(
+                name = name,
+                url = url,
+                contributorName = credit.string("contributorName"),
+                contributorUrl = credit.string("contributorUrl"),
+            )
         },
     )
 }

@@ -52,6 +52,12 @@ class CacheTest {
         ),
         plain = "Headlights",
         writers = listOf("Somebody"),
+        attribution = LyricsAttribution(
+            name = "Unison",
+            url = "https://unison.betterlyrics.org/song/video",
+            contributorName = "Listener",
+            contributorUrl = "https://unison.betterlyrics.org/curator/key",
+        ),
     )
 
     private fun TestScope.cache(store: LyricsCacheStore, now: Long = 1_000_000L) =
@@ -182,6 +188,7 @@ class CacheTest {
         assertEquals(sheet.durationMs, back.durationMs)
         assertEquals(sheet.plain, back.plain)
         assertEquals(sheet.writers, back.writers)
+        assertEquals(sheet.attribution, back.attribution)
         assertEquals(sheet.lines, back.lines)
         // The two that are easy to lose because nothing in this module's own tests needs them.
         assertEquals("ooh", back.lines[0].background)

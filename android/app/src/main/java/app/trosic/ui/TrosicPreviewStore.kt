@@ -33,6 +33,9 @@ internal data class PreviewSettings(
     /** Per-appearance accent selection; each maps to a contrast-checked seven-colour palette. */
     val darkAccentId: String = "violet",
     val lightAccentId: String = "violet",
+    val lyricsEnabled: Boolean = true,
+    val lyricsEnabledSources: Set<String> = app.trosic.core.lyrics.LyricsPreferences.DEFAULT_LYRICS_SOURCE_ORDER.toSet(),
+    val lyricsSourceOrder: List<String> = app.trosic.core.lyrics.LyricsPreferences.DEFAULT_LYRICS_SOURCE_ORDER,
 )
 
 internal data class RecentListen(
@@ -108,6 +111,23 @@ internal class TrosicPreviewStore(context: Context) {
     fun readSettings(): PreviewSettings {
         val json = runCatching { JSONObject(preferences.getString(SETTINGS_KEY, "{}") ?: "{}") }
             .getOrDefault(JSONObject())
+        val lyricsNames = app.trosic.core.lyrics.LyricsPreferences.DEFAULT_LYRICS_SOURCE_ORDER
+        val savedLyrics = json.optJSONArray("lyricsEnabledSources")
+        val seenLyrics = json.optJSONArray("lyricsSourcesSeen")
+        val enabledLyrics = if (savedLyrics == null) {
+            lyricsNames.toSet()
+        } else {
+            buildSet {
+                for (index in 0 until savedLyrics.length()) savedLyrics.optString(index).takeIf(String::isNotBlank)?.let(::add)
+                lyricsNames.forEachIndexed { index, name ->
+                    if ((0 until (seenLyrics?.length() ?: 0)).none { seenLyrics?.optString(it) == name }) add(name)
+                }
+            }
+        }
+        val orderArray = json.optJSONArray("lyricsSourceOrder")
+        val lyricsOrder = if (orderArray == null) lyricsNames else buildList {
+            for (index in 0 until orderArray.length()) orderArray.optString(index).takeIf(String::isNotBlank)?.let(::add)
+        }
         return PreviewSettings(
             autoplay = json.optBoolean("autoplay", true),
             normalize = json.optBoolean("normalize", false),
@@ -117,6 +137,10 @@ internal class TrosicPreviewStore(context: Context) {
             saveHistory = json.optBoolean("history", true),
             darkAccentId = json.optString("darkAccent", "violet").ifBlank { "violet" },
             lightAccentId = json.optString("lightAccent", "violet").ifBlank { "violet" },
+            lyricsEnabled = json.optBoolean("lyricsEnabled", true),
+            lyricsEnabledSources = enabledLyrics.filterTo(linkedSetOf()) { it in lyricsNames },
+            lyricsSourceOrder = lyricsOrder.filter { it in lyricsNames }.distinct() +
+                lyricsNames.filterNot { it in lyricsOrder },
         )
     }
 
@@ -130,6 +154,12 @@ internal class TrosicPreviewStore(context: Context) {
             .put("history", value.saveHistory)
             .put("darkAccent", value.darkAccentId)
             .put("lightAccent", value.lightAccentId)
+            .put("lyricsEnabled", value.lyricsEnabled)
+            .put("lyricsEnabledSources", JSONArray().also { array -> value.lyricsEnabledSources.forEach(array::put) })
+            .put("lyricsSourcesSeen", JSONArray().also { array ->
+                app.trosic.core.lyrics.LyricsPreferences.DEFAULT_LYRICS_SOURCE_ORDER.forEach(array::put)
+            })
+            .put("lyricsSourceOrder", JSONArray().also { array -> value.lyricsSourceOrder.forEach(array::put) })
         preferences.edit { putString(SETTINGS_KEY, json.toString()) }
     }
 

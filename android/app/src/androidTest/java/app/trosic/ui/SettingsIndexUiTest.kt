@@ -227,9 +227,13 @@ class SettingsIndexUiTest {
         }
 
         compose.onNodeWithText("Lyrics providers").performClick()
-        compose.onNodeWithText("Provider settings are coming soon.").fetchSemanticsNode()
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithText("Lyrics in Now Playing").fetchSemanticsNode()
+        compose.onNodeWithText("Provider priority").fetchSemanticsNode()
+        compose.onNodeWithText("1. lrc.red").fetchSemanticsNode()
+        compose.onNodeWithText("2. Apple Music via Binimum").fetchSemanticsNode()
+        compose.onNodeWithText("9. Unison").performScrollTo().fetchSemanticsNode()
+        compose.onNodeWithContentDescription("Back").performScrollTo().performClick()
+        compose.onNodeWithText("Enable lyrics").fetchSemanticsNode()
+        compose.onNodeWithText("Full-page lyrics").fetchSemanticsNode()
     }
 
     @Test

@@ -78,6 +78,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -100,6 +101,7 @@ import androidx.media3.common.Player
 import app.trosic.core.lyrics.LyricsHit
 import app.trosic.core.lyrics.LyricsLine
 import app.trosic.core.lyrics.LyricsLookup
+import app.trosic.core.lyrics.LyricsPreferences
 import app.trosic.core.lyrics.activeLineAt
 import java.util.Locale
 import kotlin.math.pow
@@ -303,6 +305,8 @@ internal fun BoxScope.TrosicFullPlayer(
     snapshot: PlayerSnapshot,
     actions: PlayerActions?,
     lyrics: LyricsLookup?,
+    lyricsPreferences: LyricsPreferences,
+    onOpenLyricsPage: () -> Unit,
     liked: Boolean,
     onClose: () -> Unit,
     onLike: () -> Unit,
@@ -368,6 +372,7 @@ internal fun BoxScope.TrosicFullPlayer(
             title = snapshot.nowPlaying.title,
             artist = snapshot.nowPlaying.subtitle.orEmpty(),
             durationMs = snapshot.durationMs,
+            preferences = lyricsPreferences,
         )
         var showLyrics by remember(snapshot.nowPlaying.trackId) { mutableStateOf(false) }
         var seekFraction by remember(snapshot.nowPlaying.trackId) { mutableStateOf<Float?>(null) }
@@ -602,6 +607,7 @@ internal fun BoxScope.TrosicFullPlayer(
                         state = lyricState,
                         positionMs = elapsedMs,
                         onSeek = { actions?.seekTo(it) },
+                        onOpenLyricsPage = onOpenLyricsPage,
                         art = art,
                         // Past 90 degrees the lyrics are the visible side and the artwork behind
                         // is the one that must be inert.
@@ -1100,6 +1106,7 @@ private fun PlayerLyricsFace(
     state: LyricsUi,
     positionMs: Long,
     onSeek: (Long) -> Unit,
+    onOpenLyricsPage: () -> Unit,
     art: DesignArt,
     // `modifier` stays first among the optional parameters: lint's ModifierParameter rule requires
     // it ahead of any other defaulted parameter, and it was flagged when `interactive` went in
@@ -1127,10 +1134,54 @@ private fun PlayerLyricsFace(
     val activeTextColor = if (bgLum > 0.1791f) Color.Black else Color.White
     val inactiveTextColor = activeTextColor.copy(alpha = 0.8f)
     val cardColor = art.color
+    val uriHandler = LocalUriHandler.current
+    val attribution = (state as? LyricsUi.Ready)?.hit?.attribution
     Column(
         modifier.clip(RoundedCornerShape(Radius.hero)).background(cardColor).artCircle(art).padding(horizontal = Spacing.step22, vertical = Spacing.step26),
     ) {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("LYRICS", style = TrosicType.fullLabel, color = activeTextColor)
+            Spacer(Modifier.weight(1f))
+            Row(
+                Modifier.clip(RoundedCornerShape(Radius.control))
+                    .clickable(enabled = interactive, onClick = onOpenLyricsPage)
+                    .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                Text("Full page", style = TrosicType.settingSub, color = activeTextColor)
+                TrosicIcon("right", size = 14.dp, tint = activeTextColor)
+            }
+        }
+        attribution?.let { credit ->
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = Spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                Text(
+                    "Source: ${credit.name}",
+                    style = TrosicType.settingSub,
+                    color = activeTextColor,
+                    modifier = Modifier.clickable(enabled = interactive) { uriHandler.openUri(credit.url) },
+                )
+                credit.contributorName?.let { name ->
+                    val url = credit.contributorUrl
+                    Text(
+                        "· ${if (url == null) name else "Contributor: $name"}",
+                        style = TrosicType.settingSub,
+                        color = activeTextColor,
+                        modifier = if (url == null) Modifier else Modifier.clickable(enabled = interactive) { uriHandler.openUri(url) },
+                    )
+                }
+            }
+        }
         when (state) {
+            LyricsUi.Disabled -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Lyrics are turned off in Settings", style = TrosicType.settingSub, color = activeTextColor, textAlign = TextAlign.Center)
+            }
             LyricsUi.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 // activeTextColor, not T.c.brand.
                 //

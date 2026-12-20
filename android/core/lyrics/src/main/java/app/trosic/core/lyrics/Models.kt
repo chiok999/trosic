@@ -55,6 +55,45 @@ data class LyricsQuery(
     val trackId: String? = null,
 )
 
+/** User-controlled lyrics feature and source order. Names are stable persisted provider keys. */
+data class LyricsPreferences(
+    val enabled: Boolean = true,
+    val enabledSources: Set<String> = DEFAULT_LYRICS_SOURCE_ORDER.toSet(),
+    val sourceOrder: List<String> = DEFAULT_LYRICS_SOURCE_ORDER,
+) {
+    /** Drops removed keys and appends providers introduced by a later app version. */
+    fun normalized(): LyricsPreferences {
+        val order = (sourceOrder.filter { it in DEFAULT_LYRICS_SOURCE_ORDER }.distinct() +
+            DEFAULT_LYRICS_SOURCE_ORDER.filterNot { it in sourceOrder }).distinct()
+        val enabled = enabledSources.filterTo(linkedSetOf()) { it in DEFAULT_LYRICS_SOURCE_ORDER }
+        // Newly introduced source keys default on for upgrades too; older saved preferences are
+        // completed by the store reader before they reach this model.
+        return copy(enabledSources = enabled, sourceOrder = order)
+    }
+
+    companion object {
+        val DEFAULT_LYRICS_SOURCE_ORDER = listOf(
+            "lrc.red",
+            "Apple Music",
+            "BetterLyrics",
+            "LyricsPlus",
+            "Deezer",
+            "LRCLIB",
+            "NetEase",
+            "KuGou",
+            "Unison",
+        )
+    }
+}
+
+/** Required source and community-contributor credit, when a provider requires attribution. */
+data class LyricsAttribution(
+    val name: String,
+    val url: String,
+    val contributorName: String? = null,
+    val contributorUrl: String? = null,
+)
+
 /** One candidate sheet from one provider. */
 data class LyricsHit(
     /** Provider name; also the key used for the per-provider preference order. */
@@ -69,6 +108,7 @@ data class LyricsHit(
     val plain: String = "",
     val instrumental: Boolean = false,
     val writers: List<String> = emptyList(),
+    val attribution: LyricsAttribution? = null,
 ) {
     val synced: Boolean get() = lines.isNotEmpty()
 
