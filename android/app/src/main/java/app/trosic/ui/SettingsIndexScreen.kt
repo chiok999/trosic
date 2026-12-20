@@ -1,0 +1,399 @@
+package app.trosic.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.Text
+import androidx.compose.ui.unit.dp
+import java.util.Locale
+
+internal enum class SettingsIndexGroup {
+    ACCOUNT,
+    PLAYBACK_AND_CONTENT,
+    PERSONALIZATION,
+    LIBRARY,
+    APP_INFO,
+    UPDATES,
+}
+
+internal enum class SettingsDestination(
+    val title: String,
+    val group: SettingsIndexGroup,
+    val icon: SettingsIndexIcon,
+    private val searchTerms: List<String>,
+) {
+    ACCOUNT(
+        "Account", SettingsIndexGroup.ACCOUNT, SettingsIndexIcon.ACCOUNT,
+        listOf("signed in", "signed out", "avatar", "deezer plan", "free", "premium", "hifi", "arl", "invalid", "expired", "sign out"),
+    ),
+    PLAYBACK(
+        "Playback", SettingsIndexGroup.PLAYBACK_AND_CONTENT, SettingsIndexIcon.PLAYBACK,
+        listOf("autoplay", "normalize volume", "skip silence", "cross fade", "gap less playback", "haptic feedback", "sleep timer", "equalizer"),
+    ),
+    CONTENT(
+        "Content", SettingsIndexGroup.PLAYBACK_AND_CONTENT, SettingsIndexIcon.CONTENT,
+        listOf("allow explicit content", "explicit", "tracks marked e"),
+    ),
+    STREAMING_QUALITY(
+        "Streaming quality", SettingsIndexGroup.PLAYBACK_AND_CONTENT, SettingsIndexIcon.STREAMING,
+        listOf("wi-fi", "wifi", "mobile data", "auto", "balanced", "high", "hifi", "data use"),
+    ),
+    APPEARANCE(
+        "Appearance", SettingsIndexGroup.PERSONALIZATION, SettingsIndexIcon.APPEARANCE,
+        listOf("theme", "system", "dark", "light", "accent colour", "accent color", "reduce motion", "app icons"),
+    ),
+    LYRICS(
+        "Lyrics settings", SettingsIndexGroup.PERSONALIZATION, SettingsIndexIcon.LYRICS,
+        listOf("full page lyrics", "mini lyrics", "screen switch", "providers", "lyrics providers"),
+    ),
+    DOWNLOADS(
+        "Downloads", SettingsIndexGroup.LIBRARY, SettingsIndexIcon.DOWNLOADS,
+        listOf("download quality", "wi-fi only", "export compatible downloads", "keep playlists updated", "download liked songs", "download location", "embed lyrics"),
+    ),
+    LOCAL_MUSIC(
+        "Local music", SettingsIndexGroup.LIBRARY, SettingsIndexIcon.LOCAL_MUSIC,
+        listOf("local music folder", "all audio folders", "filter non-music audio", "rescan library"),
+    ),
+    STORAGE(
+        "Storage", SettingsIndexGroup.LIBRARY, SettingsIndexIcon.STORAGE,
+        listOf("song cache limit", "kept tracks", "metadata cache", "clear song cache", "clear image cache", "album artwork"),
+    ),
+    REPLAYS(
+        "Replays", SettingsIndexGroup.LIBRARY, SettingsIndexIcon.REPLAYS,
+        listOf("save listening history", "this week", "this month", "this year", "all time", "minutes listened", "plays", "songs", "artists", "top songs", "top artists", "top albums", "top genres", "reset replay data"),
+    ),
+    IMPORT(
+        "Import", SettingsIndexGroup.LIBRARY, SettingsIndexIcon.IMPORT,
+        listOf("playlists", "spotify", "youtube music", "bring playlists"),
+    ),
+    LANGUAGE(
+        "Language", SettingsIndexGroup.APP_INFO, SettingsIndexIcon.LANGUAGE,
+        listOf("language"),
+    ),
+    ABOUT(
+        "About", SettingsIndexGroup.APP_INFO, SettingsIndexIcon.ABOUT,
+        listOf("version", "deezer client", "sonora", "refreezer", "freezer", "djdoubled", "gpl-3.0", "open-source licenses", "github", "report a bug"),
+    ),
+    APP_UPDATES(
+        "App updates", SettingsIndexGroup.UPDATES, SettingsIndexIcon.UPDATES,
+        listOf("installed version", "latest release", "release notes", "check again", "update"),
+    );
+
+    internal fun matchesSearch(query: String): Boolean {
+        val term = normalizeSettingsSearch(query)
+        if (term.isEmpty()) return true
+        return normalizeSettingsSearch(title).contains(term) ||
+            searchTerms.any { normalizeSettingsSearch(it).contains(term) }
+    }
+}
+
+internal enum class SettingsIndexIcon {
+    ACCOUNT,
+    PLAYBACK,
+    CONTENT,
+    STREAMING,
+    APPEARANCE,
+    LYRICS,
+    DOWNLOADS,
+    LOCAL_MUSIC,
+    STORAGE,
+    REPLAYS,
+    IMPORT,
+    LANGUAGE,
+    ABOUT,
+    UPDATES,
+}
+
+private fun normalizeSettingsSearch(value: String): String =
+    value.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
+
+internal fun settingsDestinationsMatching(query: String): List<SettingsDestination> =
+    SettingsDestination.entries.filter { it.matchesSearch(query) }
+
+@Composable
+internal fun TrosicSettingsDestinationPage(
+    destination: SettingsDestination,
+    onBack: () -> Unit,
+) {
+    TrosicSettingsPage(title = destination.title, onBack = onBack) { }
+}
+
+@Composable
+internal fun TrosicSettingsIndexScreen(onOpen: (SettingsDestination) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val visible = settingsDestinationsMatching(query).toSet()
+
+    Column(Modifier.fillMaxWidth()) {
+        SettingsSearchField(
+            query = query,
+            onQuery = { query = it },
+            modifier = Modifier.padding(bottom = Spacing.lg),
+        )
+
+        val groupOrder = listOf(
+            SettingsIndexGroup.ACCOUNT,
+            SettingsIndexGroup.PLAYBACK_AND_CONTENT,
+            SettingsIndexGroup.PERSONALIZATION,
+            SettingsIndexGroup.LIBRARY,
+            SettingsIndexGroup.APP_INFO,
+            SettingsIndexGroup.UPDATES,
+        )
+        var displayedGroup = false
+        groupOrder.forEach { group ->
+            val rows = SettingsDestination.entries.filter { it.group == group && it in visible }
+            if (rows.isNotEmpty()) {
+                if (displayedGroup) Spacer(Modifier.height(Spacing.lg))
+                SettingsIndexCard(rows = rows, onOpen = onOpen)
+                displayedGroup = true
+            }
+        }
+
+        if (visible.isEmpty()) {
+            Text(
+                "No settings found",
+                style = TrosicType.settingSub,
+                color = T.c.t3,
+                modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xxl),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsSearchField(
+    query: String,
+    onQuery: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(Radius.control))
+            .background(T.c.s1)
+            .border(1.dp, T.c.line, RoundedCornerShape(Radius.control))
+            .padding(horizontal = Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        TrosicIcon("search", size = 20.dp, tint = T.c.t3)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) {
+                Text("Search settings", style = TrosicType.settingTitle, color = T.c.t3)
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQuery,
+                singleLine = true,
+                textStyle = TrosicType.settingTitle.copy(color = T.c.t1),
+                cursorBrush = SolidColor(T.c.brand),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = "Search settings" },
+            )
+        }
+        if (query.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) { onQuery("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                TrosicIcon("x", size = 16.dp, tint = T.c.t2, contentDescription = "Clear search")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsIndexCard(
+    rows: List<SettingsDestination>,
+    onOpen: (SettingsDestination) -> Unit,
+) {
+    val shape = RoundedCornerShape(Radius.card)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(T.c.s1)
+            .border(1.dp, T.c.line, shape),
+    ) {
+        rows.forEachIndexed { index, destination ->
+            SettingsIndexRow(destination = destination, onClick = { onOpen(destination) })
+            if (index != rows.lastIndex) {
+                Spacer(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 56.dp, end = Spacing.md)
+                        .height(1.dp)
+                        .background(T.c.line),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsIndexRow(destination: SettingsDestination, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "${destination.title} settings" }
+            .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        SettingsMenuIcon(destination.icon)
+        Text(
+            destination.title,
+            style = TrosicType.settingTitle,
+            color = T.c.t1,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        TrosicIcon("right", size = 16.dp, tint = T.c.t3, contentDescription = null)
+    }
+}
+
+@Composable
+private fun SettingsMenuIcon(icon: SettingsIndexIcon) {
+    val tint = T.c.t2
+    when (icon) {
+        SettingsIndexIcon.ACCOUNT -> TrosicIcon("user", size = 22.dp, tint = tint)
+        SettingsIndexIcon.PLAYBACK -> Box(
+            Modifier.size(24.dp).border(1.5.dp, tint, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { TrosicIcon("play", size = 12.dp, tint = tint) }
+        SettingsIndexIcon.CONTENT -> Box(
+            Modifier.size(22.dp).clip(RoundedCornerShape(Radius.micro)).border(1.5.dp, tint, RoundedCornerShape(Radius.micro)),
+            contentAlignment = Alignment.Center,
+        ) { Text("E", style = TrosicType.fullLabel, color = tint) }
+        SettingsIndexIcon.STREAMING -> SettingsLineGlyph(icon, tint)
+        SettingsIndexIcon.APPEARANCE -> SettingsLineGlyph(icon, tint)
+        SettingsIndexIcon.LYRICS -> TrosicIcon("list", size = 22.dp, tint = tint)
+        SettingsIndexIcon.DOWNLOADS -> Box(
+            Modifier.size(24.dp).border(1.5.dp, tint, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { TrosicIcon("dl", size = 14.dp, tint = tint) }
+        SettingsIndexIcon.LOCAL_MUSIC -> Box(Modifier.size(24.dp)) {
+            TrosicIcon("home", size = 22.dp, tint = tint)
+            TrosicIcon(
+                "music",
+                modifier = Modifier.align(Alignment.BottomEnd).background(T.c.s1, CircleShape),
+                size = 10.dp,
+                tint = tint,
+            )
+        }
+        SettingsIndexIcon.STORAGE -> SettingsLineGlyph(icon, tint)
+        SettingsIndexIcon.REPLAYS -> TrosicIcon("repeat", size = 22.dp, tint = tint)
+        SettingsIndexIcon.IMPORT -> SettingsLineGlyph(icon, tint)
+        SettingsIndexIcon.LANGUAGE -> SettingsLineGlyph(icon, tint)
+        SettingsIndexIcon.ABOUT -> SettingsLineGlyph(icon, tint)
+        SettingsIndexIcon.UPDATES -> TrosicIcon("dl", size = 22.dp, tint = tint)
+    }
+}
+
+@Composable
+private fun SettingsLineGlyph(icon: SettingsIndexIcon, color: Color) {
+    androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
+        drawSettingsGlyph(icon, color)
+    }
+}
+
+private fun DrawScope.drawSettingsGlyph(icon: SettingsIndexIcon, color: Color) {
+    val unit = size.minDimension / 24f
+    val strokeWidth = 1.8.dp.toPx()
+    fun point(x: Float, y: Float) = Offset(x * unit, y * unit)
+    fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
+        drawLine(color, point(x1, y1), point(x2, y2), strokeWidth, cap = StrokeCap.Round)
+    }
+    fun path(points: List<Pair<Float, Float>>, close: Boolean = false) {
+        val shape = Path().apply {
+            moveTo(point(points.first().first, points.first().second).x, point(points.first().first, points.first().second).y)
+            points.drop(1).forEach { (x, y) -> lineTo(point(x, y).x, point(x, y).y) }
+            if (close) this.close()
+        }
+        drawPath(shape, color, style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+    when (icon) {
+        SettingsIndexIcon.STREAMING -> listOf(5f to 12f, 8f to 8f, 11f to 4f, 14f to 9f, 17f to 5f, 20f to 12f).forEach { (x, height) ->
+            line(x, 12f - height / 2f, x, 12f + height / 2f)
+        }
+        SettingsIndexIcon.APPEARANCE -> {
+            path(listOf(5f to 19f, 7f to 14f, 15f to 6f, 18f to 9f, 10f to 17f, 5f to 19f))
+            line(14f, 7f, 17f, 10f)
+            line(4f, 20f, 9f, 19f)
+        }
+        SettingsIndexIcon.STORAGE -> {
+            val rect = Rect(point(3f, 6f), point(21f, 18f))
+            drawRoundRect(color, rect.topLeft, rect.size, androidx.compose.ui.geometry.CornerRadius(2f * unit), style = Stroke(strokeWidth))
+            line(4f, 13f, 20f, 13f)
+            drawCircle(color, radius = 0.8f * unit, center = point(7f, 16f))
+            drawCircle(color, radius = 0.8f * unit, center = point(11f, 16f))
+            drawCircle(color, radius = 0.8f * unit, center = point(15f, 16f))
+        }
+        SettingsIndexIcon.IMPORT -> {
+            path(listOf(4f to 14f, 4f to 19f, 20f to 19f, 20f to 14f))
+            line(12f, 4f, 12f, 14f)
+            line(8f, 10f, 12f, 14f)
+            line(16f, 10f, 12f, 14f)
+        }
+        SettingsIndexIcon.LANGUAGE -> {
+            drawCircle(color, radius = 9f * unit, center = point(12f, 12f), style = Stroke(strokeWidth))
+            drawOval(
+                color,
+                topLeft = point(8f, 3.5f),
+                size = Size(8f * unit, 17f * unit),
+                style = Stroke(strokeWidth),
+            )
+            line(3f, 12f, 21f, 12f)
+            line(5f, 7.5f, 19f, 7.5f)
+            line(5f, 16.5f, 19f, 16.5f)
+        }
+        SettingsIndexIcon.ABOUT -> {
+            drawCircle(color, radius = 9f * unit, center = point(12f, 12f), style = Stroke(strokeWidth))
+            drawCircle(color, radius = 1f * unit, center = point(12f, 7.5f))
+            line(12f, 11f, 12f, 16.5f)
+        }
+        else -> Unit
+    }
+}

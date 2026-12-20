@@ -90,11 +90,8 @@ class AccentPaletteTest {
     }
 
     @Test
-    fun `appearance settings change the selected palette and feed theme tokens`() {
-        val overlays = source("DesignOverlays.kt")
+    fun `the selected palette still feeds theme tokens while settings pages are being rebuilt`() {
         val screens = source("DesignScreens.kt")
-        assertTrue(overlays.contains("SettingsColumnRow(title = \"Accent colour\""))
-        assertTrue(overlays.contains("accentChoices(appearanceDark)"))
         assertTrue(screens.contains("accentPalette("))
         assertTrue(screens.contains("LocalTrosicColors provides baseColors.copy("))
         assertTrue(screens.contains("onBrand = currentAccent.onBrand"))

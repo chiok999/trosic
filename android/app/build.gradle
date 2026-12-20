@@ -333,8 +333,10 @@ android {
         // 1.10.66           Artist Popular rows: remove the album line and the false title/artist
         //                  gap caused by the inline favourite hit target; keep the number,
         //                  duration, and action while centering the two-line label beside the art.
-        versionCode 117
-        versionName "1.10.66"
+        // 1.10.67           Replace the single Settings sheet with a searchable index and full-page
+        //                  destinations; details are delivered in the following settings phases.
+        versionCode 118
+        versionName "1.10.67"
     }
 
     signingConfigs {
