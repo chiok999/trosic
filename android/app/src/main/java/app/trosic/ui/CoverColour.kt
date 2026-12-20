@@ -2,6 +2,7 @@ package app.trosic.ui
 
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * Cover-art colour: the pure half.
@@ -80,7 +81,12 @@ internal data class Rgb(val r: Int, val g: Int, val b: Int) {
 }
 
 /** What a cover contributes to the UI. [background] is safe for white text; [accent] is not. */
-internal data class PaletteEntry(val background: Rgb, val accent: Rgb)
+internal data class PaletteEntry(
+    val background: Rgb,
+    val accent: Rgb,
+    /** Four artwork-derived tones for the immersive lyrics backdrop. */
+    val gradientColors: List<Rgb> = listOf(accent),
+)
 
 /**
  * The colour used when there is no cover, or the cover could not be read.
@@ -255,5 +261,99 @@ internal fun washColour(dominant: Rgb, base: Rgb, alpha: Double = WASH_ALPHA): R
  */
 internal fun paletteFor(pixels: IntArray, base: Rgb): PaletteEntry {
     val dominant = dominantOrNull(pixels) ?: PaletteFallback
-    return PaletteEntry(background = washColour(dominant, base), accent = dominant)
+    return PaletteEntry(
+        background = washColour(dominant, base),
+        accent = dominant,
+        gradientColors = artworkGradientColors(pixels),
+    )
+}
+
+/**
+ * Four distinct colours sampled from album-art pixels for an ambient backdrop.
+ *
+ * The strongest bucket seeds the palette; each later colour balances population with distance
+ * from the colours already chosen so a large area of one colour does not collapse the whole
+ * gradient into a flat wash. Sparse or monochrome art is completed with tints of its own swatches.
+ */
+internal fun artworkGradientColors(pixels: IntArray, count: Int = 4): List<Rgb> {
+    if (count <= 0) return emptyList()
+
+    val counts = IntArray(BUCKETS)
+    val sumR = IntArray(BUCKETS)
+    val sumG = IntArray(BUCKETS)
+    val sumB = IntArray(BUCKETS)
+    var opaque = 0
+    for (pixel in pixels) {
+        if (((pixel ushr 24) and 0xFF) < 128) continue
+        val r = (pixel shr 16) and 0xFF
+        val g = (pixel shr 8) and 0xFF
+        val b = pixel and 0xFF
+        val index = ((r shr 4) shl 8) or ((g shr 4) shl 4) or (b shr 4)
+        counts[index]++
+        sumR[index] += r
+        sumG[index] += g
+        sumB[index] += b
+        opaque++
+    }
+
+    val candidates = (0 until BUCKETS).mapNotNull { index ->
+        val population = counts[index]
+        if (population == 0) null else {
+            Rgb(sumR[index] / population, sumG[index] / population, sumB[index] / population) to population
+        }
+    }
+    if (candidates.isEmpty()) return completeGradient(listOf(PaletteFallback), count)
+
+    val remaining = candidates.toMutableList()
+    val chosen = mutableListOf<Rgb>()
+    val minPopulation = maxOf(1, opaque / 1000)
+    while (chosen.size < count && remaining.isNotEmpty()) {
+        val pool = remaining.filter { it.second >= minPopulation }.ifEmpty { remaining }
+        val next = pool.maxByOrNull { (color, population) ->
+            val populationWeight = population.toDouble() / opaque.coerceAtLeast(1)
+            val saturationWeight = 0.45 + color.saturation()
+            val distanceWeight = if (chosen.isEmpty()) 1.0 else {
+                val nearest = chosen.minOf { other ->
+                    val dr = (color.r - other.r).toDouble()
+                    val dg = (color.g - other.g).toDouble()
+                    val db = (color.b - other.b).toDouble()
+                    sqrt(dr * dr + dg * dg + db * db) / 441.673
+                }
+                0.18 + nearest
+            }
+            populationWeight * saturationWeight * distanceWeight
+        } ?: break
+        remaining.remove(next)
+        if (chosen.none { colorDistance(it, next.first) < 0.10 }) chosen += next.first
+    }
+
+    return completeGradient(chosen.ifEmpty { listOf(PaletteFallback) }, count)
+}
+
+private fun colorDistance(a: Rgb, b: Rgb): Double {
+    val r = (a.r - b.r).toDouble()
+    val g = (a.g - b.g).toDouble()
+    val blue = (a.b - b.b).toDouble()
+    return sqrt(r * r + g * g + blue * blue) / 441.673
+}
+
+private fun completeGradient(source: List<Rgb>, count: Int): List<Rgb> {
+    val result = source.take(count).toMutableList()
+    var variant = 1
+    while (result.size < count) {
+        val original = source[(result.size - source.size).mod(source.size)]
+        val amount = 0.12 * variant.coerceAtMost(4)
+        val generated = if (variant % 2 == 0) {
+            Rgb(
+                (original.r * (1.0 - amount) + 255 * amount).roundToInt(),
+                (original.g * (1.0 - amount) + 255 * amount).roundToInt(),
+                (original.b * (1.0 - amount) + 255 * amount).roundToInt(),
+            )
+        } else {
+            original.darkenedBy(amount)
+        }
+        result += generated
+        variant++
+    }
+    return result
 }

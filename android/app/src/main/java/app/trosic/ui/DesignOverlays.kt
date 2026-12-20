@@ -187,48 +187,58 @@ internal fun Modifier.fullScreenInputFence(): Modifier = pointerInput(Unit) {
 internal fun TrosicSettingsPage(
     title: String = "Settings",
     onBack: () -> Unit,
+    backgroundContent: (@Composable BoxScope.() -> Unit)? = null,
+    translucentBackground: Boolean = false,
+    headerAction: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(T.c.bg)
-            // Keep this full-screen page in the hit test without consuming control or scroll input.
-            .fullScreenInputFence()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .imePadding()
-            .verticalScroll(rememberScrollState()),
-    ) {
+    Box(Modifier.fillMaxSize()) {
+        backgroundContent?.invoke(this)
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.xl)
-                .padding(top = Spacing.sm, bottom = Spacing.md),
+                .fillMaxSize()
+                .background(if (translucentBackground) T.c.bg.copy(alpha = 0.42f) else T.c.bg)
+                // Keep this full-screen page in the hit test without consuming control or scroll input.
+                .fullScreenInputFence()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .imePadding()
+                .verticalScroll(rememberScrollState()),
         ) {
-            androidx.compose.material3.IconButton(
-                onClick = onBack,
+            Column(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(T.c.s1)
-                    .border(1.dp, T.c.line, CircleShape),
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.xl)
+                    .padding(top = Spacing.sm, bottom = Spacing.md),
             ) {
-                androidx.compose.material3.Icon(IconBack, contentDescription = "Back", tint = T.c.t1)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(T.c.s1)
+                            .border(1.dp, T.c.line, CircleShape),
+                    ) {
+                        androidx.compose.material3.Icon(IconBack, contentDescription = "Back", tint = T.c.t1)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    headerAction?.invoke()
+                }
+                Text(
+                    title,
+                    style = TrosicType.pageTitleHero,
+                    color = T.c.t1,
+                    modifier = Modifier.padding(top = Spacing.xs),
+                )
             }
-            Text(
-                title,
-                style = TrosicType.pageTitleHero,
-                color = T.c.t1,
-                modifier = Modifier.padding(top = Spacing.xs),
-            )
-        }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.xl)
-                .padding(bottom = Spacing.xxl),
-        ) {
-            content()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.xl)
+                    .padding(bottom = Spacing.xxl),
+            ) {
+                content()
+            }
         }
     }
 }

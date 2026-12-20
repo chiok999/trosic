@@ -19,6 +19,17 @@ import org.json.JSONObject
  * mobile choices the "Streaming quality" group writes; the deleted `quality` field here was a
  * third, unused label for the same idea, and storing it twice invited the two to disagree.
  */
+internal enum class LyricsBackdropStyle(val storageKey: String, val label: String) {
+    ISOLATION("isolation", "Isolation"),
+    TITANIUM("titanium", "Titanium"),
+    MESH("mesh", "Mesh");
+
+    companion object {
+        fun fromStorage(key: String?): LyricsBackdropStyle =
+            entries.firstOrNull { it.storageKey == key } ?: ISOLATION
+    }
+}
+
 internal data class PreviewSettings(
     /** Past the end of the queue, keep playing (applied as repeat-all on the controller). */
     val autoplay: Boolean = true,
@@ -34,6 +45,8 @@ internal data class PreviewSettings(
     val darkAccentId: String = "violet",
     val lightAccentId: String = "violet",
     val lyricsEnabled: Boolean = true,
+    val lyricsBackdropStyle: LyricsBackdropStyle = LyricsBackdropStyle.ISOLATION,
+    val lyricsArtworkBackdrop: Boolean = true,
     val lyricsEnabledSources: Set<String> = app.trosic.core.lyrics.LyricsPreferences.DEFAULT_LYRICS_SOURCE_ORDER.toSet(),
     val lyricsSourceOrder: List<String> = app.trosic.core.lyrics.LyricsPreferences.DEFAULT_LYRICS_SOURCE_ORDER,
 )
@@ -138,6 +151,8 @@ internal class TrosicPreviewStore(context: Context) {
             darkAccentId = json.optString("darkAccent", "violet").ifBlank { "violet" },
             lightAccentId = json.optString("lightAccent", "violet").ifBlank { "violet" },
             lyricsEnabled = json.optBoolean("lyricsEnabled", true),
+            lyricsBackdropStyle = LyricsBackdropStyle.fromStorage(json.optString("lyricsBackdropStyle", "isolation")),
+            lyricsArtworkBackdrop = json.optBoolean("lyricsArtworkBackdrop", true),
             lyricsEnabledSources = enabledLyrics.filterTo(linkedSetOf()) { it in lyricsNames },
             lyricsSourceOrder = lyricsOrder.filter { it in lyricsNames }.distinct() +
                 lyricsNames.filterNot { it in lyricsOrder },
@@ -155,6 +170,8 @@ internal class TrosicPreviewStore(context: Context) {
             .put("darkAccent", value.darkAccentId)
             .put("lightAccent", value.lightAccentId)
             .put("lyricsEnabled", value.lyricsEnabled)
+            .put("lyricsBackdropStyle", value.lyricsBackdropStyle.storageKey)
+            .put("lyricsArtworkBackdrop", value.lyricsArtworkBackdrop)
             .put("lyricsEnabledSources", JSONArray().also { array -> value.lyricsEnabledSources.forEach(array::put) })
             .put("lyricsSourcesSeen", JSONArray().also { array ->
                 app.trosic.core.lyrics.LyricsPreferences.DEFAULT_LYRICS_SOURCE_ORDER.forEach(array::put)

@@ -236,3 +236,7 @@ internal fun PaletteEntry.backgroundColour(): Color = Color(background.r, backgr
 
 /** The cover's own colour, for a tint or a progress bar with no text on it. */
 internal fun PaletteEntry.accentColour(): Color = Color(accent.r, accent.g, accent.b)
+
+/** Four album-art swatches, used by the immersive lyrics canvas. */
+internal fun PaletteEntry.ambientColors(): List<Color> =
+    gradientColors.map { Color(it.r, it.g, it.b) }

@@ -22,6 +22,8 @@ class LyricsSettingsStoreTest {
             store.writeSettings(
                 store.readSettings().copy(
                     lyricsEnabled = false,
+                    lyricsBackdropStyle = LyricsBackdropStyle.MESH,
+                    lyricsArtworkBackdrop = false,
                     lyricsEnabledSources = expectedEnabled,
                     lyricsSourceOrder = expectedOrder,
                 ),
@@ -29,6 +31,8 @@ class LyricsSettingsStoreTest {
 
             val restored = TrosicPreviewStore(context).readSettings()
             assertFalse(restored.lyricsEnabled)
+            assertEquals(LyricsBackdropStyle.MESH, restored.lyricsBackdropStyle)
+            assertFalse(restored.lyricsArtworkBackdrop)
             assertEquals(expectedEnabled, restored.lyricsEnabledSources)
             assertEquals(expectedOrder, restored.lyricsSourceOrder)
         } finally {

@@ -187,6 +187,21 @@ class CoverColourTest {
         assertEquals(Rgb(0x2F, 0xD3, 0xC0), entry.accent)
         assertEquals(washColour(Rgb(0x2F, 0xD3, 0xC0), base), entry.background)
         assertTrue(entry.background.contrastWithWhite() >= 4.5)
+        assertEquals("AMLL's ambient backdrop is built from four colours", 4, entry.gradientColors.size)
+    }
+
+    @Test
+    fun `four-colour palette follows distinct artwork regions and fills monochrome covers`() {
+        val colors = intArrayOf(0xFF2FD3C0.toInt(), 0xFF4E8BFF.toInt(), 0xFFFF5C8A.toInt(), 0xFFFFC24B.toInt())
+        val art = IntArray(400) { colors[it / 100] }
+        val sampled = artworkGradientColors(art)
+        assertEquals(4, sampled.size)
+        assertEquals(4, sampled.distinct().size)
+        assertTrue(sampled.any { it.saturation() > 0.4 })
+
+        val monochrome = artworkGradientColors(IntArray(64) { 0xFF555555.toInt() })
+        assertEquals(4, monochrome.size)
+        assertEquals(4, monochrome.distinct().size)
     }
 
     /** Transparent pixels must not contribute; iOS-style covers sometimes ship an alpha channel. */
