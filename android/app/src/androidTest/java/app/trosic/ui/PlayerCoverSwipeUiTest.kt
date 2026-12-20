@@ -21,7 +21,7 @@ class PlayerCoverSwipeUiTest {
     val compose = createComposeRule()
 
     @Test
-    fun `cover swipes route to previous next and minimize once each`() {
+    fun coverSwipesRouteToPreviousNextAndMinimizeOnceEach() {
         val previous = AtomicInteger()
         val next = AtomicInteger()
         val minimize = AtomicInteger()
@@ -40,7 +40,7 @@ class PlayerCoverSwipeUiTest {
     }
 
     @Test
-    fun `disabled cover cannot dispatch gestures`() {
+    fun disabledCoverCannotDispatchGestures() {
         val previous = AtomicInteger()
         val next = AtomicInteger()
         val minimize = AtomicInteger()
