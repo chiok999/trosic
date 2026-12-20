@@ -17,6 +17,7 @@ import androidx.compose.animation.slideOutVertically
 import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -196,6 +197,75 @@ internal fun playerCoverSize(windowWidth: Dp): Dp {
     return content.coerceIn(PLAYER_COVER_MIN_DP.dp, PLAYER_COVER_MAX_DP.dp)
 }
 
+/** Phase F4: the minimum axis-dominant drag that activates a cover gesture. */
+internal const val PLAYER_COVER_SWIPE_THRESHOLD_DP = 72f
+
+internal enum class PlayerCoverSwipe {
+    PREVIOUS,
+    NEXT,
+    MINIMIZE,
+}
+
+/**
+ * Classify only a deliberate, axis-dominant cover swipe. Diagonal drags, short movements and
+ * upward swipes have no action, so they cannot accidentally skip or dismiss the player.
+ */
+internal fun playerCoverSwipeAction(
+    dragX: Float,
+    dragY: Float,
+    thresholdPx: Float,
+): PlayerCoverSwipe? {
+    if (!dragX.isFinite() || !dragY.isFinite() || !thresholdPx.isFinite() || thresholdPx <= 0f) return null
+    val horizontal = kotlin.math.abs(dragX)
+    val vertical = kotlin.math.abs(dragY)
+    if (horizontal >= thresholdPx && horizontal >= vertical * 1.25f) {
+        return if (dragX < 0f) PlayerCoverSwipe.NEXT else PlayerCoverSwipe.PREVIOUS
+    }
+    if (dragY >= thresholdPx && vertical >= horizontal * 1.25f) return PlayerCoverSwipe.MINIMIZE
+    return null
+}
+
+/**
+ * F4 gestures are local to the artwork hit target; they do not participate in BackHandler or
+ * sheet-dismiss routing. A single axis-dominant swipe fires at most one action.
+ */
+internal fun Modifier.playerCoverSwipeGestures(
+    trackId: String,
+    enabled: Boolean,
+    thresholdPx: Float,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onMinimize: () -> Unit,
+): Modifier = pointerInput(trackId, enabled, thresholdPx) {
+    if (enabled) {
+        var dragX = 0f
+        var dragY = 0f
+        var handled = false
+        detectDragGestures(
+            onDragStart = {
+                dragX = 0f
+                dragY = 0f
+                handled = false
+            },
+            onDragEnd = {},
+            onDragCancel = {},
+            onDrag = { change, amount ->
+                change.consume()
+                if (!handled) {
+                    dragX += amount.x
+                    dragY += amount.y
+                    when (playerCoverSwipeAction(dragX, dragY, thresholdPx)) {
+                        PlayerCoverSwipe.PREVIOUS -> { handled = true; onPrevious() }
+                        PlayerCoverSwipe.NEXT -> { handled = true; onNext() }
+                        PlayerCoverSwipe.MINIMIZE -> { handled = true; onMinimize() }
+                        null -> Unit
+                    }
+                }
+            },
+        )
+    }
+}
+
 /**
  * Phase F3 — the seek bar's thickness and the drag haptic, as pure functions.
  *
@@ -366,6 +436,11 @@ internal fun BoxScope.TrosicFullPlayer(
 
         val currentId = snapshot.nowPlaying.trackId
         val active = actions != null && snapshot.hasItem
+        // F4: pointer input stays attached to the artwork face while the callbacks track the
+        // current composition. Queue state updates must not cancel a finger already swiping.
+        val latestPrevious = rememberUpdatedState(onPrevious)
+        val latestNext = rememberUpdatedState(onNext)
+        val latestMinimize = rememberUpdatedState(onClose)
         // DZ4: the cover breathes while it plays - 1.0 <-> 1.02 over 1.8 s, and it rests at 0.92
         // while paused. Reduce-motion keeps it at 1.0: a shrinking still-frame is a layout change
         // the user did not ask for, and the transport already says "paused". The maths and the
@@ -488,11 +563,20 @@ internal fun BoxScope.TrosicFullPlayer(
                     },
                 ) {
                     Box(
-                        Modifier.fillMaxSize().graphicsLayer {
-                            alpha = if (flipDegrees <= 90f) 1f else 0f
-                            scaleX = breath
-                            scaleY = breath
-                        }
+                        Modifier.fillMaxSize()
+                            .playerCoverSwipeGestures(
+                                trackId = currentId,
+                                enabled = active && flipDegrees <= 90f,
+                                thresholdPx = with(density) { PLAYER_COVER_SWIPE_THRESHOLD_DP.dp.toPx() },
+                                onPrevious = { latestPrevious.value() },
+                                onNext = { latestNext.value() },
+                                onMinimize = { latestMinimize.value() },
+                            )
+                            .graphicsLayer {
+                                alpha = if (flipDegrees <= 90f) 1f else 0f
+                                scaleX = breath
+                                scaleY = breath
+                            }
                             .clip(RoundedCornerShape(Radius.hero)).background(art.color).artCircle(art)
                             .padding(Spacing.xl),
                         contentAlignment = Alignment.BottomStart,

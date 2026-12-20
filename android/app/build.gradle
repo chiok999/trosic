@@ -340,8 +340,10 @@ android {
         //                  Wi-Fi/mobile quality values.
         // 1.10.69           Add functional Playback, Appearance, and Lyrics settings pages, keeping
         //                  unsupported app-icon and lyrics-provider configuration as placeholders.
-        versionCode 120
-        versionName "1.10.69"
+        // 1.10.70           Add track-skip swipes on the full-player cover and a downward swipe to
+        //                  minimise, with direction/threshold guards and UI gesture coverage.
+        versionCode 121
+        versionName "1.10.70"
     }
 
     signingConfigs {
