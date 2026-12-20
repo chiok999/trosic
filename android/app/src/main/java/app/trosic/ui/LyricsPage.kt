@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
@@ -53,6 +54,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /** Dedicated full-page lyrics destination; independent of the player's artwork-flip face. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TrosicLyricsPage(
     snapshot: PlayerSnapshot,
