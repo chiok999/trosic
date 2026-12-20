@@ -49,8 +49,10 @@ catalogue.
   complete parity with all historical ReFreezer settings.
 - **App updates:** a separate full-screen page that checks GitHub releases and can download and
   launch Android's installer for an APK. The user still confirms installation in Android.
-- **Brand:** three launcher aliases (Default/Aurora/Ink). They are system aliases, not an in-app
-  icon picker.
+- **Brand:** ten supplied 3D adaptive launcher icons (Midnight, Electric, Ocean, Emerald, Gold,
+  Crimson, Sunset, Neon Pink, Acid Lime, and Pearl). Midnight is the fresh-install default; the
+  Appearance → App icons picker switches the active system launcher alias. Android 13+ receives the
+  shared monochrome layer for themed icons.
 
 Availability and content remain subject to what Deezer returns for the account, region, session,
 and track. Empty or unsupported responses are not filled with made-up catalogue data.
@@ -59,8 +61,7 @@ and track. Empty or unsupported responses are not filled with made-up catalogue 
 
 - Exporting offline tracks as portable music files, a download folder, or a local library scanner.
   Offline copies stay encrypted and app-private.
-- An in-app launcher-icon picker, language selector, lyrics-provider settings, scrobbling, or a
-  share-card workflow.
+- A language selector, lyrics-provider settings, scrobbling, or a share-card workflow.
 - Full parity with every preference, context menu, importer, or utility from the former Flutter
   application.
 - A guarantee that every Deezer track is playable: availability, rights, session validity, and

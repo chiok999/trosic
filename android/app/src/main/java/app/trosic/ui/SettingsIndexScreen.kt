@@ -167,7 +167,7 @@ internal enum class SettingsIndexIcon {
 }
 
 internal enum class SettingsSubpage(val title: String, val message: String) {
-    APP_ICONS("App icons", "More app icons are coming soon."),
+    APP_ICONS("App icons", "Choose a new home-screen icon."),
     LYRICS_PROVIDERS("Lyrics providers", "Provider settings are coming soon."),
 }
 
@@ -277,8 +277,11 @@ internal fun TrosicSettingsSubpagePage(
     onBack: () -> Unit,
 ) {
     TrosicSettingsPage(title = subpage.title, onBack = onBack) {
-        SettingsCard {
-            SettingsCardHeading(title = subpage.title, description = subpage.message)
+        when (subpage) {
+            SettingsSubpage.APP_ICONS -> AppIconPickerContent()
+            SettingsSubpage.LYRICS_PROVIDERS -> SettingsCard {
+                SettingsCardHeading(title = subpage.title, description = subpage.message)
+            }
         }
     }
 }
@@ -647,7 +650,7 @@ private fun AppearanceSettingsContent(
         SettingsCard {
             SettingsActionRow(
                 title = "App icons",
-                description = "More app icons are coming soon.",
+                description = "Choose from ten new 3D Trosic icons.",
                 onClick = { onOpenSubpage(SettingsSubpage.APP_ICONS) },
             )
         }
@@ -886,7 +889,7 @@ private fun AccountSettingsContent(
 }
 
 @Composable
-private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(Radius.card)
     Column(
         modifier = Modifier

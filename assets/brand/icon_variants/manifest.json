@@ -1,0 +1,96 @@
+{
+  "spec": "Android Adaptive Icon (108x108 viewport, content centered inside 66dp inner safe zone)",
+  "monochrome": "monochrome/trosic_monochrome.svg",
+  "variants": [
+    {
+      "display_name": "Midnight",
+      "id": "midnight",
+      "background_hex": "#0C1F3F",
+      "accent_hex": "#00C4FF",
+      "foreground_svg": "01_midnight/foreground.svg",
+      "background_svg": "01_midnight/background.svg",
+      "monochrome_svg": "monochrome/trosic_monochrome.svg"
+    },
+    {
+      "display_name": "Electric",
+      "id": "electric",
+      "background_hex": "#18151D",
+      "accent_hex": "#A238FF",
+      "foreground_svg": "02_electric/foreground.svg",
+      "background_svg": "02_electric/background.svg",
+      "monochrome_svg": "monochrome/trosic_monochrome.svg"
+    },
+    {
+      "display_name": "Ocean",
+      "id": "ocean",
+      "background_hex": "#0D2633",
+      "accent_hex": "#14D1E3",
+      "foreground_svg": "03_ocean/foreground.svg",
+      "background_svg": "03_ocean/background.svg",
+      "monochrome_svg": "monochrome/trosic_monochrome.svg"
+    },
+    {
+      "display_name": "Emerald",
+      "id": "emerald",
+      "background_hex": "#112219",
+      "accent_hex": "#14B866",
+      "foreground_svg": "04_emerald/foreground.svg",
+      "background_svg": "04_emerald/background.svg",
+      "monochrome_svg": "monochrome/trosic_monochrome.svg"
+    },
+    {
+      "display_name": "Gold",
+      "id": "gold",
+      "background_hex": "#1C1D20",
+      "accent_hex": "#D9A938",
+      "foreground_svg": "05_gold/foreground.svg",
+      "background_svg": "05_gold/background.svg",
+      "monochrome_svg": "monochrome/trosic_monochrome.svg"
+    },
+    {
+      "display_name": "Crimson",
+      "id": "crimson",
+      "background_hex": "#241115",
+      "accent_hex": "#E01B2C",
+      "foreground_svg": "06_crimson/foreground.svg",
+      "background_svg": "06_crimson/background.svg",
+      "monochrome_svg": "monochrome/trosic_monochrome.svg"
+    },
+    {
+      "display_name": "Sunset",
+      "id": "sunset",
+      "background_hex": "#17202B",
+      "accent_hex": "#FF673D",
+      "foreground_svg": "07_sunset/foreground.svg",
+      "background_svg": "07_sunset/background.svg",
+      "monochrome_svg": "monochrome/trosic_monochrome.svg"
+    },
+    {
+      "display_name": "Neon Pink",
+      "id": "neon_pink",
+      "background_hex": "#21121E",
+      "accent_hex": "#FF1E8A",
+      "foreground_svg": "08_neon_pink/foreground.svg",
+      "background_svg": "08_neon_pink/background.svg",
+      "monochrome_svg": "monochrome/trosic_monochrome.svg"
+    },
+    {
+      "display_name": "Acid Lime",
+      "id": "acid_lime",
+      "background_hex": "#1A2026",
+      "accent_hex": "#C7F000",
+      "foreground_svg": "09_acid_lime/foreground.svg",
+      "background_svg": "09_acid_lime/background.svg",
+      "monochrome_svg": "monochrome/trosic_monochrome.svg"
+    },
+    {
+      "display_name": "Pearl",
+      "id": "pearl",
+      "background_hex": "#EEF0F4",
+      "accent_hex": "#1C1F26",
+      "foreground_svg": "10_pearl/foreground.svg",
+      "background_svg": "10_pearl/background.svg",
+      "monochrome_svg": "monochrome/trosic_monochrome.svg"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="432" height="432" role="img" aria-label="Trosic Midnight Adaptive Background">
+  <defs>
+    <linearGradient id="bg_01-grad" x1="10%" y1="8%" x2="90%" y2="94%">
+      <stop offset="0%" stop-color="#163566"/>
+      <stop offset="50%" stop-color="#0C1F3F"/>
+      <stop offset="100%" stop-color="#061124"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="108" height="108" fill="url(#bg_01-grad)"/>
+</svg>
