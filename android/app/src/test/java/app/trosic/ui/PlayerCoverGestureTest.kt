@@ -24,7 +24,7 @@ class PlayerCoverGestureTest {
     fun `short and diagonal gestures are ignored`() {
         assertNull(playerCoverSwipeAction(-71f, 0f, 72f))
         assertNull(playerCoverSwipeAction(80f, 80f, 72f))
-        assertNull(playerCoverSwipeAction(-30f, 90f, 72f))
+        assertNull(playerCoverSwipeAction(-70f, 80f, 72f))
     }
 
     @Test
