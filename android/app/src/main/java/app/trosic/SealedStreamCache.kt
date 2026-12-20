@@ -32,9 +32,10 @@ import javax.crypto.spec.SecretKeySpec
  * broken entry is deleted and re-fetched: one download, never a repeat of the same corruption.
  * Plaintext audio only ever exists in memory on the way to the player.
  *
- * Filenames are keyed hashes, so the directory does not list the user's music. The name key is
- * install-local, not the AEAD key: obfuscation of names is separate from confidentiality of
- * bytes, and the AEAD key never leaves the Android KeyStore.
+ * Entry filenames are keyed hashes rather than user-facing song names. The app-private index
+ * retains the labels needed by the Downloads screen; the audio bytes themselves stay sealed, and
+ * the AEAD key never leaves the Android KeyStore. The name key is install-local and separate from
+ * the key that protects the audio.
  */
 class SealedStreamCache(
     private val directory: File,
@@ -202,12 +203,14 @@ class SealedStreamCache(
      * entry that just finished writing survives its own write - otherwise a budget smaller than
      * one track means the cache is emptied every time it is filled.
      */
+    @Synchronized
     fun evict(keep: File? = null) {
+        val pinnedNames = readIndex().values.filter { it.pinned }.mapTo(mutableSetOf()) { it.name }
         val candidates = wholeEntries().toMutableList()
         var total = candidates.sumOf { it.length() }
         while (total > maxBytes && candidates.isNotEmpty()) {
             val oldest = candidates
-                .filter { keep == null || it.name != keep.name }
+                .filter { it.name !in pinnedNames && (keep == null || it.name != keep.name) }
                 .minByOrNull { it.lastModified() }
                 ?: break
             total -= oldest.length()
@@ -232,8 +235,21 @@ class SealedStreamCache(
         val name: String,
         val effectiveId: String,
         val encrypted: Boolean = true,
+        /** The format Deezer actually served. */
         val format: String? = null,
+        /** The URI's requested quality, used to avoid serving a different quality offline. */
         val quality: Int = 0,
+        val pinned: Boolean = false,
+        val title: String? = null,
+        val artist: String? = null,
+    )
+
+    data class PinnedTrack(
+        val id: String,
+        val title: String,
+        val artist: String,
+        val fileSize: Long,
+        val quality: Int,
     )
 
     private val indexFile: File get() = File(directory, INDEX_NAME)
@@ -254,6 +270,9 @@ class SealedStreamCache(
                 encrypted = line.optBoolean("encrypted") ?: true,
                 format = line.optString("format")?.takeIf { it.isNotBlank() },
                 quality = line.optInt("quality") ?: 0,
+                pinned = line.optBoolean("pinned") ?: false,
+                title = line.optString("title")?.takeIf { it.isNotBlank() },
+                artist = line.optString("artist")?.takeIf { it.isNotBlank() },
             )
         }
         return index
@@ -273,6 +292,9 @@ class SealedStreamCache(
                 addProperty("encrypted", entry.encrypted)
                 entry.format?.let { addProperty("format", it) }
                 addProperty("quality", entry.quality)
+                addProperty("pinned", entry.pinned)
+                entry.title?.let { addProperty("title", it) }
+                entry.artist?.let { addProperty("artist", it) }
             })
         }
         val temp = File(directory, "$INDEX_NAME.${System.nanoTime()}.tmp")
@@ -297,9 +319,60 @@ class SealedStreamCache(
     ) {
         if (trackId.isBlank()) return
         val index = readIndex()
-        index[trackId] = IndexEntry(entry.name, effectiveId, encrypted, format, quality)
+        val previous = index[trackId]
+        index[trackId] = IndexEntry(
+            name = entry.name,
+            effectiveId = effectiveId,
+            encrypted = encrypted,
+            format = format,
+            quality = quality,
+            pinned = previous?.pinned ?: false,
+            title = previous?.title,
+            artist = previous?.artist,
+        )
         writeIndex(index)
     }
+
+    /** Pin a completed cache entry so automatic LRU cleanup never removes a requested download. */
+    @Synchronized
+    fun pin(trackId: String, title: String, artist: String): Boolean {
+        val index = readIndex()
+        val entry = index[trackId] ?: return false
+        val file = File(directory, entry.name)
+        if (!file.isFile || file.length() > maxBytes) return false
+        val pinnedBytes = index.values.asSequence()
+            .filter { it.pinned && it.name != entry.name }
+            .sumOf { File(directory, it.name).takeIf(File::isFile)?.length() ?: 0L }
+        if (pinnedBytes + file.length() > maxBytes) return false
+        index[trackId] = entry.copy(
+            pinned = true,
+            title = title.takeIf(String::isNotBlank),
+            artist = artist.takeIf(String::isNotBlank),
+        )
+        writeIndex(index)
+        return true
+    }
+
+    /** Remove the offline pin and its sealed bytes. */
+    @Synchronized
+    fun removePinned(trackId: String): Boolean {
+        val index = readIndex()
+        val entry = index[trackId]?.takeIf { it.pinned } ?: return false
+        index.remove(trackId)
+        writeIndex(index)
+        File(directory, entry.name).delete()
+        evict()
+        return true
+    }
+
+    /** Current user-managed offline items; the playback LRU is deliberately not included. */
+    @Synchronized
+    fun pinnedTracks(): List<PinnedTrack> = readIndex().mapNotNull { (id, entry) ->
+        if (!entry.pinned) return@mapNotNull null
+        val file = File(directory, entry.name)
+        if (!file.isFile) return@mapNotNull null
+        PinnedTrack(id, entry.title ?: "Track $id", entry.artist.orEmpty(), file.length(), entry.quality)
+    }.sortedBy { it.title.lowercase() }
 
     /** Forgets a track, when its entry was deleted or found damaged. */
     @Synchronized

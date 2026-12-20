@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import app.trosic.BuildConfig
+import app.trosic.SealedStreamCache
 import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.METADATA_CACHE_FILE_NAME
 import app.trosic.core.deezer.SettingsFile
@@ -64,6 +66,7 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal enum class SettingsIndexGroup {
@@ -107,7 +110,7 @@ internal enum class SettingsDestination(
     ),
     DOWNLOADS(
         "Downloads", SettingsIndexGroup.LIBRARY, SettingsIndexIcon.DOWNLOADS,
-        listOf("download quality", "wi-fi only", "export compatible downloads", "keep playlists updated", "download liked songs", "download location", "embed lyrics"),
+        listOf("download for offline", "offline tracks", "saved tracks", "remove download", "encrypted audio"),
     ),
     LOCAL_MUSIC(
         "Local music", SettingsIndexGroup.LIBRARY, SettingsIndexIcon.LOCAL_MUSIC,
@@ -203,6 +206,7 @@ internal fun TrosicSettingsDestinationPage(
     onResetReplayData: () -> Unit = {},
     cacheSizeMb: Long = SettingsFile.CACHE_SIZE_NORMAL_MB,
     onCacheSizeMb: (Long) -> Unit = {},
+    onPlayOffline: (SealedStreamCache.PinnedTrack) -> Unit = {},
 ) {
     when (destination) {
         SettingsDestination.REPLAYS -> TrosicReplaySettingsPage(
@@ -249,7 +253,10 @@ internal fun TrosicSettingsDestinationPage(
                     onWifiQuality = onWifiQuality,
                     onMobileQuality = onMobileQuality,
                 )
-                SettingsDestination.DOWNLOADS -> DownloadsSettingsContent()
+                SettingsDestination.DOWNLOADS -> DownloadsSettingsContent(
+                    cacheSizeMb = cacheSizeMb,
+                    onPlayOffline = onPlayOffline,
+                )
                 SettingsDestination.LOCAL_MUSIC -> LocalMusicSettingsContent()
                 SettingsDestination.STORAGE -> StorageSettingsContent(
                     cacheSizeMb = cacheSizeMb,
@@ -277,28 +284,62 @@ internal fun TrosicSettingsSubpagePage(
 }
 
 @Composable
-internal fun DownloadsSettingsContent() {
+internal fun DownloadsSettingsContent(
+    cacheSizeMb: Long = SettingsFile.CACHE_SIZE_NORMAL_MB,
+    onPlayOffline: (SealedStreamCache.PinnedTrack) -> Unit = {},
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var tracks by remember { mutableStateOf<List<SealedStreamCache.PinnedTrack>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
+    var refresh by remember { mutableStateOf(0) }
+    LaunchedEffect(context, cacheSizeMb, refresh) {
+        tracks = withContext(Dispatchers.IO) {
+            runCatching {
+                SealedStreamCache.get(context, cacheSizeMb * 1024L * 1024L).pinnedTracks()
+            }.getOrDefault(emptyList())
+        }
+        loaded = true
+    }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         SettingsCard {
             SettingsCardHeading(
-                "Downloads are not wired up yet",
-                "These entries show the planned options. They do not start or configure downloads today.",
+                if (!loaded) "Loading offline tracks…" else "Offline tracks · ${tracks.size}",
+                "Saved inside Trosic as encrypted, app-private audio. These tracks are playable offline in Trosic; they are not exported audio files.",
             )
         }
-        SettingsCard {
-            SettingsPlannedRow("Download quality", "Choose the quality used for saved music.")
-            SettingsCardDivider()
-            SettingsPlannedRow("Download over Wi-Fi only", "Restrict future downloads to Wi-Fi.")
-            SettingsCardDivider()
-            SettingsPlannedRow("Export-compatible downloads", "Prepare saved music for supported export workflows.")
-            SettingsCardDivider()
-            SettingsPlannedRow("Keep playlists updated", "Refresh saved playlist contents when they change.")
-            SettingsCardDivider()
-            SettingsPlannedRow("Download liked songs", "Keep liked songs available offline.")
-            SettingsCardDivider()
-            SettingsPlannedRow("Download location", "Choose where future downloads will be stored.")
-            SettingsCardDivider()
-            SettingsPlannedRow("Embed lyrics", "Include available lyrics in downloaded files.")
+        if (tracks.isEmpty() && loaded) {
+            SettingsCard {
+                SettingsCardHeading("No offline tracks yet", "Open a track’s options and choose Download for offline.")
+            }
+        }
+        tracks.forEach { track ->
+            SettingsCard {
+                SettingsCardHeading(
+                    track.title,
+                    listOf(track.artist, formatStorageBytes(track.fileSize)).filter(String::isNotBlank).joinToString(" · "),
+                )
+                SettingsCardDivider()
+                SettingsActionRow(
+                    title = "Play offline",
+                    description = "Play this saved track without a network connection.",
+                    onClick = { onPlayOffline(track) },
+                )
+                SettingsCardDivider()
+                SettingsActionRow(
+                    title = "Remove download",
+                    description = "",
+                    onClick = {
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                SealedStreamCache.get(context, cacheSizeMb * 1024L * 1024L).removePinned(track.id)
+                            }
+                            refresh++
+                        }
+                    },
+                    danger = true,
+                )
+            }
         }
     }
 }
@@ -381,8 +422,8 @@ internal fun StorageSettingsContent(
         }
         SettingsCard {
             SettingsCardHeading(
-                "Automatic song cache",
-                usage?.let { "${it.cachedAudioEntries} cache entries · ${formatStorageBytes(it.cachedAudioBytes)}. Not a user-managed download library." }
+                "Audio cache and offline saves",
+                usage?.let { "${it.cachedAudioEntries} entries · ${formatStorageBytes(it.cachedAudioBytes)}. Saved tracks stay encrypted inside Trosic." }
                     ?: "Reading cache size…",
             )
             SettingsCardDivider()

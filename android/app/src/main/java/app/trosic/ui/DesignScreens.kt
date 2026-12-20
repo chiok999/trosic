@@ -87,11 +87,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.core.content.ContextCompat
+import androidx.media3.session.SessionResult
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import app.trosic.R
+import app.trosic.SealedStreamCache
 import app.trosic.SettingsPreferences
 import app.trosic.SleepTimer
 import app.trosic.TrosicSession
@@ -800,6 +803,30 @@ internal fun TrosicDesignApp(
                     toast(e.message ?: e.javaClass.simpleName)
                 }
             }
+            TrackAction.DownloadForOffline -> scope.launch {
+                try {
+                    val playable = if (mediaItemFor(track) != null) track
+                        else presenter.resolvePlaybackTrack(track)
+                    val future = actions?.saveForOffline(playable)
+                    if (future == null) {
+                        toast("This track cannot be saved for offline playback")
+                    } else {
+                        future.addListener({
+                            val result = runCatching { future.get() }.getOrNull()
+                            val message = result?.extras?.getString(KEY_OFFLINE_MESSAGE)
+                            if (result?.resultCode == SessionResult.RESULT_SUCCESS) {
+                                toast(message ?: "Saved for offline")
+                            } else {
+                                toast(message ?: "Couldn't save this track for offline playback")
+                            }
+                        }, ContextCompat.getMainExecutor(context))
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    toast(e.message ?: "Couldn't prepare this track for offline playback")
+                }
+            }
             TrackAction.Share -> shareTrack(context, track, ::toast)
             TrackAction.GoToArtist -> {
                 val artistId = track.artists.firstOrNull()?.id
@@ -1014,6 +1041,16 @@ internal fun TrosicDesignApp(
                             },
                             cacheSizeMb = settings.cacheSizeMb,
                             onCacheSizeMb = onCacheSizeMb,
+                            onPlayOffline = { track ->
+                                if (actions == null) {
+                                    toast("Playback service is unavailable")
+                                } else {
+                                    actions.playOffline(track)
+                                    settingsPage = false
+                                    selectedSettingsDestination = null
+                                    playerOpen = true
+                                }
+                            },
                             onSignOut = {
                                 settingsPage = false
                                 selectedSettingsDestination = null

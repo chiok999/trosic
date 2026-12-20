@@ -346,8 +346,10 @@ android {
         //                  top items, and an explicit reset action.
         // 1.10.72           Add Import, Language, About, and Settings-index app updates pages.
         // 1.10.73           Add Downloads, Local music, and Storage settings surfaces.
-        versionCode 124
-        versionName "1.10.73"
+        // 1.10.74           Add explicit encrypted offline saves, pinned-cache management, and
+        //                  offline playback from the Downloads settings page.
+        versionCode 125
+        versionName "1.10.74"
     }
 
     signingConfigs {

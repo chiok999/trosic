@@ -319,6 +319,7 @@ internal fun TrosicTrackActionsContent(
     }
     TrackActionRow("heart", if (liked) "Remove from Favourites" else "Add to Favourites") { onAction(TrackAction.ToggleFavourite) }
     TrackActionRow("plus", "Add to queue") { onAction(TrackAction.AddToQueue) }
+    TrackActionRow("dl", "Download for offline") { onAction(TrackAction.DownloadForOffline) }
     TrackActionRow("share", "Share") { onAction(TrackAction.Share) }
     TrackActionRow("user", "Go to artist") { onAction(TrackAction.GoToArtist) }
     // "list", not "info": trosicIconResource has no info glyph, and its fallback is the help
@@ -427,7 +428,7 @@ internal fun TrosicCreditsContent(
     }
 }
 
-internal enum class TrackAction { ToggleFavourite, AddToQueue, Share, GoToArtist, ViewCredits, MoveUp, MoveDown }
+internal enum class TrackAction { ToggleFavourite, AddToQueue, DownloadForOffline, Share, GoToArtist, ViewCredits, MoveUp, MoveDown }
 
 @Composable
 private fun TrackActionRow(icon: String, label: String, onClick: () -> Unit) {

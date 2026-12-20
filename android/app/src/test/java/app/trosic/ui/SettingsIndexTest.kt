@@ -45,7 +45,7 @@ class SettingsIndexTest {
     }
 
     @Test
-    fun `search includes planned options as well as destination titles`() {
+    fun `search includes destination titles and option terms`() {
         assertEquals(listOf(SettingsDestination.CONTENT), settingsDestinationsMatching("explicit"))
         assertEquals(listOf(SettingsDestination.PLAYBACK), settingsDestinationsMatching("autoplay"))
         assertEquals(listOf(SettingsDestination.PLAYBACK), settingsDestinationsMatching("sleep timer"))
@@ -54,6 +54,8 @@ class SettingsIndexTest {
         assertEquals(listOf(SettingsDestination.LYRICS), settingsDestinationsMatching("lyrics providers"))
         assertTrue(settingsDestinationsMatching("crossfade").isEmpty())
         assertEquals(listOf(SettingsDestination.LOCAL_MUSIC), settingsDestinationsMatching("All audio folders"))
+        assertEquals(listOf(SettingsDestination.DOWNLOADS), settingsDestinationsMatching("offline tracks"))
+        assertEquals(listOf(SettingsDestination.DOWNLOADS), settingsDestinationsMatching("remove download"))
         assertEquals(listOf(SettingsDestination.APP_UPDATES), settingsDestinationsMatching("release notes"))
         assertEquals(SettingsDestination.entries.toList(), settingsDestinationsMatching("  "))
         assertTrue(settingsDestinationsMatching("not a setting").isEmpty())

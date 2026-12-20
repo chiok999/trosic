@@ -11,7 +11,7 @@ class PhaseFourSettingsUiTest {
     val compose = createComposeRule()
 
     @Test
-    fun downloadsPageShowsPlannedOptionsWithoutLiveControls() {
+    fun downloadsPageExplainsTheEncryptedOfflineLibrary() {
         compose.setContent {
             TrosicTheme(theme = SettingsTheme.DARK) {
                 TrosicSettingsPage(title = "Downloads", onBack = {}) {
@@ -21,15 +21,8 @@ class PhaseFourSettingsUiTest {
         }
 
         listOf(
-            "Downloads are not wired up yet",
-            "Download quality",
-            "Download over Wi-Fi only",
-            "Export-compatible downloads",
-            "Keep playlists updated",
-            "Download liked songs",
-            "Download location",
-            "Embed lyrics",
-            "These entries show the planned options.",
+            "Saved inside Trosic as encrypted, app-private audio.",
+            "not exported audio files",
         ).forEach { compose.onNodeWithText(it, substring = true).assertExists() }
     }
 
@@ -66,7 +59,7 @@ class PhaseFourSettingsUiTest {
         listOf(
             "Song cache limit",
             "200 MB",
-            "Automatic song cache",
+            "Audio cache and offline saves",
             "Metadata cache",
             "Clear song cache",
             "Clear image cache",

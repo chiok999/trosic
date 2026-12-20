@@ -248,9 +248,15 @@ class DeezerDataSource(
 
         // A kept track plays with no network at all: the vault records the id the CDN served, and
         // the decryption key is derived from that id and the fallback secret, which needs no
-        // session. Only when the vault cannot answer is the CDN asked.
+        // session. Read and authenticate the entry before deciding whether this is a hit; a
+        // damaged entry is discarded and the normal resolver/cache path can fetch a replacement.
+        val vault = this.vault
         val offline = vault?.let { cache -> runCatching { OfflineLookup.hit(cache, parsed) }.getOrNull() }
-        val served = offline?.stream ?: try {
+        val offlineBytes = offline?.let { hit -> runCatching { vault?.read(hit.file) }.getOrNull() }
+        val usableOffline = offline?.takeIf { offlineBytes != null }
+        // Leave the index row until a replacement stream completes: remember() will preserve
+        // its pinned flag and title. If the network also fails, the next lookup drops the stale row.
+        val served = usableOffline?.stream ?: try {
             resolver.resolve(parsed)
         } catch (e: IOException) {
             throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
@@ -263,16 +269,10 @@ class DeezerDataSource(
         // 2048-byte block (or the real file tail) before deciding what bytes to expose.
         val upstreamLength = upstreamLengthFor(served.encrypted, dataSpec.length)
 
-        // A vault hit is already the bytes the CDN sent; it needs no socket at all. A damaged
-        // or unreadable entry is a miss, never a failed stream.
-        //
-        // Bound to a local first. `vault` is a constructor property, which the compiler will
-        // not smart-cast inside a lambda - `runCatching { vault.read(...) }` is a hard compile
-        // error without this line. CI caught exactly that.
-        val vault = this.vault
+        // A verified vault hit needs no socket. Otherwise, try the format-keyed playback cache
+        // before opening the CDN stream.
         val cached = when {
-            // Read through the entry the index named, not by recomputing a name from a format.
-            offline != null -> runCatching { vault!!.read(offline.file) }.getOrNull()
+            usableOffline != null -> offlineBytes
             served.encrypted && vault != null -> runCatching {
                 vault.read(vault.fileFor(parsed.trackId, served.format ?: StreamInfoLog.formatFor(served.quality)))
             }.getOrNull()
@@ -293,8 +293,8 @@ class DeezerDataSource(
         // Only a whole-file, from-the-start request may populate the cache. A seek is a fragment
         // and must never become a "complete" entry that later plays short.
         val cacheEntry = when {
-            // Reading through an offline hit needs no write; the entry already exists.
-            offline != null -> null
+            // Reading through a verified offline hit needs no write; the entry already exists.
+            usableOffline != null -> null
             cached == null && vault != null && served.encrypted -> runCatching {
                 vault.fileFor(parsed.trackId, served.format ?: StreamInfoLog.formatFor(served.quality))
             }.getOrNull()
@@ -323,7 +323,9 @@ class DeezerDataSource(
                     index = TeeByteSource.Kept(
                         uiTrackId = parsed.trackId,
                         format = served.format,
-                        quality = served.quality,
+                        // Offline matching is against the request setting carried by the URI
+                        // (including Auto=8), not the lower format Deezer may actually serve.
+                        quality = parsed.quality,
                     ),
                 )
                 else -> network!!
@@ -723,6 +725,7 @@ private class SchemeDispatchDataSource(
         data class Kept(
             val uiTrackId: String,
             val format: String?,
+            /** Requested URI quality, not the wire format quality Deezer selected. */
             val quality: Int,
         )
         private var output: java.io.OutputStream? = runCatching {

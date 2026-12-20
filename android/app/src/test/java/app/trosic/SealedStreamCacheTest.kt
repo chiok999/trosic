@@ -196,6 +196,80 @@ class SealedStreamCacheTest {
     }
 
     @Test
+    fun `pinned offline entries survive LRU eviction and retain their labels`() {
+        val (dir, vault) = cache(maxBytes = 1024L * 1024L)
+        val source = File.createTempFile("trosic-pinned", "").apply {
+            writeBytes(ByteArray(700 * 1024) { (it % 251).toByte() })
+        }
+        val pinned = vault.fileFor("keep-me", "MP3_320")
+        vault.write(pinned, source, SealedStreamCache.Facts("keep-me"))
+        vault.remember("keep-me", pinned, "keep-me", format = "MP3_320", quality = 3)
+        assertTrue(vault.pin("keep-me", "Offline title", "Offline artist"))
+
+        val disposable = vault.fileFor("recent-cache", "MP3_320")
+        vault.write(disposable, source, SealedStreamCache.Facts("recent-cache"))
+        vault.evict()
+
+        assertTrue("explicit downloads must not be LRU victims", pinned.isFile)
+        assertFalse("un-pinned playback cache is the eviction candidate", disposable.exists())
+        assertEquals(
+            listOf(SealedStreamCache.PinnedTrack("keep-me", "Offline title", "Offline artist", pinned.length(), 3)),
+            vault.pinnedTracks(),
+        )
+        source.delete()
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun `removing a pinned download deletes its bytes and index entry`() {
+        val (_, vault) = cache()
+        val source = File.createTempFile("trosic-remove-pinned", "").apply { writeBytes(ByteArray(128)) }
+        val entry = vault.fileFor("remove-me", "MP3_320")
+        vault.write(entry, source)
+        vault.remember("remove-me", entry, "remove-me", format = "MP3_320", quality = 3)
+        assertTrue(vault.pin("remove-me", "Title", "Artist"))
+
+        assertTrue(vault.removePinned("remove-me"))
+        assertFalse(entry.exists())
+        assertTrue(vault.pinnedTracks().isEmpty())
+        assertNull(vault.lookup("remove-me"))
+        source.delete()
+    }
+
+    @Test
+    fun `pinned downloads cannot collectively exceed the configured limit`() {
+        val (_, vault) = cache(maxBytes = 1024L * 1024L)
+        val source = File.createTempFile("trosic-pin-budget", "").apply {
+            writeBytes(ByteArray(600 * 1024) { (it % 251).toByte() })
+        }
+        val first = vault.fileFor("first", "MP3_320")
+        vault.write(first, source)
+        vault.remember("first", first, "first", format = "MP3_320", quality = 3)
+        assertTrue(vault.pin("first", "First", "Artist"))
+
+        val second = vault.fileFor("second", "MP3_320")
+        vault.write(second, source)
+        vault.remember("second", second, "second", format = "MP3_320", quality = 3)
+
+        assertFalse("the second item would exceed the pinned-byte budget", vault.pin("second", "Second", "Artist"))
+        assertTrue(first.isFile)
+        source.delete()
+    }
+
+    @Test
+    fun `a track larger than the configured cache limit cannot be pinned`() {
+        val (_, vault) = cache(maxBytes = 1024)
+        val source = File.createTempFile("trosic-too-large", "").apply { writeBytes(ByteArray(4096)) }
+        val entry = vault.fileFor("large", "MP3_320")
+        vault.write(entry, source)
+        vault.remember("large", entry, "large", format = "MP3_320", quality = 3)
+
+        assertFalse(vault.pin("large", "Large", "Artist"))
+        assertTrue(vault.pinnedTracks().isEmpty())
+        source.delete()
+    }
+
+    @Test
     fun `the least recently used entry is evicted first`() {
         val (dir, vault) = cache(maxBytes = 12_000)
         val source = File.createTempFile("trosic-incoming", "").apply {

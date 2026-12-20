@@ -19,6 +19,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -28,12 +29,19 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
+import app.trosic.ui.ACTION_SAVE_TRACK_OFFLINE
+import app.trosic.ui.KEY_OFFLINE_ARTIST
+import app.trosic.ui.KEY_OFFLINE_MESSAGE
+import app.trosic.ui.KEY_OFFLINE_TITLE
+import app.trosic.ui.KEY_OFFLINE_TRACK_ID
+import app.trosic.ui.KEY_OFFLINE_URI
 import app.trosic.ui.mediaItemFor
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import app.trosic.R
 import app.trosic.DeezerDataSource
 import app.trosic.DeezerStreaming
+import app.trosic.SealedStreamCache
 import app.trosic.TrosicSession
 import app.trosic.QueueStore
 import app.trosic.core.deezer.AutoLibrary
@@ -78,6 +86,7 @@ import kotlinx.coroutines.sync.withLock
 class PlaybackService : MediaLibraryService() {
 
     private var session: MediaLibrarySession? = null
+    private lateinit var streamDataSourceFactory: DeezerDataSource.Factory
 
     /**
      * The gateway client the library browses with: the same process-wide session the activity
@@ -532,6 +541,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private val authMutex = Mutex()
+    private val offlineDownloadMutex = Mutex()
 
     @Volatile
     private var authorized = false
@@ -549,16 +559,15 @@ class PlaybackService : MediaLibraryService() {
         // Sonora's Option A: queue items carry their own trosic-stream:// URI and a scheme
         // dispatcher routes only those into the decrypting source. There is no localhost proxy
         // and no catch-all base factory, so http URLs can never reach the Deezer-only parser.
-        val mediaSourceFactory = DefaultMediaSourceFactory(
-            DeezerDataSource.Factory(
-                this,
-                resolverProvider = { DeezerStreaming.resolver },
-                // The vault's budget comes from the cache size the listener picked, at the moment
-                // playback first opens the vault. Read here rather than held, because the
-                // setting can change between launches and this factory is built once per service.
-                vaultMaxBytes = settings.readPreferences().cacheSizeMb * 1024L * 1024L,
-            ),
+        streamDataSourceFactory = DeezerDataSource.Factory(
+            this,
+            resolverProvider = { DeezerStreaming.resolver },
+            // The vault's budget comes from the cache size the listener picked, at the moment
+            // playback first opens the vault. Read here rather than held, because the
+            // setting can change between launches and this factory is built once per service.
+            vaultMaxBytes = settings.readPreferences().cacheSizeMb * 1024L * 1024L,
         )
+        val mediaSourceFactory = DefaultMediaSourceFactory(streamDataSourceFactory)
             .setLoadErrorHandlingPolicy(SonoraLoadPolicy())
 
         val player = ExoPlayer.Builder(this)
@@ -629,6 +638,77 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    /** Fetches a complete track through the same decrypting source as playback, then pins its
+     * sealed pre-decryption bytes in the app-private vault. No decrypted/exportable audio is written. */
+    private fun saveTrackOffline(args: Bundle): ListenableFuture<SessionResult> {
+        val future = SettableFuture.create<SessionResult>()
+        val rawUri = args.getString(KEY_OFFLINE_URI)
+        val streamUri = rawUri?.let { runCatching { DeezerStreamUri.parse(it) }.getOrNull() }
+        if (rawUri == null || streamUri == null) {
+            return Futures.immediateFuture(offlineResult(false, "This track cannot be saved offline"))
+        }
+        val trackId = streamUri.trackId
+        val requestedId = args.getString(KEY_OFFLINE_TRACK_ID)
+        if (!requestedId.isNullOrBlank() && requestedId != trackId) {
+            return Futures.immediateFuture(offlineResult(false, "This track cannot be saved offline"))
+        }
+        val title = args.getString(KEY_OFFLINE_TITLE).orEmpty().ifBlank { "Track $trackId" }
+        val artist = args.getString(KEY_OFFLINE_ARTIST).orEmpty()
+        libraryScope.launch {
+            val result = runCatching {
+                offlineDownloadMutex.withLock {
+                    if (!signedIn()) error("Sign in to save tracks offline")
+                    val limit = settings.readPreferences().cacheSizeMb * 1024L * 1024L
+                    val vault = SealedStreamCache.get(this@PlaybackService, limit)
+                    val existing = vault.lookup(trackId)
+                    if (existing?.first?.pinned == true) {
+                        "Already saved for offline"
+                    } else {
+                        val source = streamDataSourceFactory.createDataSource()
+                        var delivered = 0L
+                        try {
+                            source.open(DataSpec.Builder().setUri(rawUri.toUri()).build())
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val count = source.read(buffer, 0, buffer.size)
+                                if (count == C.RESULT_END_OF_INPUT) break
+                                if (count > 0) {
+                                    delivered += count
+                                    if (delivered > vault.limit()) error("Track exceeds the offline cache limit")
+                                }
+                            }
+                        } finally {
+                            source.close()
+                        }
+                        if (!vault.pin(trackId, title, artist)) {
+                            vault.evict()
+                            error("Track is unavailable for offline saving or exceeds the cache limit")
+                        }
+                        "Saved for offline playback"
+                    }
+                }
+            }
+            val sessionResult = result.fold(
+                onSuccess = { offlineResult(true, it) },
+                onFailure = { error ->
+                    android.util.Log.w("TrosicPlayback", "offline save failed for $trackId", error)
+                    val message = error.message?.takeIf {
+                        it in setOf("Sign in to save tracks offline", "Track exceeds the offline cache limit")
+                    } ?: "Couldn't save this track. Check your connection and try again."
+                    offlineResult(false, message)
+                },
+            )
+            future.set(sessionResult)
+        }
+        return future
+    }
+
+    private fun offlineResult(success: Boolean, message: String): SessionResult =
+        SessionResult(
+            if (success) SessionResult.RESULT_SUCCESS else SessionError.ERROR_UNKNOWN,
+            Bundle().apply { putString(KEY_OFFLINE_MESSAGE, message) },
+        )
+
     private inner class LibraryCallback : MediaLibrarySession.Callback {
 
         // Legacy Auto/Assistant playFromSearch is delivered here by Media3 as requestMetadata.
@@ -695,6 +775,7 @@ class PlaybackService : MediaLibraryService() {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
                 .buildUpon()
                 .add(SessionCommand(ACTION_AUDIO_SESSION_ID, Bundle.EMPTY))
+                .add(SessionCommand(ACTION_SAVE_TRACK_OFFLINE, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
                 .setAvailableSessionCommands(commands)
@@ -746,16 +827,23 @@ class PlaybackService : MediaLibraryService() {
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
-            if (customCommand.customAction != ACTION_AUDIO_SESSION_ID) {
-                return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
+            return when (customCommand.customAction) {
+                ACTION_AUDIO_SESSION_ID -> {
+                    // 0 is AudioTrack.SESSION_ID_GENERATE: the id is allocated on first output, so a
+                    // player that has not played yet legitimately answers 0, and the caller asks again.
+                    val id = (session.player as? ExoPlayer)?.audioSessionId ?: 0
+                    val extras = Bundle().apply { putInt(KEY_AUDIO_SESSION_ID, id) }
+                    Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, extras))
+                }
+                ACTION_SAVE_TRACK_OFFLINE -> {
+                    if (controllerInfo.packageName != packageName) {
+                        Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
+                    } else {
+                        saveTrackOffline(args)
+                    }
+                }
+                else -> Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
             }
-            // 0 is AudioTrack.SESSION_ID_GENERATE: the id is allocated on first output, so a
-            // player that has not played yet legitimately answers 0, and the caller asks again.
-            // The cast is needed because `audioSessionId` is on ExoPlayer, not on Player, and
-            // the session only exposes the interface.
-            val id = (session.player as? ExoPlayer)?.audioSessionId ?: 0
-            val extras = Bundle().apply { putInt(KEY_AUDIO_SESSION_ID, id) }
-            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, extras))
         }
 
         // `LibraryParams`, like `MediaLibrarySession`, is nested in `MediaLibraryService` and

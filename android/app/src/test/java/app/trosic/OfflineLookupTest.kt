@@ -82,6 +82,19 @@ class OfflineLookupTest {
     }
 
     @Test
+    fun anAutoQualityRequestFindsItsSavedServedFormatOffline() {
+        val (_, vault) = vault()
+        // The URI asks for Auto (8), while Deezer's resolver selects and reports MP3_320.
+        // The vault must key the match by the requested quality and retain the actual format.
+        keep(vault, uiTrackId = "auto-track", quality = 8, format = "MP3_320")
+
+        val hit = OfflineLookup.hit(vault, uri("auto-track", quality = 8))
+
+        assertEquals(8, hit!!.stream.quality)
+        assertEquals("MP3_320", hit.stream.format)
+    }
+
+    @Test
     fun aTrackThatWasNeverKeptIsResolvedAsBefore() {
         val (_, vault) = vault()
 
