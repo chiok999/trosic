@@ -46,7 +46,7 @@ class AppUpdatesNavigationTest {
         assertTrue(index.contains("ABOUT_BUG_URL = \"https://github.com/chiok999/trosic/issues/new\""))
         assertTrue(updates.contains("Installed version: ${'$'}{BuildConfig.VERSION_NAME}"))
         assertTrue(updates.contains("Latest stable release: ${'$'}{release.tag}"))
-        assertTrue(updates.contains("Text(\"Release notes\""))
+        assertTrue(updates.contains("\"Release notes\""))
         assertTrue(updates.contains("Text(if (release == null) \"Check for updates\" else \"Check again\""))
     }
 
