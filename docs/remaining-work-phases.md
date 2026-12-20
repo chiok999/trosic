@@ -310,8 +310,11 @@ Split so each piece ships alone:
   non-finite), thumb drawn only while `seekFraction != null` (it used to sit on screen always);
   haptic fires when the bucket changes, read via `rememberUpdatedState`, gated on the existing
   `haptics` setting. Tests: `PlayerSeekBarTest` (5).
-- **F4 — gestures**: swipe cover to skip, swipe down to minimise. **If this fights the existing
-  `BackHandler` / sheet gestures, revert rather than patch forward.**
+- **F4 — gestures**: **built (1.10.70)** — a left/right axis-dominant cover swipe skips next/previous;
+  a downward cover swipe minimises. The 72 dp threshold, diagonal/upward rejection, track-change
+  cancellation, playback/lyrics-face gating, and callback routing are covered by JVM and Compose UI
+  tests. Gestures are scoped to the artwork face and do not change `BackHandler` or sheet routing.
+  CI interaction tests pass; physical-device swipe review remains unclaimed.
 - **F5 — karaoke lyrics**: 28 sp current, 22 sp at 40 %, upper third, tap to jump.
 - **F6 — the shared-element morph** from cover to mini player.
 
