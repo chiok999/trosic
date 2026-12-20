@@ -38,8 +38,11 @@ catalogue.
   autoplay/normalization and explicit-content switches, separate Wi-Fi/mobile quality, System/
   Dark/Light theme, accent choices, reduced motion and haptics, cache-size and cache-clear controls,
   listening-history preference, account/family actions, crash-log sharing when a log exists,
-  app-updates entry, and About. The feature list reflects current source, not complete parity with
-  all historical ReFreezer settings.
+  app-updates entry, and About. Downloads and Local music now have discoverable placeholder pages;
+  their listed options are not interactive and downloading/scanning is not implemented. Storage shows
+  the automatic playback-cache and metadata-cache sizes and exposes the existing cache-limit setting;
+  the page's clear-cache actions remain placeholders. The feature list reflects current source, not
+  complete parity with all historical ReFreezer settings.
 - **App updates:** a separate full-screen page that checks GitHub releases and can download and
   launch Android's installer for an APK. The user still confirms installation in Android.
 - **Brand:** three launcher aliases (Default/Aurora/Ink). They are system aliases, not an in-app

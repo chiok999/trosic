@@ -27,6 +27,10 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -45,14 +49,20 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import app.trosic.BuildConfig
 import app.trosic.core.deezer.FamilyProfile
+import app.trosic.core.deezer.METADATA_CACHE_FILE_NAME
 import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
+import java.io.File
 import java.util.Locale
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal enum class SettingsIndexGroup {
     ACCOUNT,
@@ -189,6 +199,8 @@ internal fun TrosicSettingsDestinationPage(
     onSignOut: () -> Unit,
     replayHistory: List<ReplayListen> = emptyList(),
     onResetReplayData: () -> Unit = {},
+    cacheSizeMb: Long = SettingsFile.CACHE_SIZE_NORMAL_MB,
+    onCacheSizeMb: (Long) -> Unit = {},
 ) {
     when (destination) {
         SettingsDestination.REPLAYS -> TrosicReplaySettingsPage(
@@ -235,6 +247,12 @@ internal fun TrosicSettingsDestinationPage(
                     onWifiQuality = onWifiQuality,
                     onMobileQuality = onMobileQuality,
                 )
+                SettingsDestination.DOWNLOADS -> DownloadsSettingsContent()
+                SettingsDestination.LOCAL_MUSIC -> LocalMusicSettingsContent()
+                SettingsDestination.STORAGE -> StorageSettingsContent(
+                    cacheSizeMb = cacheSizeMb,
+                    onCacheSizeMb = onCacheSizeMb,
+                )
                 SettingsDestination.IMPORT -> ImportSettingsContent()
                 SettingsDestination.LANGUAGE -> LanguageSettingsContent()
                 SettingsDestination.ABOUT -> AboutSettingsContent()
@@ -254,6 +272,134 @@ internal fun TrosicSettingsSubpagePage(
             SettingsCardHeading(title = subpage.title, description = subpage.message)
         }
     }
+}
+
+@Composable
+internal fun DownloadsSettingsContent() {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        SettingsCard {
+            SettingsCardHeading(
+                "Downloads are not wired up yet",
+                "These entries show the planned options. They do not start or configure downloads today.",
+            )
+        }
+        SettingsCard {
+            SettingsPlannedRow("Download quality", "Choose the quality used for saved music.")
+            SettingsCardDivider()
+            SettingsPlannedRow("Download over Wi-Fi only", "Restrict future downloads to Wi-Fi.")
+            SettingsCardDivider()
+            SettingsPlannedRow("Export-compatible downloads", "Prepare saved music for supported export workflows.")
+            SettingsCardDivider()
+            SettingsPlannedRow("Keep playlists updated", "Refresh saved playlist contents when they change.")
+            SettingsCardDivider()
+            SettingsPlannedRow("Download liked songs", "Keep liked songs available offline.")
+            SettingsCardDivider()
+            SettingsPlannedRow("Download location", "Choose where future downloads will be stored.")
+            SettingsCardDivider()
+            SettingsPlannedRow("Embed lyrics", "Include available lyrics in downloaded files.")
+        }
+    }
+}
+
+@Composable
+internal fun LocalMusicSettingsContent() {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        SettingsCard {
+            SettingsCardHeading(
+                "Local music is not wired up yet",
+                "These entries describe planned library options. This page does not scan or play device audio.",
+            )
+        }
+        SettingsCard {
+            SettingsPlannedRow("All audio folders", "Include audio from all available folders.")
+            SettingsCardDivider()
+            SettingsPlannedRow("Choose folders", "Select which device folders the library should scan.")
+            SettingsCardDivider()
+            SettingsPlannedRow("Filter non-music audio", "Exclude non-music audio from the library.")
+            SettingsCardDivider()
+            SettingsPlannedRow("Rescan library", "Find newly added or changed audio files.")
+        }
+    }
+}
+
+private data class PhaseFourStorageUsage(
+    val cachedAudioEntries: Int,
+    val cachedAudioBytes: Long,
+    val metadataBytes: Long,
+)
+
+private fun phaseFourStorageUsage(context: android.content.Context): PhaseFourStorageUsage {
+    val entries = File(context.filesDir, "stream-vault").listFiles().orEmpty()
+        .filter { it.isFile && !it.name.startsWith(".") && !it.name.endsWith(".part") && !it.name.endsWith(".tmp") }
+    val metadata = File(context.cacheDir, METADATA_CACHE_FILE_NAME)
+    return PhaseFourStorageUsage(
+        cachedAudioEntries = entries.size,
+        cachedAudioBytes = entries.sumOf(File::length),
+        metadataBytes = metadata.takeIf(File::isFile)?.length() ?: 0L,
+    )
+}
+
+private fun formatStorageBytes(bytes: Long): String = when {
+    bytes < 1024L -> "$bytes B"
+    bytes < 1024L * 1024L -> "${bytes / 1024L} KB"
+    else -> String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
+}
+
+@Composable
+internal fun StorageSettingsContent(
+    cacheSizeMb: Long,
+    onCacheSizeMb: (Long) -> Unit,
+) {
+    val context = LocalContext.current
+    var usage by remember { mutableStateOf<PhaseFourStorageUsage?>(null) }
+    LaunchedEffect(context) {
+        usage = withContext(Dispatchers.IO) { phaseFourStorageUsage(context) }
+    }
+    var sliderValue by remember(cacheSizeMb) { mutableFloatStateOf(cacheSizeMb.toFloat().coerceIn(50f, 512f)) }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        SettingsCard {
+            Column(
+                Modifier.fillMaxWidth().padding(Spacing.md),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                Text("Song cache limit", style = TrosicType.settingTitle, color = T.c.t1)
+                Text("${sliderValue.roundToInt()} MB", style = TrosicType.settingSub, color = T.c.t2)
+                Slider(
+                    value = sliderValue,
+                    onValueChange = { sliderValue = it },
+                    onValueChangeFinished = { onCacheSizeMb(sliderValue.roundToInt().toLong()) },
+                    valueRange = 50f..512f,
+                )
+                Text(
+                    "Sets the automatic encrypted playback-cache limit. The running playback service may keep its current limit until it restarts.",
+                    style = TrosicType.settingSub,
+                    color = T.c.t3,
+                )
+            }
+        }
+        SettingsCard {
+            SettingsCardHeading(
+                "Automatic song cache",
+                usage?.let { "${it.cachedAudioEntries} cache entries · ${formatStorageBytes(it.cachedAudioBytes)}. Not a user-managed download library." }
+                    ?: "Reading cache size…",
+            )
+            SettingsCardDivider()
+            SettingsCardHeading(
+                "Metadata cache",
+                usage?.let { formatStorageBytes(it.metadataBytes) } ?: "Reading cache size…",
+            )
+        }
+        SettingsCard {
+            SettingsPlannedRow("Clear song cache", "Cache clearing is not wired up to this page yet.")
+            SettingsCardDivider()
+            SettingsPlannedRow("Clear image cache", "Image-cache clearing is not wired up yet.")
+        }
+    }
+}
+
+@Composable
+private fun SettingsPlannedRow(title: String, description: String) {
+    SettingsCardHeading(title, "Not wired up yet · $description")
 }
 
 @Composable
