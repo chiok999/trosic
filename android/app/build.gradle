@@ -344,8 +344,9 @@ android {
         //                  minimise, with direction/threshold guards and UI gesture coverage.
         // 1.10.71           Add device-local Replay history with calendar ranges, listening totals,
         //                  top items, and an explicit reset action.
-        versionCode 122
-        versionName "1.10.71"
+        // 1.10.72           Add Import, Language, About, and Settings-index app updates pages.
+        versionCode 123
+        versionName "1.10.72"
     }
 
     signingConfigs {

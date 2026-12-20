@@ -1,5 +1,6 @@
 package app.trosic.ui
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +29,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -45,6 +47,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Text
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import app.trosic.BuildConfig
 import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
@@ -186,14 +190,14 @@ internal fun TrosicSettingsDestinationPage(
     replayHistory: List<ReplayListen> = emptyList(),
     onResetReplayData: () -> Unit = {},
 ) {
-    if (destination == SettingsDestination.REPLAYS) {
-        TrosicReplaySettingsPage(
+    when (destination) {
+        SettingsDestination.REPLAYS -> TrosicReplaySettingsPage(
             onBack = onBack,
             history = replayHistory,
             onReset = onResetReplayData,
         )
-    } else {
-        TrosicSettingsPage(title = destination.title, onBack = onBack) {
+        SettingsDestination.APP_UPDATES -> AppUpdatesScreen(onBack = onBack)
+        else -> TrosicSettingsPage(title = destination.title, onBack = onBack) {
             when (destination) {
                 SettingsDestination.PLAYBACK -> PlaybackSettingsContent(
                     preview = preview,
@@ -231,6 +235,9 @@ internal fun TrosicSettingsDestinationPage(
                     onWifiQuality = onWifiQuality,
                     onMobileQuality = onMobileQuality,
                 )
+                SettingsDestination.IMPORT -> ImportSettingsContent()
+                SettingsDestination.LANGUAGE -> LanguageSettingsContent()
+                SettingsDestination.ABOUT -> AboutSettingsContent()
                 else -> Unit
             }
         }
@@ -248,6 +255,82 @@ internal fun TrosicSettingsSubpagePage(
         }
     }
 }
+
+@Composable
+internal fun ImportSettingsContent() {
+    SettingsCard {
+        Text(
+            "Playlist imports from Spotify, YouTube Music, and other sources are coming soon.",
+            style = TrosicType.settingSub,
+            color = T.c.t2,
+            modifier = Modifier.fillMaxWidth().padding(Spacing.md),
+        )
+    }
+}
+
+@Composable
+internal fun LanguageSettingsContent() {
+    SettingsCard {
+        Text(
+            "Language options are coming soon.",
+            style = TrosicType.settingSub,
+            color = T.c.t2,
+            modifier = Modifier.fillMaxWidth().padding(Spacing.md),
+        )
+    }
+}
+
+@Composable
+internal fun AboutSettingsContent() {
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        SettingsCard {
+            Column(
+                Modifier.fillMaxWidth().padding(Spacing.md),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                Text("A Deezer client for your own account", style = TrosicType.settingTitle, color = T.c.t1)
+                Text("Version ${BuildConfig.VERSION_NAME}", style = TrosicType.settingSub, color = T.c.t2)
+            }
+        }
+        SettingsCard {
+            SettingsCardHeading("Credits", "Sonora; ReFreezer and Freezer by DJDoubleD.")
+        }
+        SettingsCard {
+            SettingsCardHeading("Open-source licenses", "GPL-3.0")
+            SettingsActionRow(
+                title = "View GPL-3.0 license",
+                description = "",
+                onClick = { openAboutLink(context, ABOUT_LICENSE_URL) },
+            )
+        }
+        SettingsCard {
+            SettingsActionRow(
+                title = "GitHub",
+                description = "github.com/chiok999/trosic",
+                onClick = { openAboutLink(context, ABOUT_GITHUB_URL) },
+            )
+            SettingsCardDivider()
+            SettingsActionRow(
+                title = "Report a bug",
+                description = "Open a new issue on GitHub.",
+                onClick = { openAboutLink(context, ABOUT_BUG_URL) },
+            )
+        }
+    }
+}
+
+private fun openAboutLink(context: android.content.Context, url: String) {
+    runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+}
+
+private const val ABOUT_GITHUB_URL = "https://github.com/chiok999/trosic"
+private const val ABOUT_LICENSE_URL = "https://github.com/chiok999/trosic/blob/main/LICENSE"
+private const val ABOUT_BUG_URL = "https://github.com/chiok999/trosic/issues/new"
 
 @Composable
 private fun PlaybackSettingsContent(
