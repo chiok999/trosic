@@ -13,7 +13,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.unit.dp
 import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.SettingsFile
+import app.trosic.core.deezer.SettingsTheme
 import java.util.Locale
 
 internal enum class SettingsIndexGroup {
@@ -67,7 +72,7 @@ internal enum class SettingsDestination(
     ),
     PLAYBACK(
         "Playback", SettingsIndexGroup.PLAYBACK_AND_CONTENT, SettingsIndexIcon.PLAYBACK,
-        listOf("autoplay", "normalize volume", "skip silence", "cross fade", "gap less playback", "haptic feedback", "sleep timer", "equalizer"),
+        listOf("autoplay", "normalize volume", "haptic feedback", "sleep timer"),
     ),
     CONTENT(
         "Content", SettingsIndexGroup.PLAYBACK_AND_CONTENT, SettingsIndexIcon.CONTENT,
@@ -83,7 +88,7 @@ internal enum class SettingsDestination(
     ),
     LYRICS(
         "Lyrics settings", SettingsIndexGroup.PERSONALIZATION, SettingsIndexIcon.LYRICS,
-        listOf("full page lyrics", "mini lyrics", "screen switch", "providers", "lyrics providers"),
+        listOf("lyrics providers", "lyrics in player"),
     ),
     DOWNLOADS(
         "Downloads", SettingsIndexGroup.LIBRARY, SettingsIndexIcon.DOWNLOADS,
@@ -143,6 +148,11 @@ internal enum class SettingsIndexIcon {
     UPDATES,
 }
 
+internal enum class SettingsSubpage(val title: String, val message: String) {
+    APP_ICONS("App icons", "More app icons are coming soon."),
+    LYRICS_PROVIDERS("Lyrics providers", "Provider settings are coming soon."),
+}
+
 private fun normalizeSettingsSearch(value: String): String =
     value.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
 
@@ -163,6 +173,12 @@ internal fun TrosicSettingsDestinationPage(
     activeProfileId: String?,
     familyProfilesLoading: Boolean,
     familyProfilesError: String?,
+    theme: SettingsTheme,
+    autoplayEnabled: Boolean,
+    playbackAvailable: Boolean,
+    onTheme: (SettingsTheme) -> Unit,
+    onSleepTimer: (Int) -> Unit,
+    onOpenSubpage: (SettingsSubpage) -> Unit,
     onPreview: (PreviewSettings) -> Unit,
     onWifiQuality: (Int) -> Unit,
     onMobileQuality: (Int) -> Unit,
@@ -171,6 +187,21 @@ internal fun TrosicSettingsDestinationPage(
 ) {
     TrosicSettingsPage(title = destination.title, onBack = onBack) {
         when (destination) {
+            SettingsDestination.PLAYBACK -> PlaybackSettingsContent(
+                preview = preview,
+                autoplayEnabled = autoplayEnabled,
+                playbackAvailable = playbackAvailable,
+                onPreview = onPreview,
+                onSleepTimer = onSleepTimer,
+            )
+            SettingsDestination.APPEARANCE -> AppearanceSettingsContent(
+                theme = theme,
+                preview = preview,
+                onTheme = onTheme,
+                onPreview = onPreview,
+                onOpenSubpage = onOpenSubpage,
+            )
+            SettingsDestination.LYRICS -> LyricsSettingsContent(onOpenSubpage = onOpenSubpage)
             SettingsDestination.ACCOUNT -> AccountSettingsContent(
                 accountName = accountName,
                 signedIn = signedIn,
@@ -193,6 +224,226 @@ internal fun TrosicSettingsDestinationPage(
                 onMobileQuality = onMobileQuality,
             )
             else -> Unit
+        }
+    }
+}
+
+@Composable
+internal fun TrosicSettingsSubpagePage(
+    subpage: SettingsSubpage,
+    onBack: () -> Unit,
+) {
+    TrosicSettingsPage(title = subpage.title, onBack = onBack) {
+        SettingsCard {
+            SettingsCardHeading(title = subpage.title, description = subpage.message)
+        }
+    }
+}
+
+@Composable
+private fun PlaybackSettingsContent(
+    preview: PreviewSettings,
+    autoplayEnabled: Boolean,
+    playbackAvailable: Boolean,
+    onPreview: (PreviewSettings) -> Unit,
+    onSleepTimer: (Int) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+        SettingsCard {
+            if (playbackAvailable) {
+                SettingsSwitchRow(
+                    title = "Autoplay",
+                    description = "Repeat the queue when it reaches the end.",
+                    checked = autoplayEnabled,
+                    onCheckedChange = { onPreview(preview.copy(autoplay = it)) },
+                )
+                SettingsCardDivider()
+                SettingsSwitchRow(
+                    title = "Normalize volume",
+                    description = "Apply Deezer track gain to reduce loudness differences.",
+                    checked = preview.normalize,
+                    onCheckedChange = { onPreview(preview.copy(normalize = it)) },
+                )
+            } else {
+                SettingsCardHeading(
+                    title = "Player controls unavailable",
+                    description = "Connect to the playback service to change autoplay and volume normalization.",
+                )
+            }
+        }
+
+        SettingsCard {
+            SettingsSwitchRow(
+                title = "Haptic feedback",
+                description = "Use touch feedback for supported playback controls.",
+                checked = preview.haptics,
+                onCheckedChange = { onPreview(preview.copy(haptics = it)) },
+            )
+        }
+
+        if (playbackAvailable) {
+            SettingsCard {
+                Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.md)) {
+                    Text("Sleep timer", style = TrosicType.settingTitle, color = T.c.t1)
+                    Text(
+                        "Pause playback after the selected interval.",
+                        style = TrosicType.settingSub,
+                        color = T.c.t3,
+                        modifier = Modifier.padding(top = Spacing.xs),
+                    )
+                }
+                listOf(0, 15, 30, 45, 60).forEachIndexed { index, minutes ->
+                    if (index > 0) SettingsCardDivider()
+                    SettingsActionRow(
+                        title = if (minutes == 0) "Off" else "$minutes minutes",
+                        description = if (minutes == 0) "Cancel the active sleep timer." else "",
+                        onClick = { onSleepTimer(minutes) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceSettingsContent(
+    theme: SettingsTheme,
+    preview: PreviewSettings,
+    onTheme: (SettingsTheme) -> Unit,
+    onPreview: (PreviewSettings) -> Unit,
+    onOpenSubpage: (SettingsSubpage) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+        SettingsCard {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.md),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                Text("Theme", style = TrosicType.settingTitle, color = T.c.t1)
+                TrosicSegmentedControl(
+                    options = listOf("System", "Light", "Dark"),
+                    selected = when (theme) {
+                        SettingsTheme.SYSTEM -> "System"
+                        SettingsTheme.LIGHT -> "Light"
+                        SettingsTheme.DARK -> "Dark"
+                    },
+                    onSelected = { value ->
+                        onTheme(
+                            when (value) {
+                                "System" -> SettingsTheme.SYSTEM
+                                "Light" -> SettingsTheme.LIGHT
+                                else -> SettingsTheme.DARK
+                            },
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        SettingsAccentCard(
+            title = "Light theme accent",
+            dark = false,
+            selectedId = preview.lightAccentId,
+            onSelected = { onPreview(preview.copy(lightAccentId = it)) },
+        )
+        SettingsAccentCard(
+            title = "Dark theme accent",
+            dark = true,
+            selectedId = preview.darkAccentId,
+            onSelected = { onPreview(preview.copy(darkAccentId = it)) },
+        )
+
+        SettingsCard {
+            SettingsSwitchRow(
+                title = "Reduce motion",
+                description = "Use reduced animation throughout the app.",
+                checked = preview.reduceMotion,
+                onCheckedChange = { onPreview(preview.copy(reduceMotion = it)) },
+            )
+        }
+
+        SettingsCard {
+            SettingsActionRow(
+                title = "App icons",
+                description = "More app icons are coming soon.",
+                onClick = { onOpenSubpage(SettingsSubpage.APP_ICONS) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsAccentCard(
+    title: String,
+    dark: Boolean,
+    selectedId: String,
+    onSelected: (String) -> Unit,
+) {
+    SettingsCard {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Text(
+                title,
+                style = TrosicType.settingTitle,
+                color = T.c.t1,
+                modifier = Modifier.padding(start = Spacing.md, end = Spacing.md, top = Spacing.md),
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                accentChoices(dark).forEach { accent ->
+                    val selected = accent.id == selectedId
+                    val shape = RoundedCornerShape(Radius.control)
+                    Column(
+                        modifier = Modifier
+                            .widthIn(min = 58.dp)
+                            .selectable(selected = selected, role = Role.RadioButton) {
+                                onSelected(accent.id)
+                            }
+                            .semantics { contentDescription = "$title ${accent.label}" }
+                            .border(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) T.c.brand else T.c.line,
+                                shape = shape,
+                            )
+                            .clip(shape)
+                            .background(if (selected) T.c.brandWash else T.c.s1)
+                            .padding(horizontal = Spacing.sm, vertical = Spacing.sm),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(accent.brand)
+                                .border(1.dp, T.c.line, CircleShape),
+                        )
+                        Text(accent.label, style = TrosicType.settingSub, color = T.c.t2, maxLines = 1)
+                    }
+                }
+            }
+            Spacer(Modifier.height(Spacing.xs))
+        }
+    }
+}
+
+@Composable
+private fun LyricsSettingsContent(onOpenSubpage: (SettingsSubpage) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+        SettingsCard {
+            SettingsCardHeading(
+                title = "Lyrics in Now Playing",
+                description = "Open the lyrics control in the player to view a matching sheet when one is available.",
+            )
+        }
+        SettingsCard {
+            SettingsActionRow(
+                title = "Lyrics providers",
+                description = "Provider settings are coming soon.",
+                onClick = { onOpenSubpage(SettingsSubpage.LYRICS_PROVIDERS) },
+            )
         }
     }
 }
@@ -346,6 +597,7 @@ private fun AccountSettingsContent(
                     title = "Sign out",
                     description = "Remove this Deezer account from this device.",
                     onClick = onSignOut,
+                    danger = true,
                 )
             }
         }
@@ -426,6 +678,7 @@ private fun SettingsActionRow(
     title: String,
     description: String,
     onClick: () -> Unit,
+    danger: Boolean = false,
 ) {
     Row(
         modifier = Modifier
@@ -436,8 +689,10 @@ private fun SettingsActionRow(
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            Text(title, style = TrosicType.settingTitle, color = T.c.danger)
-            Text(description, style = TrosicType.settingSub, color = T.c.t3)
+            Text(title, style = TrosicType.settingTitle, color = if (danger) T.c.danger else T.c.t1)
+            if (description.isNotBlank()) {
+                Text(description, style = TrosicType.settingSub, color = T.c.t3)
+            }
         }
         TrosicIcon("right", size = 16.dp, tint = T.c.t3, contentDescription = null)
     }

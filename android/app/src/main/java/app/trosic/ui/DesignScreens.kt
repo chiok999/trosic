@@ -241,6 +241,7 @@ internal fun TrosicDesignApp(
     var playerOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(false) }
     var selectedSettingsDestination by remember { mutableStateOf<SettingsDestination?>(null) }
+    var selectedSettingsSubpage by remember { mutableStateOf<SettingsSubpage?>(null) }
     var familyProfiles by remember { mutableStateOf<List<FamilyProfile>>(emptyList()) }
     var familyProfilesLoading by remember { mutableStateOf(false) }
     var familyProfilesError by remember { mutableStateOf<String?>(null) }
@@ -301,6 +302,19 @@ internal fun TrosicDesignApp(
             recentHistory = emptyList()
             store.clearHistory()
         }
+    }
+
+    fun scheduleSleepTimer(minutes: Int) {
+        SleepTimer.schedule(minutes) {
+            // The timer outlives this screen. Ignore a controller that was released before it fires.
+            runCatching {
+                actions?.controller?.pause()
+                toast("Sleep timer ended")
+            }.onFailure {
+                android.util.Log.w("TrosicSleepTimer", "sleep timer expiry failed", it)
+            }
+        }
+        toast(if (minutes == 0) "Sleep timer off" else "Sleep timer · $minutes min")
     }
 
     fun noteKnownTracks(items: List<Track>) {
@@ -450,6 +464,7 @@ internal fun TrosicDesignApp(
         playerOpen = false
         settingsPage = false
         selectedSettingsDestination = null
+        selectedSettingsSubpage = null
         activeSheet = null
         runHaptic()
         when (index) {
@@ -916,10 +931,19 @@ internal fun TrosicDesignApp(
             ) {
                 if (settingsPage) {
                     val destination = selectedSettingsDestination
+                    val subpage = selectedSettingsSubpage
                     if (destination == null) {
                         TrosicSettingsPage(onBack = { settingsPage = false }) {
-                            TrosicSettingsIndexScreen { selectedSettingsDestination = it }
+                            TrosicSettingsIndexScreen {
+                                selectedSettingsSubpage = null
+                                selectedSettingsDestination = it
+                            }
                         }
+                    } else if (subpage != null) {
+                        TrosicSettingsSubpagePage(
+                            subpage = subpage,
+                            onBack = { selectedSettingsSubpage = null },
+                        )
                     } else {
                         TrosicSettingsDestinationPage(
                             destination = destination,
@@ -934,6 +958,12 @@ internal fun TrosicDesignApp(
                             activeProfileId = activeProfileId,
                             familyProfilesLoading = familyProfilesLoading,
                             familyProfilesError = familyProfilesError,
+                            theme = settings.theme,
+                            autoplayEnabled = snapshot.repeatMode == Player.REPEAT_MODE_ALL,
+                            playbackAvailable = actions != null,
+                            onTheme = onTheme,
+                            onSleepTimer = ::scheduleSleepTimer,
+                            onOpenSubpage = { selectedSettingsSubpage = it },
                             onPreview = ::savePreview,
                             onWifiQuality = onWifiQuality,
                             onMobileQuality = onMobileQuality,
@@ -957,6 +987,7 @@ internal fun TrosicDesignApp(
                             onSignOut = {
                                 settingsPage = false
                                 selectedSettingsDestination = null
+                                selectedSettingsSubpage = null
                                 activeProfileId = null
                                 familyProfiles = emptyList()
                                 loadedLikedIds = false
@@ -999,6 +1030,7 @@ internal fun TrosicDesignApp(
                                     queueOpen = false
                                     playerOpen = false
                                     selectedSettingsDestination = null
+                                    selectedSettingsSubpage = null
                                     settingsPage = true
                                 },
                             )
@@ -1464,19 +1496,8 @@ internal fun TrosicDesignApp(
                             onRemove = { actions?.remove(sheet.item); activeSheet = null },
                         )
                         DesignSheet.SleepTimer -> TrosicSleepTimerContent { minutes ->
-                            SleepTimer.schedule(minutes) {
-                                // The timer lives in application scope and can outlive the activity.
-                                // A released controller or a disposed composition must not crash it:
-                                // runCatching swallows any failure from a stale controller reference.
-                                runCatching {
-                                    actions?.controller?.pause()
-                                    toast("Sleep timer ended")
-                                }.onFailure {
-                                    android.util.Log.w("TrosicSleepTimer", "sleep timer expiry failed", it)
-                                }
-                            }
+                            scheduleSleepTimer(minutes)
                             activeSheet = null
-                            toast(if (minutes == 0) "Sleep timer off" else "Sleep timer · $minutes min")
                         }
                         null -> Unit
                     }
@@ -1530,6 +1551,7 @@ internal fun TrosicDesignApp(
         when {
             playerOpen -> playerOpen = false
             activeSheet != null -> activeSheet = null
+            settingsPage && selectedSettingsSubpage != null -> selectedSettingsSubpage = null
             settingsPage && selectedSettingsDestination != null -> selectedSettingsDestination = null
             settingsPage -> settingsPage = false
             queueOpen -> queueOpen = false

@@ -338,8 +338,10 @@ android {
         // 1.10.68           Implement real Account, Content, and Streaming quality settings using
         //                  Deezer family profiles, existing explicit-content filtering, and saved
         //                  Wi-Fi/mobile quality values.
-        versionCode 119
-        versionName "1.10.68"
+        // 1.10.69           Add functional Playback, Appearance, and Lyrics settings pages, keeping
+        //                  unsupported app-icon and lyrics-provider configuration as placeholders.
+        versionCode 120
+        versionName "1.10.69"
     }
 
     signingConfigs {
