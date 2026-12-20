@@ -307,7 +307,16 @@ private fun ReplayListSection(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.md),
                 ) {
                     item.artworkUrl?.let { url ->
-                        DesignCoverImage(url, Modifier.size(44.dp).clip(RoundedCornerShape(Radius.small)))
+                        val art = designArt(item.name)
+                        DesignCoverImage(
+                            url = url,
+                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(Radius.small)),
+                            fallback = {
+                                Box(Modifier.size(44.dp).background(art.color), contentAlignment = Alignment.Center) {
+                                    Text(item.name.take(1).uppercase(), style = TrosicType.miniArt, color = art.onColor())
+                                }
+                            },
+                        )
                     }
                     Column(Modifier.weight(1f)) {
                         Text(item.name, style = TrosicType.rowTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
