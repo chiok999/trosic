@@ -52,7 +52,7 @@ class SealedStreamCache(
         runCatching { directory.mkdirs() }
         // Once per vault open, so a crash's leftovers are dropped on the next launch rather
         // than sitting there until the budget is next exceeded. Cheap: one listing.
-        runCatching { sweep() }
+        runCatching { sweep() }.getOrDefault(Unit)
     }
 
     data class Facts(

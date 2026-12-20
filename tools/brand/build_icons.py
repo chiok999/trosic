@@ -58,9 +58,9 @@ def adaptive_xml(background: str, foreground: str, monochrome: bool) -> str:
 
 def main() -> None:
     drawables = RES / "drawable-nodpi"
-    mipmaps_v26 = RES / "mipmap-anydpi-v26"
+    mipmaps = RES / "mipmap-anydpi"
     mipmaps_v33 = RES / "mipmap-anydpi-v33"
-    mipmaps_v26.mkdir(parents=True, exist_ok=True)
+    mipmaps.mkdir(parents=True, exist_ok=True)
     mipmaps_v33.mkdir(parents=True, exist_ok=True)
     mono = rasterize(SOURCE / PACK["monochrome"])
     write_png(mono, drawables / "launcher_monochrome.png")
@@ -78,7 +78,7 @@ def main() -> None:
         preview.alpha_composite(foreground)
         previews[icon_id] = preview
         write_png(rounded_tile(preview), drawables / f"app_icon_preview_{icon_id}.png")
-        for directory, has_monochrome in ((mipmaps_v26, False), (mipmaps_v33, True)):
+        for directory, has_monochrome in ((mipmaps, False), (mipmaps_v33, True)):
             (directory / f"ic_launcher_{icon_id}.xml").write_text(
                 adaptive_xml(icon_id, icon_id, has_monochrome), encoding="utf-8"
             )
@@ -106,7 +106,7 @@ def main() -> None:
 
     # Android's application/round-icon fallback and the alias for Midnight share the same art.
     for name in ("ic_launcher.xml", "ic_launcher_round.xml"):
-        for directory, has_monochrome in ((mipmaps_v26, False), (mipmaps_v33, True)):
+        for directory, has_monochrome in ((mipmaps, False), (mipmaps_v33, True)):
             (directory / name).write_text(
                 adaptive_xml("midnight", "midnight", has_monochrome), encoding="utf-8"
             )

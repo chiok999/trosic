@@ -265,7 +265,6 @@ internal fun TrosicSettingsDestinationPage(
                 SettingsDestination.IMPORT -> ImportSettingsContent()
                 SettingsDestination.LANGUAGE -> LanguageSettingsContent()
                 SettingsDestination.ABOUT -> AboutSettingsContent()
-                else -> Unit
             }
         }
     }
@@ -522,7 +521,13 @@ private fun openAboutLink(context: android.content.Context, url: String) {
         context.startActivity(
             Intent(Intent.ACTION_VIEW, url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
-    }
+    }.fold(
+        onSuccess = {},
+        onFailure = {
+            android.util.Log.w("Trosic", "Could not open the requested link", it)
+            Unit
+        },
+    )
 }
 
 private const val ABOUT_GITHUB_URL = "https://github.com/chiok999/trosic"

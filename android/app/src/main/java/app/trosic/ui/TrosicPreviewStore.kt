@@ -305,7 +305,7 @@ internal class TrosicPreviewStore(context: Context) {
             runCatching {
                 replayFile.parentFile?.mkdirs()
                 replayFile.appendText("${replayLine(listen)}\n")
-            }
+            }.getOrDefault(Unit)
         }
     }
 
@@ -314,7 +314,7 @@ internal class TrosicPreviewStore(context: Context) {
             runCatching {
                 replayFile.parentFile?.mkdirs()
                 replayFile.writeText("")
-            }
+            }.getOrDefault(Unit)
         }
     }
 

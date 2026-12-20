@@ -43,7 +43,7 @@ class BrandAssetsTest {
                 assertNotNull("invalid icon PNG: $image", ImageIO.read(image))
             }
             assertTrue("missing API 26 adaptive icon resource for ${icon.title}",
-                File("src/main/res/mipmap-anydpi-v26/ic_launcher_$id.xml").isFile)
+                File("src/main/res/mipmap-anydpi/ic_launcher_$id.xml").isFile)
             val themedIcon = File("src/main/res/mipmap-anydpi-v33/ic_launcher_$id.xml")
             assertTrue("missing themed icon resource for ${icon.title}", themedIcon.isFile)
             assertTrue("themed icon has no monochrome layer: $themedIcon",
