@@ -86,10 +86,11 @@ class DeezerApiTest {
         val http = FakeHttp()
         val api = api(http)
         http.enqueueResults(
-            """{"SNG_ID":"42","MD5_ORIGIN":"md5","MEDIA_VERSION":"2","TRACK_TOKEN":"token"}""",
+            """{"SNG_ID":"42","MD5_ORIGIN":"md5","MEDIA_VERSION":"2","TRACK_TOKEN":"token","genre_id":85}""",
         )
         val playable = api.resolvePlaybackTrack(Track(id = "42", title = "Song"))
         assertNull(playable.fallback)
+        assertEquals(85, playable.album?.genreId)
         assertTrue(playable.playbackDetails?.isComplete == true)
 
         http.enqueueResults("""{"SNG_ID":"43","SNG_TITLE":"No credentials"}""")

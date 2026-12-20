@@ -342,8 +342,10 @@ android {
         //                  unsupported app-icon and lyrics-provider configuration as placeholders.
         // 1.10.70           Add track-skip swipes on the full-player cover and a downward swipe to
         //                  minimise, with direction/threshold guards and UI gesture coverage.
-        versionCode 121
-        versionName "1.10.70"
+        // 1.10.71           Add device-local Replay history with calendar ranges, listening totals,
+        //                  top items, and an explicit reset action.
+        versionCode 122
+        versionName "1.10.71"
     }
 
     signingConfigs {

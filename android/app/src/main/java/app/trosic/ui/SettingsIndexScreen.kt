@@ -183,46 +183,56 @@ internal fun TrosicSettingsDestinationPage(
     onMobileQuality: (Int) -> Unit,
     onSelectFamilyProfile: (String) -> Unit,
     onSignOut: () -> Unit,
+    replayHistory: List<ReplayListen> = emptyList(),
+    onResetReplayData: () -> Unit = {},
 ) {
-    TrosicSettingsPage(title = destination.title, onBack = onBack) {
-        when (destination) {
-            SettingsDestination.PLAYBACK -> PlaybackSettingsContent(
-                preview = preview,
-                autoplayEnabled = autoplayEnabled,
-                playbackAvailable = playbackAvailable,
-                onPreview = onPreview,
-                onSleepTimer = onSleepTimer,
-            )
-            SettingsDestination.APPEARANCE -> AppearanceSettingsContent(
-                theme = theme,
-                preview = preview,
-                onTheme = onTheme,
-                onPreview = onPreview,
-                onOpenSubpage = onOpenSubpage,
-            )
-            SettingsDestination.LYRICS -> LyricsSettingsContent(onOpenSubpage = onOpenSubpage)
-            SettingsDestination.ACCOUNT -> AccountSettingsContent(
-                accountName = accountName,
-                signedIn = signedIn,
-                familyEnabled = familyEnabled,
-                familyProfiles = familyProfiles,
-                activeProfileId = activeProfileId,
-                familyProfilesLoading = familyProfilesLoading,
-                familyProfilesError = familyProfilesError,
-                onSelectFamilyProfile = onSelectFamilyProfile,
-                onSignOut = onSignOut,
-            )
-            SettingsDestination.CONTENT -> ContentSettingsContent(
-                preview = preview,
-                onPreview = onPreview,
-            )
-            SettingsDestination.STREAMING_QUALITY -> StreamingQualitySettingsContent(
-                wifiQuality = wifiQuality,
-                mobileQuality = mobileQuality,
-                onWifiQuality = onWifiQuality,
-                onMobileQuality = onMobileQuality,
-            )
-            else -> Unit
+    if (destination == SettingsDestination.REPLAYS) {
+        TrosicReplaySettingsPage(
+            onBack = onBack,
+            history = replayHistory,
+            onReset = onResetReplayData,
+        )
+    } else {
+        TrosicSettingsPage(title = destination.title, onBack = onBack) {
+            when (destination) {
+                SettingsDestination.PLAYBACK -> PlaybackSettingsContent(
+                    preview = preview,
+                    autoplayEnabled = autoplayEnabled,
+                    playbackAvailable = playbackAvailable,
+                    onPreview = onPreview,
+                    onSleepTimer = onSleepTimer,
+                )
+                SettingsDestination.APPEARANCE -> AppearanceSettingsContent(
+                    theme = theme,
+                    preview = preview,
+                    onTheme = onTheme,
+                    onPreview = onPreview,
+                    onOpenSubpage = onOpenSubpage,
+                )
+                SettingsDestination.LYRICS -> LyricsSettingsContent(onOpenSubpage = onOpenSubpage)
+                SettingsDestination.ACCOUNT -> AccountSettingsContent(
+                    accountName = accountName,
+                    signedIn = signedIn,
+                    familyEnabled = familyEnabled,
+                    familyProfiles = familyProfiles,
+                    activeProfileId = activeProfileId,
+                    familyProfilesLoading = familyProfilesLoading,
+                    familyProfilesError = familyProfilesError,
+                    onSelectFamilyProfile = onSelectFamilyProfile,
+                    onSignOut = onSignOut,
+                )
+                SettingsDestination.CONTENT -> ContentSettingsContent(
+                    preview = preview,
+                    onPreview = onPreview,
+                )
+                SettingsDestination.STREAMING_QUALITY -> StreamingQualitySettingsContent(
+                    wifiQuality = wifiQuality,
+                    mobileQuality = mobileQuality,
+                    onWifiQuality = onWifiQuality,
+                    onMobileQuality = onMobileQuality,
+                )
+                else -> Unit
+            }
         }
     }
 }

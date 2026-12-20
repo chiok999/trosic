@@ -152,6 +152,12 @@ class ModelsTest {
     }
 
     @Test
+    fun `an album keeps its real genre id when the gateway includes one`() {
+        assertEquals(85, Album.fromPrivateJson(obj("""{"ALB_ID":"1","genre_id":85}""")).genreId)
+        assertNull(Album.fromPrivateJson(obj("""{"ALB_ID":"1"}""")).genreId)
+    }
+
+    @Test
     fun `an album with no ARTISTS falls back to ART_NAME`() {
         val album = Album.fromPrivateJson(obj("""{"ALB_ID":"1","ALB_TITLE":"Discovery","ART_NAME":"Daft Punk"}"""))
         assertEquals(1, album.artists.size)
