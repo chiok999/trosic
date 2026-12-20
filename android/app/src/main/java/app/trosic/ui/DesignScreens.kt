@@ -208,7 +208,7 @@ internal fun TrosicDesignApp(
     onWifiQuality: (Int) -> Unit,
     onMobileQuality: (Int) -> Unit,
     onTheme: (SettingsTheme) -> Unit,
-    @Suppress("UNUSED_PARAMETER") onCacheSizeMb: (Long) -> Unit,
+    onCacheSizeMb: (Long) -> Unit,
 ) {
     val state by presenter.state.collectAsStateWithLifecycle()
     // Mode playback fetches its own Flow config, so it needs a scope that outlives a tap.
@@ -1012,6 +1012,8 @@ internal fun TrosicDesignApp(
                                 replayHistory = emptyList()
                                 toast("Replay data reset")
                             },
+                            cacheSizeMb = settings.cacheSizeMb,
+                            onCacheSizeMb = onCacheSizeMb,
                             onSignOut = {
                                 settingsPage = false
                                 selectedSettingsDestination = null
