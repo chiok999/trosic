@@ -785,7 +785,7 @@ private fun SettingsSearchField(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .clickable(role = Role.Button) { state.setTextAndPlaceCursorAtEnd("") },
+                    .clickable(role = Role.Button) { state.edit { replace(0, length, "") } },
                 contentAlignment = Alignment.Center,
             ) {
                 TrosicIcon("x", size = 16.dp, tint = T.c.t2, contentDescription = "Clear search")
