@@ -109,6 +109,7 @@ import app.trosic.core.deezer.DeezerPublicGenre
 import app.trosic.core.deezer.DeezerPublicPodcast
 import app.trosic.core.deezer.DeezerPublicTrack
 import app.trosic.core.deezer.DetailKind
+import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.HomePageItem
 import app.trosic.core.deezer.HomePageItemType
 import app.trosic.core.deezer.HomePageSection
@@ -204,8 +205,8 @@ internal fun TrosicDesignApp(
     actions: PlayerActions?,
     lyrics: LyricsLookup?,
     settings: SettingsPreferences,
-    @Suppress("UNUSED_PARAMETER") onWifiQuality: (Int) -> Unit,
-    @Suppress("UNUSED_PARAMETER") onMobileQuality: (Int) -> Unit,
+    onWifiQuality: (Int) -> Unit,
+    onMobileQuality: (Int) -> Unit,
     onTheme: (SettingsTheme) -> Unit,
     @Suppress("UNUSED_PARAMETER") onCacheSizeMb: (Long) -> Unit,
 ) {
@@ -240,6 +241,10 @@ internal fun TrosicDesignApp(
     var playerOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(false) }
     var selectedSettingsDestination by remember { mutableStateOf<SettingsDestination?>(null) }
+    var familyProfiles by remember { mutableStateOf<List<FamilyProfile>>(emptyList()) }
+    var familyProfilesLoading by remember { mutableStateOf(false) }
+    var familyProfilesError by remember { mutableStateOf<String?>(null) }
+    var activeProfileId by remember { mutableStateOf(presenter.activeProfileId) }
     var activeSheet by remember { mutableStateOf<DesignSheet?>(null) }
     // Credits are fetched per opening, not cached: a track's contributors never change within a
     // session, but the list is one small document and a stale one would be a lie.
@@ -333,6 +338,33 @@ internal fun TrosicDesignApp(
                 store.writeFavourites(fromDeezer)
                 loadedLikedIds = true
             }
+        }
+    }
+
+    LaunchedEffect(settingsPage, selectedSettingsDestination, signedIn) {
+        if (!settingsPage || selectedSettingsDestination != SettingsDestination.ACCOUNT ||
+            !signedIn || !presenter.familyEnabled
+        ) {
+            familyProfilesLoading = false
+            familyProfiles = emptyList()
+            familyProfilesError = null
+            activeProfileId = presenter.activeProfileId
+            return@LaunchedEffect
+        }
+
+        familyProfilesLoading = true
+        familyProfilesError = null
+        activeProfileId = presenter.activeProfileId
+        try {
+            familyProfiles = presenter.familyProfiles()
+            activeProfileId = presenter.activeProfileId
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            familyProfiles = emptyList()
+            familyProfilesError = error.message ?: error.javaClass.simpleName
+        } finally {
+            familyProfilesLoading = false
         }
     }
 
@@ -889,9 +921,50 @@ internal fun TrosicDesignApp(
                             TrosicSettingsIndexScreen { selectedSettingsDestination = it }
                         }
                     } else {
-                        TrosicSettingsDestinationPage(destination) {
-                            selectedSettingsDestination = null
-                        }
+                        TrosicSettingsDestinationPage(
+                            destination = destination,
+                            onBack = { selectedSettingsDestination = null },
+                            preview = previewSettings,
+                            wifiQuality = settings.wifiQuality,
+                            mobileQuality = settings.mobileQuality,
+                            accountName = TrosicSession.api.userName,
+                            signedIn = signedIn,
+                            familyEnabled = presenter.familyEnabled,
+                            familyProfiles = familyProfiles,
+                            activeProfileId = activeProfileId,
+                            familyProfilesLoading = familyProfilesLoading,
+                            familyProfilesError = familyProfilesError,
+                            onPreview = ::savePreview,
+                            onWifiQuality = onWifiQuality,
+                            onMobileQuality = onMobileQuality,
+                            onSelectFamilyProfile = { id ->
+                                scope.launch {
+                                    familyProfilesLoading = true
+                                    try {
+                                        val error = presenter.selectFamilyProfile(id)
+                                        activeProfileId = presenter.activeProfileId
+                                        if (error == null) toast("Switched family profile")
+                                        else toast(error)
+                                    } catch (error: CancellationException) {
+                                        throw error
+                                    } catch (error: Exception) {
+                                        toast(error.message ?: error.javaClass.simpleName)
+                                    } finally {
+                                        familyProfilesLoading = false
+                                    }
+                                }
+                            },
+                            onSignOut = {
+                                settingsPage = false
+                                selectedSettingsDestination = null
+                                activeProfileId = null
+                                familyProfiles = emptyList()
+                                loadedLikedIds = false
+                                likedIds = emptySet()
+                                store.writeFavourites(emptySet())
+                                presenter.signOut()
+                            },
+                        )
                     }
                 } else if (loading) {
                     LoadingScreen()

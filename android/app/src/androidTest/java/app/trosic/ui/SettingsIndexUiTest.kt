@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -29,7 +30,7 @@ class SettingsIndexUiTest {
                             TrosicSettingsIndexScreen { destination.value = it }
                         }
                     } else {
-                        TrosicSettingsDestinationPage(selected) { destination.value = null }
+                        TestSettingsDestination(selected) { destination.value = null }
                     }
                 }
             }
@@ -52,6 +53,37 @@ class SettingsIndexUiTest {
     }
 
     @Test
+    fun contentSettingWritesTheExistingExplicitPreference() {
+        val preview = mutableStateOf(PreviewSettings())
+        compose.setContent {
+            TrosicTheme(theme = SettingsTheme.DARK) {
+                TrosicSettingsDestinationPage(
+                    destination = SettingsDestination.CONTENT,
+                    onBack = {},
+                    preview = preview.value,
+                    wifiQuality = SettingsFile.QUALITY_MP3_320,
+                    mobileQuality = SettingsFile.QUALITY_MP3_128,
+                    accountName = null,
+                    signedIn = false,
+                    familyEnabled = false,
+                    familyProfiles = emptyList(),
+                    activeProfileId = null,
+                    familyProfilesLoading = false,
+                    familyProfilesError = null,
+                    onPreview = { preview.value = it },
+                    onWifiQuality = {},
+                    onMobileQuality = {},
+                    onSelectFamilyProfile = {},
+                    onSignOut = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Allow explicit content").performClick()
+        compose.runOnIdle { assertEquals(false, preview.value.explicit) }
+    }
+
+    @Test
     fun searchingForAnOptionFindsItsPageAndAppUpdatesIsAFullPageDestination() {
         val destination = mutableStateOf<SettingsDestination?>(null)
         compose.setContent {
@@ -62,7 +94,7 @@ class SettingsIndexUiTest {
                         TrosicSettingsIndexScreen { destination.value = it }
                     }
                 } else {
-                    TrosicSettingsDestinationPage(selected) { destination.value = null }
+                    TestSettingsDestination(selected) { destination.value = null }
                 }
             }
         }
@@ -73,4 +105,27 @@ class SettingsIndexUiTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithContentDescription("Search settings").fetchSemanticsNode()
     }
+}
+
+@androidx.compose.runtime.Composable
+private fun TestSettingsDestination(destination: SettingsDestination, onBack: () -> Unit) {
+    TrosicSettingsDestinationPage(
+        destination = destination,
+        onBack = onBack,
+        preview = PreviewSettings(),
+        wifiQuality = SettingsFile.QUALITY_MP3_320,
+        mobileQuality = SettingsFile.QUALITY_MP3_128,
+        accountName = null,
+        signedIn = false,
+        familyEnabled = false,
+        familyProfiles = emptyList(),
+        activeProfileId = null,
+        familyProfilesLoading = false,
+        familyProfilesError = null,
+        onPreview = {},
+        onWifiQuality = {},
+        onMobileQuality = {},
+        onSelectFamilyProfile = {},
+        onSignOut = {},
+    )
 }

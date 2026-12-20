@@ -120,6 +120,14 @@ jobs:
           done
           echo "::notice title=kotlin tests::${count_crypto} :core:crypto, ${count_stream} :core:stream, ${count_deezer} :core:deezer, ${count_lyrics} :core:lyrics and ${count_app} :app tests passed"
 
+      # Instrumentation source is compiled on every PR, but executed only in the connected
+      # Android test workflow. A UI test that does not compile should not wait until a release tag.
+      - name: Compile Android instrumentation tests
+        run: |
+          set -o pipefail
+          ( cd android && ./gradlew :app:compileDebugAndroidTestKotlin --console=plain ) 2>&1 \
+            | tee /tmp/android-test-compile.log
+
       # Release gate: lint errors and warnings fail CI. Fix them rather than treating them as
       # informational; a green compile is not the requested zero-warning gate.
       - name: Lint (zero warnings)

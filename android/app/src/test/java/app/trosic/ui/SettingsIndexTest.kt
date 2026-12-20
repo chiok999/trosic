@@ -55,7 +55,19 @@ class SettingsIndexTest {
     }
 
     @Test
-    fun `index rows navigate and destinations are intentionally empty in phase one`() {
+    fun `streaming quality selector maps saved values to Deezer qualities`() {
+        assertEquals("Auto", streamingQualityLabel(8))
+        assertEquals("Balanced", streamingQualityLabel(1))
+        assertEquals("High", streamingQualityLabel(3))
+        assertEquals("HiFi", streamingQualityLabel(9))
+        assertEquals(8, streamingQualityValue("Auto"))
+        assertEquals(1, streamingQualityValue("Balanced"))
+        assertEquals(3, streamingQualityValue("High"))
+        assertEquals(9, streamingQualityValue("HiFi"))
+    }
+
+    @Test
+    fun `index routes real settings pages and keeps unreleased destinations as placeholders`() {
         val index = source("SettingsIndexScreen.kt")
         val screens = source("DesignScreens.kt")
         val overlays = source("DesignOverlays.kt")
@@ -63,12 +75,16 @@ class SettingsIndexTest {
         assertTrue(index.contains(".clickable(role = Role.Button, onClick = onClick)"))
         assertTrue(index.contains("SettingsDestination.entries.filter { it.group == group && it in visible }"))
         assertTrue(index.contains("SettingsSearchField("))
-        assertTrue(screens.contains("TrosicSettingsDestinationPage(destination)"))
+        assertTrue(screens.contains("TrosicSettingsDestinationPage("))
         assertTrue(index.contains("TrosicSettingsPage(title = destination.title"))
+        assertTrue(index.contains("SettingsDestination.ACCOUNT -> AccountSettingsContent"))
+        assertTrue(index.contains("SettingsDestination.CONTENT -> ContentSettingsContent"))
+        assertTrue(index.contains("SettingsDestination.STREAMING_QUALITY -> StreamingQualitySettingsContent"))
         assertTrue(screens.contains("selectedSettingsDestination = null"))
         assertTrue(!screens.contains("TrosicSettingsContent"))
         assertTrue(!overlays.contains("internal fun TrosicSettingsContent"))
-        assertFalse(index.contains("toggleable("))
+        assertTrue(index.contains("toggleable(value = checked"))
+        assertFalse(index.contains("onClick = {}"))
     }
 
     private fun source(file: String): String =
