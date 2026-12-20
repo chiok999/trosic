@@ -348,8 +348,9 @@ android {
         // 1.10.73           Add Downloads, Local music, and Storage settings surfaces.
         // 1.10.74           Add explicit encrypted offline saves, pinned-cache management, and
         //                  offline playback from the Downloads settings page.
-        versionCode 125
-        versionName "1.10.74"
+        // 1.10.75           Refresh published-release documentation.
+        versionCode 126
+        versionName "1.10.75"
     }
 
     signingConfigs {
