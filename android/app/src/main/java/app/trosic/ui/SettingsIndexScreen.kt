@@ -29,7 +29,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import app.trosic.BuildConfig
@@ -167,7 +167,7 @@ internal enum class SettingsIndexIcon {
 }
 
 internal enum class SettingsSubpage(val title: String, val message: String) {
-    APP_ICONS("App icons", "More app icons are coming soon."),
+    APP_ICONS("App icons", "Choose a new home-screen icon."),
     LYRICS_PROVIDERS("Lyrics providers", "Provider settings are coming soon."),
 }
 
@@ -265,7 +265,6 @@ internal fun TrosicSettingsDestinationPage(
                 SettingsDestination.IMPORT -> ImportSettingsContent()
                 SettingsDestination.LANGUAGE -> LanguageSettingsContent()
                 SettingsDestination.ABOUT -> AboutSettingsContent()
-                else -> Unit
             }
         }
     }
@@ -277,8 +276,11 @@ internal fun TrosicSettingsSubpagePage(
     onBack: () -> Unit,
 ) {
     TrosicSettingsPage(title = subpage.title, onBack = onBack) {
-        SettingsCard {
-            SettingsCardHeading(title = subpage.title, description = subpage.message)
+        when (subpage) {
+            SettingsSubpage.APP_ICONS -> AppIconPickerContent()
+            SettingsSubpage.LYRICS_PROVIDERS -> SettingsCard {
+                SettingsCardHeading(title = subpage.title, description = subpage.message)
+            }
         }
     }
 }
@@ -398,7 +400,13 @@ internal fun StorageSettingsContent(
     LaunchedEffect(context) {
         usage = withContext(Dispatchers.IO) { phaseFourStorageUsage(context) }
     }
-    var sliderValue by remember(cacheSizeMb) { mutableFloatStateOf(cacheSizeMb.toFloat().coerceIn(50f, 512f)) }
+    val sliderState = rememberSliderState(
+        value = cacheSizeMb.toFloat().coerceIn(50f, 512f),
+        trackRange = 50f..512f,
+    )
+    LaunchedEffect(cacheSizeMb) {
+        sliderState.value = cacheSizeMb.toFloat().coerceIn(50f, 512f)
+    }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         SettingsCard {
             Column(
@@ -406,12 +414,11 @@ internal fun StorageSettingsContent(
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
                 Text("Song cache limit", style = TrosicType.settingTitle, color = T.c.t1)
-                Text("${sliderValue.roundToInt()} MB", style = TrosicType.settingSub, color = T.c.t2)
+                Text("${sliderState.value.roundToInt()} MB", style = TrosicType.settingSub, color = T.c.t2)
                 Slider(
-                    value = sliderValue,
-                    onValueChange = { sliderValue = it },
-                    onValueChangeFinished = { onCacheSizeMb(sliderValue.roundToInt().toLong()) },
-                    valueRange = 50f..512f,
+                    state = sliderState,
+                    onValueChange = { sliderState.value = it },
+                    onValueChangeFinished = { onCacheSizeMb(sliderState.value.roundToInt().toLong()) },
                 )
                 Text(
                     "Sets the automatic encrypted playback-cache limit. The running playback service may keep its current limit until it restarts.",
@@ -514,7 +521,13 @@ private fun openAboutLink(context: android.content.Context, url: String) {
         context.startActivity(
             Intent(Intent.ACTION_VIEW, url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
-    }
+    }.fold(
+        onSuccess = {},
+        onFailure = {
+            android.util.Log.w("Trosic", "Could not open the requested link", it)
+            Unit
+        },
+    )
 }
 
 private const val ABOUT_GITHUB_URL = "https://github.com/chiok999/trosic"
@@ -647,7 +660,7 @@ private fun AppearanceSettingsContent(
         SettingsCard {
             SettingsActionRow(
                 title = "App icons",
-                description = "More app icons are coming soon.",
+                description = "Choose from ten new 3D Trosic icons.",
                 onClick = { onOpenSubpage(SettingsSubpage.APP_ICONS) },
             )
         }
@@ -886,7 +899,7 @@ private fun AccountSettingsContent(
 }
 
 @Composable
-private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(Radius.card)
     Column(
         modifier = Modifier
