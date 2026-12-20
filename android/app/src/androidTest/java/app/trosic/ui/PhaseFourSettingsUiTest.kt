@@ -29,7 +29,7 @@ class PhaseFourSettingsUiTest {
             "Download liked songs",
             "Download location",
             "Embed lyrics",
-            "Not wired up yet",
+            "These entries show the planned options.",
         ).forEach { compose.onNodeWithText(it, substring = true).assertExists() }
     }
 
@@ -70,7 +70,8 @@ class PhaseFourSettingsUiTest {
             "Metadata cache",
             "Clear song cache",
             "Clear image cache",
-            "Not wired up yet",
+            "Cache clearing is not wired up to this page yet.",
+            "Image-cache clearing is not wired up yet.",
         ).forEach { compose.onNodeWithText(it, substring = true).assertExists() }
     }
 }
