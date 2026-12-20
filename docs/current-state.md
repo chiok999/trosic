@@ -1,16 +1,16 @@
 # Trosic current state
 
 **Status snapshot: 2026-12-17.** This is the current-state reference for the Android app. The source
-configuration in this branch is v1.10.66 (version code 117), not yet released. The latest published
-release is v1.10.65. The README summarizes this page. Older plans and audits in `docs/` preserve what
+configuration in this branch is v1.10.74 (version code 125), not yet released. The latest published
+release is v1.10.73 (version code 124). The README summarizes this page. Older plans and audits in `docs/` preserve what
 was proposed or found at their own baselines; they are not a current backlog unless explicitly
 re-audited here.
 
 ## Release and platform
 
-- Source build configuration: **v1.10.66 (117), unreleased**. Latest published release: **v1.10.65
-  (116)** — [release page](https://github.com/chiok999/trosic/releases/tag/v1.10.65), [APK
-  download](https://github.com/chiok999/trosic/releases/download/v1.10.65/app-release.apk).
+- Source build configuration: **v1.10.74 (125), unreleased**. Latest published release: **v1.10.73
+  (124)** — [release page](https://github.com/chiok999/trosic/releases/tag/v1.10.73), [APK
+  download](https://github.com/chiok999/trosic/releases/download/v1.10.73/app-release.apk).
 - Android application ID: `app.trosic`; debug screenshot-fixture application ID: `app.trosic.debug`.
 - Native Kotlin/Jetpack Compose app. The former Flutter UI/playback implementation is not the shipped
   app.
@@ -31,16 +31,20 @@ catalogue.
   catalogue item through the playback path when credentials are not already present; a failed
   resolution is reported rather than replaced with invented playback data.
 - **Playback:** Media3 transport, queue operations, repeat/autoplay integration, sleep timer,
-  playback error feedback, lyrics lookup/cache, and the in-app mini/full player. The automatic
-  sealed stream cache supports playback reuse; it is not a downloads screen or a user-managed
-  offline library.
+  playback error feedback, lyrics lookup/cache, and the in-app mini/full player. The sealed stream
+  vault caches completed playback and now also supports explicit offline saves: a full track is
+  read through the existing authorized playback source, its pre-decryption bytes are sealed with
+  AES-GCM in app-private storage, and a pinned entry is excluded from LRU eviction. Playback uses
+  that entry without resolving a network stream when the saved quality matches the request. These
+  are in-app offline copies, not portable audio files.
 - **Settings:** a full-screen destination with back navigation. It includes the implemented
   autoplay/normalization and explicit-content switches, separate Wi-Fi/mobile quality, System/
   Dark/Light theme, accent choices, reduced motion and haptics, cache-size and cache-clear controls,
   listening-history preference, account/family actions, crash-log sharing when a log exists,
-  app-updates entry, and About. Downloads and Local music now have discoverable placeholder pages;
-  their listed options are not interactive and downloading/scanning is not implemented. Storage shows
-  the automatic playback-cache and metadata-cache sizes and exposes the existing cache-limit setting;
+  app-updates entry, and About. Downloads lists explicit offline saves, can play them and remove
+  them; Local
+  music remains a discoverable placeholder and does not scan device audio. Storage shows the
+  automatic playback-cache and metadata-cache sizes and exposes the existing cache-limit setting;
   the page's clear-cache actions remain placeholders. The feature list reflects current source, not
   complete parity with all historical ReFreezer settings.
 - **App updates:** a separate full-screen page that checks GitHub releases and can download and
@@ -53,8 +57,8 @@ and track. Empty or unsupported responses are not filled with made-up catalogue 
 
 ## What is not implemented as a user feature
 
-- A music download manager, download folder, local library scanner, or user-controlled offline
-  download collection.
+- Exporting offline tracks as portable music files, a download folder, or a local library scanner.
+  Offline copies stay encrypted and app-private.
 - An in-app launcher-icon picker, language selector, lyrics-provider settings, scrobbling, or a
   share-card workflow.
 - Full parity with every preference, context menu, importer, or utility from the former Flutter
@@ -67,11 +71,11 @@ cache** is separate from a user-facing offline library.
 
 ## What CI verifies—and does not
 
-The latest completed release workflow is v1.10.65:
-[run 50421932210](https://github.com/chiok999/trosic/actions/runs/50421932210). It passed 941 JVM
-unit tests, zero-warning lint, debug and R8 release builds, the 16 KB check, device smoke test, Home
-screenshots, signing verification, and release publication. Those results belong to v1.10.65; they
-are not a CI result for the unreleased v1.10.66 source configuration.
+The completed PR workflow for v1.10.73 is
+[run 50616291867](https://github.com/chiok999/trosic/actions/runs/50616291867). Its test/build,
+zero-warning lint, device-smoke, and Home-screenshot jobs passed. Those results belong to the merged
+v1.10.73 source; they do not verify the offline-save additions in v1.10.74. This environment has no
+Java/JDK or `adb`, so local Gradle execution and a live offline playback run were not possible.
 
 That is not equivalent to end-to-end validation of every feature:
 

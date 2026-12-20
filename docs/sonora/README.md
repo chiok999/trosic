@@ -55,11 +55,11 @@ Only what survived that check. Each is a candidate for a future release, not a c
 - **Runtime master-secret extraction** (playbook S6). The Blowfish master secret is still a
   constant. S6 describes fetching it at runtime so a Deezer rotation does not brick playback.
   Not implemented — this is the largest remaining piece of future-proofing.
-- **Pinning a track for offline, and the cache UI** (playbook S15). The storage half is done —
-  `DeezerDataSource.TeeByteSource` writes while the track streams, `SealedStreamCache` seals it in
-  AES-GCM chunks with HMAC'd names and an mtime LRU. What Sonora's `keep()` adds on top is an
-  explicit "always keep this track" intent that survives the LRU, and a surface to manage it.
-  Trosic's cache is opportunistic: it fills what you play and evicts by last use.
+- ~~**Pinning a track for offline, and the cache UI** (playbook S15).~~ Implemented in the
+  current source: the track action asks the media service to read the full track through the
+  existing playback pipeline, then pins its sealed cache entry against LRU eviction. Settings →
+  Downloads lists and removes pinned entries. This is app-private encrypted offline playback, not
+  exporting music files. Live-account and device verification remain outstanding.
 - **The `deezer-probe` diagnostic** (playbook Part 5). Connect → profile → search → open a stream
   → read bytes → validate decrypted magic bytes, as one runnable check. It is the fastest way to
   tell "our handshake broke" from "Deezer changed something". The pieces exist but are not a
