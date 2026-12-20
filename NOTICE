@@ -77,7 +77,13 @@ Modifications made by this project
   - Rewritten the Deezer gateway client, models and ARL login in Kotlin
     (`android/core/deezer/`), and the UI in Jetpack Compose (`android/app/.../ui/`).
   - Rewritten lyrics screen and lyrics subsystem (`android/core/lyrics/`,
-    `android/app/.../ui/Lyrics.kt`).
+    `android/app/.../ui/Lyrics.kt`). The full-page ambient backdrop's palette
+    roles and Isolation/Titanium/Mesh preset references are informed by the
+    user-supplied `chiok999/assests-for-trosic` lyrics-app reference. The
+    Compose backdrop here is independently implemented; no upstream shader or
+    AndroidLyricsLibrary source was copied. The reference library's AGPL-3.0
+    license and AMLL attribution remain in that source repository's
+    `AndroidLyricsLibrary/LICENSE` and `NOTICE.md`.
   - In-app updater repointed to this repository's GitHub releases.
   - Removed upstream's Crowdin translation link and its two third-party launcher
     icons (cat, Deezer-blue).

@@ -111,7 +111,7 @@ internal enum class SettingsDestination(
     ),
     LYRICS(
         "Lyrics settings", SettingsIndexGroup.PERSONALIZATION, SettingsIndexIcon.LYRICS,
-        listOf("lyrics providers", "lyrics in player", "full page lyrics", "lyrics switch", "synced lyrics"),
+        listOf("lyrics providers", "lyrics in player", "full page lyrics", "lyrics switch", "synced lyrics", "lyrics background", "artwork colours", "artwork colors", "mesh", "titanium", "isolation"),
     ),
     DOWNLOADS(
         "Downloads", SettingsIndexGroup.LIBRARY, SettingsIndexIcon.DOWNLOADS,
@@ -757,6 +757,32 @@ private fun LyricsSettingsContent(
         }
         SettingsCard {
             SettingsCardHeading(
+                title = "Full-page appearance",
+                description = "Use colours sampled from the playing track's real artwork. Lyric progress keeps its own text treatment.",
+            )
+            LyricsBackdropStyle.entries.forEachIndexed { index, style ->
+                if (index > 0) SettingsCardDivider()
+                SettingsChoiceRow(
+                    title = style.label,
+                    description = when (style) {
+                        LyricsBackdropStyle.ISOLATION -> "Soft colour fields"
+                        LyricsBackdropStyle.TITANIUM -> "Directional metallic wash"
+                        LyricsBackdropStyle.MESH -> "Layered mesh colour fields"
+                    },
+                    selected = preview.lyricsBackdropStyle == style,
+                    onClick = { onPreview(preview.copy(lyricsBackdropStyle = style)) },
+                )
+            }
+            SettingsCardDivider()
+            SettingsSwitchRow(
+                title = "Artwork colours",
+                description = "Turn off to keep the lyrics background on the app theme colours.",
+                checked = preview.lyricsArtworkBackdrop,
+                onCheckedChange = { onPreview(preview.copy(lyricsArtworkBackdrop = it)) },
+            )
+        }
+        SettingsCard {
+            SettingsCardHeading(
                 title = "Full-page lyrics",
                 description = "Open the dedicated lyrics page from the player. The artwork-flip lyrics face remains available too.",
             )
@@ -1089,6 +1115,29 @@ private fun SettingsSwitchRow(
             Text(description, style = TrosicType.settingSub, color = T.c.t3)
         }
         TrosicToggle(checked)
+    }
+}
+
+@Composable
+private fun SettingsChoiceRow(
+    title: String,
+    description: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = Spacing.md, vertical = Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Text(title, style = TrosicType.settingTitle, color = T.c.t1)
+            Text(description, style = TrosicType.settingSub, color = T.c.t3)
+        }
+        if (selected) Text("Selected", style = TrosicType.settingSub, color = T.c.brand)
     }
 }
 

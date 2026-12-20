@@ -1624,6 +1624,8 @@ internal fun TrosicDesignApp(
                         actions = actions,
                         lookup = lyrics,
                         preferences = lyricsPreferences,
+                        preview = previewSettings,
+                        onPreview = ::savePreview,
                         onBack = { lyricsPageOpen = false },
                     )
                 }
