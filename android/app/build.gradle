@@ -349,8 +349,10 @@ android {
         // 1.10.74           Add explicit encrypted offline saves, pinned-cache management, and
         //                  offline playback from the Downloads settings page.
         // 1.10.75           Replace the old launcher art with ten selectable 3D note icons.
-        versionCode 126
-        versionName "1.10.75"
+        // 1.10.76           Add Apple-first lyrics providers, persisted source controls, a working
+        //                  master switch, and a dedicated full-page lyrics screen.
+        versionCode 127
+        versionName "1.10.76"
     }
 
     signingConfigs {

@@ -132,19 +132,56 @@ class LookupTest {
     }
 
     @Test
-    fun `the default list asks the catalogue first and leaves musixmatch out`() {
-        val providers = LyricsLookup.defaultProviders(FakeHttp(), DeezerApi(FakeHttp()))
+    fun `a verified word timed lrc red hit skips the overlapping Binimum request`() = runTest {
+        val appleHit = sheet("lrc.red", "Headlights", words = true)
+        val lrcRed = Fake("lrc.red") { listOf(appleHit) }
+        val binimum = Fake("Apple Music") { listOf(sheet("Apple Music", "Headlights", words = true)) }
 
-        assertEquals(
-            listOf("Deezer", "Apple Music", "LRCLIB", "NetEase", "KuGou"),
-            providers.map { it.name },
+        val result = LyricsLookup(listOf(lrcRed, binimum)).search(query)
+
+        assertEquals(1, lrcRed.asked)
+        assertEquals(0, binimum.asked)
+        assertEquals(listOf("lrc.red"), result.map { it.source })
+    }
+
+    @Test
+    fun `settings source selection and ordering control only the providers asked`() = runTest {
+        val deezer = Fake("Deezer") { listOf(plain("Deezer", "Deezer text")) }
+        val apple = Fake("lrc.red") { listOf(plain("lrc.red", "Apple text")) }
+        val disabled = Fake("LRCLIB") { listOf(plain("LRCLIB", "fallback")) }
+        val settings = LyricsPreferences(
+            enabledSources = setOf("Deezer", "lrc.red"),
+            sourceOrder = listOf("lrc.red", "Deezer"),
         )
-        assertEquals(
-            listOf("Deezer", "Apple Music", "LRCLIB", "NetEase", "KuGou"),
-            LyricsLookup(providers).priority,
+
+        val ranked = LyricsLookup(listOf(deezer, disabled, apple)).search(query, settings)
+
+        assertEquals(listOf("lrc.red", "Deezer"), ranked.map { it.source })
+        assertEquals(1, deezer.asked)
+        assertEquals(1, apple.asked)
+        assertEquals(0, disabled.asked)
+    }
+
+    @Test
+    fun `disabled lyrics switch contacts no source`() = runTest {
+        val provider = Fake("Deezer") { listOf(plain("Deezer", "lyrics")) }
+        val outcome = LyricsLookup(listOf(provider)).lookup(query, LyricsPreferences(enabled = false))
+
+        assertTrue(outcome is LyricsOutcome.Disabled)
+        assertEquals(0, provider.asked)
+    }
+
+    @Test
+    fun `default provider inventory follows the Apple-first source priority`() {
+        val providers = LyricsLookup.defaultProviders(FakeHttp(), DeezerApi(FakeHttp()))
+        val expected = listOf(
+            "lrc.red", "Apple Music", "BetterLyrics", "LyricsPlus", "Deezer",
+            "LRCLIB", "NetEase", "KuGou", "Unison",
         )
+        assertEquals(expected, providers.map { it.name })
+        assertEquals(expected, LyricsLookup(providers).priority)
         assertEquals(
-            listOf(true, false, false, false, false),
+            listOf(false, false, false, false, true, false, false, false, false),
             providers.map { it.answersByIdOnly },
         )
     }
@@ -176,6 +213,21 @@ class LookupTest {
         assertEquals("Flaky", (second as LyricsOutcome.Found).hit.source)
         assertEquals(1, quiet.asked)
         assertEquals(2, flaky.asked)
+    }
+
+    @Test
+    fun `a source disabled after a cached hit is no longer displayed`() = runTest {
+        val cache = LyricsCache(MemoryStore(), this)
+        val deezer = Fake("Deezer") { listOf(sheet("Deezer", "Headlights")) }
+        val apple = Fake("lrc.red") { emptyList() }
+        val lookup = LyricsLookup(listOf(deezer, apple), cache = cache)
+        val initial = LyricsPreferences(enabledSources = setOf("Deezer", "lrc.red"))
+        val onlyApple = initial.copy(enabledSources = setOf("lrc.red"))
+
+        assertTrue(lookup.lookup(query, initial) is LyricsOutcome.Found)
+        assertTrue(lookup.lookup(query, onlyApple) is LyricsOutcome.NotFound)
+        assertEquals(1, deezer.asked)
+        assertEquals(2, apple.asked)
     }
 
     @Test

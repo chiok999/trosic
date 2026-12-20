@@ -25,12 +25,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * memory, which is what a test wants.
  */
 class LyricsLookup(
-    /**
-     * The providers to ask, in the order ties are broken.
-     *
-     * Order is policy, so it is the caller's to set - the app lets the user switch providers off,
-     * and the default list is the one in [defaultProviders].
-     */
+    /** The registered provider inventory; a lookup may receive a settings-filtered selection. */
     val providers: List<LyricsProvider>,
     /** Word-timed sheets win ties when this is on, because the screen can highlight them. */
     val preferWordSynced: Boolean = true,
@@ -62,43 +57,66 @@ class LyricsLookup(
          */
         fun defaultProviders(http: Http, api: DeezerApi): List<LyricsProvider> =
             listOf(
-                // The app's own catalogue: the most trusted answer, and the only one that works
-                // from an id alone.
-                DeezerProvider(api),
-                // Apple's syllable-timed sheets. Ranked above Deezer's own catalogue on trust
-                // alone, because a word-timed sheet from a different master still beats a
-                // line-timed one from the right one.
+                // Apple Music sources first: they return the finest word/syllable timing and are
+                // the priority chosen for Trosic's fresh-install settings.
+                LrcRedProvider(http),
                 BinimumProvider(http),
+                BetterLyricsProvider(http),
+                LyricsPlusProvider(http),
+                // Preserve the existing Trosic providers after the Apple timing sources.
+                DeezerProvider(api),
                 LrcLibProvider(http),
                 NeteaseProvider(http),
                 KugouProvider(http),
+                UnisonProvider(http),
             )
     }
 
-    /** The tie-break order: the order the providers are listed in. */
+    /** The tie-break order for the registered providers on a fresh install. */
     val priority: List<String> get() = providers.map { it.name }
 
     /**
-     * Every usable sheet, best first.
+     * Every usable sheet, best first. When settings are supplied, disabled sources are never
+     * contacted and the saved source order controls same-quality ties.
      *
      * Asks all providers concurrently on [Dispatchers.IO], gives each one [timeoutMs], and ranks
      * whatever arrived. An empty list means "nothing found", which is a normal answer for an
      * instrumental and for a track nobody has transcribed.
      */
-    suspend fun search(query: LyricsQuery): List<LyricsHit> {
-        val asked = ask(providersToAsk(query), query)
+    suspend fun search(
+        query: LyricsQuery,
+        preferences: LyricsPreferences? = null,
+    ): List<LyricsHit> {
+        val selected = providersToAsk(query, preferences)
+        val sourceOrder = preferences?.normalized()?.sourceOrder ?: priority
+        val asked = ask(selected, query)
         return rank(
             asked.flatMap { it.hits },
             query = query,
-            priority = priority,
+            priority = sourceOrder,
             preferWordSynced = preferWordSynced,
         )
     }
 
-    private fun providersToAsk(query: LyricsQuery): List<LyricsProvider> =
+    private fun providersToAsk(
+        query: LyricsQuery,
+        preferences: LyricsPreferences? = null,
+    ): List<LyricsProvider> {
+        if (preferences != null && !preferences.enabled) return emptyList()
+        val configured = preferences?.normalized()
+        val enabled = configured?.enabledSources
+        val orderedNames = configured?.sourceOrder
+        val candidates = when {
+            enabled == null -> providers
+            orderedNames != null -> orderedNames.mapNotNull { name ->
+                providers.firstOrNull { it.name == name && name in enabled }
+            }
+            else -> providers.filter { it.name in enabled }
+        }
         // Without a title there is nothing to search for; only the providers that work by id
         // can still answer.
-        providers.filter { query.title.isNotBlank() || it.answersByIdOnly }
+        return candidates.filter { query.title.isNotBlank() || it.answersByIdOnly }
+    }
 
     /** One provider's reply. [replied] is false for a failure or a timeout, so it can be retried. */
     private data class ProviderAnswer(
@@ -111,21 +129,38 @@ class LyricsLookup(
         asked: List<LyricsProvider>,
         query: LyricsQuery,
     ): List<ProviderAnswer> = coroutineScope {
-        asked.map { provider ->
-            async(Dispatchers.IO) {
-                val result = withTimeoutOrNull(timeoutMs) {
-                    // A provider's own bug is an empty answer too: one bad sheet must not
-                    // take the screen with it. It is *not* marked as answered, though, so the
-                    // next lookup gives it another chance.
-                    runCatching { provider.search(query) }
+        suspend fun askProviders(providers: List<LyricsProvider>): List<ProviderAnswer> =
+            providers.map { provider ->
+                async(Dispatchers.IO) {
+                    val result = withTimeoutOrNull(timeoutMs) {
+                        // A provider's own bug is an empty answer too: one bad sheet must not
+                        // take the screen with it. It is *not* marked as answered, though, so the
+                        // next lookup gives it another chance.
+                        runCatching { provider.search(query) }
+                    }
+                    when {
+                        result == null -> ProviderAnswer(provider.name, emptyList(), false)
+                        result.isFailure -> ProviderAnswer(provider.name, emptyList(), false)
+                        else -> ProviderAnswer(provider.name, result.getOrDefault(emptyList()), true)
+                    }
                 }
-                when {
-                    result == null -> ProviderAnswer(provider.name, emptyList(), false)
-                    result.isFailure -> ProviderAnswer(provider.name, emptyList(), false)
-                    else -> ProviderAnswer(provider.name, result.getOrDefault(emptyList()), true)
-                }
-            }
-        }.awaitAll()
+            }.awaitAll()
+
+        val binimum = asked.firstOrNull { it.name == "Apple Music" }
+        val parallel = askProviders(asked.filterNot { it.name == "Apple Music" })
+        val hasUsableWordTimedAppleSheet = parallel.asSequence()
+            .filter { it.name == "lrc.red" }
+            .flatMap { it.hits.asSequence() }
+            .any { it.wordSynced && usable(it, query, preferWordSynced = true) }
+        if (binimum == null) return@coroutineScope parallel
+        if (hasUsableWordTimedAppleSheet) {
+            // lrc.red and Binimum overlap on Apple Music. A verified word-timed lrc.red hit is
+            // already the higher-ranked form, so count the duplicate source as intentionally
+            // satisfied without making its redundant request.
+            parallel + ProviderAnswer(binimum.name, emptyList(), replied = true)
+        } else {
+            parallel + askProviders(listOf(binimum))
+        }
     }
 
     /** The winning sheet, or null when nobody had one. */
@@ -135,42 +170,50 @@ class LyricsLookup(
      * The sheet to show for a track, from the cache when there is one.
      *
      * This is the entry point the screen calls. A cached *miss* is honoured too: a track nobody
-     * has transcribed would otherwise re-ask every provider on every open of the player, which is
-     * four round trips forever for an answer that is not going to change.
+     * has transcribed would otherwise re-ask every enabled provider on every open of the player,
+     * issuing the same parallel requests forever for an answer that is not going to change.
      */
-    suspend fun lookup(query: LyricsQuery): LyricsOutcome {
+    suspend fun lookup(
+        query: LyricsQuery,
+        preferences: LyricsPreferences? = null,
+    ): LyricsOutcome {
         val target = cache
+        if (preferences != null && !preferences.enabled) return LyricsOutcome.Disabled
         if (target == null) {
-            val hit = best(query) ?: return LyricsOutcome.NotFound
+            val hit = search(query, preferences).firstOrNull() ?: return LyricsOutcome.NotFound
             return LyricsOutcome.Found(hit, cached = false)
         }
 
         val key = keyFor(query)
-        val wanted = providersToAsk(query)
-        val enabled = wanted.map { it.name }.toSet()
+        val wanted = providersToAsk(query, preferences)
+        val sourceOrder = preferences?.normalized()?.sourceOrder ?: priority
+        // The stored setting signature makes order changes trigger a fresh ranking as well as
+        // source toggles. Names are stable keys and cannot collide with a provider name.
+        val enabled = wanted.map { it.name }.toSet() + "@order:${sourceOrder.joinToString("|")}"
         val cached = target.read(key)
         if (cached != null && cached.enabled == enabled && wanted.all { it.name in cached.answered }) {
             val hit = cached.hit ?: return LyricsOutcome.NotFound
             return LyricsOutcome.Found(hit, cached = true)
         }
 
-        // Ask only the providers that have not answered. When the enabled set changed, every
-        // provider is new to this entry and all of them are asked again; the old sheet stays as
-        // a candidate so a provider that went away does not blank a sheet we already had.
+        // Ask only the providers that have not answered. If settings changed, refresh the active
+        // providers; a cached sheet from a source now disabled is never shown again.
         val pending = if (cached?.enabled == enabled) {
             wanted.filter { it.name !in cached.answered }
         } else {
             wanted
         }
         val answers = ask(pending, query)
-        val candidates = listOfNotNull(cached?.hit) + answers.flatMap { it.hits }
+        val activeNames = wanted.map { it.name }.toSet()
+        val priorHit = cached?.hit?.takeIf { it.source in activeNames }
+        val candidates = listOfNotNull(priorHit) + answers.flatMap { it.hits }
         val hit = rank(
             candidates,
             query = query,
-            priority = priority,
+            priority = sourceOrder,
             preferWordSynced = preferWordSynced,
         ).firstOrNull()
-        val answered = cached?.answered.orEmpty() +
+        val answered = (if (cached?.enabled == enabled) cached.answered else emptySet()) +
             answers.filter { it.replied }.map { it.name }
         // Stored either way. The miss is the entry that saves the next lookup's requests; the
         // answered set makes sure it only saves the requests that actually got an answer.
@@ -183,6 +226,9 @@ class LyricsLookup(
 sealed class LyricsOutcome {
     /** [cached] is true when the sheet came from the cache and no provider was asked. */
     data class Found(val hit: LyricsHit, val cached: Boolean) : LyricsOutcome()
+
+    /** Lyrics are switched off; no source is contacted. */
+    object Disabled : LyricsOutcome()
 
     /** Nobody had a usable sheet. A normal answer, and the one that gets cached as a miss. */
     object NotFound : LyricsOutcome()

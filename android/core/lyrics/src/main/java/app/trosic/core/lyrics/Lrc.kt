@@ -4,7 +4,7 @@ package app.trosic.core.lyrics
  * LRC parsing, including the enhanced `<mm:ss.xx>` word stamps, ported from
  * `lib/lyrics/lrc.dart` (itself from Sonora's `music/src/lyrics/lrc.rs`, GPL-3.0-or-later).
  *
- * LRC is what three of the five providers answer with, and it is the format with the most
+ * LRC is one of the common formats returned by the registered providers, and it has the most
  * dialects in the wild: two-digit or three-digit fractions, `.` or `:` before them, several
  * timestamps on one line for a repeated hook, and an `[offset:]` tag that shifts everything.
  * The parser here accepts all of it and normalises the result, because a sheet that is a

@@ -14,6 +14,19 @@ package app.trosic.core.lyrics
  * than the arithmetic.
  */
 
+/** Strict query-source match used where a provider returns its own catalog metadata. */
+internal fun strictRecordingMatch(
+    query: LyricsQuery,
+    title: String,
+    artist: String,
+    durationMs: Long?,
+): Boolean {
+    if (fold(query.title) != fold(title) || !artistsAlike(query.artist, artist)) return false
+    val wanted = query.durationMs ?: return true
+    val found = durationMs ?: return true
+    return kotlin.math.abs(wanted - found) <= 3_000L
+}
+
 /** A hit is only considered when title, artist and (if both known) duration agree. */
 fun matched(query: LyricsQuery, hit: LyricsHit): Boolean {
     if (!alike(query.title, hit.title)) return false

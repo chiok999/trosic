@@ -8,6 +8,7 @@ import app.trosic.core.lyrics.LyricsCacheStore
 import app.trosic.core.lyrics.LyricsHit
 import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.core.lyrics.LyricsOutcome
+import app.trosic.core.lyrics.LyricsPreferences
 import app.trosic.core.lyrics.LyricsQuery
 import kotlinx.coroutines.Dispatchers
 import java.io.File
@@ -31,6 +32,8 @@ import kotlinx.coroutines.withContext
 sealed interface LyricsUi {
     object Loading : LyricsUi
 
+    object Disabled : LyricsUi
+
     data class Ready(val hit: LyricsHit) : LyricsUi
 
     /** Nobody had a sheet, or there was no track to ask about. */
@@ -51,8 +54,13 @@ fun rememberLyrics(
     title: String,
     artist: String,
     durationMs: Long,
+    preferences: LyricsPreferences = LyricsPreferences(),
 ): LyricsUi {
-    val state by produceState<LyricsUi>(LyricsUi.Loading, lookup, trackId, title, artist) {
+    val state by produceState<LyricsUi>(LyricsUi.Loading, lookup, trackId, title, artist, preferences) {
+        if (!preferences.enabled) {
+            value = LyricsUi.Disabled
+            return@produceState
+        }
         if (lookup == null || title.isBlank()) {
             value = LyricsUi.None
             return@produceState
@@ -64,8 +72,10 @@ fun rememberLyrics(
                 durationMs = durationMs.takeIf { it > 0 },
                 trackId = trackId.takeIf { it.isNotEmpty() },
             ),
+            preferences,
         ) }) {
             is LyricsOutcome.Found -> LyricsUi.Ready(outcome.hit)
+            LyricsOutcome.Disabled -> LyricsUi.Disabled
             LyricsOutcome.NotFound -> LyricsUi.None
         }
     }

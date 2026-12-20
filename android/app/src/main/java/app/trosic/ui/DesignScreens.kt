@@ -127,6 +127,7 @@ import app.trosic.core.deezer.ShowEpisode
 import app.trosic.core.deezer.Track
 import app.trosic.core.deezer.normalizationGain
 import app.trosic.core.lyrics.LyricsLookup
+import app.trosic.core.lyrics.LyricsPreferences
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -219,6 +220,13 @@ internal fun TrosicDesignApp(
     val context = LocalContext.current
     val store = remember(context) { TrosicPreviewStore(context) }
     var previewSettings by remember(store) { mutableStateOf(store.readSettings()) }
+    val lyricsPreferences = remember(previewSettings.lyricsEnabled, previewSettings.lyricsEnabledSources, previewSettings.lyricsSourceOrder) {
+        LyricsPreferences(
+            enabled = previewSettings.lyricsEnabled,
+            enabledSources = previewSettings.lyricsEnabledSources,
+            sourceOrder = previewSettings.lyricsSourceOrder,
+        )
+    }
     var likedIds by remember(store) { mutableStateOf(store.readFavourites()) }
     var recentHistory by remember(store) { mutableStateOf(store.readHistory()) }
     var replayHistory by remember(store) { mutableStateOf(store.readReplayHistory()) }
@@ -243,6 +251,7 @@ internal fun TrosicDesignApp(
     var librarySort by remember { mutableStateOf("A–Z") }
     var queueOpen by remember { mutableStateOf(false) }
     var playerOpen by remember { mutableStateOf(false) }
+    var lyricsPageOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(false) }
     var selectedSettingsDestination by remember { mutableStateOf<SettingsDestination?>(null) }
     var selectedSettingsSubpage by remember { mutableStateOf<SettingsSubpage?>(null) }
@@ -992,6 +1001,8 @@ internal fun TrosicDesignApp(
                         TrosicSettingsSubpagePage(
                             subpage = subpage,
                             onBack = { selectedSettingsSubpage = null },
+                            preview = previewSettings,
+                            onPreview = ::savePreview,
                         )
                     } else {
                         TrosicSettingsDestinationPage(
@@ -1574,12 +1585,14 @@ internal fun TrosicDesignApp(
                 val trackArtists = currentTrack?.artists?.filter { it.id != null }?.map { it.id!! to (it.name ?: "") } ?: emptyList()
                 val hapticsEnabled = previewSettings.haptics
                 TrosicFullPlayer(
-                        visible = playerOpen && !signedOut && !settingsPage,
+                        visible = playerOpen && !signedOut && !settingsPage && !lyricsPageOpen,
                         snapshot = snapshot,
                         actions = actions,
                         lyrics = lyrics,
+                        lyricsPreferences = lyricsPreferences,
+                        onOpenLyricsPage = { lyricsPageOpen = true },
                         liked = snapshot.nowPlaying.trackId in likedIds,
-                        onClose = { playerOpen = false },
+                        onClose = { playerOpen = false; lyricsPageOpen = false },
                         onLike = { snapshot.nowPlaying.trackId.takeIf(String::isNotBlank)?.let { setFavourite(it, it !in likedIds) } },
                         onQueue = { playerOpen = false; queueOpen = true },
                         onShare = { shareNowPlaying(context, snapshot, ::toast) },
@@ -1605,17 +1618,27 @@ internal fun TrosicDesignApp(
                         toast("Device output isn't available for Deezer accounts")
                     },
                 )
+                if (lyricsPageOpen && !signedOut && !settingsPage) {
+                    TrosicLyricsPage(
+                        snapshot = snapshot,
+                        actions = actions,
+                        lookup = lyrics,
+                        preferences = lyricsPreferences,
+                        onBack = { lyricsPageOpen = false },
+                    )
+                }
 
-                if (!settingsPage) TrosicToast(toastText, safeBottom, toastText.isNotBlank())
+                if (!settingsPage && !lyricsPageOpen) TrosicToast(toastText, safeBottom, toastText.isNotBlank())
             }
         }
     }
 
-    val canNavigateBack = playerOpen || queueOpen || activeSheet != null || settingsPage ||
+    val canNavigateBack = lyricsPageOpen || playerOpen || queueOpen || activeSheet != null || settingsPage ||
         searchState != null || state is BrowseState.Detail || state is BrowseState.PublicGenrePage ||
         state is BrowseState.Channel || state is BrowseState.ShowPage || state is BrowseState.SectionPage
     BackHandler(enabled = canNavigateBack) {
         when {
+            lyricsPageOpen -> lyricsPageOpen = false
             playerOpen -> playerOpen = false
             activeSheet != null -> activeSheet = null
             settingsPage && selectedSettingsSubpage != null -> selectedSettingsSubpage = null

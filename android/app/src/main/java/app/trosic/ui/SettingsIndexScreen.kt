@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,10 +33,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -47,6 +50,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -62,6 +66,7 @@ import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.METADATA_CACHE_FILE_NAME
 import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
+import app.trosic.core.lyrics.LyricsPreferences
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -106,7 +111,7 @@ internal enum class SettingsDestination(
     ),
     LYRICS(
         "Lyrics settings", SettingsIndexGroup.PERSONALIZATION, SettingsIndexIcon.LYRICS,
-        listOf("lyrics providers", "lyrics in player"),
+        listOf("lyrics providers", "lyrics in player", "full page lyrics", "lyrics switch", "synced lyrics"),
     ),
     DOWNLOADS(
         "Downloads", SettingsIndexGroup.LIBRARY, SettingsIndexIcon.DOWNLOADS,
@@ -168,7 +173,7 @@ internal enum class SettingsIndexIcon {
 
 internal enum class SettingsSubpage(val title: String, val message: String) {
     APP_ICONS("App icons", "Choose a new home-screen icon."),
-    LYRICS_PROVIDERS("Lyrics providers", "Provider settings are coming soon."),
+    LYRICS_PROVIDERS("Lyrics providers", "Choose and order the services Trosic can ask."),
 }
 
 private fun normalizeSettingsSearch(value: String): String =
@@ -231,7 +236,11 @@ internal fun TrosicSettingsDestinationPage(
                     onPreview = onPreview,
                     onOpenSubpage = onOpenSubpage,
                 )
-                SettingsDestination.LYRICS -> LyricsSettingsContent(onOpenSubpage = onOpenSubpage)
+                SettingsDestination.LYRICS -> LyricsSettingsContent(
+                    preview = preview,
+                    onPreview = onPreview,
+                    onOpenSubpage = onOpenSubpage,
+                )
                 SettingsDestination.ACCOUNT -> AccountSettingsContent(
                     accountName = accountName,
                     signedIn = signedIn,
@@ -274,13 +283,13 @@ internal fun TrosicSettingsDestinationPage(
 internal fun TrosicSettingsSubpagePage(
     subpage: SettingsSubpage,
     onBack: () -> Unit,
+    preview: PreviewSettings = PreviewSettings(),
+    onPreview: (PreviewSettings) -> Unit = {},
 ) {
     TrosicSettingsPage(title = subpage.title, onBack = onBack) {
         when (subpage) {
             SettingsSubpage.APP_ICONS -> AppIconPickerContent()
-            SettingsSubpage.LYRICS_PROVIDERS -> SettingsCard {
-                SettingsCardHeading(title = subpage.title, description = subpage.message)
-            }
+            SettingsSubpage.LYRICS_PROVIDERS -> LyricsProvidersContent(preview, onPreview)
         }
     }
 }
@@ -724,22 +733,160 @@ private fun SettingsAccentCard(
 }
 
 @Composable
-private fun LyricsSettingsContent(onOpenSubpage: (SettingsSubpage) -> Unit) {
+private fun LyricsSettingsContent(
+    preview: PreviewSettings,
+    onPreview: (PreviewSettings) -> Unit,
+    onOpenSubpage: (SettingsSubpage) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
         SettingsCard {
-            SettingsCardHeading(
-                title = "Lyrics in Now Playing",
-                description = "Open the lyrics control in the player to view a matching sheet when one is available.",
+            SettingsSwitchRow(
+                title = "Enable lyrics",
+                description = "Look up and show lyrics in the player. This contacts the selected lyric services while a track is playing.",
+                checked = preview.lyricsEnabled,
+                onCheckedChange = { onPreview(preview.copy(lyricsEnabled = it)) },
             )
         }
         SettingsCard {
             SettingsActionRow(
                 title = "Lyrics providers",
-                description = "Provider settings are coming soon.",
+                description = preview.lyricsEnabledSources.sortedBy { preview.lyricsSourceOrder.indexOf(it) }
+                    .joinToString(", ").ifEmpty { "No providers enabled" },
                 onClick = { onOpenSubpage(SettingsSubpage.LYRICS_PROVIDERS) },
             )
         }
+        SettingsCard {
+            SettingsCardHeading(
+                title = "Full-page lyrics",
+                description = "Open the dedicated lyrics page from the player. The artwork-flip lyrics face remains available too.",
+            )
+        }
     }
+}
+
+private val lyricsProviderDescriptions = mapOf(
+    "lrc.red" to "Apple Music · word-timed TTML",
+    "Apple Music" to "Apple Music · Binimum catalogue",
+    "BetterLyrics" to "Apple Music · word-timed lyrics",
+    "LyricsPlus" to "Aggregated lyrics · timing varies by result",
+    "Deezer" to "Deezer catalogue lyrics",
+    "LRCLIB" to "Community LRC and plain lyrics",
+    "NetEase" to "NetEase Cloud Music lyrics",
+    "KuGou" to "KuGou lyrics and karaoke timing",
+    "Unison" to "Community-contributed lyrics",
+)
+
+@Composable
+private fun LyricsProvidersContent(
+    preview: PreviewSettings,
+    onPreview: (PreviewSettings) -> Unit,
+) {
+    val order = preview.lyricsSourceOrder.filter { it in LyricsPreferences.DEFAULT_LYRICS_SOURCE_ORDER }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+        SettingsCard {
+            SettingsCardHeading(
+                title = "Provider priority",
+                description = "Drag a source to change its priority. Word-timed matches rank ahead of line-synced matches, as in Sonora.",
+            )
+            order.forEachIndexed { index, source ->
+                if (index > 0) SettingsCardDivider()
+                LyricsProviderSettingRow(
+                    source = source,
+                    index = index,
+                    enabled = source in preview.lyricsEnabledSources,
+                    onEnabled = { checked ->
+                        val next = if (checked) preview.lyricsEnabledSources + source
+                            else preview.lyricsEnabledSources - source
+                        onPreview(preview.copy(lyricsEnabledSources = next))
+                    },
+                    onMove = { direction ->
+                        val target = (index + direction).coerceIn(0, order.lastIndex)
+                        if (target != index) {
+                            val reordered = order.toMutableList().apply {
+                                add(target, removeAt(index))
+                            }
+                            onPreview(preview.copy(lyricsSourceOrder = reordered))
+                        }
+                    },
+                )
+            }
+        }
+        SettingsCard {
+            SettingsActionRow(
+                title = "Restore default order and sources",
+                description = "Enable all supported sources and restore the Apple-first priority.",
+                onClick = {
+                    onPreview(
+                        preview.copy(
+                            lyricsEnabledSources = LyricsPreferences.DEFAULT_LYRICS_SOURCE_ORDER.toSet(),
+                            lyricsSourceOrder = LyricsPreferences.DEFAULT_LYRICS_SOURCE_ORDER,
+                        ),
+                    )
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LyricsProviderSettingRow(
+    source: String,
+    index: Int,
+    enabled: Boolean,
+    onEnabled: (Boolean) -> Unit,
+    onMove: (Int) -> Unit,
+) {
+    var dragRemainder by remember(source) { mutableStateOf(0f) }
+    val currentMove by rememberUpdatedState(onMove)
+    val dragThreshold = with(LocalDensity.current) { 38.dp.toPx() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(source) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { dragRemainder = 0f },
+                    onDragEnd = { dragRemainder = 0f },
+                    onDragCancel = { dragRemainder = 0f },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        dragRemainder += amount.y
+                        if (dragRemainder > dragThreshold) {
+                            currentMove(1)
+                            dragRemainder -= dragThreshold
+                        } else if (dragRemainder < -dragThreshold) {
+                            currentMove(-1)
+                            dragRemainder += dragThreshold
+                        }
+                    },
+                )
+            }
+            .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Text("${index + 1}. ${sourceLabel(source)}", style = TrosicType.settingTitle, color = T.c.t1)
+            Text(lyricsProviderDescriptions[source].orEmpty(), style = TrosicType.settingSub, color = T.c.t3)
+        }
+        Text("↕", style = TrosicType.settingSub, color = T.c.t3)
+        Box(
+            Modifier
+                .semantics { contentDescription = "Enable ${sourceLabel(source)} lyrics" }
+                .toggleable(value = enabled, role = Role.Switch, onValueChange = onEnabled),
+        ) {
+            TrosicToggle(checked = enabled)
+        }
+    }
+}
+
+private fun sourceLabel(source: String): String = when (source) {
+    "lrc.red" -> "lrc.red"
+    "Apple Music" -> "Apple Music via Binimum"
+    "Deezer" -> "Deezer"
+    "LRCLIB" -> "LRCLIB"
+    "NetEase" -> "NetEase"
+    "KuGou" -> "KuGou"
+    else -> source
 }
 
 internal fun streamingQualityLabel(value: Int): String = when (value) {

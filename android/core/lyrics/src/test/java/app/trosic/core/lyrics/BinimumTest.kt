@@ -90,6 +90,7 @@ class BinimumTest {
         assertEquals("Night Drive", hit.title)
         assertEquals("The Comets", hit.artist)
         assertEquals("Late Roads", hit.album)
+        assertEquals("https://lyrics-api.binimum.org/", hit.attribution?.url)
         // The catalogue reports seconds; the model speaks milliseconds.
         assertEquals(200_000L, hit.durationMs)
     }
@@ -110,6 +111,19 @@ class BinimumTest {
         assertTrue(asked[0], asked[0].contains("album="))
         assertTrue(asked[1], !asked[1].contains("album="))
         assertEquals(1, hits.size)
+    }
+
+    @Test
+    fun `a different title in catalogue metadata is rejected before fetching its sheet`() = runTest {
+        val http = FakeHttp()
+        http.answer(
+            "lyrics-api.binimum.org",
+            catalog(result("word", "https://lyrics.example.com/live.ttml").replace("Night Drive", "Night Drive (Live)")),
+        )
+        http.answer("live.ttml", timedSheet)
+
+        assertTrue(BinimumProvider(http).search(query).isEmpty())
+        assertTrue(http.urlsTo("live.ttml").isEmpty())
     }
 
     @Test
