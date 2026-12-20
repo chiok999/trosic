@@ -35,6 +35,22 @@ class AppUpdatesNavigationTest {
     }
 
     @Test
+    fun `settings index mounts the existing update page and keeps release details controls`() {
+        val index = source("SettingsIndexScreen.kt")
+        val updates = source("AppUpdatesScreen.kt")
+        assertTrue(index.contains("SettingsDestination.APP_UPDATES -> AppUpdatesScreen(onBack = onBack)"))
+        assertTrue(index.contains("SettingsDestination.IMPORT -> ImportSettingsContent()"))
+        assertTrue(index.contains("SettingsDestination.LANGUAGE -> LanguageSettingsContent()"))
+        assertTrue(index.contains("SettingsDestination.ABOUT -> AboutSettingsContent()"))
+        assertTrue(index.contains("ABOUT_LICENSE_URL = \"https://github.com/chiok999/trosic/blob/main/LICENSE\""))
+        assertTrue(index.contains("ABOUT_BUG_URL = \"https://github.com/chiok999/trosic/issues/new\""))
+        assertTrue(updates.contains("Installed version: ${'$'}{BuildConfig.VERSION_NAME}"))
+        assertTrue(updates.contains("Latest stable release: ${'$'}{release.tag}"))
+        assertTrue(updates.contains("Text(\"Release notes\""))
+        assertTrue(updates.contains("Text(if (release == null) \"Check for updates\" else \"Check again\""))
+    }
+
+    @Test
     fun `settings page owns its hit target without consuming gestures`() {
         val settings = source("DesignOverlays.kt")
         val updates = source("AppUpdatesScreen.kt")
