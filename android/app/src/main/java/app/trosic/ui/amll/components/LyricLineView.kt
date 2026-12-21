@@ -69,9 +69,9 @@ fun LyricGroupView(
     hasDuetInSong: Boolean,
     horizontalPadding: Dp,
     settings: LyricSettings,
-    lyricColor: Color = Color.White,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    lyricColor: Color = Color.White,
 ) {
     val isDuet = group.mainLine.isDuet
     val shouldBgFirst = !settings.alwaysPostpositionBg && group.isBgFirst
