@@ -5,8 +5,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +48,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
@@ -171,79 +177,123 @@ internal fun AmllLyricsScreen(
         DitherScrim(Modifier.fillMaxSize())
 
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            // AMLL's centered ControlThumb opens the screen's appearance sheet.
+            // Keep both top controls above spring-translated lyric lines. LyricPlayer draws after
+            // this header and its pointer handlers span the lyric viewport, so a line overscrolled
+            // into the toolbar must never steal these touches.
             Box(
                 Modifier.fillMaxWidth()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { showSettings = true },
-                    )
-                    .padding(top = 10.dp, bottom = 6.dp),
+                    .height(48.dp)
+                    .zIndex(3f)
+                    .pointerInput(onBack) {
+                        var downwardDrag = 0f
+                        var dismissed = false
+                        detectVerticalDragGestures(
+                            onDragStart = {
+                                downwardDrag = 0f
+                                dismissed = false
+                            },
+                            onVerticalDrag = { change, dragAmount ->
+                                if (!dismissed) {
+                                    change.consume()
+                                    downwardDrag = (downwardDrag + dragAmount).coerceAtLeast(0f)
+                                    if (downwardDrag >= 32.dp.toPx()) {
+                                        dismissed = true
+                                        onBack()
+                                    }
+                                }
+                            },
+                            onDragEnd = { downwardDrag = 0f },
+                            onDragCancel = { downwardDrag = 0f },
+                        )
+                    }
+                    .semantics { contentDescription = "Close full-page lyrics" }
+                    .clickable(role = Role.Button, onClickLabel = "Close lyrics", onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
                     Modifier.width(42.dp).height(Spacing.step5).clip(RoundedCornerShape(Radius.handle))
-                        .background(Color(0x2DFFFFFF)),
+                        .background(Color(0x66FFFFFF)),
                 )
             }
 
-            AnimatedVisibility(visible = showChrome, enter = fadeIn(), exit = fadeOut()) {
+            AnimatedVisibility(
+                visible = showChrome,
+                modifier = Modifier.zIndex(3f),
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    DesignCoverImage(
-                        snapshot.nowPlaying.coverUrl,
-                        Modifier.size(50.dp).shadow(12.dp, RoundedCornerShape(Radius.album))
-                            .clip(RoundedCornerShape(Radius.album)).clickable { showSettings = true },
-                        fallback = {
-                            Box(
-                                Modifier.fillMaxSize().background(
-                                    androidx.compose.ui.graphics.Brush.linearGradient(
-                                        listOf(Color(paletteColors.c0), Color(paletteColors.c2)),
-                                    ),
-                                ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = IconLyrics,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        },
-                        fadeArtworkIn = true,
-                    )
-                    Spacer(Modifier.width(14.dp))
-                    Column(
-                        Modifier.weight(1f).clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { showSettings = true },
-                        ),
+                    Row(
+                        Modifier.weight(1f)
+                            .clip(RoundedCornerShape(Radius.full))
+                            .background(Color.White.copy(alpha = 0.15f))
+                            .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(Radius.full))
+                            .padding(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            snapshot.nowPlaying.title.ifBlank { "Nothing playing" },
-                            color = stageInk, style = TrosicType.lyricsTrackTitle,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        DesignCoverImage(
+                            snapshot.nowPlaying.coverUrl,
+                            Modifier.size(50.dp).shadow(12.dp, RoundedCornerShape(Radius.album))
+                                .clip(RoundedCornerShape(Radius.album)),
+                            fallback = {
+                                Box(
+                                    Modifier.fillMaxSize().background(
+                                        androidx.compose.ui.graphics.Brush.linearGradient(
+                                            listOf(Color(paletteColors.c0), Color(paletteColors.c2)),
+                                        ),
+                                    ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = IconLyrics,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            },
+                            fadeArtworkIn = true,
                         )
-                        Text(
-                            snapshot.nowPlaying.subtitle.orEmpty(),
-                            color = stageInk.copy(alpha = .68f), style = TrosicType.lyricsTrackArtist, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                snapshot.nowPlaying.title.ifBlank { "Nothing playing" },
+                                color = Color.White,
+                                style = TrosicType.lyricsTrackTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                snapshot.nowPlaying.subtitle.orEmpty(),
+                                color = Color.White.copy(alpha = 0.78f),
+                                style = TrosicType.lyricsTrackArtist,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
+                    Spacer(Modifier.width(12.dp))
                     IconButton(
                         onClick = { showSettings = true },
-                        modifier = Modifier.size(36.dp).clip(CircleShape).background(stageInk.copy(alpha = .12f)),
+                        modifier = Modifier.size(48.dp),
                     ) {
-                        Icon(
-                            imageVector = IconSettings,
-                            contentDescription = "Lyrics & Background Settings",
-                            tint = stageInk.copy(alpha = .90f),
-                            modifier = Modifier.size(19.dp),
-                        )
+                        Box(
+                            Modifier.size(36.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.15f))
+                                .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = IconSettings,
+                                contentDescription = "Lyrics & Background Settings",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                 }
             }

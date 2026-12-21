@@ -124,9 +124,16 @@ jobs:
       # Android test workflow. A UI test that does not compile should not wait until a release tag.
       - name: Compile Android instrumentation tests
         run: |
-          set -o pipefail
-          ( cd android && ./gradlew :app:compileDebugAndroidTestKotlin --console=plain ) 2>&1 \
-            | tee /tmp/android-test-compile.log
+          set +e
+          ( cd android && ./gradlew :app:compileDebugAndroidTestKotlin --console=plain ) \
+            > /tmp/android-test-compile.log 2>&1
+          rc=$?
+          cat /tmp/android-test-compile.log
+          if [ "$rc" -ne 0 ]; then
+            detail=$(grep -E '(^e: |error:|What went wrong:|Compilation error)' /tmp/android-test-compile.log | head -n 30 | tr '\n' '|' | cut -c1-20000)
+            echo "::error title=Android instrumentation compilation::${detail:-Gradle exited with status $rc; inspect the compile log above}"
+            exit "$rc"
+          fi
 
       # Release gate: lint errors and warnings fail CI. Fix them rather than treating them as
       # informational; a green compile is not the requested zero-warning gate.

@@ -355,8 +355,8 @@ android {
         //                  and real seek and transport controls on the full-page player.
         // 1.10.78           Match the reference's AMLL shaders, dither, spring lyric stage and sheet.
         // 1.10.79           Add the full gradient library, palette editor, and nine extra renderers.
-        versionCode 130
-        versionName "1.10.79"
+        versionCode 131
+        versionName "1.10.80"
     }
 
     signingConfigs {
@@ -440,8 +440,8 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.13.1")
     implementation 'androidx.core:core-ktx:1.20.0'
     // Playback: ExoPlayer behind a MediaSessionService.
-    implementation "androidx.media3:media3-exoplayer:1.11.1"
-    implementation "androidx.media3:media3-session:1.11.1"
+    implementation "androidx.media3:media3-exoplayer:1.11.2"
+    implementation "androidx.media3:media3-session:1.11.2"
     // The four core modules. Each is JVM-unit-tested on its own; see settings.gradle.
     implementation project(':core:stream')
     implementation project(':core:crypto')

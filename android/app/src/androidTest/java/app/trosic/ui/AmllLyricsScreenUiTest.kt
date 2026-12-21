@@ -1,16 +1,25 @@
 package app.trosic.ui
 
+import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import app.trosic.core.deezer.SettingsTheme
+import app.trosic.core.lyrics.LyricsHit
+import app.trosic.core.lyrics.LyricsLine
+import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.core.lyrics.LyricsPreferences
+import app.trosic.core.lyrics.LyricsProvider
+import app.trosic.core.lyrics.LyricsQuery
+import app.trosic.core.lyrics.LyricsWord
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -94,4 +103,100 @@ class AmllLyricsScreenUiTest {
             assertEquals(app.trosic.ui.amll.model.BackgroundRendererMode.MESH, preview.value.lyricsVisual.rendererMode)
         }
     }
+
+    @Test
+    fun settingsButtonStaysAboveLiveLyricsAndOpensAppearanceSheet() {
+        compose.setContent {
+            TrosicTheme(theme = SettingsTheme.DARK) {
+                AmllLyricsScreen(
+                    snapshot = PlayerSnapshot(
+                        nowPlaying = NowPlaying(trackId = "yellow", title = "Yellow", subtitle = "Coldplay"),
+                        positionMs = 45_000L,
+                        durationMs = 180_000L,
+                    ),
+                    actions = null,
+                    lookup = lyricsLookup(),
+                    preferences = LyricsPreferences(),
+                    preview = PreviewSettings(reduceMotion = true),
+                    onPreview = {},
+                    onBack = {},
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("LIVE LINE UNDER HEADER").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Lyrics & Background Settings").performClick()
+        compose.onNodeWithText("PALETTE COLLECTION").fetchSemanticsNode()
+    }
+
+    @Test
+    fun topHandleClosesLyricsOnTapAndDownwardDrag() {
+        val closed = mutableStateOf(false)
+        compose.setContent {
+            TrosicTheme(theme = SettingsTheme.DARK) {
+                if (closed.value) {
+                    Text("Lyrics closed")
+                } else {
+                    AmllLyricsScreen(
+                        snapshot = PlayerSnapshot(
+                            nowPlaying = NowPlaying(trackId = "yellow", title = "Yellow", subtitle = "Coldplay"),
+                            positionMs = 45_000L,
+                            durationMs = 180_000L,
+                        ),
+                        actions = null,
+                        lookup = lyricsLookup(),
+                        preferences = LyricsPreferences(),
+                        preview = PreviewSettings(reduceMotion = true),
+                        onPreview = {},
+                        onBack = { closed.value = true },
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithContentDescription("Close full-page lyrics").performClick()
+        compose.onNodeWithText("Lyrics closed").fetchSemanticsNode()
+
+        compose.runOnIdle { closed.value = false }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Close full-page lyrics").performTouchInput {
+            swipeDown(startY = 2f, endY = height.toFloat() - 1f)
+        }
+        compose.onNodeWithText("Lyrics closed").fetchSemanticsNode()
+    }
 }
+
+private fun lyricsLookup() = LyricsLookup(
+    providers = listOf(
+        object : LyricsProvider {
+            override val name = "lrc.red"
+            override val trust = 100
+
+            override suspend fun search(query: LyricsQuery): List<LyricsHit> {
+                val lines = (0 until 8).map { index ->
+                    val start = index * 22_500L
+                    val end = (index + 1) * 22_500L
+                    val text = if (index == 2) "LIVE LINE UNDER HEADER" else "Earlier lyric line $index"
+                    LyricsLine(
+                        startMs = start,
+                        text = text,
+                        endMs = end,
+                        words = listOf(LyricsWord(startMs = start, endMs = end, text = text)),
+                    )
+                }
+                return listOf(
+                    LyricsHit(
+                        source = name,
+                        trust = trust,
+                        title = query.title,
+                        artist = query.artist,
+                        durationMs = query.durationMs,
+                        lines = lines,
+                    ),
+                )
+            }
+        },
+    ),
+)

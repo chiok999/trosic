@@ -63,6 +63,14 @@ def main(argv: list[str]) -> int:
             print(f"FAIL {name}")
             if message:
                 print(f"  {message}")
+            # Android instrumentation XML often leaves the JUnit `message` attribute empty and
+            # puts the actual assertion/Compose error in the first line of the failure body.
+            # Keep that diagnostic as well as the project stack frames; names alone are not
+            # enough to debug a failing UI test from the CI annotation.
+            detail_lines = (problem.text or "").splitlines()
+            for line in detail_lines[:3]:
+                if line.strip() and line.strip() != message:
+                    print(f"  {line.strip()[:500]}")
             for frame in our_frames(problem.text or ""):
                 print(f"  {frame}")
     if found:

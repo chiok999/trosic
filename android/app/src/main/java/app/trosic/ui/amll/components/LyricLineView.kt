@@ -326,6 +326,17 @@ private fun KaraokeWordsLine(
         return
     }
 
+    val fullyBrightMainLine = isActive && !isBg
+    val activeLineShadow = if (fullyBrightMainLine) {
+        Shadow(
+            color = Color.Black.copy(alpha = 0.48f),
+            offset = Offset(0f, with(density) { 1.5.dp.toPx() }),
+            blurRadius = with(density) { 4.dp.toPx() },
+        )
+    } else {
+        null
+    }
+
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = arrangement,
@@ -379,6 +390,7 @@ private fun KaraokeWordsLine(
             val sweepEnd = sweepStart + softWidthFraction
 
             val maskModifier = when {
+                fullyBrightMainLine -> Modifier
                 progress <= 0f -> Modifier.graphicsLayer { alpha = 0.40f }
                 progress >= 1f -> Modifier
                 else -> Modifier
@@ -403,12 +415,12 @@ private fun KaraokeWordsLine(
             Text(
                 text = word.word,
                 style = TextStyle(
-                    color = lyricColor,
+                    color = if (fullyBrightMainLine) Color.White else lyricColor,
                     fontSize = fontSizeSp.sp,
                     lineHeight = lineHeightSp,
                     fontWeight = if (isBg) FontWeight.SemiBold else FontWeight.Bold,
                     letterSpacing = (-0.4).sp,
-                    shadow = if (glowAlpha > 0.01f) {
+                    shadow = activeLineShadow ?: if (glowAlpha > 0.01f) {
                         Shadow(
                             color = lyricColor.copy(alpha = glowAlpha),
                             offset = Offset.Zero,
