@@ -251,7 +251,7 @@ internal fun TrosicDesignApp(
     var librarySort by remember { mutableStateOf("A–Z") }
     var queueOpen by remember { mutableStateOf(false) }
     var playerOpen by remember { mutableStateOf(false) }
-    var lyricsPageOpen by remember { mutableStateOf(false) }
+    var amllLyricsOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(false) }
     var selectedSettingsDestination by remember { mutableStateOf<SettingsDestination?>(null) }
     var selectedSettingsSubpage by remember { mutableStateOf<SettingsSubpage?>(null) }
@@ -1585,14 +1585,14 @@ internal fun TrosicDesignApp(
                 val trackArtists = currentTrack?.artists?.filter { it.id != null }?.map { it.id!! to (it.name ?: "") } ?: emptyList()
                 val hapticsEnabled = previewSettings.haptics
                 TrosicFullPlayer(
-                        visible = playerOpen && !signedOut && !settingsPage && !lyricsPageOpen,
+                        visible = playerOpen && !signedOut && !settingsPage && !amllLyricsOpen,
                         snapshot = snapshot,
                         actions = actions,
                         lyrics = lyrics,
                         lyricsPreferences = lyricsPreferences,
-                        onOpenLyricsPage = { lyricsPageOpen = true },
+                        onOpenAmllLyrics = { amllLyricsOpen = true },
                         liked = snapshot.nowPlaying.trackId in likedIds,
-                        onClose = { playerOpen = false; lyricsPageOpen = false },
+                        onClose = { playerOpen = false; amllLyricsOpen = false },
                         onLike = { snapshot.nowPlaying.trackId.takeIf(String::isNotBlank)?.let { setFavourite(it, it !in likedIds) } },
                         onQueue = { playerOpen = false; queueOpen = true },
                         onShare = { shareNowPlaying(context, snapshot, ::toast) },
@@ -1618,29 +1618,29 @@ internal fun TrosicDesignApp(
                         toast("Device output isn't available for Deezer accounts")
                     },
                 )
-                if (lyricsPageOpen && !signedOut && !settingsPage) {
-                    TrosicLyricsPage(
+                if (amllLyricsOpen && !signedOut && !settingsPage) {
+                    AmllLyricsScreen(
                         snapshot = snapshot,
                         actions = actions,
                         lookup = lyrics,
                         preferences = lyricsPreferences,
                         preview = previewSettings,
                         onPreview = ::savePreview,
-                        onBack = { lyricsPageOpen = false },
+                        onBack = { amllLyricsOpen = false },
                     )
                 }
 
-                if (!settingsPage && !lyricsPageOpen) TrosicToast(toastText, safeBottom, toastText.isNotBlank())
+                if (!settingsPage && !amllLyricsOpen) TrosicToast(toastText, safeBottom, toastText.isNotBlank())
             }
         }
     }
 
-    val canNavigateBack = lyricsPageOpen || playerOpen || queueOpen || activeSheet != null || settingsPage ||
+    val canNavigateBack = amllLyricsOpen || playerOpen || queueOpen || activeSheet != null || settingsPage ||
         searchState != null || state is BrowseState.Detail || state is BrowseState.PublicGenrePage ||
         state is BrowseState.Channel || state is BrowseState.ShowPage || state is BrowseState.SectionPage
     BackHandler(enabled = canNavigateBack) {
         when {
-            lyricsPageOpen -> lyricsPageOpen = false
+            amllLyricsOpen -> amllLyricsOpen = false
             playerOpen -> playerOpen = false
             activeSheet != null -> activeSheet = null
             settingsPage && selectedSettingsSubpage != null -> selectedSettingsSubpage = null

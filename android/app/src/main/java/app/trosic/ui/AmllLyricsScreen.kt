@@ -1,11 +1,12 @@
 package app.trosic.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.rememberSliderState
@@ -41,14 +44,11 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.trosic.core.lyrics.LyricsLookup
@@ -68,9 +68,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Full-screen AMLL-style lyrics experience, connected to Trosic's real track and player. */
+/** New dedicated AMLL-based lyrics destination, replacing the previous generic lyrics page. */
 @Composable
-internal fun TrosicLyricsPage(
+internal fun AmllLyricsScreen(
     snapshot: PlayerSnapshot,
     actions: PlayerActions?,
     lookup: LyricsLookup?,
@@ -81,6 +81,7 @@ internal fun TrosicLyricsPage(
 ) {
     var showSettings by remember { mutableStateOf(false) }
     var showChrome by remember { mutableStateOf(true) }
+    BackHandler(onBack = onBack)
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubProgress by remember { mutableFloatStateOf(0f) }
     val state = rememberLyrics(
@@ -164,24 +165,21 @@ internal fun TrosicLyricsPage(
         DitherScrim(Modifier.fillMaxSize())
 
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            // Reference ControlThumb and compact top chrome, with a small in-app back affordance.
-            Row(
-                Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 14.dp)
-                    .clickable { showSettings = true },
-                verticalAlignment = Alignment.CenterVertically,
+            // AMLL's centered ControlThumb opens the screen's appearance sheet.
+            Box(
+                Modifier.fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { showSettings = true },
+                    )
+                    .padding(top = 10.dp, bottom = 6.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    "‹", color = Color.White.copy(alpha = .88f), style = TrosicType.lyricsBack,
-                    modifier = Modifier.semantics { contentDescription = "Back" }
-                        .clickable(onClick = onBack).padding(horizontal = 8.dp),
-                )
-                Spacer(Modifier.weight(1f))
                 Box(
                     Modifier.width(42.dp).height(Spacing.step5).clip(RoundedCornerShape(Radius.handle))
                         .background(Color(0x2DFFFFFF)),
                 )
-                Spacer(Modifier.weight(1f))
-                Spacer(Modifier.width(36.dp))
             }
 
             AnimatedVisibility(visible = showChrome, enter = fadeIn(), exit = fadeOut()) {
@@ -191,7 +189,8 @@ internal fun TrosicLyricsPage(
                 ) {
                     DesignCoverImage(
                         snapshot.nowPlaying.coverUrl,
-                        Modifier.size(50.dp).clip(RoundedCornerShape(Radius.album)),
+                        Modifier.size(50.dp).shadow(12.dp, RoundedCornerShape(Radius.album))
+                            .clip(RoundedCornerShape(Radius.album)).clickable { showSettings = true },
                         fallback = {
                             Box(
                                 Modifier.fillMaxSize().background(
@@ -200,12 +199,25 @@ internal fun TrosicLyricsPage(
                                     ),
                                 ),
                                 contentAlignment = Alignment.Center,
-                            ) { Text("♫", color = Color.White, style = TrosicType.lyricsCoverGlyph) }
+                            ) {
+                                Icon(
+                                    imageVector = IconLyrics,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
                         },
                         fadeArtworkIn = true,
                     )
                     Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
+                    Column(
+                        Modifier.weight(1f).clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { showSettings = true },
+                        ),
+                    ) {
                         Text(
                             snapshot.nowPlaying.title.ifBlank { "Nothing playing" },
                             color = Color.White, style = TrosicType.lyricsTrackTitle,
@@ -216,28 +228,16 @@ internal fun TrosicLyricsPage(
                             color = Color.White.copy(alpha = .60f), style = TrosicType.lyricsTrackArtist, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Box(
-                        Modifier.size(36.dp).clip(CircleShape).background(Color(0x22FFFFFF))
-                            .clickable { showSettings = true }
-                            .semantics { contentDescription = "Lyrics & Background Settings" },
-                        contentAlignment = Alignment.Center,
+                    IconButton(
+                        onClick = { showSettings = true },
+                        modifier = Modifier.size(36.dp).clip(CircleShape).background(Color(0x22FFFFFF)),
                     ) {
-                        Canvas(Modifier.size(18.dp)) {
-                            val stroke = 1.6.dp.toPx()
-                            val knobs = listOf(.28f, .68f, .43f)
-                            listOf(.18f, .50f, .82f).forEachIndexed { index, y ->
-                                val cy = size.height * y
-                                drawLine(
-                                    Color.White.copy(alpha = .92f),
-                                    Offset(0f, cy), Offset(size.width, cy), stroke, StrokeCap.Round,
-                                )
-                                drawCircle(
-                                    color = Color.White,
-                                    radius = 2.3.dp.toPx(),
-                                    center = Offset(size.width * knobs[index], cy),
-                                )
-                            }
-                        }
+                        Icon(
+                            imageVector = IconSettings,
+                            contentDescription = "Lyrics & Background Settings",
+                            tint = Color.White.copy(alpha = .90f),
+                            modifier = Modifier.size(19.dp),
+                        )
                     }
                 }
             }
@@ -300,16 +300,26 @@ internal fun TrosicLyricsPage(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TransportText("⏮", "Previous track") { actions?.previous() }
+                        IconButton(onClick = { actions?.previous() }, enabled = actions != null) {
+                            Icon(IconPrevious, contentDescription = "Previous track", tint = Color.White.copy(alpha = .85f), modifier = Modifier.size(30.dp))
+                        }
                         Spacer(Modifier.width(18.dp))
-                        Box(
-                            Modifier.size(52.dp).clip(CircleShape).background(Color(0x26FFFFFF))
-                                .semantics { contentDescription = if (snapshot.playing) "Pause" else "Play" }
-                                .clickable(enabled = actions != null) { actions?.togglePlay() },
-                            contentAlignment = Alignment.Center,
-                        ) { Text(if (snapshot.playing) "Ⅱ" else "▶", color = Color.White, style = TrosicType.lyricsTransport) }
+                        IconButton(
+                            onClick = { actions?.togglePlay() },
+                            enabled = actions != null,
+                            modifier = Modifier.size(52.dp).clip(CircleShape).background(Color(0x26FFFFFF)),
+                        ) {
+                            Icon(
+                                imageVector = if (snapshot.playing) IconPause else IconPlay,
+                                contentDescription = if (snapshot.playing) "Pause" else "Play",
+                                tint = Color.White,
+                                modifier = Modifier.size(30.dp),
+                            )
+                        }
                         Spacer(Modifier.width(18.dp))
-                        TransportText("⏭", "Next track") { actions?.next() }
+                        IconButton(onClick = { actions?.next() }, enabled = actions != null) {
+                            Icon(IconNext, contentDescription = "Next track", tint = Color.White.copy(alpha = .85f), modifier = Modifier.size(30.dp))
+                        }
                     }
                 }
             }
@@ -381,15 +391,6 @@ private fun PlainLyricsStage(plain: String) {
             Text(line, color = Color.White.copy(alpha = .88f), style = TrosicType.lyricsPlainLine)
         }
     }
-}
-
-@Composable
-private fun TransportText(symbol: String, label: String, onClick: () -> Unit) {
-    Text(
-        symbol,
-        modifier = Modifier.semantics { contentDescription = label }.clickable(onClick = onClick).padding(12.dp),
-        color = Color.White.copy(alpha = .85f), style = TrosicType.fullTitle,
-    )
 }
 
 @Composable

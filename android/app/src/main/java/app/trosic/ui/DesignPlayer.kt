@@ -306,7 +306,7 @@ internal fun BoxScope.TrosicFullPlayer(
     actions: PlayerActions?,
     lyrics: LyricsLookup?,
     lyricsPreferences: LyricsPreferences,
-    onOpenLyricsPage: () -> Unit,
+    onOpenAmllLyrics: () -> Unit,
     liked: Boolean,
     onClose: () -> Unit,
     onLike: () -> Unit,
@@ -607,7 +607,7 @@ internal fun BoxScope.TrosicFullPlayer(
                         state = lyricState,
                         positionMs = elapsedMs,
                         onSeek = { actions?.seekTo(it) },
-                        onOpenLyricsPage = onOpenLyricsPage,
+                        onOpenAmllLyrics = onOpenAmllLyrics,
                         art = art,
                         // Past 90 degrees the lyrics are the visible side and the artwork behind
                         // is the one that must be inert.
@@ -1106,7 +1106,7 @@ private fun PlayerLyricsFace(
     state: LyricsUi,
     positionMs: Long,
     onSeek: (Long) -> Unit,
-    onOpenLyricsPage: () -> Unit,
+    onOpenAmllLyrics: () -> Unit,
     art: DesignArt,
     // `modifier` stays first among the optional parameters: lint's ModifierParameter rule requires
     // it ahead of any other defaulted parameter, and it was flagged when `interactive` went in
@@ -1147,7 +1147,7 @@ private fun PlayerLyricsFace(
             Spacer(Modifier.weight(1f))
             Row(
                 Modifier.clip(RoundedCornerShape(Radius.control))
-                    .clickable(enabled = interactive, onClick = onOpenLyricsPage)
+                    .clickable(enabled = interactive, onClick = onOpenAmllLyrics)
                     .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
