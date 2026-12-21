@@ -81,7 +81,7 @@ class TextFieldOwnershipTest {
         val screen = File(uiRoot, "TrosicLandingScreen.kt").readText()
         assertTrue(
             "the ARL submit button must read the field itself",
-            screen.contains("onSignIn(arlState.text.toString())"),
+            screen.contains("val cookies = arlState.text.toString()") && screen.contains("onSignIn(cookies)"),
         )
         assertTrue(
             "the login screen must not keep its own copy of the pasted ARL",
