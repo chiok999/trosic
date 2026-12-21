@@ -218,8 +218,8 @@ internal fun TrosicLyricsPage(
                     }
                     Box(
                         Modifier.size(36.dp).clip(CircleShape).background(Color(0x22FFFFFF))
-                            .semantics { contentDescription = "Lyrics & Background Settings" }
-                            .clickable { showSettings = true },
+                            .clickable { showSettings = true }
+                            .semantics { contentDescription = "Lyrics & Background Settings" },
                         contentAlignment = Alignment.Center,
                     ) {
                         Canvas(Modifier.size(18.dp)) {
