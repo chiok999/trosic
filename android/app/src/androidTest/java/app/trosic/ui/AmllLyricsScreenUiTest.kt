@@ -1,6 +1,7 @@
 package app.trosic.ui
 
 import androidx.compose.material3.Text
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.hasText
@@ -161,7 +162,10 @@ class AmllLyricsScreenUiTest {
         compose.runOnIdle { closed.value = false }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Close full-page lyrics").performTouchInput {
-            swipeDown(startY = height / 2f, endY = height.toFloat() + 128f)
+            swipe(
+                start = Offset(width / 2f, height / 2f),
+                end = Offset(width / 2f, height.toFloat() + 128f),
+            )
         }
         compose.onNodeWithText("Lyrics closed").fetchSemanticsNode()
     }
