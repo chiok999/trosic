@@ -117,7 +117,7 @@ class AmllLyricsScreenUiTest {
                     actions = null,
                     lookup = lyricsLookup(),
                     preferences = LyricsPreferences(),
-                    preview = PreviewSettings(),
+                    preview = PreviewSettings(reduceMotion = true),
                     onPreview = {},
                     onBack = {},
                 )
@@ -148,7 +148,7 @@ class AmllLyricsScreenUiTest {
                         actions = null,
                         lookup = lyricsLookup(),
                         preferences = LyricsPreferences(),
-                        preview = PreviewSettings(),
+                        preview = PreviewSettings(reduceMotion = true),
                         onPreview = {},
                         onBack = { closed.value = true },
                     )
