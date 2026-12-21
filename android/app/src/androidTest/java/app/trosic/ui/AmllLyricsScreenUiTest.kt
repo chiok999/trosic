@@ -64,7 +64,7 @@ class AmllLyricsScreenUiTest {
             assertEquals(app.trosic.ui.amll.model.BackgroundRendererMode.LINEAR, preview.value.lyricsVisual.rendererMode)
         }
         compose.onNodeWithTag("palette-category-list").performScrollToNode(hasText("Trosic"))
-        compose.onNodeWithText("Trosic").performClick()
+        compose.onNodeWithContentDescription("Palette category Trosic").performClick()
         compose.onNodeWithTag("palette-preset-list").performScrollToNode(hasText("Trosic Midnight"))
         compose.onNodeWithText("Trosic Midnight").performClick()
         compose.runOnIdle { assertEquals("trosic_midnight", preview.value.lyricsVisual.selectedPalettePresetId) }

@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
@@ -178,6 +179,10 @@ private fun BackgroundTab(settings: LyricSettings, activePalette: PaletteColors,
                 modifier = Modifier.clip(RoundedCornerShape(Radius.full))
                     .background(if (selected) Color(0xFF6E55D8) else Color(0xFF222228))
                     .clickable { selectedCategory = category }
+                    .semantics {
+                        contentDescription = "Palette category ${category.label}"
+                        this.selected = selected
+                    }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 color = Color.White,
                 style = TrosicType.lyricsModeLabel,
