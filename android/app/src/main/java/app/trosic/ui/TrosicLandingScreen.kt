@@ -96,21 +96,23 @@ internal fun TrosicLandingScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(palette.top, palette.bottom)))) {
         val compact = maxHeight <= 640.dp
+        val scrollable = compact || error != null || manual
+        val heroArtSize = if (scrollable) 160.dp else 240.dp
         Column(
             Modifier.fillMaxSize().imePadding().then(
-                if (compact) Modifier.verticalScroll(rememberScrollState()) else Modifier,
+                if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier,
             ),
         ) {
             Column(
                 Modifier.fillMaxWidth().then(
-                    if (compact) Modifier.heightIn(min = 270.dp) else Modifier.weight(1f),
+                    if (scrollable) Modifier.heightIn(min = 270.dp) else Modifier.weight(1f),
                 ).statusBarsPadding().padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Box(
-                        Modifier.size(240.dp).background(
+                        Modifier.size(heroArtSize).background(
                             Brush.radialGradient(listOf(Color(0xFF00C4FF).copy(alpha = if (dark) .18f else .14f), Color.Transparent)),
                             CircleShape,
                         ),
@@ -145,7 +147,9 @@ internal fun TrosicLandingScreen(
                 if (connecting) {
                     CircularProgressIndicator(Modifier.padding(top = 8.dp).size(18.dp), color = palette.primary, strokeWidth = 2.dp)
                 }
-                Text("Keeps only the session needed for playback", Modifier.padding(top = 10.dp), style = TrosicType.settingSub, color = palette.caption, textAlign = TextAlign.Center)
+                if (error == null) {
+                    Text("Keeps only the session needed for playback", Modifier.padding(top = 10.dp), style = TrosicType.settingSub, color = palette.caption, textAlign = TextAlign.Center)
+                }
                 if (error != null) {
                     Text(error, Modifier.fillMaxWidth().padding(top = 10.dp), style = TrosicType.settingSub, color = T.c.danger, textAlign = TextAlign.Center)
                     Text("A connection failure does not necessarily mean your ARL is invalid.", Modifier.fillMaxWidth().padding(top = 4.dp), style = TrosicType.settingSub, color = palette.caption, textAlign = TextAlign.Center)
@@ -172,7 +176,11 @@ internal fun TrosicLandingScreen(
                         )
                     }
                     Spacer(Modifier.height(8.dp))
-                    LandingPill("Use these cookies", "key", palette.tonal, palette.tonalInk, 50.dp) { onSignIn(arlState.text.toString()) }
+                    LandingPill("Use these cookies", "key", palette.tonal, palette.tonalInk, 50.dp) {
+                        val cookies = arlState.text.toString()
+                        manual = false
+                        onSignIn(cookies)
+                    }
                 } else {
                     LandingPill("Paste cookies manually", "key", palette.tonal, palette.tonalInk, 50.dp, outlined = true) { manual = true }
                 }
