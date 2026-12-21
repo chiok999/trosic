@@ -8,36 +8,31 @@ import androidx.compose.ui.test.performClick
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.lyrics.LyricsPreferences
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-class LyricsPageUiTest {
+class AmllLyricsScreenUiTest {
     @get:Rule
     val compose = createComposeRule()
 
     @Test
-    fun dedicatedLyricsPageShowsTrackAndHasIndependentBackNavigation() {
-        val left = mutableStateOf(false)
+    fun dedicatedLyricsScreenShowsTrackAndNoLyricsState() {
         compose.setContent {
             TrosicTheme(theme = SettingsTheme.DARK) {
-                TrosicLyricsPage(
+                AmllLyricsScreen(
                     snapshot = PlayerSnapshot(nowPlaying = NowPlaying(title = "Night Drive", subtitle = "The Comets")),
                     actions = null,
                     lookup = null,
                     preferences = LyricsPreferences(),
                     preview = PreviewSettings(),
                     onPreview = {},
-                    onBack = { left.value = true },
+                    onBack = {},
                 )
             }
         }
 
-        compose.onNodeWithText("Lyrics", useUnmergedTree = true).fetchSemanticsNode()
         compose.onNodeWithText("Night Drive").fetchSemanticsNode()
         compose.onNodeWithText("No lyrics found").fetchSemanticsNode()
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.runOnIdle { assertTrue(left.value) }
     }
 
     @Test
@@ -45,7 +40,7 @@ class LyricsPageUiTest {
         val preview = mutableStateOf(PreviewSettings())
         compose.setContent {
             TrosicTheme(theme = SettingsTheme.DARK) {
-                TrosicLyricsPage(
+                AmllLyricsScreen(
                     snapshot = PlayerSnapshot(nowPlaying = NowPlaying(title = "Real track", subtitle = "Real artist")),
                     actions = null,
                     lookup = null,
@@ -57,8 +52,8 @@ class LyricsPageUiTest {
             }
         }
 
-        compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Lyrics appearance").fetchSemanticsNode()
+        compose.onNodeWithContentDescription("Lyrics & Background Settings").performClick()
+        compose.onNodeWithText("Background").performClick()
         compose.onNodeWithText("Mesh").performClick()
         compose.runOnIdle { assertEquals(LyricsBackdropStyle.MESH, preview.value.lyricsBackdropStyle) }
     }

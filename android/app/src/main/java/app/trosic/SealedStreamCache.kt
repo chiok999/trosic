@@ -49,10 +49,16 @@ class SealedStreamCache(
         // and that file is opened by DeezerDataSource before any write() runs. Creating it only
         // in write() meant a fresh install had no directory, so the very first open() threw
         // FileNotFoundException and not one track could play. mkdirs() is idempotent.
-        runCatching { directory.mkdirs() }
+        val directoryReady = runCatching { directory.mkdirs() }.getOrDefault(false) || directory.isDirectory
+        if (!directoryReady) {
+            android.util.Log.w("SealedStreamCache", "Cache directory is not available yet")
+        }
         // Once per vault open, so a crash's leftovers are dropped on the next launch rather
         // than sitting there until the budget is next exceeded. Cheap: one listing.
-        runCatching { sweep() }.getOrDefault(Unit)
+        val sweepResult = runCatching { sweep() }
+        if (sweepResult.isFailure) {
+            android.util.Log.w("SealedStreamCache", "Cache sweep failed; it will retry next launch", sweepResult.exceptionOrNull())
+        }
     }
 
     data class Facts(

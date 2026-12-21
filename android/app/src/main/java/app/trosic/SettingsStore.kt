@@ -107,7 +107,7 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
         get() = runCatching { SettingsFile.familyProfile(readJson()) }.getOrNull()
 
     override fun saveFamilyProfile(id: String?) {
-        runCatching { updateDocument { SettingsFile.withFamilyProfile(it, id) } }.getOrDefault(Unit)
+        if (!updateDocument { SettingsFile.withFamilyProfile(it, id) }) return
     }
 
     override val queueAccount: String?
@@ -117,7 +117,7 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
         }.getOrNull()
 
     override fun saveQueueAccount(account: String?) {
-        runCatching { updateDocument { QueueOwnership.with(it, account) } }.getOrDefault(Unit)
+        if (!updateDocument { QueueOwnership.with(it, account) }) return
     }
 
     override fun saveArl(arl: String?) {

@@ -226,7 +226,11 @@ class MainActivity : ComponentActivity() {
                     api.arl = fixtureArl
                 }
             },
-            onSignOut = { runCatching { settings.saveArl(null) } },
+            onSignOut = {
+                runCatching { settings.saveArl(null) }
+                    .onFailure { android.util.Log.w("TrosicMain", "Could not clear saved ARL", it) }
+                Unit
+            },
         )
         TrosicSession.primeStreamSecret(uiScope)
         enableEdgeToEdge()
@@ -477,7 +481,10 @@ class MainActivity : ComponentActivity() {
         uiScope.launch {
             delay(5_000L)
             withContext(Dispatchers.IO) {
-                runCatching { AppUpdateNotifier(this@MainActivity).checkIfDue() }
+                val check = runCatching { AppUpdateNotifier(this@MainActivity).checkIfDue() }
+                check.exceptionOrNull()?.let {
+                    android.util.Log.w("TrosicUpdates", "Scheduled update check failed", it)
+                }
             }
         }
     }

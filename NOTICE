@@ -58,8 +58,12 @@ jaudiotagger. Each carries its own license, declared in its published POM and
 applied by Gradle at build time; the versions in use are listed in
 `android/app/build.gradle` and `android/core/*/build.gradle`.
 
-The application as a whole is distributed under the GNU General Public License
-v3.0 — see LICENSE.
+The project is distributed under the GNU General Public License v3.0 — see
+LICENSE. The adapted AMLL-derived fullscreen lyrics renderer is additionally
+covered by GNU AGPL v3.0; its full license is included in
+`android/app/src/main/assets/licenses/AMLL-AGPL-3.0.txt`. Redistribution of the
+combined Android application must satisfy both licenses, including the
+applicable AGPL source-offer requirements.
 
 Modifications made by this project
 ----------------------------------
@@ -77,13 +81,15 @@ Modifications made by this project
   - Rewritten the Deezer gateway client, models and ARL login in Kotlin
     (`android/core/deezer/`), and the UI in Jetpack Compose (`android/app/.../ui/`).
   - Rewritten lyrics screen and lyrics subsystem (`android/core/lyrics/`,
-    `android/app/.../ui/Lyrics.kt`). The full-page ambient backdrop's palette
-    roles and Isolation/Titanium/Mesh preset references are informed by the
-    user-supplied `chiok999/assests-for-trosic` lyrics-app reference. The
-    Compose backdrop here is independently implemented; no upstream shader or
-    AndroidLyricsLibrary source was copied. The reference library's AGPL-3.0
-    license and AMLL attribution remain in that source repository's
-    `AndroidLyricsLibrary/LICENSE` and `NOTICE.md`.
+    `android/app/.../ui/Lyrics.kt`). The full-screen lyrics visual layer uses
+    the user-supplied `chiok999/assests-for-trosic` reference, commit
+    `f6a2e8c465115a716bf8b5a33ce0178c85ae087c`, and the AMLL-style shader,
+    dither, spring, lyric-stage and interlude rendering implementation. Its
+    adapted source is under `android/app/src/main/java/app/trosic/ui/amll/`.
+    The included AGPL-3.0 license and source notice are bundled at
+    `android/app/src/main/assets/licenses/AMLL-AGPL-3.0.txt` and
+    `android/app/src/main/assets/notices/AMLL-NOTICE.md`; the app's public
+    source repository provides the corresponding source.
   - In-app updater repointed to this repository's GitHub releases.
   - Removed upstream's Crowdin translation link and its two third-party launcher
     icons (cat, Deezer-blue).

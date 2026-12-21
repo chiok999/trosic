@@ -45,6 +45,12 @@ object Spacing {
     val step52 = 52.dp
     val step54 = 54.dp
 
+    // Exact pixel-fit aliases retained for the AMLL-inspired lyrics controls and sheet.
+    val step3 = 3.dp
+    val step5 = 5.dp
+    val step7 = 7.dp
+    val step9 = 9.dp
+
     /** 4 dp: the tightest named control step. Icon-to-label inside a chip. */
     val xs = 4.dp
 
@@ -231,6 +237,11 @@ object Radius {
      * working for shapes whose size is decided by layout.
      */
     val full = 1000.dp
+
+    /** Reference-specific corner aliases for the lyrics sheet handle, palette chips, and cover. */
+    val handle = 4.dp
+    val palette = 8.dp
+    val album = 10.dp
 
     // The pre-DZ2 names, kept as aliases so the migration is one commit and nothing silently
     // changes meaning: `feature` was the Flow feature's 10 (now the 20 dp hero step), `player`
