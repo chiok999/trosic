@@ -165,13 +165,13 @@ private fun BackgroundTab(settings: LyricSettings, activePalette: PaletteColors,
     SheetSectionLabel("PALETTE COLLECTION", currentPreset.name)
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.step8),
     ) {
         (PaletteLibrary.categories + PaletteCategory.CUSTOM).distinct().forEach { category ->
             val selected = selectedCategory == category
             Text(
                 category.label,
-                modifier = Modifier.clip(RoundedCornerShape(50))
+                modifier = Modifier.clip(RoundedCornerShape(Radius.full))
                     .background(if (selected) Color(0xFF6E55D8) else Color(0xFF222228))
                     .clickable { selectedCategory = category }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -220,10 +220,10 @@ private fun BackgroundTab(settings: LyricSettings, activePalette: PaletteColors,
         activePalette.toIntList().forEachIndexed { index, color ->
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(Radius.palette)).background(Color(0xFF1A1A20))
-                    .padding(7.dp),
+                    .padding(Spacing.step8),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(Modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(6.dp)).background(Color(color)))
+                Box(Modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(Radius.palette)).background(Color(color)))
                 Spacer(Modifier.height(4.dp))
                 Text("C${index + 1}", color = Color.White.copy(alpha = .78f), style = TrosicType.fullTime)
             }
@@ -304,17 +304,17 @@ private fun BackgroundTab(settings: LyricSettings, activePalette: PaletteColors,
                 unfocusedTextColor = Color.White,
             ),
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.step8)) {
             draft.colors.toIntList().forEachIndexed { index, color ->
                 Column(
                     Modifier.weight(1f).clip(RoundedCornerShape(Radius.control))
                         .background(Color(0xFF1A1A20)).clickable {
                             editingCorner = index
                             cornerHex = "%06X".format(Locale.US, color and 0x00FFFFFF)
-                        }.padding(7.dp),
+                        }.padding(Spacing.step8),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Box(Modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(6.dp)).background(Color(color)))
+                    Box(Modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(Radius.palette)).background(Color(color)))
                     Text("C${index + 1}", color = Color.White, style = TrosicType.fullTime)
                     Text("Edit", color = Color(0xFFBDB0FF), style = TrosicType.fullTime)
                 }
