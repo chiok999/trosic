@@ -165,7 +165,7 @@ private fun BackgroundTab(settings: LyricSettings, activePalette: PaletteColors,
     SheetSectionLabel("PALETTE COLLECTION", currentPreset.name)
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.step8),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         (PaletteLibrary.categories + PaletteCategory.CUSTOM).distinct().forEach { category ->
             val selected = selectedCategory == category
@@ -220,7 +220,7 @@ private fun BackgroundTab(settings: LyricSettings, activePalette: PaletteColors,
         activePalette.toIntList().forEachIndexed { index, color ->
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(Radius.palette)).background(Color(0xFF1A1A20))
-                    .padding(Spacing.step8),
+                    .padding(Spacing.sm),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(Radius.palette)).background(Color(color)))
@@ -304,14 +304,14 @@ private fun BackgroundTab(settings: LyricSettings, activePalette: PaletteColors,
                 unfocusedTextColor = Color.White,
             ),
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.step8)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             draft.colors.toIntList().forEachIndexed { index, color ->
                 Column(
                     Modifier.weight(1f).clip(RoundedCornerShape(Radius.control))
                         .background(Color(0xFF1A1A20)).clickable {
                             editingCorner = index
                             cornerHex = "%06X".format(Locale.US, color and 0x00FFFFFF)
-                        }.padding(Spacing.step8),
+                        }.padding(Spacing.sm),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(Modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(Radius.palette)).background(Color(color)))
