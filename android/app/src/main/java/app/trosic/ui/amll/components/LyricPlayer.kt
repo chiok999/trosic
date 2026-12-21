@@ -367,12 +367,10 @@ fun LyricPlayer(
 
             val isActive = index in activeIndices || (activeIndices.isEmpty() && index == scrollToIndex && activeInterlude == null)
 
-            // Exact AMLL resolveOpacity()
-            val targetOpacity = when {
-                settings.hidePassedLines && isPlaying && index < scrollToIndex && !isScrollSuspended -> 0.0f
-                index in activeIndices -> 0.85f
-                else -> 1.0f
-            }
+            // Passed lines retain the configured fade; the live line is always full opacity.
+            val targetOpacity = if (
+                settings.hidePassedLines && isPlaying && index < scrollToIndex && !isScrollSuspended
+            ) 0.0f else 1.0f
 
             // Exact AMLL resolveBlurLevel() (unblurs all lines when user scrolls!)
             val distance = if (index < scrollToIndex) {
