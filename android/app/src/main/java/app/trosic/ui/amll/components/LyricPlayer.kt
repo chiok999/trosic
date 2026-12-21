@@ -199,14 +199,13 @@ fun LyricPlayer(
 
         // Compute focal Y offset matching AMLL layout.ts beginFrame() & focus.ts resolveActiveTarget()
         val focalIndex = if (isEndOfSong && creditLine.isNotBlank()) groups.size else scrollToIndex
-        val focusOnInterlude = activeInterludeAnchor != null
         val focalHeight = when {
-            focusOnInterlude -> interludeHeightPx
+            activeInterludeAnchor != null -> interludeHeightPx
             focalIndex == groups.size -> bottomLineHeight.coerceAtLeast(defaultLineHeightPx * 0.5f)
             else -> measuredHeights[focalIndex] ?: defaultLineHeightPx
         }
         val focalTopY = when {
-            focusOnInterlude && activeInterludeAnchor != null -> prefixSums[activeInterludeAnchor + 1]
+            activeInterludeAnchor != null -> prefixSums[activeInterludeAnchor + 1]
             focalIndex == groups.size -> totalLyricHeight + interludeAdd
             else -> prefixSums[focalIndex]
         }

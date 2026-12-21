@@ -2,6 +2,7 @@ package app.trosic.ui.amll.graphics
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.core.graphics.scale
 import app.trosic.ui.amll.model.PaletteColors
 import kotlin.math.cbrt
 import kotlin.math.pow
@@ -77,7 +78,7 @@ object AmllColorUtilities {
      * the cover's full color spread without collapsing midtones.
      */
     fun extractDominantPalette(bitmap: Bitmap, fallback: PaletteColors): PaletteColors {
-        val scaled = Bitmap.createScaledBitmap(bitmap, 48, 48, true)
+        val scaled = bitmap.scale(48, 48, filter = true)
         val width = scaled.width
         val height = scaled.height
         val pixels = IntArray(width * height)

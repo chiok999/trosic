@@ -42,14 +42,15 @@ class QueueStore(private val dir: File) {
      * label away from the screen that shows it.
      */
     fun write(playback: SavedPlayback) {
-        runCatching {
+        // A queue that fails to persist is a queue that does not survive the process. That is
+        // worth less than a crash in a media service, which would take playback with it.
+        val writeResult = runCatching {
             synchronized(fileLock) {
                 val previous = if (file.exists()) file.readText() else null
                 AtomicFile.write(File(dir, QueueFile.FILE_NAME), QueueFile.withPlayback(previous, playback))
             }
         }
-        // A queue that fails to persist is a queue that does not survive the process. That is
-        // worth less than a crash in a media service, which would take playback with it.
+        if (writeResult.isFailure) return
     }
 
     companion object {
