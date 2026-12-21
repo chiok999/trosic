@@ -121,8 +121,12 @@ internal fun TrosicLyricsPage(
     } else 0f
     val displayMs = (displayProgress * durationMs).toLong()
     val stagePositionMs = if (isScrubbing) displayMs else framePositionMs
-    val fallbackPalette = remember(T.c.brand, T.c.s2, T.c.t3, T.c.brandWash) {
-        PaletteColors(T.c.brand.toArgb(), T.c.s2.toArgb(), T.c.t3.toArgb(), T.c.brandWash.toArgb())
+    val brandColor = T.c.brand
+    val surfaceColor = T.c.s2
+    val mutedColor = T.c.t3
+    val washColor = T.c.brandWash
+    val fallbackPalette = remember(brandColor, surfaceColor, mutedColor, washColor) {
+        PaletteColors(brandColor.toArgb(), surfaceColor.toArgb(), mutedColor.toArgb(), washColor.toArgb())
     }
     val paletteColors = rememberAmllPalette(
         coverUrl = snapshot.nowPlaying.coverUrl,
