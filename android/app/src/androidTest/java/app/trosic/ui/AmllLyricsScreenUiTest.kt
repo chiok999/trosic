@@ -162,7 +162,7 @@ class AmllLyricsScreenUiTest {
         compose.runOnIdle { closed.value = false }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Close full-page lyrics").performTouchInput {
-            swipeDown(startY = height / 2f, endY = height.toFloat() + 128f)
+            swipeDown(startY = 2f, endY = height.toFloat() - 1f)
         }
         compose.onNodeWithText("Lyrics closed").fetchSemanticsNode()
     }

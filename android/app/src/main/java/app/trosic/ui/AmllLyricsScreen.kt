@@ -182,7 +182,7 @@ internal fun AmllLyricsScreen(
             // into the toolbar must never steal these touches.
             Box(
                 Modifier.fillMaxWidth()
-                    .height(32.dp)
+                    .height(48.dp)
                     .zIndex(3f)
                     .pointerInput(onBack) {
                         var downwardDrag = 0f
