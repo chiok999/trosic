@@ -2,10 +2,13 @@ package app.trosic.ui
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.lyrics.LyricsPreferences
 import org.junit.Assert.assertEquals
@@ -55,12 +58,15 @@ class AmllLyricsScreenUiTest {
 
         compose.onNodeWithContentDescription("Lyrics & Background Settings").performClick()
         compose.onNodeWithText("Background").performClick()
-        compose.onNodeWithText("Linear").performScrollTo().performClick()
+        compose.onNodeWithTag("gradient-style-list").performScrollToNode(hasText("Linear"))
+        compose.onNodeWithText("Linear").performClick()
         compose.runOnIdle {
             assertEquals(app.trosic.ui.amll.model.BackgroundRendererMode.LINEAR, preview.value.lyricsVisual.rendererMode)
         }
-        compose.onNodeWithText("Trosic").performScrollTo().performClick()
-        compose.onNodeWithText("Trosic Midnight").performScrollTo().performClick()
+        compose.onNodeWithTag("palette-category-list").performScrollToNode(hasText("Trosic"))
+        compose.onNodeWithText("Trosic").performClick()
+        compose.onNodeWithTag("palette-preset-list").performScrollToNode(hasText("Trosic Midnight"))
+        compose.onNodeWithText("Trosic Midnight").performClick()
         compose.runOnIdle { assertEquals("trosic_midnight", preview.value.lyricsVisual.selectedPalettePresetId) }
     }
 

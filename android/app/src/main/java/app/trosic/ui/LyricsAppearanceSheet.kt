@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.trosic.ui.amll.graphics.PaletteGenerator
@@ -138,7 +139,10 @@ private fun BackgroundTab(settings: LyricSettings, activePalette: PaletteColors,
     LaunchedEffect(settings.selectedPalettePresetId) { selectedCategory = currentPreset.category }
 
     SheetSectionLabel("GRADIENT STYLE", "${BackgroundRendererMode.entries.size} styles")
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().testTag("gradient-style-list"),
+    ) {
         items(BackgroundRendererMode.entries, key = { it.name }) { mode ->
             val selected = settings.rendererMode == mode
             Column(
@@ -164,7 +168,7 @@ private fun BackgroundTab(settings: LyricSettings, activePalette: PaletteColors,
 
     SheetSectionLabel("PALETTE COLLECTION", currentPreset.name)
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("palette-category-list"),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         (PaletteLibrary.categories + PaletteCategory.CUSTOM).distinct().forEach { category ->
@@ -189,7 +193,10 @@ private fun BackgroundTab(settings: LyricSettings, activePalette: PaletteColors,
     if (presets.isEmpty()) {
         Text("No saved gradients yet. Make one below.", color = Color(0xFF96969F), style = TrosicType.settingSub)
     } else {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().testTag("palette-preset-list"),
+        ) {
             items(presets, key = { it.id }) { preset ->
                 val selected = settings.selectedPalettePresetId == preset.id
                 Column(
