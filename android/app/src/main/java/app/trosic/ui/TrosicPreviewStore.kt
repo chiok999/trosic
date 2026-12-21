@@ -5,6 +5,8 @@ import android.content.Context
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
+import app.trosic.ui.amll.model.BackgroundRendererMode
+import app.trosic.ui.amll.model.LyricSettings
 
 /**
  * Local preferences that something actually reads.
@@ -47,6 +49,8 @@ internal data class PreviewSettings(
     val lyricsEnabled: Boolean = true,
     val lyricsBackdropStyle: LyricsBackdropStyle = LyricsBackdropStyle.ISOLATION,
     val lyricsArtworkBackdrop: Boolean = true,
+    /** Persisted controls for the full-screen AMLL-style lyric player and shader renderer. */
+    val lyricsVisual: LyricSettings = LyricSettings(),
     val lyricsEnabledSources: Set<String> = app.trosic.core.lyrics.LyricsPreferences.DEFAULT_LYRICS_SOURCE_ORDER.toSet(),
     val lyricsSourceOrder: List<String> = app.trosic.core.lyrics.LyricsPreferences.DEFAULT_LYRICS_SOURCE_ORDER,
 )
@@ -141,6 +145,33 @@ internal class TrosicPreviewStore(context: Context) {
         val lyricsOrder = if (orderArray == null) lyricsNames else buildList {
             for (index in 0 until orderArray.length()) orderArray.optString(index).takeIf(String::isNotBlank)?.let(::add)
         }
+        val savedVisual = json.optJSONObject("lyricsVisual") ?: JSONObject()
+        val legacyStyle = LyricsBackdropStyle.fromStorage(json.optString("lyricsBackdropStyle", "isolation"))
+        val rendererMode = runCatching {
+            BackgroundRendererMode.valueOf(savedVisual.optString("rendererMode", legacyStyle.name))
+        }.getOrDefault(BackgroundRendererMode.valueOf(legacyStyle.name))
+        val visual = LyricSettings(
+            rendererMode = rendererMode,
+            useCustomPalette = savedVisual.optBoolean("useCustomPalette", false),
+            selectedPalettePresetId = savedVisual.optString("selectedPalettePresetId", "album"),
+            enableLightWave = savedVisual.optBoolean("enableLightWave", false),
+            enableDithering = savedVisual.optBoolean("enableDithering", true),
+            titaniumGrain = savedVisual.optDouble("titaniumGrain", .70).toFloat().coerceIn(0f, 1f),
+            titaniumSparkle = savedVisual.optDouble("titaniumSparkle", .75).toFloat().coerceIn(0f, 1f),
+            titaniumSheen = savedVisual.optDouble("titaniumSheen", .50).toFloat().coerceIn(0f, 1f),
+            titaniumMetalness = savedVisual.optDouble("titaniumMetalness", .35).toFloat().coerceIn(0f, 1f),
+            flowSpeed = savedVisual.optDouble("flowSpeed", 1.0).toFloat().coerceIn(.1f, 3f),
+            enableBlur = savedVisual.optBoolean("enableBlur", true),
+            enableScale = savedVisual.optBoolean("enableScale", true),
+            enableSpring = savedVisual.optBoolean("enableSpring", true),
+            showTranslation = savedVisual.optBoolean("showTranslation", true),
+            showRomanization = savedVisual.optBoolean("showRomanization", true),
+            hidePassedLines = savedVisual.optBoolean("hidePassedLines", false),
+            alwaysPostpositionBg = savedVisual.optBoolean("alwaysPostpositionBg", false),
+            wordFadeWidth = savedVisual.optDouble("wordFadeWidth", .5).toFloat().coerceIn(.1f, 1.4f),
+            alignPosition = savedVisual.optDouble("alignPosition", .35).toFloat().coerceIn(.1f, .9f),
+            fontSizeSp = savedVisual.optDouble("fontSizeSp", 32.0).toFloat().coerceIn(18f, 64f),
+        )
         return PreviewSettings(
             autoplay = json.optBoolean("autoplay", true),
             normalize = json.optBoolean("normalize", false),
@@ -151,8 +182,9 @@ internal class TrosicPreviewStore(context: Context) {
             darkAccentId = json.optString("darkAccent", "violet").ifBlank { "violet" },
             lightAccentId = json.optString("lightAccent", "violet").ifBlank { "violet" },
             lyricsEnabled = json.optBoolean("lyricsEnabled", true),
-            lyricsBackdropStyle = LyricsBackdropStyle.fromStorage(json.optString("lyricsBackdropStyle", "isolation")),
+            lyricsBackdropStyle = legacyStyle,
             lyricsArtworkBackdrop = json.optBoolean("lyricsArtworkBackdrop", true),
+            lyricsVisual = visual,
             lyricsEnabledSources = enabledLyrics.filterTo(linkedSetOf()) { it in lyricsNames },
             lyricsSourceOrder = lyricsOrder.filter { it in lyricsNames }.distinct() +
                 lyricsNames.filterNot { it in lyricsOrder },
@@ -172,6 +204,29 @@ internal class TrosicPreviewStore(context: Context) {
             .put("lyricsEnabled", value.lyricsEnabled)
             .put("lyricsBackdropStyle", value.lyricsBackdropStyle.storageKey)
             .put("lyricsArtworkBackdrop", value.lyricsArtworkBackdrop)
+            .put("lyricsVisual", JSONObject().apply {
+                val visual = value.lyricsVisual
+                put("rendererMode", visual.rendererMode.name)
+                put("useCustomPalette", visual.useCustomPalette)
+                put("selectedPalettePresetId", visual.selectedPalettePresetId)
+                put("enableLightWave", visual.enableLightWave)
+                put("enableDithering", visual.enableDithering)
+                put("titaniumGrain", visual.titaniumGrain.toDouble())
+                put("titaniumSparkle", visual.titaniumSparkle.toDouble())
+                put("titaniumSheen", visual.titaniumSheen.toDouble())
+                put("titaniumMetalness", visual.titaniumMetalness.toDouble())
+                put("flowSpeed", visual.flowSpeed.toDouble())
+                put("enableBlur", visual.enableBlur)
+                put("enableScale", visual.enableScale)
+                put("enableSpring", visual.enableSpring)
+                put("showTranslation", visual.showTranslation)
+                put("showRomanization", visual.showRomanization)
+                put("hidePassedLines", visual.hidePassedLines)
+                put("alwaysPostpositionBg", visual.alwaysPostpositionBg)
+                put("wordFadeWidth", visual.wordFadeWidth.toDouble())
+                put("alignPosition", visual.alignPosition.toDouble())
+                put("fontSizeSp", visual.fontSizeSp.toDouble())
+            })
             .put("lyricsEnabledSources", JSONArray().also { array -> value.lyricsEnabledSources.forEach(array::put) })
             .put("lyricsSourcesSeen", JSONArray().also { array ->
                 app.trosic.core.lyrics.LyricsPreferences.DEFAULT_LYRICS_SOURCE_ORDER.forEach(array::put)

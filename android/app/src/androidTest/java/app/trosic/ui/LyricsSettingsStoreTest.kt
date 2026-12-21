@@ -24,6 +24,12 @@ class LyricsSettingsStoreTest {
                     lyricsEnabled = false,
                     lyricsBackdropStyle = LyricsBackdropStyle.MESH,
                     lyricsArtworkBackdrop = false,
+                    lyricsVisual = store.readSettings().lyricsVisual.copy(
+                        rendererMode = app.trosic.ui.amll.model.BackgroundRendererMode.MESH,
+                        flowSpeed = 1.7f,
+                        fontSizeSp = 35f,
+                        showRomanization = false,
+                    ),
                     lyricsEnabledSources = expectedEnabled,
                     lyricsSourceOrder = expectedOrder,
                 ),
@@ -35,6 +41,10 @@ class LyricsSettingsStoreTest {
             assertFalse(restored.lyricsArtworkBackdrop)
             assertEquals(expectedEnabled, restored.lyricsEnabledSources)
             assertEquals(expectedOrder, restored.lyricsSourceOrder)
+            assertEquals(app.trosic.ui.amll.model.BackgroundRendererMode.MESH, restored.lyricsVisual.rendererMode)
+            assertEquals(1.7f, restored.lyricsVisual.flowSpeed, 0.0001f)
+            assertEquals(35f, restored.lyricsVisual.fontSizeSp, 0.0001f)
+            assertFalse(restored.lyricsVisual.showRomanization)
         } finally {
             preferences.edit {
                 if (original == null) remove("trosic.settings.v3") else putString("trosic.settings.v3", original)

@@ -1,60 +1,75 @@
 package app.trosic.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.core.lyrics.LyricsPreferences
-import app.trosic.core.lyrics.activeLineAt
-import kotlin.math.PI
-import kotlin.math.sin
+import app.trosic.ui.amll.components.DitherScrim
+import app.trosic.ui.amll.components.LyricPlayer
+import app.trosic.ui.amll.graphics.AmllBackgroundView
+import app.trosic.ui.amll.graphics.AmllColorUtilities
+import app.trosic.ui.amll.model.BackgroundRendererMode
+import app.trosic.ui.amll.model.PaletteColors
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-/** Dedicated full-page lyrics destination; independent of the player's artwork-flip face. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Full-screen AMLL-style lyrics experience, connected to Trosic's real track and player. */
 @Composable
 internal fun TrosicLyricsPage(
     snapshot: PlayerSnapshot,
@@ -66,7 +81,9 @@ internal fun TrosicLyricsPage(
     onBack: () -> Unit,
 ) {
     var showSettings by remember { mutableStateOf(false) }
-    var seekFraction by remember(snapshot.nowPlaying.trackId) { mutableStateOf<Float?>(null) }
+    var showChrome by remember { mutableStateOf(true) }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubProgress by remember { mutableFloatStateOf(0f) }
     val state = rememberLyrics(
         lookup = lookup,
         trackId = snapshot.nowPlaying.trackId,
@@ -76,305 +93,307 @@ internal fun TrosicLyricsPage(
         preferences = preferences,
     )
     val uriHandler = LocalUriHandler.current
-    val ticking = rememberTickingPosition(actions?.controller, snapshot.playing, snapshot.nowPlaying.trackId)
-    val positionMs = if (snapshot.playing) ticking else snapshot.positionMs
-    val durationMs = snapshot.durationMs.coerceAtLeast(0L)
-    val displayedPositionMs = seekFraction?.takeIf { durationMs > 0L }
-        ?.let { (it.coerceIn(0f, 1f) * durationMs).toLong() } ?: positionMs
-    val coverPalette = rememberCoverPalette(snapshot.nowPlaying.coverUrl)
-    val artworkColors = if (preview.lyricsArtworkBackdrop) coverPalette?.ambientColors().orEmpty() else emptyList()
+    val tickPositionMs = rememberTickingPosition(actions?.controller, snapshot.playing, snapshot.nowPlaying.trackId)
+    val positionMs = if (snapshot.playing) tickPositionMs else snapshot.positionMs
+    var framePositionMs by remember(snapshot.nowPlaying.trackId) { mutableLongStateOf(positionMs) }
 
-    TrosicSettingsPage(
-        title = "Lyrics",
-        onBack = onBack,
-        backgroundContent = { LyricsAmbientBackdrop(preview.lyricsBackdropStyle, artworkColors) },
-        translucentBackground = true,
-        headerAction = {
-            TextButton(onClick = { showSettings = true }) { Text("Settings", color = T.c.t1) }
-        },
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            Text(
-                snapshot.nowPlaying.title.ifBlank { "Nothing playing" },
-                style = TrosicType.settingTitle,
-                color = T.c.t1,
-                textAlign = TextAlign.Start,
-            )
-            Text(
-                snapshot.nowPlaying.subtitle.orEmpty(),
-                style = TrosicType.settingSub,
-                color = T.c.t3,
-            )
-            when (state) {
-                LyricsUi.Disabled -> LyricsPageMessage("Lyrics are turned off", "Enable lyrics in Settings to search providers.")
-                LyricsUi.Loading -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = T.c.brand)
-                }
-                LyricsUi.None -> LyricsPageMessage("No lyrics found", "Try another provider or track from Lyrics settings.")
-                is LyricsUi.Ready -> {
-                    val hit = state.hit
-                    hit.attribution?.let { credit ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            Text(
-                                "Source: ${credit.name}",
-                                style = TrosicType.settingSub,
-                                color = T.c.t2,
-                                modifier = Modifier.clickable { uriHandler.openUri(credit.url) },
-                            )
-                            credit.contributorName?.let { name ->
-                                credit.contributorUrl?.let { url ->
-                                    Text(
-                                        "Contributor: $name",
-                                        style = TrosicType.settingSub,
-                                        color = T.c.t2,
-                                        modifier = Modifier.clickable { uriHandler.openUri(url) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    when {
-                        hit.instrumental -> LyricsPageMessage("Instrumental", "This track has no vocal lyrics.")
-                        hit.synced -> {
-                            Text("Synced lyrics · ${hit.source}", style = TrosicType.settingSub, color = T.c.t3)
-                            val active = hit.activeLineAt(displayedPositionMs)
-                            hit.lines.forEachIndexed { index, line ->
-                                val selected = index == active
-                                Row(
-                                    Modifier.fillMaxWidth()
-                                        .background(
-                                            if (selected) T.c.s2 else T.c.s1,
-                                            RoundedCornerShape(Radius.control),
-                                        )
-                                        .clickable { actions?.seekTo(line.startMs) }
-                                        .padding(horizontal = Spacing.md, vertical = Spacing.sm),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                                        Text(
-                                            lyricsLineAt(line, displayedPositionMs, selected),
-                                            style = TrosicType.lyricLine.copy(
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                            ),
-                                            color = if (selected) T.c.t1 else T.c.t2,
-                                        )
-                                        if (line.hasBackground) {
-                                            Text(line.background, style = TrosicType.settingSub, color = T.c.t3)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        else -> {
-                            Text("Lyrics · ${hit.source}", style = TrosicType.settingSub, color = T.c.t3)
-                            val lines = hit.plain.lineSequence().map(String::trim).filter(String::isNotBlank)
-                            lines.forEach { line ->
-                                Text(line, style = TrosicType.lyricLine, color = T.c.t1)
-                            }
-                        }
-                    }
-                }
+    // Media3 provides coarse position samples; interpolate on display frames like the reference
+    // player so karaoke word fills and the spring-focused line stay fluid between those samples.
+    LaunchedEffect(snapshot.nowPlaying.trackId, snapshot.playing, positionMs) {
+        if (!snapshot.playing) {
+            framePositionMs = positionMs
+            return@LaunchedEffect
+        }
+        var firstFrame = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (firstFrame == 0L) firstFrame = now
+                framePositionMs = positionMs + ((now - firstFrame) / 1_000_000L).coerceAtLeast(0L)
             }
-            if (durationMs > 0L) {
-                Slider(
-                    value = (seekFraction ?: (positionMs.toFloat() / durationMs.toFloat())).coerceIn(0f, 1f),
-                    onValueChange = { seekFraction = it },
-                    onValueChangeFinished = {
-                        seekFraction?.let { actions?.seekTo((it.coerceIn(0f, 1f) * durationMs).toLong()) }
-                        seekFraction = null
-                    },
-                    enabled = actions != null,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(formatLyricsTime(displayedPositionMs), style = TrosicType.settingSub, color = T.c.t2)
-                    Spacer(Modifier.weight(1f))
-                    Text(formatLyricsTime(durationMs), style = TrosicType.settingSub, color = T.c.t3)
-                }
+        }
+    }
+
+    val durationMs = snapshot.durationMs.coerceAtLeast(0L)
+    val currentHit = (state as? LyricsUi.Ready)?.hit
+    val groups = remember(currentHit) { currentHit?.toStageGroups(durationMs).orEmpty() }
+    val displayProgress = if (isScrubbing) scrubProgress else if (durationMs > 0L) {
+        (framePositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val displayMs = (displayProgress * durationMs).toLong()
+    val stagePositionMs = if (isScrubbing) displayMs else framePositionMs
+    val fallbackPalette = remember(T.c.brand, T.c.s2, T.c.t3, T.c.brandWash) {
+        PaletteColors(T.c.brand.toArgb(), T.c.s2.toArgb(), T.c.t3.toArgb(), T.c.brandWash.toArgb())
+    }
+    val paletteColors = rememberAmllPalette(
+        coverUrl = snapshot.nowPlaying.coverUrl,
+        enabled = preview.lyricsArtworkBackdrop,
+        fallback = fallbackPalette,
+    )
+    val lyricSettings = preview.lyricsVisual.copy(
+        rendererMode = BackgroundRendererMode.valueOf(preview.lyricsBackdropStyle.name),
+        useCustomPalette = preview.lyricsArtworkBackdrop,
+    )
+    val renderSettings = if (preview.reduceMotion) {
+        lyricSettings.copy(flowSpeed = 0f, enableSpring = false, enableBlur = false, enableScale = false)
+    } else lyricSettings
+    val settingsCredit = currentHit?.let { hit ->
+        hit.attribution?.let { credit ->
+            buildString {
+                append("Lyrics: ").append(credit.name)
+                credit.contributorName?.takeIf(String::isNotBlank)?.let { append(" · ").append(it) }
             }
+        } ?: "Lyrics: ${hit.source}"
+    }.orEmpty()
+    val creditUri = currentHit?.attribution?.url
+
+    Box(Modifier.fillMaxSize().background(Color(0xFF0A0A0A))) {
+        AmllBackgroundView(
+            palette = paletteColors,
+            settings = renderSettings,
+            hasLyric = groups.isNotEmpty(),
+            isPlaying = snapshot.playing,
+            modifier = Modifier.fillMaxSize(),
+        )
+        DitherScrim(Modifier.fillMaxSize())
+
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            // Reference ControlThumb and compact top chrome, with a small in-app back affordance.
             Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 14.dp)
+                    .clickable { showSettings = true },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = { actions?.previous() }, enabled = actions != null) { Text("Previous") }
-                TextButton(onClick = { actions?.togglePlay() }, enabled = actions != null) {
-                    Text(if (snapshot.playing) "Pause" else "Play", color = T.c.t1)
-                }
-                TextButton(onClick = { actions?.next() }, enabled = actions != null) { Text("Next") }
+                Text(
+                    "‹", color = Color.White.copy(alpha = .88f), fontSize = 29.sp, lineHeight = 29.sp,
+                    modifier = Modifier.semantics { contentDescription = "Back" }
+                        .clickable(onClick = onBack).padding(horizontal = 8.dp),
+                )
+                Spacer(Modifier.weight(1f))
+                Box(
+                    Modifier.width(42.dp).height(5.dp).clip(RoundedCornerShape(4.dp))
+                        .background(Color(0x2DFFFFFF)),
+                )
+                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(36.dp))
             }
-            Spacer(Modifier.height(Spacing.lg))
+
+            AnimatedVisibility(visible = showChrome, enter = fadeIn(), exit = fadeOut()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DesignCoverImage(
+                        snapshot.nowPlaying.coverUrl,
+                        Modifier.size(50.dp).clip(RoundedCornerShape(10.dp)),
+                        fallback = {
+                            Box(
+                                Modifier.fillMaxSize().background(
+                                    androidx.compose.ui.graphics.Brush.linearGradient(
+                                        listOf(Color(paletteColors.c0), Color(paletteColors.c2)),
+                                    ),
+                                ),
+                                contentAlignment = Alignment.Center,
+                            ) { Text("♫", color = Color.White, fontSize = 21.sp) }
+                        },
+                        fadeArtworkIn = true,
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            snapshot.nowPlaying.title.ifBlank { "Nothing playing" },
+                            color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            snapshot.nowPlaying.subtitle.orEmpty(),
+                            color = Color.White.copy(alpha = .60f), fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape).background(Color(0x22FFFFFF))
+                            .semantics { contentDescription = "Lyrics & Background Settings" }
+                            .clickable { showSettings = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(Modifier.size(18.dp)) {
+                            val stroke = 1.6.dp.toPx()
+                            val knobs = listOf(.28f, .68f, .43f)
+                            listOf(.18f, .50f, .82f).forEachIndexed { index, y ->
+                                val cy = size.height * y
+                                drawLine(
+                                    Color.White.copy(alpha = .92f),
+                                    Offset(0f, cy), Offset(size.width, cy), stroke, StrokeCap.Round,
+                                )
+                                drawCircle(
+                                    color = Color.White,
+                                    radius = 2.3.dp.toPx(),
+                                    center = Offset(size.width * knobs[index], cy),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                when (state) {
+                    LyricsUi.Loading -> CircularProgressIndicator(color = Color.White)
+                    LyricsUi.Disabled -> StageStatus("Lyrics are turned off", "Enable lyrics in Settings to search providers.")
+                    LyricsUi.None -> StageStatus("No lyrics found", "Try another provider or track from Lyrics settings.")
+                    is LyricsUi.Ready -> when {
+                        state.hit.instrumental -> StageStatus("Instrumental", "This track has no vocal lyrics.")
+                        groups.isEmpty() && state.hit.plain.isNotBlank() -> PlainLyricsStage(state.hit.plain)
+                        groups.isEmpty() -> StageStatus("No timed lyrics", "This result has no timed lines.")
+                        else -> LyricPlayer(
+                            groups = groups,
+                            creditLine = settingsCredit,
+                            currentTimeMs = stagePositionMs,
+                            isPlaying = snapshot.playing,
+                            settings = renderSettings,
+                            onSeek = { actions?.seekTo(it) },
+                            onBackgroundTap = { showChrome = !showChrome },
+                            modifier = Modifier.fillMaxSize(),
+                            onCreditClick = creditUri?.let { url -> ({ uriHandler.openUri(url) }) },
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = showChrome, enter = fadeIn(), exit = fadeOut()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 4.dp, bottom = 8.dp),
+                ) {
+                    if (durationMs > 0L) {
+                        Slider(
+                            value = displayProgress,
+                            onValueChange = {
+                                isScrubbing = true
+                                scrubProgress = it
+                            },
+                            onValueChangeFinished = {
+                                actions?.seekTo((scrubProgress.coerceIn(0f, 1f) * durationMs).toLong())
+                                isScrubbing = false
+                            },
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White.copy(alpha = .95f),
+                                activeTrackColor = Color.White.copy(alpha = .85f),
+                                inactiveTrackColor = Color(0x2DFFFFFF),
+                            ),
+                            modifier = Modifier.height(24.dp),
+                            enabled = actions != null,
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(formatLyricsTime(displayMs), color = Color.White.copy(alpha = .45f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Text("-${formatLyricsTime((durationMs - displayMs).coerceAtLeast(0L))}", color = Color.White.copy(alpha = .45f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TransportText("⏮", "Previous track") { actions?.previous() }
+                        Spacer(Modifier.width(18.dp))
+                        Box(
+                            Modifier.size(52.dp).clip(CircleShape).background(Color(0x26FFFFFF))
+                                .semantics { contentDescription = if (snapshot.playing) "Pause" else "Play" }
+                                .clickable(enabled = actions != null) { actions?.togglePlay() },
+                            contentAlignment = Alignment.Center,
+                        ) { Text(if (snapshot.playing) "Ⅱ" else "▶", color = Color.White, fontSize = 26.sp) }
+                        Spacer(Modifier.width(18.dp))
+                        TransportText("⏭", "Next track") { actions?.next() }
+                    }
+                }
+            }
         }
     }
 
     if (showSettings) {
-        ModalBottomSheet(
-            onDismissRequest = { showSettings = false },
-            containerColor = T.c.s1,
-            contentColor = T.c.t1,
-        ) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(bottom = Spacing.xxl),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md),
-            ) {
-                Text("Lyrics appearance", style = TrosicType.settingTitle, color = T.c.t1)
-                Text(
-                    "The backdrop uses the current track's artwork palette. Lyric progress remains independent.",
-                    style = TrosicType.settingSub,
-                    color = T.c.t3,
+        LyricsAppearanceSheet(
+            settings = lyricSettings,
+            palette = paletteColors,
+            onSettingsChange = { updated ->
+                val legacyStyle = LyricsBackdropStyle.entries.firstOrNull { it.name == updated.rendererMode.name }
+                    ?: LyricsBackdropStyle.ISOLATION
+                onPreview(
+                    preview.copy(
+                        lyricsVisual = updated,
+                        lyricsBackdropStyle = legacyStyle,
+                        lyricsArtworkBackdrop = updated.useCustomPalette,
+                    ),
                 )
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                ) {
-                    LyricsBackdropStyle.entries.forEach { style ->
-                        FilterChip(
-                            selected = preview.lyricsBackdropStyle == style,
-                            onClick = { onPreview(preview.copy(lyricsBackdropStyle = style)) },
-                            label = { Text(style.label) },
-                        )
+            },
+            onDismiss = { showSettings = false },
+        )
+    }
+}
+
+@Composable
+private fun rememberAmllPalette(coverUrl: String?, enabled: Boolean, fallback: PaletteColors): PaletteColors {
+    val context = LocalContext.current
+    var palette by remember(coverUrl, enabled, fallback) { mutableStateOf(fallback) }
+    LaunchedEffect(coverUrl, enabled, fallback) {
+        palette = fallback
+        val url = coverUrl?.takeIf { enabled && it.startsWith("https://") } ?: return@LaunchedEffect
+        val extracted = withContext(Dispatchers.IO) {
+            try {
+                val request = ImageRequest.Builder(context)
+                    .data(url)
+                    .size(48, 48)
+                    .allowHardware(false)
+                    .build()
+                val result = SingletonImageLoader.get(context).execute(request) as? SuccessResult
+                    ?: return@withContext null
+                val bitmap = result.image.toBitmap()
+                try {
+                    withContext(Dispatchers.Default) {
+                        AmllColorUtilities.extractDominantPalette(bitmap, fallback)
                     }
+                } finally {
+                    bitmap.recycle()
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                        Text("Artwork colours", style = TrosicType.settingTitle, color = T.c.t1)
-                        Text("Use the app theme when turned off", style = TrosicType.settingSub, color = T.c.t3)
-                    }
-                    Switch(
-                        checked = preview.lyricsArtworkBackdrop,
-                        onCheckedChange = { onPreview(preview.copy(lyricsArtworkBackdrop = it)) },
-                    )
-                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
             }
         }
+        if (extracted != null) palette = extracted
+    }
+    return palette
+}
+
+@Composable
+private fun PlainLyricsStage(plain: String) {
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        plain.lineSequence().map(String::trim).filter(String::isNotBlank).forEach { line ->
+            Text(line, color = Color.White.copy(alpha = .88f), fontSize = 28.sp, lineHeight = 36.sp)
+        }
+    }
+}
+
+@Composable
+private fun TransportText(symbol: String, label: String, onClick: () -> Unit) {
+    Text(
+        symbol,
+        modifier = Modifier.semantics { contentDescription = label }.clickable(onClick = onClick).padding(12.dp),
+        color = Color.White.copy(alpha = .85f), fontSize = 24.sp,
+    )
+}
+
+@Composable
+private fun StageStatus(title: String, message: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+        Text(message, color = Color.White.copy(alpha = .62f), fontSize = 14.sp)
     }
 }
 
 private fun formatLyricsTime(positionMs: Long): String {
     val seconds = positionMs.coerceAtLeast(0L) / 1_000L
     return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
-}
-
-/**
- * Draws low-opacity background layers from artwork swatches. The swatches stay raw in the palette;
- * these rendered layers are separate, and lyric-word progress continues to use solid text ink.
- */
-@Composable
-private fun LyricsAmbientBackdrop(style: LyricsBackdropStyle, sampledColors: List<Color>) {
-    val themeColors = T.c
-    val colors = sampledColors.take(4).ifEmpty { listOf(themeColors.brand, themeColors.s2, themeColors.t3, themeColors.brandWash) }
-    val phase = if (LocalReduceMotion.current) 0f else {
-        val transition = rememberInfiniteTransition(label = "lyricsBackdrop")
-        val animated by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 12_000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "lyricsBackdropPhase",
-        )
-        animated
-    }
-    val drift = sin(phase * PI).toFloat()
-    Canvas(Modifier.fillMaxSize()) {
-        drawRect(themeColors.bg)
-        val w = size.width
-        val h = size.height
-        when (style) {
-            LyricsBackdropStyle.ISOLATION -> {
-                val centers = listOf(
-                    Offset(w * (.12f + .04f * drift), h * (.12f + .025f * drift)),
-                    Offset(w * (.88f - .035f * drift), h * (.22f + .03f * drift)),
-                    Offset(w * (.2f + .03f * drift), h * (.78f - .025f * drift)),
-                    Offset(w * (.82f - .04f * drift), h * (.86f - .03f * drift)),
-                )
-                centers.forEachIndexed { index, center ->
-                    val color = colors[index % colors.size].copy(alpha = .28f)
-                    drawCircle(
-                        brush = Brush.radialGradient(listOf(color, Color.Transparent), center, maxOf(w, h) * .52f),
-                        radius = maxOf(w, h) * .52f,
-                        center = center,
-                    )
-                }
-            }
-            LyricsBackdropStyle.TITANIUM -> {
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors.map { it.copy(alpha = .22f) },
-                        start = Offset(w * .05f * drift, h * (.15f + .03f * drift)),
-                        end = Offset(w * (1f - .05f * drift), h * (.82f - .03f * drift)),
-                    ),
-                )
-                drawRect(
-                    brush = Brush.linearGradient(
-                        listOf(Color.Transparent, Color.White.copy(alpha = .08f), Color.Transparent),
-                        start = Offset(w * .1f, h * .45f),
-                        end = Offset(w * .9f, h * .58f),
-                    ),
-                )
-            }
-            LyricsBackdropStyle.MESH -> {
-                val centers = listOf(
-                    Offset(w * .5f, h * (.1f + .04f * drift)),
-                    Offset(w * (.08f + .04f * drift), h * .48f),
-                    Offset(w * (.92f - .04f * drift), h * .62f),
-                    Offset(w * .48f, h * (.94f - .04f * drift)),
-                )
-                centers.forEachIndexed { index, center ->
-                    val color = colors[index % colors.size].copy(alpha = .25f)
-                    drawCircle(
-                        brush = Brush.radialGradient(listOf(color, Color.Transparent), center, maxOf(w, h) * .62f),
-                        radius = maxOf(w, h) * .62f,
-                        center = center,
-                    )
-                }
-            }
-        }
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(Color.Transparent, themeColors.bg.copy(alpha = .64f)),
-                startY = h * .58f,
-                endY = h,
-            ),
-        )
-    }
-}
-
-@Composable
-private fun lyricsLineAt(
-    line: app.trosic.core.lyrics.LyricsLine,
-    positionMs: Long,
-    activeLine: Boolean,
-): AnnotatedString {
-    val primary = T.c.t1
-    val secondary = T.c.t2
-    return buildAnnotatedString {
-        val words = line.words
-        if (words.isEmpty() || words.joinToString("") { it.text }.trim() != line.text.trim()) {
-            withStyle(SpanStyle(color = if (activeLine) primary else secondary)) { append(line.text) }
-            return@buildAnnotatedString
-        }
-        words.forEachIndexed { index, word ->
-            val end = word.endMs ?: words.getOrNull(index + 1)?.startMs ?: line.endMs ?: (word.startMs + 800L)
-            val singing = positionMs >= word.startMs && positionMs < end
-            withStyle(
-                SpanStyle(
-                    color = if (singing) primary else secondary,
-                    fontWeight = if (singing) FontWeight.Bold else FontWeight.Normal,
-                ),
-            ) { append(word.text) }
-        }
-    }
-}
-
-@Composable
-private fun LyricsPageMessage(title: String, detail: String) {
-    Column(
-        Modifier.fillMaxSize().padding(vertical = Spacing.xxl),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(title, style = TrosicType.settingTitle, color = T.c.t1, textAlign = TextAlign.Center)
-        Text(detail, style = TrosicType.settingSub, color = T.c.t3, textAlign = TextAlign.Center)
-    }
 }

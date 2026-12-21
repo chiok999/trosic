@@ -33,7 +33,6 @@ class LyricsPageUiTest {
             }
         }
 
-        compose.onNodeWithText("Lyrics", useUnmergedTree = true).fetchSemanticsNode()
         compose.onNodeWithText("Night Drive").fetchSemanticsNode()
         compose.onNodeWithText("No lyrics found").fetchSemanticsNode()
         compose.onNodeWithContentDescription("Back").performClick()
@@ -57,8 +56,8 @@ class LyricsPageUiTest {
             }
         }
 
-        compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Lyrics appearance").fetchSemanticsNode()
+        compose.onNodeWithContentDescription("Lyrics & Background Settings").performClick()
+        compose.onNodeWithText("Background").performClick()
         compose.onNodeWithText("Mesh").performClick()
         compose.runOnIdle { assertEquals(LyricsBackdropStyle.MESH, preview.value.lyricsBackdropStyle) }
     }

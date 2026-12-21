@@ -27,6 +27,7 @@ fetched if a behaviour ever needs checking against it.
 | `move_to_background/` | https://github.com/DJDoubleD/move_to_background (`master`) | `600f91b` | MIT | removed |
 | `scrobblenaut/` | https://github.com/DJDoubleD/Scrobblenaut (`main`) | `6966422` | Nebulino Public License | removed |
 | `android/`, `assets/`, `docs/`, `tools/` | this project | — | GPL-3.0 | present |
+| `android/app/src/main/java/app/trosic/ui/amll/` | https://github.com/chiok999/assests-for-trosic (`lyrics-app`) | `f6a2e8c465115a716bf8b5a33ce0178c85ae087c` | AGPL-3.0 (license and notice bundled with the app) | present |
 
 Import method: `git archive` of the upstream `HEAD` tree, plus a checkout of each submodule at the
 commit recorded in upstream's index. Only tracked files were imported — no `.git` directories,
@@ -78,9 +79,11 @@ credits, `assets/icon_legacy.png` (the Freezer app icon used as decoration for t
 
 ## Licenses
 
-The application code is **GPL-3.0**; redistribution must stay GPL-3.0 and preserve `LICENSE`,
-`NOTICE` and the in-app About credits. Bundled packages keep their own licenses (full texts remain
-in each package directory). The Trosic brand assets are original to this project.
+The project code is **GPL-3.0**; preserve `LICENSE`, `NOTICE` and the in-app About credits.
+The AMLL-derived lyrics visual subtree carries its additional **AGPL-3.0** terms; its full license
+and notice are bundled under `android/app/src/main/assets/licenses/` and
+`android/app/src/main/assets/notices/`. The combined application must satisfy both sets of terms.
+The Trosic brand assets are original to this project.
 
 ## Updating
 
