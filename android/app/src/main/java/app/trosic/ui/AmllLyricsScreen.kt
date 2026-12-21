@@ -57,8 +57,8 @@ import app.trosic.ui.amll.components.DitherScrim
 import app.trosic.ui.amll.components.LyricPlayer
 import app.trosic.ui.amll.graphics.AmllBackgroundView
 import app.trosic.ui.amll.graphics.AmllColorUtilities
-import app.trosic.ui.amll.model.BackgroundRendererMode
 import app.trosic.ui.amll.model.PaletteColors
+import app.trosic.ui.amll.model.PaletteLibrary
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -132,15 +132,20 @@ internal fun AmllLyricsScreen(
     val fallbackPalette = remember(brandColor, surfaceColor, mutedColor, washColor) {
         PaletteColors(brandColor.toArgb(), surfaceColor.toArgb(), mutedColor.toArgb(), washColor.toArgb())
     }
-    val paletteColors = rememberAmllPalette(
+    val lyricSettings = preview.lyricsVisual
+    val selectedPalette = PaletteLibrary.resolve(lyricSettings.selectedPalettePresetId, lyricSettings.customPalettes)
+    val usesAlbumPalette = selectedPalette?.id == PaletteLibrary.ALBUM_ID || selectedPalette == null
+    val albumPalette = rememberAmllPalette(
         coverUrl = snapshot.nowPlaying.coverUrl,
-        enabled = preview.lyricsArtworkBackdrop,
+        enabled = usesAlbumPalette,
         fallback = fallbackPalette,
     )
-    val lyricSettings = preview.lyricsVisual.copy(
-        rendererMode = BackgroundRendererMode.valueOf(preview.lyricsBackdropStyle.name),
-        useCustomPalette = preview.lyricsArtworkBackdrop,
-    )
+    val basePalette = if (usesAlbumPalette) albumPalette else selectedPalette.colors
+    val paletteColors = remember(basePalette, lyricSettings.paletteBrightness, lyricSettings.paletteSaturation) {
+        AmllColorUtilities.adjustPalette(basePalette, lyricSettings.paletteBrightness, lyricSettings.paletteSaturation)
+    }
+    val stageInk = Color(AmllColorUtilities.lyricInkColor(paletteColors, lyricSettings.rendererMode))
+    val compositionKey = "${snapshot.nowPlaying.trackId}:${selectedPalette?.id ?: PaletteLibrary.ALBUM_ID}"
     val renderSettings = if (preview.reduceMotion) {
         lyricSettings.copy(flowSpeed = 0f, enableSpring = false, enableBlur = false, enableScale = false)
     } else lyricSettings
@@ -157,6 +162,7 @@ internal fun AmllLyricsScreen(
     Box(Modifier.fillMaxSize().background(Color(0xFF0A0A0A))) {
         AmllBackgroundView(
             palette = paletteColors,
+            compositionKey = compositionKey,
             settings = renderSettings,
             hasLyric = groups.isNotEmpty(),
             isPlaying = snapshot.playing,
@@ -220,22 +226,22 @@ internal fun AmllLyricsScreen(
                     ) {
                         Text(
                             snapshot.nowPlaying.title.ifBlank { "Nothing playing" },
-                            color = Color.White, style = TrosicType.lyricsTrackTitle,
+                            color = stageInk, style = TrosicType.lyricsTrackTitle,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             snapshot.nowPlaying.subtitle.orEmpty(),
-                            color = Color.White.copy(alpha = .60f), style = TrosicType.lyricsTrackArtist, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = stageInk.copy(alpha = .68f), style = TrosicType.lyricsTrackArtist, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
                     IconButton(
                         onClick = { showSettings = true },
-                        modifier = Modifier.size(36.dp).clip(CircleShape).background(Color(0x22FFFFFF)),
+                        modifier = Modifier.size(36.dp).clip(CircleShape).background(stageInk.copy(alpha = .12f)),
                     ) {
                         Icon(
                             imageVector = IconSettings,
                             contentDescription = "Lyrics & Background Settings",
-                            tint = Color.White.copy(alpha = .90f),
+                            tint = stageInk.copy(alpha = .90f),
                             modifier = Modifier.size(19.dp),
                         )
                     }
@@ -244,19 +250,20 @@ internal fun AmllLyricsScreen(
 
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 when (state) {
-                    LyricsUi.Loading -> CircularProgressIndicator(color = Color.White)
-                    LyricsUi.Disabled -> StageStatus("Lyrics are turned off", "Enable lyrics in Settings to search providers.")
-                    LyricsUi.None -> StageStatus("No lyrics found", "Try another provider or track from Lyrics settings.")
+                    LyricsUi.Loading -> CircularProgressIndicator(color = stageInk)
+                    LyricsUi.Disabled -> StageStatus("Lyrics are turned off", "Enable lyrics in Settings to search providers.", stageInk)
+                    LyricsUi.None -> StageStatus("No lyrics found", "Try another provider or track from Lyrics settings.", stageInk)
                     is LyricsUi.Ready -> when {
-                        state.hit.instrumental -> StageStatus("Instrumental", "This track has no vocal lyrics.")
-                        groups.isEmpty() && state.hit.plain.isNotBlank() -> PlainLyricsStage(state.hit.plain)
-                        groups.isEmpty() -> StageStatus("No timed lyrics", "This result has no timed lines.")
+                        state.hit.instrumental -> StageStatus("Instrumental", "This track has no vocal lyrics.", stageInk)
+                        groups.isEmpty() && state.hit.plain.isNotBlank() -> PlainLyricsStage(state.hit.plain, stageInk)
+                        groups.isEmpty() -> StageStatus("No timed lyrics", "This result has no timed lines.", stageInk)
                         else -> LyricPlayer(
                             groups = groups,
                             creditLine = settingsCredit,
                             currentTimeMs = stagePositionMs,
                             isPlaying = snapshot.playing,
                             settings = renderSettings,
+                            lyricColor = stageInk,
                             onSeek = { actions?.seekTo(it) },
                             onBackgroundTap = { showChrome = !showChrome },
                             modifier = Modifier.fillMaxSize(),
@@ -283,16 +290,16 @@ internal fun AmllLyricsScreen(
                                 isScrubbing = false
                             },
                             colors = SliderDefaults.colors(
-                                thumbColor = Color.White.copy(alpha = .95f),
-                                activeTrackColor = Color.White.copy(alpha = .85f),
-                                inactiveTrackColor = Color(0x2DFFFFFF),
+                                thumbColor = stageInk.copy(alpha = .95f),
+                                activeTrackColor = stageInk.copy(alpha = .85f),
+                                inactiveTrackColor = stageInk.copy(alpha = .18f),
                             ),
                             modifier = Modifier.height(24.dp),
                             enabled = actions != null,
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(formatLyricsTime(displayMs), color = Color.White.copy(alpha = .45f), style = TrosicType.fullTime)
-                            Text("-${formatLyricsTime((durationMs - displayMs).coerceAtLeast(0L))}", color = Color.White.copy(alpha = .45f), style = TrosicType.fullTime)
+                            Text(formatLyricsTime(displayMs), color = stageInk.copy(alpha = .58f), style = TrosicType.fullTime)
+                            Text("-${formatLyricsTime((durationMs - displayMs).coerceAtLeast(0L))}", color = stageInk.copy(alpha = .58f), style = TrosicType.fullTime)
                         }
                     }
                     Row(
@@ -301,24 +308,24 @@ internal fun AmllLyricsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconButton(onClick = { actions?.previous() }, enabled = actions != null) {
-                            Icon(IconPrevious, contentDescription = "Previous track", tint = Color.White.copy(alpha = .85f), modifier = Modifier.size(30.dp))
+                            Icon(IconPrevious, contentDescription = "Previous track", tint = stageInk.copy(alpha = .90f), modifier = Modifier.size(30.dp))
                         }
                         Spacer(Modifier.width(18.dp))
                         IconButton(
                             onClick = { actions?.togglePlay() },
                             enabled = actions != null,
-                            modifier = Modifier.size(52.dp).clip(CircleShape).background(Color(0x26FFFFFF)),
+                            modifier = Modifier.size(52.dp).clip(CircleShape).background(stageInk.copy(alpha = .14f)),
                         ) {
                             Icon(
                                 imageVector = if (snapshot.playing) IconPause else IconPlay,
                                 contentDescription = if (snapshot.playing) "Pause" else "Play",
-                                tint = Color.White,
+                                tint = stageInk,
                                 modifier = Modifier.size(30.dp),
                             )
                         }
                         Spacer(Modifier.width(18.dp))
                         IconButton(onClick = { actions?.next() }, enabled = actions != null) {
-                            Icon(IconNext, contentDescription = "Next track", tint = Color.White.copy(alpha = .85f), modifier = Modifier.size(30.dp))
+                            Icon(IconNext, contentDescription = "Next track", tint = stageInk.copy(alpha = .90f), modifier = Modifier.size(30.dp))
                         }
                     }
                 }
@@ -330,17 +337,7 @@ internal fun AmllLyricsScreen(
         LyricsAppearanceSheet(
             settings = lyricSettings,
             palette = paletteColors,
-            onSettingsChange = { updated ->
-                val legacyStyle = LyricsBackdropStyle.entries.firstOrNull { it.name == updated.rendererMode.name }
-                    ?: LyricsBackdropStyle.ISOLATION
-                onPreview(
-                    preview.copy(
-                        lyricsVisual = updated,
-                        lyricsBackdropStyle = legacyStyle,
-                        lyricsArtworkBackdrop = updated.useCustomPalette,
-                    ),
-                )
-            },
+            onSettingsChange = { updated -> onPreview(preview.copy(lyricsVisual = updated)) },
             onDismiss = { showSettings = false },
         )
     }
@@ -382,22 +379,22 @@ private fun rememberAmllPalette(coverUrl: String?, enabled: Boolean, fallback: P
 }
 
 @Composable
-private fun PlainLyricsStage(plain: String) {
+private fun PlainLyricsStage(plain: String, ink: Color) {
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         plain.lineSequence().map(String::trim).filter(String::isNotBlank).forEach { line ->
-            Text(line, color = Color.White.copy(alpha = .88f), style = TrosicType.lyricsPlainLine)
+            Text(line, color = ink.copy(alpha = .88f), style = TrosicType.lyricsPlainLine)
         }
     }
 }
 
 @Composable
-private fun StageStatus(title: String, message: String) {
+private fun StageStatus(title: String, message: String, ink: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, color = Color.White, style = TrosicType.lyricsErrorTitle)
-        Text(message, color = Color.White.copy(alpha = .62f), style = TrosicType.settingSub)
+        Text(title, color = ink, style = TrosicType.lyricsErrorTitle)
+        Text(message, color = ink.copy(alpha = .68f), style = TrosicType.settingSub)
     }
 }
 

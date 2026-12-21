@@ -233,7 +233,7 @@ class SettingsIndexUiTest {
         compose.onNodeWithText("9. Unison").performScrollTo().fetchSemanticsNode()
         compose.onNodeWithContentDescription("Back").performScrollTo().performClick()
         compose.onNodeWithText("Enable lyrics").fetchSemanticsNode()
-        compose.onNodeWithText("Full-page lyrics").fetchSemanticsNode()
+        compose.onNodeWithText("Full-page lyrics appearance").fetchSemanticsNode()
     }
 
     @Test
