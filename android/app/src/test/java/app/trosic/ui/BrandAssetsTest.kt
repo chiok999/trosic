@@ -12,12 +12,11 @@ class BrandAssetsTest {
     @Test
     fun `home and sign in render the supplied 3D icon and wordmark assets`() {
         val components = File("src/main/java/app/trosic/ui/DesignComponents.kt").readText()
-        val screens = File("src/main/java/app/trosic/ui/DesignScreens.kt").readText()
+        val landing = File("src/main/java/app/trosic/ui/TrosicLandingScreen.kt").readText()
 
-        assertTrue(components.contains("painterResource(R.drawable.trosic_brand_icon)"))
-        assertTrue(components.contains("painterResource(R.drawable.trosic_wordmark)"))
-        assertTrue(screens.contains("painterResource(R.drawable.trosic_brand_icon)"))
-        assertTrue(screens.contains("painterResource(R.drawable.trosic_wordmark)"))
+        assertTrue("the signed-in chrome uses the supplied icon", components.contains("painterResource(R.drawable.trosic_brand_icon)"))
+        assertTrue("the signed-in chrome uses the supplied wordmark", components.contains("painterResource(R.drawable.trosic_wordmark)"))
+        assertTrue("the landing screen uses the supplied app icon", landing.contains("painterResource(R.drawable.trosic_brand_icon)"))
         assertNotNull(ImageIO.read(File("src/main/res/drawable-nodpi/trosic_brand_icon.png")))
         assertNotNull(ImageIO.read(File("src/main/res/drawable-nodpi/trosic_wordmark.png")))
     }

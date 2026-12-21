@@ -39,11 +39,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -120,21 +118,21 @@ internal fun TrosicLandingScreen(
                     Image(
                         painter = painterResource(R.drawable.trosic_brand_icon),
                         contentDescription = "Trosic app icon",
-                        modifier = Modifier.size(96.dp).clip(RoundedCornerShape(22.dp)),
+                        modifier = Modifier.size(96.dp).clip(RoundedCornerShape(Radius.hero)),
                         contentScale = ContentScale.Crop,
                     )
                 }
-                Text("Trosic", Modifier.padding(top = 8.dp), style = TrosicType.brandName.copy(fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-.8).sp), color = palette.text)
-                Text("Your music, in one place.", Modifier.padding(top = 20.dp), style = TrosicType.detailTitle.copy(fontSize = 22.sp, letterSpacing = (-.4).sp), color = palette.text, textAlign = TextAlign.Center)
+                Text("Trosic", Modifier.padding(top = 8.dp), style = TrosicType.pageTitleHero, color = palette.text)
+                Text("Your music, in one place.", Modifier.padding(top = 20.dp), style = TrosicType.detailTitle, color = palette.text, textAlign = TextAlign.Center)
                 Text("Stream from Deezer or play local music.", Modifier.padding(top = 6.dp), style = TrosicType.heroDescription, color = palette.subtitle, textAlign = TextAlign.Center)
             }
 
             Column(
                 Modifier.fillMaxWidth()
-                    .shadow(if (dark) 0.dp else 16.dp, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .shadow(if (dark) 0.dp else 16.dp, RoundedCornerShape(topStart = Radius.hero, topEnd = Radius.hero))
+                    .clip(RoundedCornerShape(topStart = Radius.hero, topEnd = Radius.hero))
                     .background(palette.sheet)
-                    .border(1.dp, palette.hairline, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .border(1.dp, palette.hairline, RoundedCornerShape(topStart = Radius.hero, topEnd = Radius.hero))
                     .navigationBarsPadding()
                     .padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -150,14 +148,14 @@ internal fun TrosicLandingScreen(
                 Text("Keeps only the session needed for playback", Modifier.padding(top = 10.dp), style = TrosicType.settingSub, color = palette.caption, textAlign = TextAlign.Center)
                 if (error != null) {
                     Text(error, Modifier.fillMaxWidth().padding(top = 10.dp), style = TrosicType.settingSub, color = T.c.danger, textAlign = TextAlign.Center)
-                    Text("A connection failure does not necessarily mean your ARL is invalid.", Modifier.fillMaxWidth().padding(top = 3.dp), style = TrosicType.settingSub, color = palette.caption, textAlign = TextAlign.Center)
+                    Text("A connection failure does not necessarily mean your ARL is invalid.", Modifier.fillMaxWidth().padding(top = 4.dp), style = TrosicType.settingSub, color = palette.caption, textAlign = TextAlign.Center)
                 }
 
                 Spacer(Modifier.height(18.dp))
                 if (manual) {
                     val arlState = rememberTextFieldState()
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(RoundedCornerShape(50))
+                        Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(RoundedCornerShape(Radius.full))
                             .background(palette.tonal).border(1.dp, palette.tonalBorder, CircleShape)
                             .padding(horizontal = 18.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -180,9 +178,9 @@ internal fun TrosicLandingScreen(
                 }
 
                 Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.weight(1f).height(1.dp).background(palette.divider))
+                    Spacer(Modifier.weight(1f).height(Spacing.base).background(palette.divider))
                     Text("or", Modifier.padding(horizontal = 12.dp), style = TrosicType.settingSub, color = palette.caption)
-                    Spacer(Modifier.weight(1f).height(1.dp).background(palette.divider))
+                    Spacer(Modifier.weight(1f).height(Spacing.base).background(palette.divider))
                 }
                 LandingPill("Continue offline", "music", Color.Transparent, palette.offlineInk, 50.dp, borderColor = palette.offlineBorder, borderWidth = 1.2.dp, onClick = onContinueOffline)
             }
@@ -213,6 +211,6 @@ private fun LandingPill(
     ) {
         TrosicIcon(icon, size = if (height >= 54.dp) 20.dp else 18.dp, tint = foreground)
         Spacer(Modifier.width(10.dp))
-        Text(label, style = TrosicType.solidButton.copy(fontSize = if (height >= 54.dp) 16.sp else 15.sp), color = foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, style = TrosicType.solidButton, color = foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

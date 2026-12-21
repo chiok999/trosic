@@ -1,7 +1,6 @@
 package app.trosic.ui
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class LocalMediaItemTest {
@@ -18,13 +17,13 @@ class LocalMediaItemTest {
             trackNumber = 3,
         )
 
-        val item = localMediaItemFor(track)
+        val item = localMediaItemDataFor(track)
 
-        assertEquals("content", item.localConfiguration?.uri?.scheme)
-        assertEquals(track.uri, item.mediaId)
-        assertEquals(track.title, item.mediaMetadata.title?.toString())
-        assertEquals(track.artist, item.mediaMetadata.artist?.toString())
-        assertEquals(track.album, item.mediaMetadata.albumTitle?.toString())
-        assertNotNull(item.mediaMetadata.artworkUri)
+        assertEquals("content", item.uri.substringBefore(':'))
+        assertEquals(track.uri, item.uri)
+        assertEquals(track.title, item.title)
+        assertEquals(track.artist, item.artist)
+        assertEquals(track.album, item.album)
+        assertEquals(track.artworkUri, item.artworkUri)
     }
 }

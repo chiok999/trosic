@@ -78,7 +78,7 @@ class TextFieldOwnershipTest {
 
     @Test
     fun `the sign-in field reads its text at submit, not from a mirror`() {
-        val screen = File(uiRoot, "DesignScreens.kt").readText()
+        val screen = File(uiRoot, "TrosicLandingScreen.kt").readText()
         assertTrue(
             "the ARL submit button must read the field itself",
             screen.contains("onSignIn(arlState.text.toString())"),

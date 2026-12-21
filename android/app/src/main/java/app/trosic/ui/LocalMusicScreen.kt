@@ -31,7 +31,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,6 +48,7 @@ import app.trosic.SealedStreamCache
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.collect
 
 private enum class LocalLibraryTab(val label: String) {
     TRACKS("Songs"), ALBUMS("Albums"), ARTISTS("Artists"), FOLDERS("Folders"), SAVED("Saved offline"),
@@ -123,7 +126,7 @@ internal fun LocalMusicScreen(
                 Text(selectedGroup ?: "On this device", style = TrosicType.pageTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("Local music works without Deezer or internet", style = TrosicType.settingSub, color = T.c.t3)
             }
-            Text("Deezer", Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).background(T.c.s1).clickable(onClick = onConnectAccount).padding(horizontal = 14.dp, vertical = 10.dp), style = TrosicType.chip, color = T.c.t1)
+            Text("Deezer", Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.s1).clickable(onClick = onConnectAccount).padding(horizontal = 14.dp, vertical = 10.dp), style = TrosicType.chip, color = T.c.t1)
         }
 
         if (selectedGroup == null) {
@@ -135,10 +138,10 @@ internal fun LocalMusicScreen(
                     val selected = tab == selectedTab
                     Text(
                         tab.label,
-                        Modifier.clip(RoundedCornerShape(50))
+                        Modifier.clip(RoundedCornerShape(Radius.full))
                             .background(if (selected) T.c.brandFill else T.c.s1)
                             .clickable { selectedTab = tab; query = "" }
-                            .padding(horizontal = 15.dp, vertical = 10.dp),
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
                         style = TrosicType.chip,
                         color = if (selected) T.c.onBrand else T.c.t2,
                     )
@@ -167,11 +170,13 @@ internal fun LocalMusicScreen(
             }
             else -> {
                 if (selectedTab == LocalLibraryTab.TRACKS || selectedGroup != null) {
-                    QueryField(value = query, onValue = { query = it })
+                    key(selectedTab, selectedGroup) {
+                        QueryField(onValue = { query = it })
+                    }
                     if (visibleTracks.isNotEmpty()) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("${visibleTracks.size} songs", Modifier.weight(1f), style = TrosicType.settingSub, color = T.c.t3)
-                            Text("Play all", Modifier.clip(RoundedCornerShape(50)).background(T.c.brandFill).clickable {
+                            Text("Play all", Modifier.clip(RoundedCornerShape(Radius.full)).background(T.c.brandFill).clickable {
                                 actions?.playLocalQueue(visibleTracks, 0)
                             }.padding(horizontal = 16.dp, vertical = 10.dp), style = TrosicType.chip, color = T.c.onBrand)
                         }
@@ -198,7 +203,7 @@ private fun PermissionState(onGrant: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         Text("Allow audio access to find and play music already stored on this phone. Trosic does not upload these files.", style = TrosicType.heroDescription, color = T.c.t2)
         Spacer(Modifier.height(20.dp))
-        Text("Allow access", Modifier.clip(RoundedCornerShape(50)).background(T.c.brandFill).clickable(onClick = onGrant).padding(horizontal = 24.dp, vertical = 14.dp), style = TrosicType.solidButton, color = T.c.onBrand)
+        Text("Allow access", Modifier.clip(RoundedCornerShape(Radius.full)).background(T.c.brandFill).clickable(onClick = onGrant).padding(horizontal = 24.dp, vertical = 14.dp), style = TrosicType.solidButton, color = T.c.onBrand)
     }
 }
 
@@ -226,7 +231,7 @@ private fun EmptySavedOffline() {
 
 @Composable
 private fun GroupRow(title: String, subtitle: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(T.c.s1).clickable(onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.card)).background(T.c.s1).clickable(onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = TrosicType.rowTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, style = TrosicType.rowSub, color = T.c.t3)
@@ -237,11 +242,11 @@ private fun GroupRow(title: String, subtitle: String, onClick: () -> Unit) {
 
 @Composable
 private fun LocalTrackRow(track: LocalTrack, onPlay: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onPlay).padding(horizontal = 4.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.card)).clickable(onClick = onPlay).padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         AsyncImage(
             model = track.artworkUri.toUri(),
             contentDescription = null,
-            modifier = Modifier.size(50.dp).clip(RoundedCornerShape(10.dp)).background(T.c.s2),
+            modifier = Modifier.size(50.dp).clip(RoundedCornerShape(Radius.album)).background(T.c.s2),
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -253,15 +258,18 @@ private fun LocalTrackRow(track: LocalTrack, onPlay: () -> Unit) {
 }
 
 @Composable
-private fun QueryField(value: String, onValue: (String) -> Unit) {
-    androidx.compose.foundation.text.BasicTextField(
-        value = value,
-        onValueChange = onValue,
-        singleLine = true,
+private fun QueryField(onValue: (String) -> Unit) {
+    val queryState = rememberTextFieldState()
+    LaunchedEffect(queryState) {
+        snapshotFlow { queryState.text.toString() }.collect(onValue)
+    }
+    BasicTextField(
+        state = queryState,
+        lineLimits = TextFieldLineLimits.SingleLine,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(50)).background(T.c.s1).padding(horizontal = 16.dp, vertical = 13.dp),
+            .clip(RoundedCornerShape(Radius.full)).background(T.c.s1).padding(horizontal = 16.dp, vertical = 12.dp),
         textStyle = TrosicType.searchBody.copy(color = T.c.t1),
-        decorationBox = { inner -> Box { if (value.isEmpty()) Text("Search this device", style = TrosicType.searchHint, color = T.c.t3); inner() } },
+        decorator = { inner -> Box { if (queryState.text.isEmpty()) Text("Search this device", style = TrosicType.searchHint, color = T.c.t3); inner() } },
     )
 }
 
