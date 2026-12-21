@@ -381,7 +381,7 @@ private fun BackgroundTab(settings: LyricSettings, activePalette: PaletteColors,
 }
 
 @Composable
-private fun PalettePreview(colors: PaletteColors, modifier: Modifier = Modifier) {
+private fun PalettePreview(modifier: Modifier = Modifier, colors: PaletteColors) {
     Box(
         modifier.clip(RoundedCornerShape(Radius.palette)).background(
             Brush.linearGradient(listOf(Color(colors.c0), Color(colors.c1), Color(colors.c3), Color(colors.c2))),

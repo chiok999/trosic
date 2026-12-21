@@ -140,7 +140,7 @@ internal fun AmllLyricsScreen(
         enabled = usesAlbumPalette,
         fallback = fallbackPalette,
     )
-    val basePalette = if (usesAlbumPalette) albumPalette else selectedPalette?.colors ?: fallbackPalette
+    val basePalette = if (usesAlbumPalette) albumPalette else selectedPalette.colors
     val paletteColors = remember(basePalette, lyricSettings.paletteBrightness, lyricSettings.paletteSaturation) {
         AmllColorUtilities.adjustPalette(basePalette, lyricSettings.paletteBrightness, lyricSettings.paletteSaturation)
     }
