@@ -457,7 +457,7 @@ class BrowsePresenterTest {
     }
 
     @Test
-    fun `an ARL Deezer no longer accepts shows the login screen, not an error`() = runTest {
+    fun `a rejected ARL shows the provider reason without claiming it is certainly invalid`() = runTest {
         val http = FakeHttp()
         // Deezer answers a dead ARL with USER_ID 0 rather than an HTTP error.
         http.enqueueResults("""{"USER":{"USER_ID":0},"checkForm":"x"}""")
@@ -471,8 +471,8 @@ class BrowsePresenterTest {
         assertTrue(state is BrowseState.SignedOut)
         // The gateway's own reason comes through, rather than a bare "it did not work".
         assertEquals(
-            "Your account provider did not accept that ARL - the account service returned user id 0, " +
-                "which usually means the ARL expired or was revoked.",
+            "Couldn't verify the Deezer session: the account service returned user id 0, " +
+                "which usually means the ARL expired or was revoked",
             (state as BrowseState.SignedOut).error,
         )
         // It is not deleted here: only an explicit sign-out clears it.
@@ -494,8 +494,8 @@ class BrowsePresenterTest {
         val state = presenter.state.value
         assertTrue(state is BrowseState.SignedOut)
         assertEquals(
-            "Your account provider did not accept that ARL - the gateway refused the call " +
-                "(VALID_TOKEN_REQUIRED: Invalid CSRF token).",
+            "Couldn't verify the Deezer session: the gateway refused the call " +
+                "(VALID_TOKEN_REQUIRED: Invalid CSRF token)",
             (state as BrowseState.SignedOut).error,
         )
         // And the ARL is not stored: it was never accepted.

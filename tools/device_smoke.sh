@@ -206,7 +206,7 @@ dismiss_dialog
 shot "01-signed-out"
 
 # The signed-out screen is what a fresh install shows. Walk into the manual ARL field. These are
-# the strings the login screen actually renders (DesignScreens.kt, DesignLoginScreen).
+# the strings the landing screen actually renders (TrosicLandingScreen.kt).
 dismiss_dialog
 
 # The manual field is behind a "Paste cookies manually" trigger that is REPLACED by the field once
@@ -215,7 +215,7 @@ dismiss_dialog
 # first run to reach this point did exactly that, after the tap that dismissed the notification
 # prompt landed on the trigger underneath, and the assertion failed on a screen that was already
 # where it wanted to be.
-if node_centre "Paste your account ARL" >/dev/null 2>&1; then
+if node_centre "Paste your ARL or cookies" >/dev/null 2>&1; then
     say "open the ARL field: already open"
 else
     tap_node "Paste cookies manually" "open the ARL field"
@@ -224,7 +224,7 @@ else
 
     # Tap the text field itself. The placeholder is drawn by the field's decorator, so it is the
     # stable label to look for.
-    tap_node "Paste your account ARL" "focus the ARL field"
+    tap_node "Paste your ARL or cookies" "focus the ARL field"
     sleep 1
 fi
 
@@ -235,10 +235,13 @@ say "typing ${#TOKEN} characters"
 adb shell input text "$TOKEN" >/dev/null 2>&1 || true
 sleep 2
 alive || fail "the process died after typing into the ARL field"
+# Close the software keyboard so the sheet's submit action is in the visible accessibility tree.
+adb shell input keyevent 4 >/dev/null 2>&1 || true
+sleep 1
 
 # Submitting is the exact action that crashed. A real ARL is not available here, so Deezer will
 # refuse this one - a refusal is the CORRECT outcome. What must not happen is the process dying.
-tap_node "Use this ARL" "submit the ARL"
+tap_node "Use these cookies" "submit the ARL"
 sleep 6
 alive || fail "the process died after submitting the ARL"
 shot "02-after-submit"
@@ -252,4 +255,14 @@ fi
 # The first signed-in frame is the one that used to detonate. If the ARL was refused the app is
 # back on the login screen, and that is a pass: nothing crashed, and the field survived a paste.
 shot "03-final"
-say "PASS: launched, opened the ARL field, accepted a 192-character paste, survived submit"
+
+# The replacement login surface also exposes a genuinely independent local-library route. It
+# must render even though the fake ARL above was rejected and no provider session exists.
+tap_node "Continue offline" "open local music without a Deezer session"
+sleep 2
+alive || fail "the process died opening the local library"
+node_centre "Local music works without Deezer or internet" >/dev/null ||
+    fail "offline route did not show the local library"
+shot "04-local-library"
+
+say "PASS: launched, submitted a 192-character cookie, and opened local music without Deezer"

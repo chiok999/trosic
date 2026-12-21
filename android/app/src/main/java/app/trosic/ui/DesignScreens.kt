@@ -46,7 +46,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -153,6 +152,12 @@ import kotlin.math.roundToInt
 private fun libraryItems(state: BrowseState.Library): List<DesignLibraryItem> = buildList {
     add(
         DesignLibraryItem(
+            "local:all", "On this device", "Local music", "Available offline",
+            "On device", DesignLibraryItem.Kind.EDITORIAL, "music",
+        ),
+    )
+    add(
+        DesignLibraryItem(
             "favourite-tracks", "Favourite tracks", "", "${state.tracks.size} tracks",
             "Personal", DesignLibraryItem.Kind.FAVOURITE, "heart",
         ),
@@ -253,6 +258,7 @@ internal fun TrosicDesignApp(
     var playerOpen by remember { mutableStateOf(false) }
     var amllLyricsOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(false) }
+    var offlineMode by remember { mutableStateOf(false) }
     var selectedSettingsDestination by remember { mutableStateOf<SettingsDestination?>(null) }
     var selectedSettingsSubpage by remember { mutableStateOf<SettingsSubpage?>(null) }
     var familyProfiles by remember { mutableStateOf<List<FamilyProfile>>(emptyList()) }
@@ -916,7 +922,7 @@ internal fun TrosicDesignApp(
                 "history" -> onSectionSeeAll("history")
                 "favourite-tracks" -> presenter.showFavourites()
                 "top-tracks" -> onSectionSeeAll("charts")
-                "my-mp3s" -> toast("Local MP3 imports are not supported yet")
+                "local:all" -> offlineMode = true
                 else -> searchFor(item.title)
             }
         }
@@ -987,7 +993,13 @@ internal fun TrosicDesignApp(
             Box(
                 Modifier.align(Alignment.TopCenter).widthIn(max = contentWidth).fillMaxSize(),
             ) {
-                if (settingsPage) {
+                if (offlineMode) {
+                    LocalMusicScreen(
+                        actions = actions,
+                        onBack = { offlineMode = false },
+                        onConnectAccount = { offlineMode = false },
+                    )
+                } else if (settingsPage) {
                     val destination = selectedSettingsDestination
                     val subpage = selectedSettingsSubpage
                     if (destination == null) {
@@ -1078,7 +1090,12 @@ internal fun TrosicDesignApp(
                 } else if (loading) {
                     LoadingScreen()
                 } else if (signedOut) {
-                    DesignLoginScreen(error = (state as BrowseState.SignedOut).error, onSignIn = presenter::signInWithArl)
+                    TrosicLandingScreen(
+                        error = (state as BrowseState.SignedOut).error,
+                        dark = actualDark,
+                        onSignIn = presenter::signInWithArl,
+                        onContinueOffline = { offlineMode = true },
+                    )
                 } else {
                     Column(Modifier.fillMaxSize().background(T.c.bg)) {
                         if (!detailPage) {
@@ -1635,11 +1652,12 @@ internal fun TrosicDesignApp(
         }
     }
 
-    val canNavigateBack = amllLyricsOpen || playerOpen || queueOpen || activeSheet != null || settingsPage ||
+    val canNavigateBack = offlineMode || amllLyricsOpen || playerOpen || queueOpen || activeSheet != null || settingsPage ||
         searchState != null || state is BrowseState.Detail || state is BrowseState.PublicGenrePage ||
         state is BrowseState.Channel || state is BrowseState.ShowPage || state is BrowseState.SectionPage
     BackHandler(enabled = canNavigateBack) {
         when {
+            offlineMode -> offlineMode = false
             amllLyricsOpen -> amllLyricsOpen = false
             playerOpen -> playerOpen = false
             activeSheet != null -> activeSheet = null
@@ -1743,107 +1761,6 @@ private fun episodeMediaItem(episode: ShowEpisode): MediaItem? {
 private fun LoadingScreen() {
     Box(Modifier.fillMaxSize().background(T.c.bg), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(color = T.c.brand, strokeWidth = 2.dp)
-    }
-}
-
-@Composable
-private fun DesignLoginScreen(error: String?, onSignIn: (String) -> Unit) {
-    var browser by remember { mutableStateOf(false) }
-    var manual by remember { mutableStateOf(false) }
-    if (browser) {
-        DeezerBrowserSignIn(onArl = { browser = false; onSignIn(it) }, onCancel = { browser = false })
-        return
-    }
-    // Insets and the IME, in one place.
-    //
-    // The window is edge-to-edge with `adjustResize`, which does not resize a Compose tree on its
-    // own, so without imePadding the keyboard simply covers the submit button. And because the
-    // column was `Arrangement.Center` with unbounded scroll height, there was no scroll range
-    // either - so the button could not be reached by scrolling to it. Manual sign-in is the only
-    // working path when there is no Deezer client id, so this made sign-in impossible with a
-    // keyboard on screen.
-    //
-    // `safeDrawing` covers the status bar, the navigation bar and a display cutout together, which
-    // is the inset set this screen needs and the one missing in landscape.
-    BoxWithConstraints(
-        Modifier.fillMaxSize().background(T.c.bg)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .imePadding(),
-    ) {
-        Column(
-            // At least the viewport tall, so Centre has a real height to centre within, and it can
-            // still grow - and scroll - when the keyboard takes the bottom half of the screen.
-            Modifier.fillMaxWidth().heightIn(min = maxHeight)
-                .verticalScroll(rememberScrollState()).padding(horizontal = Spacing.xxl),
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.step10)) {
-                Image(
-                    painter = painterResource(R.drawable.trosic_brand_icon),
-                    contentDescription = null,
-                    modifier = Modifier.size(34.dp),
-                    contentScale = ContentScale.Crop,
-                )
-                Image(
-                    painter = painterResource(R.drawable.trosic_wordmark),
-                    contentDescription = "Trosic",
-                    modifier = Modifier.width(84.dp).height(24.dp),
-                    contentScale = ContentScale.Fit,
-                    colorFilter = ColorFilter.tint(T.c.t1),
-                )
-            }
-            Text("Your music, in one place.", style = TrosicType.detailTitle, color = T.c.t1, modifier = Modifier.padding(top = Spacing.step22))
-            Text("Connect your Deezer account to discover, save and play music.", style = TrosicType.heroDescription, color = T.c.t2, modifier = Modifier.padding(top = Spacing.sm))
-            Spacer(Modifier.height(Spacing.xxl))
-            TrosicButton("Connect account", icon = "user", solid = true, modifier = Modifier.fillMaxWidth()) { browser = true }
-            Text("Trosic opens your provider's secure sign-in page. The app keeps only the session it needs for playback.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(top = Spacing.step10))
-            Spacer(Modifier.height(Spacing.step18))
-            if (manual) {
-                // The editor is the only owner of what was typed.
-                //
-                // This used to keep a second copy - a remembered mutable state - 
-                // mirrored out of the field by a `snapshotFlow` collector, and read back three
-                // lines above the field to decide the placeholder. That mirror is what crashed
-                // this screen. `TextFieldState` edits happen in the field's own composition and
-                // are written to the global snapshot from there, so the collector was applying
-                // text changes into a state object that the composition it was reading had
-                // already snapshotted - and Compose throws rather than draw a value it cannot
-                // reconcile. Pasting a 192-character ARL exercises it every time; typing
-                // slowly enough sometimes does not, which is why it survived a hand test.
-                //
-                // Reading `arlState.text` at click time costs nothing and cannot get out of
-                // step with the field, because there is nothing left to get out of step with.
-                val arlState = rememberTextFieldState()
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.full)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(Radius.full)).padding(horizontal = Spacing.step14, vertical = Spacing.md)) {
-                    BasicTextField(
-                        state = arlState,
-                        modifier = Modifier.fillMaxWidth(),
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        textStyle = TrosicType.searchBody.copy(color = T.c.t1),
-                        // Drawn inside the field rather than as a sibling that reads the value,
-                        // so the screen never reads the text during composition at all.
-                        decorator = { inner ->
-                            Box {
-                                if (arlState.text.isEmpty()) {
-                                    Text("Paste your account ARL", style = TrosicType.searchHint, color = T.c.t3)
-                                }
-                                inner()
-                            }
-                        },
-                    )
-                }
-                TrosicButton("Use this ARL", solid = true, modifier = Modifier.fillMaxWidth().padding(top = Spacing.md)) {
-                    onSignIn(arlState.text.toString())
-                }
-            } else {
-                Box(Modifier.align(Alignment.CenterHorizontally).pressScale(.96f, { manual = true }).padding(horizontal = Spacing.lg, vertical = Spacing.md)) {
-                    Text("Paste cookies manually", style = TrosicType.seeAll, color = T.c.brand)
-                }
-            }
-            if (error != null) {
-                Text(error, style = TrosicType.settingSub, color = T.c.danger, modifier = Modifier.padding(top = Spacing.lg))
-            }
-        }
     }
 }
 

@@ -119,6 +119,21 @@ fun mediaItemFor(track: Track, quality: Int = StreamQuality.value): MediaItem? {
         .build()
 }
 
+/** A local file stays a content:// item; it never passes through Deezer's stream resolver. */
+internal fun localMediaItemFor(track: LocalTrack): MediaItem =
+    MediaItem.Builder()
+        .setMediaId(track.uri)
+        .setUri(track.uri.toUri())
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artist)
+                .setAlbumTitle(track.album)
+                .setArtworkUri(track.artworkUri.toUri())
+                .build(),
+        )
+        .build()
+
 /** Everything a screen can ask of the session. */
 class PlayerActions(val controller: MediaController) {
 
@@ -162,6 +177,11 @@ class PlayerActions(val controller: MediaController) {
         )
     }
 
+    /** Play device files through Media3's ordinary content:// data source, never Deezer's resolver. */
+    fun playLocalQueue(tracks: List<LocalTrack>, startIndex: Int) {
+        val items = tracks.map(::localMediaItemFor)
+        playQueue(items, startIndex)
+    }
     fun playQueue(items: List<MediaItem>, startIndex: Int) {
         if (items.isEmpty()) return
         val index = startIndex.coerceIn(0, items.size - 1)
