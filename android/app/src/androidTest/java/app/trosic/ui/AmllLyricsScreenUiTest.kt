@@ -1,7 +1,6 @@
 package app.trosic.ui
 
 import androidx.compose.material3.Text
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.hasText
@@ -12,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.lyrics.LyricsHit
 import app.trosic.core.lyrics.LyricsLine
@@ -162,10 +162,7 @@ class AmllLyricsScreenUiTest {
         compose.runOnIdle { closed.value = false }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Close full-page lyrics").performTouchInput {
-            swipe(
-                start = Offset(width / 2f, height / 2f),
-                end = Offset(width / 2f, height.toFloat() + 128f),
-            )
+            swipeDown(startY = height / 2f, endY = height.toFloat() + 128f)
         }
         compose.onNodeWithText("Lyrics closed").fetchSemanticsNode()
     }
