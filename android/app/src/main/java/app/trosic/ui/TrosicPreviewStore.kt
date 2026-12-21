@@ -7,6 +7,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import app.trosic.ui.amll.model.BackgroundRendererMode
 import app.trosic.ui.amll.model.LyricSettings
+import app.trosic.ui.amll.model.PaletteCategory
+import app.trosic.ui.amll.model.PaletteColors
+import app.trosic.ui.amll.model.PaletteLibrary
+import app.trosic.ui.amll.model.PalettePreset
 
 /**
  * Local preferences that something actually reads.
@@ -21,17 +25,6 @@ import app.trosic.ui.amll.model.LyricSettings
  * mobile choices the "Streaming quality" group writes; the deleted `quality` field here was a
  * third, unused label for the same idea, and storing it twice invited the two to disagree.
  */
-internal enum class LyricsBackdropStyle(val storageKey: String, val label: String) {
-    ISOLATION("isolation", "Isolation"),
-    TITANIUM("titanium", "Titanium"),
-    MESH("mesh", "Mesh");
-
-    companion object {
-        fun fromStorage(key: String?): LyricsBackdropStyle =
-            entries.firstOrNull { it.storageKey == key } ?: ISOLATION
-    }
-}
-
 internal data class PreviewSettings(
     /** Past the end of the queue, keep playing (applied as repeat-all on the controller). */
     val autoplay: Boolean = true,
@@ -47,9 +40,7 @@ internal data class PreviewSettings(
     val darkAccentId: String = "violet",
     val lightAccentId: String = "violet",
     val lyricsEnabled: Boolean = true,
-    val lyricsBackdropStyle: LyricsBackdropStyle = LyricsBackdropStyle.ISOLATION,
-    val lyricsArtworkBackdrop: Boolean = true,
-    /** Persisted controls for the full-screen AMLL-style lyric player and shader renderer. */
+    /** Persisted controls for the full-screen AMLL-style lyric player and gradient renderer. */
     val lyricsVisual: LyricSettings = LyricSettings(),
     val lyricsEnabledSources: Set<String> = app.trosic.core.lyrics.LyricsPreferences.DEFAULT_LYRICS_SOURCE_ORDER.toSet(),
     val lyricsSourceOrder: List<String> = app.trosic.core.lyrics.LyricsPreferences.DEFAULT_LYRICS_SOURCE_ORDER,
@@ -146,14 +137,44 @@ internal class TrosicPreviewStore(context: Context) {
             for (index in 0 until orderArray.length()) orderArray.optString(index).takeIf(String::isNotBlank)?.let(::add)
         }
         val savedVisual = json.optJSONObject("lyricsVisual") ?: JSONObject()
-        val legacyStyle = LyricsBackdropStyle.fromStorage(json.optString("lyricsBackdropStyle", "isolation"))
+        val legacyMode = runCatching {
+            BackgroundRendererMode.valueOf(json.optString("lyricsBackdropStyle", "ISOLATION").uppercase())
+        }.getOrDefault(BackgroundRendererMode.ISOLATION)
         val rendererMode = runCatching {
-            BackgroundRendererMode.valueOf(savedVisual.optString("rendererMode", legacyStyle.name))
-        }.getOrDefault(BackgroundRendererMode.valueOf(legacyStyle.name))
+            BackgroundRendererMode.valueOf(savedVisual.optString("rendererMode", ""))
+        }.getOrDefault(legacyMode)
+        val legacyArtworkPalette = json.optBoolean("lyricsArtworkBackdrop", true)
+        val storedPaletteId = savedVisual.optString("selectedPalettePresetId", "").ifBlank {
+            if (legacyArtworkPalette) "album" else "trosic_midnight"
+        }
+        val paletteId = if (
+            storedPaletteId == "album" && json.has("lyricsArtworkBackdrop") && !legacyArtworkPalette
+        ) "trosic_midnight" else storedPaletteId
+        val customPaletteArray = savedVisual.optJSONArray("customPalettes") ?: JSONArray()
+        val customPalettes = buildList {
+            for (index in 0 until customPaletteArray.length()) {
+                val item = customPaletteArray.optJSONObject(index) ?: continue
+                val id = item.optString("id")
+                if (!id.startsWith("custom_") || id == "custom_draft" && item.optString("name").isBlank()) continue
+                val name = item.optString("name").takeIf(String::isNotBlank) ?: "My Gradient"
+                add(
+                    PalettePreset(
+                        id = id,
+                        name = name,
+                        colors = PaletteColors(
+                            item.optInt("c0", 0xFF17171C.toInt()),
+                            item.optInt("c1", 0xFF212129.toInt()),
+                            item.optInt("c2", 0xFF121217.toInt()),
+                            item.optInt("c3", 0xFF1C1C21.toInt()),
+                        ),
+                        category = PaletteCategory.CUSTOM,
+                    ),
+                )
+            }
+        }.distinctBy { it.id }.take(PaletteLibrary.MAX_CUSTOM_PALETTES + 1)
         val visual = LyricSettings(
             rendererMode = rendererMode,
-            useCustomPalette = savedVisual.optBoolean("useCustomPalette", false),
-            selectedPalettePresetId = savedVisual.optString("selectedPalettePresetId", "album"),
+            selectedPalettePresetId = paletteId,
             enableLightWave = savedVisual.optBoolean("enableLightWave", false),
             enableDithering = savedVisual.optBoolean("enableDithering", true),
             titaniumGrain = savedVisual.optDouble("titaniumGrain", .70).toFloat().coerceIn(0f, 1f),
@@ -171,6 +192,9 @@ internal class TrosicPreviewStore(context: Context) {
             wordFadeWidth = savedVisual.optDouble("wordFadeWidth", .5).toFloat().coerceIn(.1f, 1.4f),
             alignPosition = savedVisual.optDouble("alignPosition", .35).toFloat().coerceIn(.1f, .9f),
             fontSizeSp = savedVisual.optDouble("fontSizeSp", 32.0).toFloat().coerceIn(18f, 64f),
+            paletteBrightness = savedVisual.optDouble("paletteBrightness", 1.0).toFloat().coerceIn(.35f, 1.5f),
+            paletteSaturation = savedVisual.optDouble("paletteSaturation", 1.0).toFloat().coerceIn(0f, 1.8f),
+            customPalettes = customPalettes,
         )
         return PreviewSettings(
             autoplay = json.optBoolean("autoplay", true),
@@ -182,8 +206,6 @@ internal class TrosicPreviewStore(context: Context) {
             darkAccentId = json.optString("darkAccent", "violet").ifBlank { "violet" },
             lightAccentId = json.optString("lightAccent", "violet").ifBlank { "violet" },
             lyricsEnabled = json.optBoolean("lyricsEnabled", true),
-            lyricsBackdropStyle = legacyStyle,
-            lyricsArtworkBackdrop = json.optBoolean("lyricsArtworkBackdrop", true),
             lyricsVisual = visual,
             lyricsEnabledSources = enabledLyrics.filterTo(linkedSetOf()) { it in lyricsNames },
             lyricsSourceOrder = lyricsOrder.filter { it in lyricsNames }.distinct() +
@@ -202,12 +224,9 @@ internal class TrosicPreviewStore(context: Context) {
             .put("darkAccent", value.darkAccentId)
             .put("lightAccent", value.lightAccentId)
             .put("lyricsEnabled", value.lyricsEnabled)
-            .put("lyricsBackdropStyle", value.lyricsBackdropStyle.storageKey)
-            .put("lyricsArtworkBackdrop", value.lyricsArtworkBackdrop)
             .put("lyricsVisual", JSONObject().apply {
                 val visual = value.lyricsVisual
                 put("rendererMode", visual.rendererMode.name)
-                put("useCustomPalette", visual.useCustomPalette)
                 put("selectedPalettePresetId", visual.selectedPalettePresetId)
                 put("enableLightWave", visual.enableLightWave)
                 put("enableDithering", visual.enableDithering)
@@ -226,6 +245,21 @@ internal class TrosicPreviewStore(context: Context) {
                 put("wordFadeWidth", visual.wordFadeWidth.toDouble())
                 put("alignPosition", visual.alignPosition.toDouble())
                 put("fontSizeSp", visual.fontSizeSp.toDouble())
+                put("paletteBrightness", visual.paletteBrightness.toDouble())
+                put("paletteSaturation", visual.paletteSaturation.toDouble())
+                put("customPalettes", JSONArray().also { palettes ->
+                    visual.customPalettes.forEach { palette ->
+                        palettes.put(
+                            JSONObject()
+                                .put("id", palette.id)
+                                .put("name", palette.name)
+                                .put("c0", palette.colors.c0)
+                                .put("c1", palette.colors.c1)
+                                .put("c2", palette.colors.c2)
+                                .put("c3", palette.colors.c3),
+                        )
+                    }
+                })
             })
             .put("lyricsEnabledSources", JSONArray().also { array -> value.lyricsEnabledSources.forEach(array::put) })
             .put("lyricsSourcesSeen", JSONArray().also { array ->

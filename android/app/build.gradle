@@ -354,8 +354,9 @@ android {
         // 1.10.77           Add an artwork-derived lyrics backdrop, persisted appearance controls,
         //                  and real seek and transport controls on the full-page player.
         // 1.10.78           Match the reference's AMLL shaders, dither, spring lyric stage and sheet.
-        versionCode 129
-        versionName "1.10.78"
+        // 1.10.79           Add the full gradient library, palette editor, and nine extra renderers.
+        versionCode 130
+        versionName "1.10.79"
     }
 
     signingConfigs {

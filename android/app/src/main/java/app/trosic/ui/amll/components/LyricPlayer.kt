@@ -71,6 +71,7 @@ fun LyricPlayer(
     onBackgroundTap: () -> Unit,
     modifier: Modifier = Modifier,
     onCreditClick: (() -> Unit)? = null,
+    lyricColor: Color = Color.White,
 ) {
     val density = LocalDensity.current
     val horizontalPadding = 20.dp // exact AMLL --lyric-line-padding-x: 20px on narrow screens
@@ -395,6 +396,7 @@ fun LyricPlayer(
                 hasDuetInSong = hasDuetInSong,
                 horizontalPadding = horizontalPadding,
                 settings = settings,
+                lyricColor = lyricColor,
                 onClick = {
                     isScrollSuspended = false
                     manualScrollOffset = 0f
@@ -421,7 +423,7 @@ fun LyricPlayer(
                 Text(
                     text = creditLine,
                     style = TextStyle(
-                        color = Color.White.copy(alpha = if (isEndOfSong) 0.85f else 0.22f),
+                        color = lyricColor.copy(alpha = if (isEndOfSong) 0.85f else 0.22f),
                         fontSize = creditFontSp.sp,
                         lineHeight = (creditFontSp * 1.6f).sp,
                         fontWeight = FontWeight.Medium,

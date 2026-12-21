@@ -69,6 +69,7 @@ fun LyricGroupView(
     hasDuetInSong: Boolean,
     horizontalPadding: Dp,
     settings: LyricSettings,
+    lyricColor: Color = Color.White,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -162,6 +163,7 @@ fun LyricGroupView(
                     isActive = isActive,
                     isDuet = isDuet,
                     settings = settings,
+                    lyricColor = lyricColor,
                 )
             }
         }
@@ -173,6 +175,7 @@ fun LyricGroupView(
             isActive = isActive,
             isBg = false,
             isDuet = isDuet,
+            lyricColor = lyricColor,
             fontSizeSp = settings.fontSizeSp,
             wordFadeWidth = settings.wordFadeWidth,
             textAlign = textAlign,
@@ -189,7 +192,7 @@ fun LyricGroupView(
             Text(
                 text = group.mainLine.translatedLyric,
                 style = TextStyle(
-                    color = Color.White.copy(alpha = transAlpha),
+                    color = lyricColor.copy(alpha = transAlpha),
                     fontSize = transFontSp.sp,
                     lineHeight = (transFontSp * 1.45f).sp,
                     fontWeight = FontWeight.Medium,
@@ -210,7 +213,7 @@ fun LyricGroupView(
             Text(
                 text = group.mainLine.romanLyric,
                 style = TextStyle(
-                    color = Color.White.copy(alpha = romanAlpha),
+                    color = lyricColor.copy(alpha = romanAlpha),
                     fontSize = romanFontSp.sp,
                     lineHeight = (romanFontSp * 1.4f).sp,
                     fontWeight = FontWeight.Normal,
@@ -232,6 +235,7 @@ fun LyricGroupView(
                     isActive = isActive,
                     isDuet = isDuet,
                     settings = settings,
+                    lyricColor = lyricColor,
                 )
             }
         }
@@ -245,6 +249,7 @@ private fun BackgroundVocalRow(
     isActive: Boolean,
     isDuet: Boolean,
     settings: LyricSettings,
+    lyricColor: Color,
 ) {
     // Exact AMLL --amll-lp-bg-line-scale: 0.7, min 10sp
     val bgFontSp = max(settings.fontSizeSp * 0.7f, 10f)
@@ -271,6 +276,7 @@ private fun BackgroundVocalRow(
             isActive = isActive,
             isBg = true,
             isDuet = isDuet,
+            lyricColor = lyricColor,
             fontSizeSp = bgFontSp,
             wordFadeWidth = settings.wordFadeWidth,
             textAlign = if (isDuet) TextAlign.End else TextAlign.Start,
@@ -293,6 +299,7 @@ private fun KaraokeWordsLine(
     isActive: Boolean,
     isBg: Boolean,
     isDuet: Boolean,
+    lyricColor: Color,
     fontSizeSp: Float,
     wordFadeWidth: Float,
     textAlign: TextAlign,
@@ -307,7 +314,7 @@ private fun KaraokeWordsLine(
         Text(
             text = line.fullText,
             style = TextStyle(
-                color = Color.White.copy(alpha = 0.20f),
+                color = lyricColor.copy(alpha = 0.20f),
                 fontSize = fontSizeSp.sp,
                 lineHeight = lineHeightSp,
                 fontWeight = if (isBg) FontWeight.SemiBold else FontWeight.Bold,
@@ -396,14 +403,14 @@ private fun KaraokeWordsLine(
             Text(
                 text = word.word,
                 style = TextStyle(
-                    color = Color.White,
+                    color = lyricColor,
                     fontSize = fontSizeSp.sp,
                     lineHeight = lineHeightSp,
                     fontWeight = if (isBg) FontWeight.SemiBold else FontWeight.Bold,
                     letterSpacing = (-0.4).sp,
                     shadow = if (glowAlpha > 0.01f) {
                         Shadow(
-                            color = Color.White.copy(alpha = glowAlpha),
+                            color = lyricColor.copy(alpha = glowAlpha),
                             offset = Offset.Zero,
                             blurRadius = glowBlur,
                         )

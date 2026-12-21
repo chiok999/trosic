@@ -44,15 +44,44 @@ enum class BackgroundRendererMode(val label: String, val subtitle: String) {
     ISOLATION("Isolation", "OkLab 4-corner fluid warp"),
     TITANIUM("Titanium", "Metallic sand & light crest"),
     MESH("Mesh", "Organic swirling vignette"),
+    LINEAR("Linear", "Four-stop gradient on a swaying axis"),
+    HALO("Halo", "Radial glow around a drifting core"),
+    PRISM("Prism", "Soft conic colour sweep"),
+    AURORA("Aurora", "Northern-light curtains over a deep sky"),
+    SILK("Silk", "Folded satin ribbons with a gentle sheen"),
+    LIQUID("Liquid", "Marbled, domain-warped colour flow"),
+    ORBS("Orbs", "Soft bokeh discs drifting upward"),
+    NEBULA("Nebula", "Deep-space clouds with faint stars"),
+    TIDES("Tides", "Layered soft-edged wave bands"),
 }
 
 data class PaletteColors(val c0: Int, val c1: Int, val c2: Int, val c3: Int) {
     fun toIntList(): List<Int> = listOf(c0, c1, c2, c3)
+
+    fun withCorner(index: Int, argb: Int): PaletteColors = when (index) {
+        0 -> copy(c0 = argb)
+        1 -> copy(c1 = argb)
+        2 -> copy(c2 = argb)
+        else -> copy(c3 = argb)
+    }
 }
+
+enum class PaletteCategory(val label: String) {
+    ESSENTIALS("Essentials"), TROSIC("Trosic"), NIGHT("Night"), SUNSET("Sunset"),
+    OCEAN("Ocean"), FOREST("Forest"), NEON("Neon"), AURORA("Aurora"), JEWEL("Jewel"),
+    EARTH("Earth"), SKY("Sky"), GENRE("Genres"), DEV("Dev Themes"), PASTEL("Pastel"),
+    LIGHT("Light"), MONO("Mono"), CUSTOM("My Gradients"),
+}
+
+data class PalettePreset(
+    val id: String,
+    val name: String,
+    val colors: PaletteColors,
+    val category: PaletteCategory = PaletteCategory.ESSENTIALS,
+)
 
 data class LyricSettings(
     val rendererMode: BackgroundRendererMode = BackgroundRendererMode.ISOLATION,
-    val useCustomPalette: Boolean = false,
     val selectedPalettePresetId: String = "album",
     val enableLightWave: Boolean = false,
     val enableDithering: Boolean = true,
@@ -71,4 +100,7 @@ data class LyricSettings(
     val wordFadeWidth: Float = 0.5f,
     val alignPosition: Float = 0.35f,
     val fontSizeSp: Float = 32f,
+    val paletteBrightness: Float = 1.0f,
+    val paletteSaturation: Float = 1.0f,
+    val customPalettes: List<PalettePreset> = emptyList(),
 )

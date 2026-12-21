@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.lyrics.LyricsPreferences
 import org.junit.Assert.assertEquals
@@ -36,6 +37,34 @@ class AmllLyricsScreenUiTest {
     }
 
     @Test
+    fun extendedGradientStyleAndPaletteCanBeSelected() {
+        val preview = mutableStateOf(PreviewSettings())
+        compose.setContent {
+            TrosicTheme(theme = SettingsTheme.DARK) {
+                AmllLyricsScreen(
+                    snapshot = PlayerSnapshot(nowPlaying = NowPlaying(title = "Gradient track", subtitle = "Trosic")),
+                    actions = null,
+                    lookup = null,
+                    preferences = LyricsPreferences(),
+                    preview = preview.value,
+                    onPreview = { preview.value = it },
+                    onBack = {},
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription("Lyrics & Background Settings").performClick()
+        compose.onNodeWithText("Background").performClick()
+        compose.onNodeWithText("Linear").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(app.trosic.ui.amll.model.BackgroundRendererMode.LINEAR, preview.value.lyricsVisual.rendererMode)
+        }
+        compose.onNodeWithText("Trosic").performScrollTo().performClick()
+        compose.onNodeWithText("Trosic Midnight").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals("trosic_midnight", preview.value.lyricsVisual.selectedPalettePresetId) }
+    }
+
+    @Test
     fun settingsControlChangesBackdropSelection() {
         val preview = mutableStateOf(PreviewSettings())
         compose.setContent {
@@ -55,6 +84,8 @@ class AmllLyricsScreenUiTest {
         compose.onNodeWithContentDescription("Lyrics & Background Settings").performClick()
         compose.onNodeWithText("Background").performClick()
         compose.onNodeWithText("Mesh").performClick()
-        compose.runOnIdle { assertEquals(LyricsBackdropStyle.MESH, preview.value.lyricsBackdropStyle) }
+        compose.runOnIdle {
+            assertEquals(app.trosic.ui.amll.model.BackgroundRendererMode.MESH, preview.value.lyricsVisual.rendererMode)
+        }
     }
 }

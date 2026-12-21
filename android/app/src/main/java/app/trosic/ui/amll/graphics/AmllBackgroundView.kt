@@ -3,6 +3,7 @@ package app.trosic.ui.amll.graphics
 import android.content.Context
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,11 +28,13 @@ import kotlin.random.Random
 
 /**
  * Fullscreen OpenGL ES 2.0 background renderer matching AMLL's
- * Isolation, Titanium, and Mesh Gradient renderers exactly.
+ * Isolation, Titanium, and Mesh Gradient renderers exactly, plus the extra
+ * gradient styles from [ExtraBackgroundShaders] driven by the same palette pipeline.
  */
 @Composable
 fun AmllBackgroundView(
     palette: PaletteColors,
+    compositionKey: String,
     settings: LyricSettings,
     hasLyric: Boolean,
     isPlaying: Boolean,
@@ -49,12 +52,12 @@ fun AmllBackgroundView(
                 rendererHolder.add(view.amllRenderer)
                 viewRef.clear()
                 viewRef.add(view)
-                view.amllRenderer.updateTargetPalette(palette, immediate = true)
+                view.amllRenderer.updateTargetPalette(palette, compositionKey, immediate = true)
                 view.amllRenderer.updateSettings(settings, hasLyric, isPlaying)
             }
         },
         update = { view ->
-            view.amllRenderer.updateTargetPalette(palette, immediate = false)
+            view.amllRenderer.updateTargetPalette(palette, compositionKey, immediate = false)
             view.amllRenderer.updateSettings(settings, hasLyric, isPlaying)
         },
     )
@@ -75,9 +78,9 @@ fun AmllBackgroundView(
         }
     }
 
-    LaunchedEffect(palette, settings, hasLyric, isPlaying) {
+    LaunchedEffect(palette, compositionKey, settings, hasLyric, isPlaying) {
         rendererHolder.firstOrNull()?.let { r ->
-            r.updateTargetPalette(palette, immediate = false)
+            r.updateTargetPalette(palette, compositionKey, immediate = false)
             r.updateSettings(settings, hasLyric, isPlaying)
         }
     }
@@ -115,9 +118,10 @@ private class AmllGlRenderer : GLSurfaceView.Renderer {
     private var width = 1
     private var height = 1
 
-    private var isolationProg: CompiledProgram? = null
-    private var titaniumProg: CompiledProgram? = null
-    private var meshProg: CompiledProgram? = null
+    // Programs are compiled on first use (a dozen shaders up front would stall the first frame)
+    // and dropped whenever the GL context is recreated.
+    private val programs = HashMap<BackgroundRendererMode, CompiledProgram>()
+    private val failedModes = HashSet<BackgroundRendererMode>()
     private var quadBuffer: FloatBuffer? = null
 
     private var lastFrameNanos = 0L
@@ -132,6 +136,17 @@ private class AmllGlRenderer : GLSurfaceView.Renderer {
     private var transitionElapsedMs = 1000f
     private val transitionDurationMs = 1200f
     private var initializedPalette = false
+
+    // The same palette ordered brightest -> deepest, cross-faded alongside the corner order.
+    // Styles in LIGHTNESS_SORTED_MODES read this set, so they always know which stop is the
+    // highlight and which is the deep tone, and a palette change still blends smoothly.
+    private val fromSortedOkLab = FloatArray(12)
+    private val toSortedOkLab = FloatArray(12)
+    private val curSortedOkLab = FloatArray(12)
+
+    // Composition seed for the extra styles. Kept constant so switching palettes never makes
+    // their shapes jump; only the colours cross-fade.
+    private val extraSeed = floatArrayOf(1.4f, 3.8f, 2.1f)
 
     // Random per-album composition params matching Isolation & Titanium renderers
     private val isoRandom = floatArrayOf(1.1f, 2.7f, 4.3f)
@@ -160,14 +175,22 @@ private class AmllGlRenderer : GLSurfaceView.Renderer {
     private val paletteLock = Any()
     private var pendingPalette: PaletteColors? = null
     private var pendingImmediate = false
+    private var pendingCompositionKey = ""
+    private var appliedCompositionKey: String? = null
     private var lastPaletteIdHash = 0
 
-    fun updateTargetPalette(palette: PaletteColors, immediate: Boolean) {
-        val hash = palette.hashCode()
+    /**
+     * [compositionKey] names what the palette belongs to (track + preset). The flow / crest
+     * composition is only re-rolled when that key changes, so fine-tuning the same palette
+     * (brightness, saturation, editing a custom corner) just cross-fades colours in place.
+     */
+    fun updateTargetPalette(palette: PaletteColors, compositionKey: String, immediate: Boolean) {
+        val hash = palette.hashCode() * 31 + compositionKey.hashCode()
         if (!immediate && hash == lastPaletteIdHash && initializedPalette) return
         lastPaletteIdHash = hash
         synchronized(paletteLock) {
             pendingPalette = palette
+            pendingCompositionKey = compositionKey
             pendingImmediate = immediate || !initializedPalette
         }
     }
@@ -196,9 +219,9 @@ private class AmllGlRenderer : GLSurfaceView.Renderer {
                 position(0)
             }
 
-        isolationProg = compileProgram(AmllBackgroundShaders.FULLSCREEN_VERTEX, AmllBackgroundShaders.ISOLATION_FRAGMENT)
-        titaniumProg = compileProgram(AmllBackgroundShaders.FULLSCREEN_VERTEX, AmllBackgroundShaders.TITANIUM_FRAGMENT)
-        meshProg = compileProgram(AmllBackgroundShaders.FULLSCREEN_VERTEX, AmllBackgroundShaders.MESH_FRAGMENT)
+        // A new surface means a new GL context: previously compiled program ids are gone
+        programs.clear()
+        failedModes.clear()
         lastFrameNanos = System.nanoTime()
     }
 
@@ -227,21 +250,25 @@ private class AmllGlRenderer : GLSurfaceView.Renderer {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
 
         val buf = quadBuffer ?: return
-        val prog = when (targetMode) {
-            BackgroundRendererMode.ISOLATION -> isolationProg
-            BackgroundRendererMode.TITANIUM -> titaniumProg
-            BackgroundRendererMode.MESH -> meshProg
-        } ?: return
+        // If a style fails to compile on some driver, fall back to Isolation instead of a blank screen
+        var mode = targetMode
+        var prog = programFor(mode)
+        if (prog == null && mode != BackgroundRendererMode.ISOLATION) {
+            mode = BackgroundRendererMode.ISOLATION
+            prog = programFor(mode)
+        }
+        if (prog == null) return
 
         GLES20.glUseProgram(prog.id)
         buf.position(0)
         GLES20.glEnableVertexAttribArray(prog.posAttr)
         GLES20.glVertexAttribPointer(prog.posAttr, 2, GLES20.GL_FLOAT, false, 0, buf)
 
-        when (targetMode) {
+        when (mode) {
             BackgroundRendererMode.ISOLATION -> bindIsolationUniforms(prog)
             BackgroundRendererMode.TITANIUM -> bindTitaniumUniforms(prog)
             BackgroundRendererMode.MESH -> bindMeshUniforms(prog)
+            else -> bindExtraUniforms(prog, mode)
         }
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
@@ -285,26 +312,84 @@ private class AmllGlRenderer : GLSurfaceView.Renderer {
         GLES20.glUniform1i(p.uniform("u_enableDithering"), if (enableDithering) 1 else 0)
     }
 
+    private fun bindExtraUniforms(p: CompiledProgram, mode: BackgroundRendererMode) {
+        val colors = if (mode in LIGHTNESS_SORTED_MODES) curSortedOkLab else curOkLab
+        GLES20.glUniform2f(p.uniform("u_resolution"), width.toFloat(), height.toFloat())
+        GLES20.glUniform1f(p.uniform("u_time"), frameTimeSec.toFloat())
+        GLES20.glUniform3fv(p.uniform("u_colors[0]"), 4, colors, 0)
+        GLES20.glUniform3fv(p.uniform("u_seed"), 1, extraSeed, 0)
+        GLES20.glUniform1i(p.uniform("u_enableDithering"), if (enableDithering) 1 else 0)
+    }
+
+    private fun fragmentSourceFor(mode: BackgroundRendererMode): String = when (mode) {
+        BackgroundRendererMode.ISOLATION -> AmllBackgroundShaders.ISOLATION_FRAGMENT
+        BackgroundRendererMode.TITANIUM -> AmllBackgroundShaders.TITANIUM_FRAGMENT
+        BackgroundRendererMode.MESH -> AmllBackgroundShaders.MESH_FRAGMENT
+        BackgroundRendererMode.LINEAR -> ExtraBackgroundShaders.LINEAR_FRAGMENT
+        BackgroundRendererMode.HALO -> ExtraBackgroundShaders.HALO_FRAGMENT
+        BackgroundRendererMode.PRISM -> ExtraBackgroundShaders.PRISM_FRAGMENT
+        BackgroundRendererMode.AURORA -> ExtraBackgroundShaders.AURORA_FRAGMENT
+        BackgroundRendererMode.SILK -> ExtraBackgroundShaders.SILK_FRAGMENT
+        BackgroundRendererMode.LIQUID -> ExtraBackgroundShaders.LIQUID_FRAGMENT
+        BackgroundRendererMode.ORBS -> ExtraBackgroundShaders.ORBS_FRAGMENT
+        BackgroundRendererMode.NEBULA -> ExtraBackgroundShaders.NEBULA_FRAGMENT
+        BackgroundRendererMode.TIDES -> ExtraBackgroundShaders.TIDES_FRAGMENT
+    }
+
+    private fun programFor(mode: BackgroundRendererMode): CompiledProgram? {
+        programs[mode]?.let { return it }
+        if (mode in failedModes) return null
+        val compiled = compileProgram(AmllBackgroundShaders.FULLSCREEN_VERTEX, fragmentSourceFor(mode))
+        if (compiled == null) {
+            failedModes.add(mode)
+            Log.e(TAG, "Gradient style ${mode.name} failed to compile; falling back to Isolation")
+        } else {
+            programs[mode] = compiled
+        }
+        return compiled
+    }
+
+    /** Reorders a 4x3 OkLab array brightest -> deepest (stable for equal lightness). */
+    private fun sortByLightness(lab: FloatArray): FloatArray {
+        val order = (0 until 4).sortedByDescending { lab[it * 3] }
+        val out = FloatArray(12)
+        for (slot in 0 until 4) {
+            System.arraycopy(lab, order[slot] * 3, out, slot * 3, 3)
+        }
+        return out
+    }
+
     private fun applyPendingPalette() {
         val next: PaletteColors
         val immediate: Boolean
+        val compositionKey: String
         synchronized(paletteLock) {
             next = pendingPalette ?: return
             immediate = pendingImmediate
+            compositionKey = pendingCompositionKey
             pendingPalette = null
         }
+        val isNewComposition = compositionKey != appliedCompositionKey
+        appliedCompositionKey = compositionKey
 
         val nextLab = AmllColorUtilities.paletteToOkLabArray(next)
+        val nextSortedLab = sortByLightness(nextLab)
         if (immediate || !initializedPalette) {
             System.arraycopy(nextLab, 0, fromOkLab, 0, 12)
             System.arraycopy(nextLab, 0, toOkLab, 0, 12)
             System.arraycopy(nextLab, 0, curOkLab, 0, 12)
+            System.arraycopy(nextSortedLab, 0, fromSortedOkLab, 0, 12)
+            System.arraycopy(nextSortedLab, 0, toSortedOkLab, 0, 12)
+            System.arraycopy(nextSortedLab, 0, curSortedOkLab, 0, 12)
             transitionElapsedMs = transitionDurationMs
             initializedPalette = true
         } else {
             System.arraycopy(curOkLab, 0, fromOkLab, 0, 12)
             System.arraycopy(nextLab, 0, toOkLab, 0, 12)
+            System.arraycopy(curSortedOkLab, 0, fromSortedOkLab, 0, 12)
+            System.arraycopy(nextSortedLab, 0, toSortedOkLab, 0, 12)
             transitionElapsedMs = 0f
+            if (!isNewComposition) return
 
             // Re-roll subtle flow variation and crest position on album change (just like AMLL)
             val rng = Random(next.hashCode())
@@ -329,6 +414,7 @@ private class AmllGlRenderer : GLSurfaceView.Renderer {
     private fun updateInterpolatedColors(deltaMs: Float) {
         if (transitionElapsedMs >= transitionDurationMs) {
             System.arraycopy(toOkLab, 0, curOkLab, 0, 12)
+            System.arraycopy(toSortedOkLab, 0, curSortedOkLab, 0, 12)
             return
         }
         transitionElapsedMs = (transitionElapsedMs + deltaMs).coerceAtMost(transitionDurationMs)
@@ -337,6 +423,7 @@ private class AmllGlRenderer : GLSurfaceView.Renderer {
         val eased = (0.5 - 0.5 * cos(PI * t)).toFloat()
         for (i in 0 until 12) {
             curOkLab[i] = fromOkLab[i] + (toOkLab[i] - fromOkLab[i]) * eased
+            curSortedOkLab[i] = fromSortedOkLab[i] + (toSortedOkLab[i] - fromSortedOkLab[i]) * eased
         }
     }
 
@@ -380,9 +467,22 @@ private class AmllGlRenderer : GLSurfaceView.Renderer {
         val status = IntArray(1)
         GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
         if (status[0] == 0) {
+            Log.e(TAG, "Shader compile error: ${GLES20.glGetShaderInfoLog(shader)}")
             GLES20.glDeleteShader(shader)
             return 0
         }
         return shader
+    }
+
+    private companion object {
+        const val TAG = "AmllBackground"
+
+        /** Styles whose shaders expect u_colors ordered brightest -> deepest. */
+        val LIGHTNESS_SORTED_MODES = setOf(
+            BackgroundRendererMode.HALO,
+            BackgroundRendererMode.AURORA,
+            BackgroundRendererMode.ORBS,
+            BackgroundRendererMode.NEBULA,
+        )
     }
 }

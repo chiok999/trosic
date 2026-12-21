@@ -111,7 +111,7 @@ internal enum class SettingsDestination(
     ),
     LYRICS(
         "Lyrics settings", SettingsIndexGroup.PERSONALIZATION, SettingsIndexIcon.LYRICS,
-        listOf("lyrics providers", "lyrics in player", "full page lyrics", "lyrics switch", "synced lyrics", "lyrics background", "artwork colours", "artwork colors", "mesh", "titanium", "isolation"),
+        listOf("lyrics providers", "lyrics in player", "full page lyrics", "lyrics switch", "synced lyrics", "lyrics background", "gradient style", "palette", "custom gradients", "artwork colours", "artwork colors"),
     ),
     DOWNLOADS(
         "Downloads", SettingsIndexGroup.LIBRARY, SettingsIndexIcon.DOWNLOADS,
@@ -757,34 +757,8 @@ private fun LyricsSettingsContent(
         }
         SettingsCard {
             SettingsCardHeading(
-                title = "Full-page appearance",
-                description = "Use colours sampled from the playing track's real artwork. Lyric progress keeps its own text treatment.",
-            )
-            LyricsBackdropStyle.entries.forEachIndexed { index, style ->
-                if (index > 0) SettingsCardDivider()
-                SettingsChoiceRow(
-                    title = style.label,
-                    description = when (style) {
-                        LyricsBackdropStyle.ISOLATION -> "Soft colour fields"
-                        LyricsBackdropStyle.TITANIUM -> "Directional metallic wash"
-                        LyricsBackdropStyle.MESH -> "Layered mesh colour fields"
-                    },
-                    selected = preview.lyricsBackdropStyle == style,
-                    onClick = { onPreview(preview.copy(lyricsBackdropStyle = style)) },
-                )
-            }
-            SettingsCardDivider()
-            SettingsSwitchRow(
-                title = "Artwork colours",
-                description = "Turn off to keep the lyrics background on the app theme colours.",
-                checked = preview.lyricsArtworkBackdrop,
-                onCheckedChange = { onPreview(preview.copy(lyricsArtworkBackdrop = it)) },
-            )
-        }
-        SettingsCard {
-            SettingsCardHeading(
-                title = "Full-page lyrics",
-                description = "Open the dedicated lyrics page from the player. The artwork-flip lyrics face remains available too.",
+                title = "Full-page lyrics appearance",
+                description = "Open full-page lyrics from the player and tap the handle to choose an animated gradient, browse palettes, or create your own. The artwork-flip lyrics face remains available too.",
             )
         }
     }
