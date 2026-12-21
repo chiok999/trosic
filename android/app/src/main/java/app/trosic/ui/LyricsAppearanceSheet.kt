@@ -23,11 +23,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +55,7 @@ internal fun LyricsAppearanceSheet(
     onSettingsChange: (LyricSettings) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     var selectedTab by remember { mutableIntStateOf(0) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -62,7 +65,7 @@ internal fun LyricsAppearanceSheet(
         dragHandle = {
             Box(
                 Modifier.padding(top = 12.dp, bottom = 10.dp).width(44.dp).height(4.dp)
-                    .clip(RoundedCornerShape(4.dp)).background(Color(0x2DFFFFFF)),
+                    .clip(RoundedCornerShape(Radius.handle)).background(Color(0x2DFFFFFF)),
             )
         },
     ) {
@@ -70,25 +73,25 @@ internal fun LyricsAppearanceSheet(
             Modifier.fillMaxWidth().heightIn(max = 600.dp).padding(horizontal = 20.dp).padding(bottom = 28.dp),
         ) {
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF222228)).padding(4.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).background(Color(0xFF222228)).padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 listOf("Lyrics", "Background", "Typography").forEachIndexed { index, label ->
                     val active = selectedTab == index
                     Row(
-                        Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
+                        Modifier.weight(1f).clip(RoundedCornerShape(Radius.small))
                             .background(if (active) Color(0xFF34343E) else Color.Transparent)
-                            .clickable { selectedTab = index }.padding(vertical = 9.dp),
+                            .clickable { selectedTab = index }.padding(vertical = Spacing.step9),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = listOf("♫", "◉", "Aa")[index],
                             color = if (active) Color.White else Color(0xFF96969F),
-                            fontSize = 13.sp,
+                            style = TrosicType.lyricsModeLabel,
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text(label, color = if (active) Color.White else Color(0xFF96969F), fontSize = 13.sp)
+                        Text(label, color = if (active) Color.White else Color(0xFF96969F), style = TrosicType.lyricsModeLabel)
                     }
                 }
             }
@@ -114,30 +117,30 @@ private fun BackgroundTab(settings: LyricSettings, palette: PaletteColors, updat
         BackgroundRendererMode.entries.forEach { mode ->
             val selected = settings.rendererMode == mode
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                Modifier.weight(1f).clip(RoundedCornerShape(Radius.control))
                     .background(if (selected) Color(0xFF31313D) else Color(0xFF1A1A20))
-                    .border(1.dp, if (selected) Color(0x55FFFFFF) else Color(0x223B3B44), RoundedCornerShape(12.dp))
+                    .border(1.dp, if (selected) Color(0x55FFFFFF) else Color(0x223B3B44), RoundedCornerShape(Radius.control))
                     .clickable { update(settings.copy(rendererMode = mode)) }.padding(horizontal = 8.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(mode.label, color = Color.White, fontSize = 13.sp)
+                Text(mode.label, color = Color.White, style = TrosicType.lyricsModeLabel)
             }
         }
     }
-    Text(settings.rendererMode.subtitle, color = Color(0xFF96969F), fontSize = 12.sp)
+    Text(settings.rendererMode.subtitle, color = Color(0xFF96969F), style = TrosicType.settingSub)
     HorizontalDivider(color = Color(0x223B3B44))
     SheetSectionLabel("ALBUM-ART PALETTE")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         palette.toIntList().forEachIndexed { index, color ->
             Row(
-                Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1A1A20))
-                    .border(1.dp, Color(0x223B3B44), RoundedCornerShape(8.dp)).padding(horizontal = 5.dp, vertical = 7.dp),
+                Modifier.weight(1f).clip(RoundedCornerShape(Radius.palette)).background(Color(0xFF1A1A20))
+                    .border(1.dp, Color(0x223B3B44), RoundedCornerShape(Radius.palette)).padding(horizontal = Spacing.step5, vertical = Spacing.step7),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
                 Box(Modifier.size(10.dp).background(Color(color), CircleShape).border(.5.dp, Color(0x44FFFFFF), CircleShape))
                 Spacer(Modifier.width(4.dp))
-                Text("C${index + 1}", color = Color.White.copy(alpha = .78f), fontSize = 10.sp)
+                Text("C${index + 1}", color = Color.White.copy(alpha = .78f), style = TrosicType.fullTime)
             }
         }
     }
@@ -214,19 +217,19 @@ private fun TypographyTab(settings: LyricSettings, update: (LyricSettings) -> Un
 
 @Composable
 private fun SheetSectionLabel(text: String) {
-    Text(text, color = Color(0xFF96969F), fontSize = 11.sp, letterSpacing = .8.sp)
+    Text(text, color = Color(0xFF96969F), style = TrosicType.fullLabel.copy(letterSpacing = .8.sp))
 }
 
 @Composable
 private fun ToggleSetting(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF1A1A20))
-            .padding(start = 14.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).background(Color(0xFF1A1A20))
+            .padding(start = 14.dp, end = 8.dp, top = Spacing.step9, bottom = Spacing.step9),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = Color.White, fontSize = 14.sp)
-            Text(subtitle, color = Color(0xFF96969F), fontSize = 12.sp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.step3)) {
+            Text(title, color = Color.White, style = TrosicType.settingTitle)
+            Text(subtitle, color = Color(0xFF96969F), style = TrosicType.settingSub)
         }
         Switch(
             checked = checked,
@@ -250,18 +253,23 @@ private fun SliderSetting(
     range: ClosedFloatingPointRange<Float>,
     onValueChange: (Float) -> Unit,
 ) {
+    val sliderState = rememberSliderState(value = value, trackRange = range)
+    LaunchedEffect(value) { sliderState.value = value.coerceIn(range.start, range.endInclusive) }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF1A1A20))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).background(Color(0xFF1A1A20))
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(title, color = Color.White, fontSize = 14.sp)
-            Text(valueText, color = Color(0xFF96969F), fontSize = 13.sp)
+            Text(title, color = Color.White, style = TrosicType.settingTitle)
+            Text(valueText, color = Color(0xFF96969F), style = TrosicType.lyricsModeLabel)
         }
         Slider(
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = range,
+            state = sliderState,
+            onValueChange = {
+                sliderState.value = it
+                onValueChange(it)
+            },
+            onValueChangeFinished = { onValueChange(sliderState.value) },
             colors = SliderDefaults.colors(
                 thumbColor = Color.White,
                 activeTrackColor = Color.White,

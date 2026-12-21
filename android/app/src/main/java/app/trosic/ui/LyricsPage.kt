@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,10 +49,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.core.lyrics.LyricsPreferences
 import app.trosic.ui.amll.components.DitherScrim
@@ -121,6 +120,10 @@ internal fun TrosicLyricsPage(
     } else 0f
     val displayMs = (displayProgress * durationMs).toLong()
     val stagePositionMs = if (isScrubbing) displayMs else framePositionMs
+    val seekSliderState = rememberSliderState(value = displayProgress, trackRange = 0f..1f)
+    LaunchedEffect(displayProgress, isScrubbing) {
+        if (!isScrubbing) seekSliderState.value = displayProgress
+    }
     val brandColor = T.c.brand
     val surfaceColor = T.c.s2
     val mutedColor = T.c.t3
@@ -168,13 +171,13 @@ internal fun TrosicLyricsPage(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "‹", color = Color.White.copy(alpha = .88f), fontSize = 29.sp, lineHeight = 29.sp,
+                    "‹", color = Color.White.copy(alpha = .88f), style = TrosicType.lyricsBack,
                     modifier = Modifier.semantics { contentDescription = "Back" }
                         .clickable(onClick = onBack).padding(horizontal = 8.dp),
                 )
                 Spacer(Modifier.weight(1f))
                 Box(
-                    Modifier.width(42.dp).height(5.dp).clip(RoundedCornerShape(4.dp))
+                    Modifier.width(42.dp).height(Spacing.step5).clip(RoundedCornerShape(Radius.handle))
                         .background(Color(0x2DFFFFFF)),
                 )
                 Spacer(Modifier.weight(1f))
@@ -188,7 +191,7 @@ internal fun TrosicLyricsPage(
                 ) {
                     DesignCoverImage(
                         snapshot.nowPlaying.coverUrl,
-                        Modifier.size(50.dp).clip(RoundedCornerShape(10.dp)),
+                        Modifier.size(50.dp).clip(RoundedCornerShape(Radius.album)),
                         fallback = {
                             Box(
                                 Modifier.fillMaxSize().background(
@@ -197,7 +200,7 @@ internal fun TrosicLyricsPage(
                                     ),
                                 ),
                                 contentAlignment = Alignment.Center,
-                            ) { Text("♫", color = Color.White, fontSize = 21.sp) }
+                            ) { Text("♫", color = Color.White, style = TrosicType.lyricsCoverGlyph) }
                         },
                         fadeArtworkIn = true,
                     )
@@ -205,13 +208,12 @@ internal fun TrosicLyricsPage(
                     Column(Modifier.weight(1f)) {
                         Text(
                             snapshot.nowPlaying.title.ifBlank { "Nothing playing" },
-                            color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                            color = Color.White, style = TrosicType.lyricsTrackTitle,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             snapshot.nowPlaying.subtitle.orEmpty(),
-                            color = Color.White.copy(alpha = .60f), fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = Color.White.copy(alpha = .60f), style = TrosicType.lyricsTrackArtist, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Box(
@@ -270,8 +272,9 @@ internal fun TrosicLyricsPage(
                 ) {
                     if (durationMs > 0L) {
                         Slider(
-                            value = displayProgress,
+                            state = seekSliderState,
                             onValueChange = {
+                                seekSliderState.value = it
                                 isScrubbing = true
                                 scrubProgress = it
                             },
@@ -288,8 +291,8 @@ internal fun TrosicLyricsPage(
                             enabled = actions != null,
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(formatLyricsTime(displayMs), color = Color.White.copy(alpha = .45f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                            Text("-${formatLyricsTime((durationMs - displayMs).coerceAtLeast(0L))}", color = Color.White.copy(alpha = .45f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Text(formatLyricsTime(displayMs), color = Color.White.copy(alpha = .45f), style = TrosicType.fullTime)
+                            Text("-${formatLyricsTime((durationMs - displayMs).coerceAtLeast(0L))}", color = Color.White.copy(alpha = .45f), style = TrosicType.fullTime)
                         }
                     }
                     Row(
@@ -304,7 +307,7 @@ internal fun TrosicLyricsPage(
                                 .semantics { contentDescription = if (snapshot.playing) "Pause" else "Play" }
                                 .clickable(enabled = actions != null) { actions?.togglePlay() },
                             contentAlignment = Alignment.Center,
-                        ) { Text(if (snapshot.playing) "Ⅱ" else "▶", color = Color.White, fontSize = 26.sp) }
+                        ) { Text(if (snapshot.playing) "Ⅱ" else "▶", color = Color.White, style = TrosicType.lyricsTransport) }
                         Spacer(Modifier.width(18.dp))
                         TransportText("⏭", "Next track") { actions?.next() }
                     }
@@ -375,7 +378,7 @@ private fun PlainLyricsStage(plain: String) {
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         plain.lineSequence().map(String::trim).filter(String::isNotBlank).forEach { line ->
-            Text(line, color = Color.White.copy(alpha = .88f), fontSize = 28.sp, lineHeight = 36.sp)
+            Text(line, color = Color.White.copy(alpha = .88f), style = TrosicType.lyricsPlainLine)
         }
     }
 }
@@ -385,15 +388,15 @@ private fun TransportText(symbol: String, label: String, onClick: () -> Unit) {
     Text(
         symbol,
         modifier = Modifier.semantics { contentDescription = label }.clickable(onClick = onClick).padding(12.dp),
-        color = Color.White.copy(alpha = .85f), fontSize = 24.sp,
+        color = Color.White.copy(alpha = .85f), style = TrosicType.fullTitle,
     )
 }
 
 @Composable
 private fun StageStatus(title: String, message: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-        Text(message, color = Color.White.copy(alpha = .62f), fontSize = 14.sp)
+        Text(title, color = Color.White, style = TrosicType.lyricsErrorTitle)
+        Text(message, color = Color.White.copy(alpha = .62f), style = TrosicType.settingSub)
     }
 }
 
