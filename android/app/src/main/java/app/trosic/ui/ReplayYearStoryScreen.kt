@@ -183,7 +183,7 @@ internal fun ReplayYearStoryScreen(
                     }
                 }
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 15.dp, bottom = 8.dp),
+                    Modifier.fillMaxWidth().padding(top = Spacing.step14, bottom = Spacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("REPLAY ’${(story.year % 100).toString().padStart(2, '0')}", Modifier.weight(1f), style = TrosicType.settingTitle, color = Color.White)
@@ -362,7 +362,7 @@ private fun StoryMetric(title: String, detail: String) {
 @Composable
 private fun StoryRankRow(rank: Int, title: String, detail: String, artwork: String?, lead: Boolean, compact: Boolean) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = if (lead) 0.22f else 0.10f)).padding(12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.hero)).background(Color.White.copy(alpha = if (lead) 0.22f else 0.10f)).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -399,9 +399,9 @@ private fun ActivityGrid(dayMinutes: Map<LocalDate, Long>, busiest: LocalDate?, 
             }
         }
     }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.step3)) {
         values.forEachIndexed { month, days ->
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Spacing.step3)) {
                 Text(java.time.Month.of(month + 1).getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()), Modifier.width(12.dp), style = TrosicType.chip, color = Color.White.copy(alpha = 0.76f))
                 days.forEach { (date, level) ->
                     val color = when {
@@ -409,7 +409,7 @@ private fun ActivityGrid(dayMinutes: Map<LocalDate, Long>, busiest: LocalDate?, 
                         level <= 0f -> Color.White.copy(alpha = 0.12f)
                         else -> Color.White.copy(alpha = 0.26f + level * 0.68f)
                     }
-                    Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(2.dp)).background(color))
+                    Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(Radius.micro)).background(color))
                 }
             }
         }
@@ -445,7 +445,7 @@ private fun StoryDiscoveryMetric(count: Int, label: String, position: Int) {
 
 @Composable
 private fun StorySummaryList(title: String, rows: List<String>, modifier: Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.step5)) {
         Text(title, style = TrosicType.chip, color = Color.White.copy(alpha = 0.72f))
         rows.forEachIndexed { index, row ->
             Text("${index + 1}. $row", style = TrosicType.rowSub, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)

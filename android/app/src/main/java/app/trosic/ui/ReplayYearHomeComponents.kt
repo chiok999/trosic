@@ -93,8 +93,8 @@ internal fun ReplayYearButton(year: Int, onClick: () -> Unit) {
                     }
                 },
                 color = Color.White,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Black,
+                style = TrosicType.chip,
+
                 letterSpacing = 0.15.sp,
                 maxLines = 1,
             )
