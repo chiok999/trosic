@@ -411,7 +411,7 @@ private fun LocalSearchField(value: String, onQuery: (String) -> Unit) {
     val state = rememberTextFieldState(value)
     LaunchedEffect(state) { snapshotFlow { state.text.toString() }.collect(onQuery) }
     LaunchedEffect(value) {
-        if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
+        if (state.text.toString() != value) state.edit { replace(0, length, value) }
     }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).clip(CircleShape).background(T.c.s1)
