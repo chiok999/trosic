@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -72,6 +73,12 @@ internal fun BoxScope.OfflineExperienceScreen(
     actions: PlayerActions?,
     recentHistory: List<RecentListen>,
     replayHistory: List<ReplayListen>,
+    replayStory: ReplayYearStory?,
+    replayOpen: Boolean,
+    onOpenReplay: () -> Unit,
+    onCloseReplay: () -> Unit,
+    onShareReplayCard: (ReplayYearStory, ReplayYearSlide) -> Unit,
+    onPlayReplayRecord: (ReplayListen?) -> Unit,
     onTabSelect: (Int) -> Unit,
     onOpenLocalMusic: () -> Unit,
     onOpenLocalPlaylists: () -> Unit,
@@ -117,6 +124,9 @@ internal fun BoxScope.OfflineExperienceScreen(
     }
     val localReplayHistory = remember(replayHistory, localTrackUris) {
         replayHistory.filter { it.trackId in localTrackUris }
+    }
+    val activeReplayStory = remember(replayStory, localReplayHistory, localOnly) {
+        if (localOnly) replayStory?.year?.let { replayYearStory(localReplayHistory, it) } else replayStory
     }
     val localFavouriteTracks = remember(tracks, localFavouriteUris) {
         tracks.filter { it.uri in localFavouriteUris }
@@ -169,6 +179,8 @@ internal fun BoxScope.OfflineExperienceScreen(
                         tracks = tracks,
                         recentHistory = if (localOnly) localRecentHistory else recentHistory,
                         replayHistory = if (localOnly) localReplayHistory else replayHistory,
+                        replayYear = activeReplayStory?.year,
+                        onOpenReplay = onOpenReplay,
                         hasPermission = hasPermission,
                         loading = permissionBusy,
                         onRequestPermission = { permissionRequest.launch(LocalMusicRepository.permission()) },
@@ -257,6 +269,14 @@ internal fun BoxScope.OfflineExperienceScreen(
                 }
             }
         }
+        if (replayOpen && activeReplayStory != null) {
+            ReplayYearStoryScreen(
+                story = activeReplayStory,
+                onClose = onCloseReplay,
+                onShare = onShareReplayCard,
+                onPlayRecord = onPlayReplayRecord,
+            )
+        }
     }
 }
 
@@ -274,6 +294,8 @@ private fun OfflineHomePage(
     onSettings: () -> Unit,
     onLocal: () -> Unit,
     onDownloads: () -> Unit,
+    replayYear: Int?,
+    onOpenReplay: () -> Unit,
     onPlayLocal: (List<LocalTrack>, Int) -> Unit,
 ) {
     val replay = replayHistory.sortedByDescending { it.playedAtEpochMs }
@@ -281,8 +303,10 @@ private fun OfflineHomePage(
     val recentlyAdded = tracks.sortedByDescending { it.dateAddedSeconds }
     val recentLocal = recentHistory.firstOrNull { listen -> tracks.any { it.uri == listen.id } }
     val recentIndex = tracks.indexOfFirst { it.uri == recentLocal?.id }.takeIf { it >= 0 }
+    val homeListState = rememberLazyListState()
     LazyColumn(
-        Modifier.fillMaxSize(),
+        state = homeListState,
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = LocalBottomInset.current + 12.dp),
     ) {
         item {
@@ -293,18 +317,21 @@ private fun OfflineHomePage(
                 Image(painterResource(R.drawable.trosic_brand_icon), null, Modifier.size(42.dp).clip(RoundedCornerShape(Radius.control)))
                 Text("Trosic", Modifier.padding(start = 10.dp), style = TrosicType.pageTitle, color = Midnight)
                 Spacer(Modifier.width(12.dp))
-                Text(
-                    if (localOnly) "LOCAL MUSIC" else "REPLAY ’26  ▶",
-                    Modifier.clip(CircleShape).background(if (localOnly) Color(0xFF176E7A) else Color(0xFFB4232E))
-                        .then(if (localOnly) Modifier else Modifier.clickable { onLocal() })
-                        .padding(horizontal = 12.dp, vertical = Spacing.step6),
-                    style = TrosicType.chip, color = Color.White,
-                )
+                if (replayYear != null) ReplayYearButton(replayYear, onOpenReplay)
+                if (localOnly) {
+                    if (replayYear != null) Spacer(Modifier.width(8.dp))
+                    Text(
+                        "LOCAL MUSIC",
+                        Modifier.clip(CircleShape).background(Color(0xFF176E7A)).padding(horizontal = 12.dp, vertical = Spacing.step6),
+                        style = TrosicType.chip,
+                        color = Color.White,
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 ProfileButton(onSettings)
             }
         }
-        if (!localOnly && !signedIn) {
+        if (!signedIn) {
             item { DeezerConnectCard(onConnectDeezer) }
         }
         item {
@@ -395,19 +422,18 @@ private fun OfflineHomePage(
 
 @Composable
 private fun DeezerConnectCard(onClick: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp).clip(RoundedCornerShape(Radius.hero))
-            .background(Brush.linearGradient(listOf(Midnight, Color(0xFF5224B7), Color(0xFF06A9C8))))
-            .padding(horizontal = 22.dp, vertical = 20.dp),
-    ) {
-        Text("Sign in to Deezer", style = TrosicType.detailTitle, color = Color.White)
-        Row(
-            Modifier.padding(top = 14.dp).clip(CircleShape).background(Color.White).clickable(onClick = onClick)
-                .padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TrosicIcon("music", size = 20.dp, tint = Color(0xFFCB7A22))
-            Text("Connect Deezer", Modifier.padding(start = 8.dp), style = TrosicType.solidButton, color = Color.Black)
+    Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp).clip(RoundedCornerShape(Radius.hero))) {
+        AnimatedWelcomeGradient(Modifier.matchParentSize(), motion = LocalReduceMotion.current.not())
+        Column(Modifier.padding(horizontal = 22.dp, vertical = 20.dp)) {
+            Text("Sign in to Deezer", style = TrosicType.detailTitle, color = Color.White)
+            Row(
+                Modifier.padding(top = 14.dp).clip(CircleShape).background(Color.White).clickable(onClick = onClick)
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TrosicIcon("music", size = 20.dp, tint = Color(0xFFCB7A22))
+                Text("Connect Deezer", Modifier.padding(start = 8.dp), style = TrosicType.solidButton, color = Color.Black)
+            }
         }
     }
 }

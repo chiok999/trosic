@@ -92,6 +92,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.AudioAttributes as MediaAudioAttributes
+import androidx.media3.common.C
+import androidx.media3.exoplayer.ExoPlayer
+import app.trosic.DeezerDataSource
+import app.trosic.DeezerStreaming
 import app.trosic.R
 import app.trosic.SealedStreamCache
 import app.trosic.SettingsPreferences
@@ -226,6 +231,24 @@ internal fun TrosicDesignApp(
     val modeScope = rememberCoroutineScope()
     val context = LocalContext.current
     val store = remember(context) { TrosicPreviewStore(context) }
+    val replayAudioPlayer = remember(context, settings.musicMode) {
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(
+                DeezerDataSource.Factory(
+                    context,
+                    { DeezerStreaming.resolver },
+                    allowNetwork = { settings.musicMode.allowsDeezerMusicNetwork },
+                ).mediaSourceFactory(),
+            )
+            .setAudioAttributes(
+                MediaAudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
+                true,
+            )
+            .build()
+    }
+    androidx.compose.runtime.DisposableEffect(replayAudioPlayer) {
+        onDispose { replayAudioPlayer.release() }
+    }
     var previewSettings by remember(store) { mutableStateOf(store.readSettings()) }
     val lyricsPreferences = remember(
         previewSettings.lyricsEnabled,
@@ -244,6 +267,15 @@ internal fun TrosicDesignApp(
     var localFavouriteUris by remember(store) { mutableStateOf(store.readLocalFavourites()) }
     var recentHistory by remember(store) { mutableStateOf(store.readHistory()) }
     var replayHistory by remember(store) { mutableStateOf(store.readReplayHistory()) }
+    val replayYear = replayYearShown()
+    val replayStory = remember(replayHistory, replayYear, settings.musicMode.isLocalOnly) {
+        replayYear?.let { year ->
+            val eligible = if (settings.musicMode.isLocalOnly) {
+                replayHistory.filter { it.trackId.startsWith("content://") || it.trackId.startsWith("file://") }
+            } else replayHistory
+            replayYearStory(eligible, year)
+        }
+    }
     var recentSearches by remember(store) { mutableStateOf(store.readRecentSearches()) }
     val knownTracks = remember { mutableStateMapOf<String, Track>() }
     var searchGenres by remember { mutableStateOf<List<DeezerPublicGenre>>(emptyList()) }
@@ -273,6 +305,9 @@ internal fun TrosicDesignApp(
     var offlineTab by remember { mutableIntStateOf(0) }
     var offlineLocalOpen by remember { mutableStateOf(false) }
     var offlineDownloadsOpen by remember { mutableStateOf(false) }
+    var replayStoryOpen by remember { mutableStateOf(false) }
+    var replayResumePlayback by remember { mutableStateOf(false) }
+    var replayAudioRequest by remember { mutableIntStateOf(0) }
     var offlineReturnTab by remember { mutableIntStateOf(2) }
     var offlineLocalInitialTab by remember { mutableIntStateOf(0) }
     var returnToOnlineLibrary by remember { mutableStateOf(false) }
@@ -316,6 +351,48 @@ internal fun TrosicDesignApp(
     fun toast(message: String) {
         toastText = message
         toastSerial++
+    }
+
+    fun closeReplayYearStory() {
+        replayStoryOpen = false
+        replayAudioRequest++
+        replayAudioPlayer.pause()
+        replayAudioPlayer.clearMediaItems()
+        if (replayResumePlayback) actions?.controller?.play()
+        replayResumePlayback = false
+    }
+
+    fun playReplayRecord(listen: ReplayListen?) {
+        val request = ++replayAudioRequest
+        if (listen == null) {
+            replayAudioPlayer.pause()
+            replayAudioPlayer.clearMediaItems()
+        } else if (listen.trackId.startsWith("content://") || listen.trackId.startsWith("file://")) {
+            if (settings.musicMode.includesLocalMusic) {
+                val item = MediaItem.Builder().setMediaId(listen.trackId).setUri(listen.trackId)
+                    .setMediaMetadata(MediaMetadata.Builder().setTitle(listen.title).setArtist(listen.artistNames.joinToString(", ")).build())
+                    .build()
+                replayAudioPlayer.setMediaItem(item)
+                replayAudioPlayer.prepare()
+                replayAudioPlayer.play()
+            }
+        } else if (signedIn && settings.musicMode.allowsDeezerMusicNetwork) {
+            scope.launch {
+                val item = try {
+                    val track = withContext(Dispatchers.IO) { presenter.track(listen.trackId) }
+                    mediaItemFor(track)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    null
+                }
+                if (request == replayAudioRequest && replayStoryOpen && item != null) {
+                    replayAudioPlayer.setMediaItem(item)
+                    replayAudioPlayer.prepare()
+                    replayAudioPlayer.play()
+                }
+            }
+        }
     }
 
     fun savePreview(next: PreviewSettings) {
@@ -1070,6 +1147,18 @@ internal fun TrosicDesignApp(
                         actions = actions,
                         recentHistory = recentHistory,
                         replayHistory = replayHistory,
+                        replayStory = replayStory,
+                        replayOpen = replayStoryOpen,
+                        onOpenReplay = {
+                            if (replayStory != null) {
+                                replayResumePlayback = actions?.controller?.isPlaying == true
+                                actions?.controller?.pause()
+                                replayStoryOpen = true
+                            }
+                        },
+                        onCloseReplay = ::closeReplayYearStory,
+                        onShareReplayCard = { story, card -> shareReplayCard(context, story, card) },
+                        onPlayReplayRecord = ::playReplayRecord,
                         onTabSelect = { index ->
                             offlineLocalOpen = false
                             offlineDownloadsOpen = false
@@ -1257,6 +1346,14 @@ internal fun TrosicDesignApp(
                                     selectedSettingsDestination = null
                                     selectedSettingsSubpage = null
                                     settingsPage = true
+                                },
+                                replayYear = replayStory?.year?.takeIf { state is BrowseState.Home },
+                                onReplay = {
+                                    if (replayStory != null) {
+                                        replayResumePlayback = actions?.controller?.isPlaying == true
+                                        actions?.controller?.pause()
+                                        replayStoryOpen = true
+                                    }
                                 },
                             )
                         }
@@ -1789,14 +1886,23 @@ internal fun TrosicDesignApp(
                 if (!settingsPage && !amllLyricsOpen) TrosicToast(toastText, safeBottom, toastText.isNotBlank())
             }
         }
+        if (replayStoryOpen && replayStory != null && !offlineMode && !signedOut && !settings.musicMode.isLocalOnly) {
+            ReplayYearStoryScreen(
+                story = replayStory,
+                onClose = ::closeReplayYearStory,
+                onShare = { story, card -> shareReplayCard(context, story, card) },
+                onPlayRecord = ::playReplayRecord,
+            )
+        }
     }
 
-    val canNavigateBack = offlineMode || offlineLocalOpen || offlineDownloadsOpen || offlineAuthOpen ||
+    val canNavigateBack = replayStoryOpen || offlineMode || offlineLocalOpen || offlineDownloadsOpen || offlineAuthOpen ||
         amllLyricsOpen || playerOpen || queueOpen || activeSheet != null || settingsPage ||
         searchState != null || state is BrowseState.Detail || state is BrowseState.PublicGenrePage ||
         state is BrowseState.Channel || state is BrowseState.ShowPage || state is BrowseState.SectionPage
     BackHandler(enabled = canNavigateBack) {
         when {
+            replayStoryOpen -> closeReplayYearStory()
             amllLyricsOpen -> amllLyricsOpen = false
             playerOpen -> playerOpen = false
             activeSheet != null -> activeSheet = null
