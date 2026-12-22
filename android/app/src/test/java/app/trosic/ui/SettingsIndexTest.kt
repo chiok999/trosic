@@ -58,6 +58,7 @@ class SettingsIndexTest {
         assertEquals(listOf(SettingsDestination.DOWNLOADS), settingsDestinationsMatching("remove download"))
         assertEquals(listOf(SettingsDestination.ACCOUNT), settingsDestinationsMatching("Local Music mode"))
         assertEquals(listOf(SettingsDestination.ACCOUNT), settingsDestinationsMatching("online"))
+        assertEquals(listOf(SettingsDestination.ACCOUNT), settingsDestinationsMatching("hybrid"))
         assertEquals(listOf(SettingsDestination.APP_UPDATES), settingsDestinationsMatching("release notes"))
         assertEquals(SettingsDestination.entries.toList(), settingsDestinationsMatching("  "))
         assertTrue(settingsDestinationsMatching("not a setting").isEmpty())

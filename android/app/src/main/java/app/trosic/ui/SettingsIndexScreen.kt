@@ -92,7 +92,7 @@ internal enum class SettingsDestination(
 ) {
     ACCOUNT(
         "Account", SettingsIndexGroup.ACCOUNT, SettingsIndexIcon.ACCOUNT,
-        listOf("signed in", "signed out", "avatar", "deezer plan", "free", "premium", "hifi", "arl", "invalid", "expired", "sign out", "music mode", "online", "local music", "hybrid", "source selection", "deezer catalog", "device music", "downloads"),
+        listOf("signed in", "signed out", "avatar", "deezer plan", "free", "premium", "hifi", "arl", "invalid", "expired", "sign out", "music mode", "online", "local music", "local music mode", "hybrid", "source selection", "deezer catalog", "device music", "downloads"),
     ),
     PLAYBACK(
         "Playback", SettingsIndexGroup.PLAYBACK_AND_CONTENT, SettingsIndexIcon.PLAYBACK,
