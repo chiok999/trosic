@@ -272,6 +272,8 @@ internal fun TrosicHeader(
     onSearch: () -> Unit,
     onToggleTheme: () -> Unit,
     onSettings: () -> Unit,
+    replayYear: Int? = null,
+    onReplay: () -> Unit = {},
 ) {
     // The supplied music-note mark and wordmark lead the home header, followed by search, the
     // theme switch, and the profile circle. The brand image is deliberately artwork (not a text
@@ -362,6 +364,11 @@ internal fun TrosicHeader(
                         Text(initials, style = TrosicType.hdrProfile, color = T.c.onBrand, maxLines = 1)
                     }
                 }
+            }
+        }
+        if (replayYear != null) {
+            Row(Modifier.fillMaxWidth().padding(start = gutter, top = 4.dp, bottom = 4.dp)) {
+                ReplayYearButton(replayYear, onReplay)
             }
         }
     }

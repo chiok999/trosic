@@ -364,8 +364,8 @@ android {
         //                  switch between Online, Local Music, and Hybrid.
         // 1.10.86           Confirm mode changes, preserve each mode's queue, and give Local Music
         //                  local-only Home, Explore, Library, and Favorites surfaces.
-        versionCode 137
-        versionName "1.10.86"
+        versionCode 138
+        versionName "1.10.87"
     }
 
     signingConfigs {
