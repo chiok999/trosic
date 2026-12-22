@@ -15,7 +15,6 @@ class SettingsIndexTest {
                 SettingsDestination.PLAYBACK,
                 SettingsDestination.CONTENT,
                 SettingsDestination.STREAMING_QUALITY,
-                SettingsDestination.MUSIC_MODE,
                 SettingsDestination.APPEARANCE,
                 SettingsDestination.LYRICS,
                 SettingsDestination.DOWNLOADS,
@@ -33,7 +32,6 @@ class SettingsIndexTest {
         assertEquals(SettingsIndexGroup.PLAYBACK_AND_CONTENT, SettingsDestination.PLAYBACK.group)
         assertEquals(SettingsDestination.PLAYBACK.group, SettingsDestination.CONTENT.group)
         assertEquals(SettingsDestination.CONTENT.group, SettingsDestination.STREAMING_QUALITY.group)
-        assertEquals(SettingsDestination.STREAMING_QUALITY.group, SettingsDestination.MUSIC_MODE.group)
         assertEquals(SettingsIndexGroup.PERSONALIZATION, SettingsDestination.APPEARANCE.group)
         assertEquals(SettingsDestination.APPEARANCE.group, SettingsDestination.LYRICS.group)
         assertEquals(SettingsIndexGroup.LIBRARY, SettingsDestination.DOWNLOADS.group)
@@ -58,8 +56,8 @@ class SettingsIndexTest {
         assertEquals(listOf(SettingsDestination.LOCAL_MUSIC), settingsDestinationsMatching("All audio folders"))
         assertEquals(listOf(SettingsDestination.DOWNLOADS), settingsDestinationsMatching("offline tracks"))
         assertEquals(listOf(SettingsDestination.DOWNLOADS), settingsDestinationsMatching("remove download"))
-        assertEquals(listOf(SettingsDestination.MUSIC_MODE), settingsDestinationsMatching("Local Music mode"))
-        assertEquals(listOf(SettingsDestination.MUSIC_MODE), settingsDestinationsMatching("online"))
+        assertEquals(listOf(SettingsDestination.ACCOUNT), settingsDestinationsMatching("Local Music mode"))
+        assertEquals(listOf(SettingsDestination.ACCOUNT), settingsDestinationsMatching("online"))
         assertEquals(listOf(SettingsDestination.APP_UPDATES), settingsDestinationsMatching("release notes"))
         assertEquals(SettingsDestination.entries.toList(), settingsDestinationsMatching("  "))
         assertTrue(settingsDestinationsMatching("not a setting").isEmpty())
@@ -89,6 +87,9 @@ class SettingsIndexTest {
         assertTrue(screens.contains("TrosicSettingsDestinationPage("))
         assertTrue(index.contains("TrosicSettingsPage(title = destination.title"))
         assertTrue(index.contains("SettingsDestination.ACCOUNT -> AccountSettingsContent"))
+        assertTrue(index.contains("musicMode = musicMode,"))
+        assertTrue(index.contains("MusicModeSelector(mode = musicMode, onMode = onMusicMode)"))
+        assertTrue(index.contains("options = listOf(\"Online\", \"Local Music\", \"Hybrid\")"))
         assertTrue(index.contains("SettingsDestination.PLAYBACK -> PlaybackSettingsContent"))
         assertTrue(index.contains("SettingsDestination.APPEARANCE -> AppearanceSettingsContent"))
         assertTrue(index.contains("SettingsDestination.LYRICS -> LyricsSettingsContent"))
