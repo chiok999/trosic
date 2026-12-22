@@ -362,8 +362,10 @@ android {
         //                  persisted mode-specific queues and lyrics-independent networking.
         // 1.10.85           Put the music mode selector in Settings > Account, where users can
         //                  switch between Online, Local Music, and Hybrid.
-        versionCode 136
-        versionName "1.10.85"
+        // 1.10.86           Confirm mode changes, preserve each mode's queue, and give Local Music
+        //                  local-only Home, Explore, Library, and Favorites surfaces.
+        versionCode 137
+        versionName "1.10.86"
     }
 
     signingConfigs {

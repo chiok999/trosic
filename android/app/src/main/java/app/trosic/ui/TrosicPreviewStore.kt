@@ -283,6 +283,17 @@ internal class TrosicPreviewStore(context: Context) {
         preferences.edit { putString(FAVOURITES_KEY, json.toString()) }
     }
 
+    /** Local track favourites are device-owned and must never be overwritten by Deezer refreshes. */
+    fun readLocalFavourites(): Set<String> = runCatching {
+        val array = JSONArray(preferences.getString(LOCAL_FAVOURITES_KEY, "[]") ?: "[]")
+        buildSet { for (index in 0 until array.length()) array.optString(index).takeIf(String::isNotBlank)?.let(::add) }
+    }.getOrDefault(emptySet())
+
+    fun writeLocalFavourites(uris: Set<String>) {
+        val json = JSONArray().also { array -> uris.forEach(array::put) }
+        preferences.edit { putString(LOCAL_FAVOURITES_KEY, json.toString()) }
+    }
+
     fun readHistory(): List<RecentListen> = runCatching {
         val array = JSONArray(preferences.getString(HISTORY_KEY, "[]") ?: "[]")
         buildList {
@@ -500,6 +511,7 @@ internal class TrosicPreviewStore(context: Context) {
         val REPLAY_LOCK = Any()
         const val SETTINGS_KEY = "trosic.settings.v3"
         const val FAVOURITES_KEY = "trosic.favourites.v3"
+        const val LOCAL_FAVOURITES_KEY = "trosic.local-favourites.v1"
         const val HISTORY_KEY = "trosic.history.v3"
         /** Ten recently played, as the search screen promises. */
         const val MAX_HISTORY = 10

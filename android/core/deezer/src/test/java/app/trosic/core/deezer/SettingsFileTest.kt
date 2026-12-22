@@ -25,6 +25,16 @@ class SettingsFileTest {
     }
 
     @Test
+    fun `only Local Music disables Deezer pages and the music network`() {
+        assertTrue(MusicMode.LOCAL_MUSIC.isLocalOnly)
+        assertTrue(!MusicMode.LOCAL_MUSIC.allowsDeezerMusicNetwork)
+        assertTrue(!MusicMode.ONLINE.isLocalOnly)
+        assertTrue(MusicMode.ONLINE.allowsDeezerMusicNetwork)
+        assertTrue(!MusicMode.HYBRID.isLocalOnly)
+        assertTrue(MusicMode.HYBRID.allowsDeezerMusicNetwork)
+    }
+
+    @Test
     fun `music mode persists independently and legacy settings default to hybrid`() {
         assertEquals(MusicMode.HYBRID, SettingsFile.musicMode(document))
         val local = SettingsFile.withMusicMode(document, MusicMode.LOCAL_MUSIC)

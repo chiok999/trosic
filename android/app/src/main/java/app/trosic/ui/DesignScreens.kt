@@ -241,6 +241,7 @@ internal fun TrosicDesignApp(
         )
     }
     var likedIds by remember(store) { mutableStateOf(store.readFavourites()) }
+    var localFavouriteUris by remember(store) { mutableStateOf(store.readLocalFavourites()) }
     var recentHistory by remember(store) { mutableStateOf(store.readHistory()) }
     var replayHistory by remember(store) { mutableStateOf(store.readReplayHistory()) }
     var recentSearches by remember(store) { mutableStateOf(store.readRecentSearches()) }
@@ -266,6 +267,7 @@ internal fun TrosicDesignApp(
     var playerOpen by remember { mutableStateOf(false) }
     var amllLyricsOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(false) }
+    var requestedMusicMode by remember { mutableStateOf<MusicMode?>(null) }
     var offlineMode by remember { mutableStateOf(false) }
     var offlineAuthOpen by remember { mutableStateOf(false) }
     var offlineTab by remember { mutableIntStateOf(0) }
@@ -377,12 +379,24 @@ internal fun TrosicDesignApp(
     }
 
     val signedIn = state !is BrowseState.Loading && state !is BrowseState.SignedOut
-    LaunchedEffect(settings.musicMode) {
+    LaunchedEffect(settings.musicMode, requestedMusicMode) {
+        if (requestedMusicMode != null && requestedMusicMode == settings.musicMode) {
+            // Close Account settings only after the new preference has actually been persisted.
+            // The mode change itself is not a sign-out, and the landing surface is always Home.
+            requestedMusicMode = null
+            settingsPage = false
+            selectedSettingsDestination = null
+            selectedSettingsSubpage = null
+            offlineLocalOpen = false
+            offlineDownloadsOpen = false
+            returnToOnlineLibrary = false
+            offlineTab = 0
+        }
         if (settings.musicMode == MusicMode.LOCAL_MUSIC) {
             offlineMode = true
             offlineLocalOpen = false
             offlineDownloadsOpen = false
-            offlineTab = 2
+            offlineTab = 0
         } else {
             offlineMode = false
         }
@@ -398,8 +412,8 @@ internal fun TrosicDesignApp(
             }
         }
     }
-    LaunchedEffect(signedIn, loadedLikedIds) {
-        if (signedIn && !loadedLikedIds) {
+    LaunchedEffect(signedIn, loadedLikedIds, settings.musicMode) {
+        if (signedIn && settings.musicMode.allowsDeezerMusicNetwork && !loadedLikedIds) {
             // A failed lookup is not an empty account. Writing the fallback over the local cache
             // would erase every heart after a network blip at sign-in time. Keep what we have and
             // try again on the next resume instead.
@@ -466,9 +480,9 @@ internal fun TrosicDesignApp(
     // Cold start / notification open / queue restore: knownTracks is empty until a screen
     // loads it. When the player's trackId changes and we don't have the Track object, resolve
     // it from Deezer so artist links on the player page are tappable.
-    LaunchedEffect(snapshot.nowPlaying.trackId) {
+    LaunchedEffect(snapshot.nowPlaying.trackId, settings.musicMode) {
         val id = snapshot.nowPlaying.trackId
-        if (id.isBlank() || id in knownTracks || id.startsWith("content://") || id.startsWith("file://")) return@LaunchedEffect
+        if (!settings.musicMode.allowsDeezerMusicNetwork || id.isBlank() || id in knownTracks || id.startsWith("content://") || id.startsWith("file://")) return@LaunchedEffect
         try {
             val track = presenter.track(id)
             noteKnownTracks(listOf(track))
@@ -608,6 +622,13 @@ internal fun TrosicDesignApp(
     fun toggleFavourite(track: Track) {
         val id = track.id ?: return
         setFavourite(id, id !in likedIds)
+    }
+
+    fun toggleLocalFavourite(uri: String) {
+        val updated = if (uri in localFavouriteUris) localFavouriteUris - uri else localFavouriteUris + uri
+        localFavouriteUris = updated
+        store.writeLocalFavourites(updated)
+        runHaptic()
     }
 
     /**
@@ -1036,8 +1057,11 @@ internal fun TrosicDesignApp(
             Box(
                 Modifier.align(Alignment.TopCenter).widthIn(max = contentWidth).fillMaxSize(),
             ) {
-                if ((offlineMode || signedOut) && !settingsPage && !(signedOut && offlineAuthOpen)) {
+                if ((offlineMode || signedOut || settings.musicMode.isLocalOnly) && !settingsPage && !(signedOut && offlineAuthOpen)) {
                     OfflineExperienceScreen(
+                        localOnly = settings.musicMode.isLocalOnly,
+                        localFavouriteUris = localFavouriteUris,
+                        onToggleLocalFavourite = ::toggleLocalFavourite,
                         selectedTab = offlineTab,
                         localMusicOpen = offlineLocalOpen,
                         downloadsOpen = offlineDownloadsOpen,
@@ -1050,7 +1074,7 @@ internal fun TrosicDesignApp(
                             offlineLocalOpen = false
                             offlineDownloadsOpen = false
                             offlineTab = index
-                            if (signedIn) {
+                            if (signedIn && !settings.musicMode.isLocalOnly) {
                                 offlineMode = false
                                 returnToOnlineLibrary = false
                                 switchTab(index)
@@ -1078,7 +1102,6 @@ internal fun TrosicDesignApp(
                         },
                         onConnectDeezer = { offlineAuthOpen = true },
                         onSettings = {
-                            offlineMode = false
                             settingsPage = true
                             selectedSettingsDestination = null
                             selectedSettingsSubpage = null
@@ -1142,7 +1165,10 @@ internal fun TrosicDesignApp(
                             onPreview = ::savePreview,
                             onWifiQuality = onWifiQuality,
                             onMobileQuality = onMobileQuality,
-                            onMusicMode = onMusicMode,
+                            onMusicMode = { mode ->
+                                requestedMusicMode = mode
+                                onMusicMode(mode)
+                            },
                             onSelectFamilyProfile = { id ->
                                 scope.launch {
                                     familyProfilesLoading = true
