@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -63,7 +64,7 @@ object LocalMusicRepository {
             MediaStore.Audio.Media.TRACK,
             MediaStore.Audio.Media.DATE_ADDED,
         )
-        runCatching {
+        try {
             context.contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                 projection,
@@ -106,6 +107,9 @@ object LocalMusicRepository {
                     )
                 }
             }
+        } catch (_: Exception) {
+            // Permission can be revoked or MediaStore can fail between the check and query.
+            // Keep any rows already scanned, and let the offline screen render an empty state.
         }
         rows
     }
@@ -184,7 +188,7 @@ internal class DevicePlaylistStore(context: Context) {
             val tracks = JSONArray().also { array -> playlist.trackUris.forEach(array::put) }
             rows.put(JSONObject().put("id", playlist.id).put("name", playlist.name).put("tracks", tracks))
         }
-        preferences.edit().putString(KEY, rows.toString()).apply()
+        preferences.edit { putString(KEY, rows.toString()) }
     }
 
     private companion object {

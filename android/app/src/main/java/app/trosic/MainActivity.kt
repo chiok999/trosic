@@ -207,7 +207,11 @@ class MainActivity : ComponentActivity() {
         // exactly the failure that reads as "it just closes" and leaves nothing to report.
         val interruptedLaunch = TrosicApp.bootMarker(this).let { marker ->
             val interrupted = marker.isFile
-            runCatching { marker.writeText(java.time.LocalDateTime.now().toString()) }
+            try {
+                marker.writeText(java.time.LocalDateTime.now().toString())
+            } catch (error: Exception) {
+                android.util.Log.w("TrosicMain", "Could not write launch marker", error)
+            }
             interrupted
         }
         // The screenshot fixture, if this build asked for one. A no-op in every release build and
@@ -222,15 +226,19 @@ class MainActivity : ComponentActivity() {
         app.trosic.debug.installFixtureGatewayIfRequested(
             api = api,
             arm = { fixtureArl ->
-                runCatching {
+                try {
                     settings.saveArl(fixtureArl)
                     api.arl = fixtureArl
+                } catch (error: Exception) {
+                    android.util.Log.w("TrosicMain", "Could not arm screenshot fixture", error)
                 }
             },
             onSignOut = {
-                runCatching { settings.saveArl(null) }
-                    .onFailure { android.util.Log.w("TrosicMain", "Could not clear saved ARL", it) }
-                Unit
+                try {
+                    settings.saveArl(null)
+                } catch (error: Exception) {
+                    android.util.Log.w("TrosicMain", "Could not clear saved ARL", error)
+                }
             },
         )
         TrosicSession.primeStreamSecret(uiScope)
