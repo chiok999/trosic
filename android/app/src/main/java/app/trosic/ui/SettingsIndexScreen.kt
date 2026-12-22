@@ -108,7 +108,7 @@ internal enum class SettingsDestination(
     ),
     MUSIC_MODE(
         "Music mode", SettingsIndexGroup.PLAYBACK_AND_CONTENT, SettingsIndexIcon.MODE,
-        listOf("online", "local music", "hybrid", "source selection", "deezer catalog", "device music", "downloads"),
+        listOf("online", "local music", "local music mode", "hybrid", "source selection", "deezer catalog", "device music", "downloads"),
     ),
     APPEARANCE(
         "Appearance", SettingsIndexGroup.PERSONALIZATION, SettingsIndexIcon.APPEARANCE,
