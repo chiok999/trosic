@@ -330,7 +330,7 @@ private fun ReplaySlideContent(story: ReplayYearStory, slide: ReplayYearSlide, c
             ReplayYearSlide.SUMMARY -> {
                 StoryEyebrow("YOUR ${story.year} REPLAY")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ReplayCover(topArtist?.artworkUrl ?: topSong?.artworkUrl, topArtist?.name.orEmpty(), Modifier.size(if (compact) 84.dp else 104.dp), CircleShape)
+                    ReplayCover(topArtist?.artworkUrl ?: topSong?.artworkUrl, topArtist?.name.orEmpty(), Modifier.size(if (compact) 84.dp else 104.dp), 0.dp, circle = true)
                     Column(Modifier.weight(1f)) {
                         Text(topArtist?.name ?: "Your year in music", style = titleStyle, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text("TROSIC · ${story.year}", style = TrosicType.chip, color = Color.White.copy(alpha = 0.76f))
@@ -376,8 +376,9 @@ private fun StoryRankRow(rank: Int, title: String, detail: String, artwork: Stri
 }
 
 @Composable
-private fun ReplayCover(url: String?, fallback: String, modifier: Modifier, radius: androidx.compose.ui.unit.Dp) {
-    Box(modifier.clip(RoundedCornerShape(radius)).background(Color.White.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+private fun ReplayCover(url: String?, fallback: String, modifier: Modifier, radius: androidx.compose.ui.unit.Dp, circle: Boolean = false) {
+    val shape = if (circle) CircleShape else RoundedCornerShape(radius)
+    Box(modifier.clip(shape).background(Color.White.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
         TrosicIcon("music", size = 30.dp, tint = Color.White.copy(alpha = 0.55f))
         AsyncImage(model = url?.toUri(), contentDescription = fallback, modifier = Modifier.fillMaxSize())
     }
@@ -435,7 +436,8 @@ private fun ClockDial(hours: List<Int>, peak: Int, modifier: Modifier) {
 @Composable
 private fun StoryDiscoveryMetric(count: Int, label: String, position: Int) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.Center) {
-        Text(count.toString(), style = TrosicType.pageTitleHero.copy(fontSize = 48.sp + (2 - position) * 4.sp), color = Color.White)
+        val fontSize = when (position) { 0 -> 56.sp; 1 -> 52.sp; else -> 48.sp }
+        Text(count.toString(), style = TrosicType.pageTitleHero.copy(fontSize = fontSize), color = Color.White)
         Spacer(Modifier.width(10.dp))
         Text(label, style = TrosicType.sectionTitle, color = Color.White.copy(alpha = 0.84f), modifier = Modifier.padding(bottom = 8.dp))
     }
@@ -451,7 +453,7 @@ private fun StorySummaryList(title: String, rows: List<String>, modifier: Modifi
     }
 }
 
-private fun formatReplayHour(hour: Int): String {
+internal fun formatReplayHour(hour: Int): String {
     val normalized = hour % 24
     val suffix = if (normalized < 12) "AM" else "PM"
     val shown = when (val twelve = normalized % 12) { 0 -> 12; else -> twelve }

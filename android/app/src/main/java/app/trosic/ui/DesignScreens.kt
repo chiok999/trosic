@@ -376,7 +376,7 @@ internal fun TrosicDesignApp(
                 replayAudioPlayer.prepare()
                 replayAudioPlayer.play()
             }
-        } else if (signedIn && settings.musicMode.allowsDeezerMusicNetwork) {
+        } else if (state !is BrowseState.SignedOut && settings.musicMode.allowsDeezerMusicNetwork) {
             scope.launch {
                 val item = try {
                     val track = withContext(Dispatchers.IO) { presenter.track(listen.trackId) }

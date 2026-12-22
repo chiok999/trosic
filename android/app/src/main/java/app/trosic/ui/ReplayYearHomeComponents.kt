@@ -5,7 +5,6 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -60,7 +59,7 @@ internal fun ReplayYearButton(year: Int, onClick: () -> Unit) {
     val clock = transition.animateFloat(
         initialValue = 0f,
         targetValue = if (reduceMotion) 0f else 6000f,
-        animationSpec = if (reduceMotion) snap() else infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Restart),
         label = "replay-year-clock",
     )
     val interaction = remember { MutableInteractionSource() }
@@ -111,16 +110,16 @@ internal fun AnimatedWelcomeGradient(modifier: Modifier = Modifier, motion: Bool
     val phaseState = transition.animateFloat(
         initialValue = 0f,
         targetValue = if (motion) WelcomePalettes.size.toFloat() else 0f,
-        animationSpec = if (motion) infiniteRepeatable(
+        animationSpec = infiniteRepeatable(
             tween(WelcomePalettes.size * 3600, easing = LinearEasing),
             RepeatMode.Restart,
-        ) else snap(),
+        ),
         label = "welcome-palette-cycle",
     )
     val driftState = transition.animateFloat(
         initialValue = if (motion) -0.3f else 0.5f,
         targetValue = if (motion) 1.3f else 0.5f,
-        animationSpec = if (motion) infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Reverse) else snap(),
+        animationSpec = infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Reverse),
         label = "welcome-mesh-drift",
     )
     Box(
