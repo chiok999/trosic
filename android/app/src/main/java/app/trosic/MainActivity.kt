@@ -54,6 +54,7 @@ import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.playback.PlaybackService
 import app.trosic.ui.FileLyricsCacheStore
 import app.trosic.ui.PlayerActions
+import app.trosic.ui.PlayerSnapshot
 import app.trosic.ui.StreamQuality
 import app.trosic.ui.Spacing
 import app.trosic.ui.TrosicType
@@ -287,47 +288,44 @@ class MainActivity : ComponentActivity() {
             }
             TrosicTheme(theme = userSettings.theme) {
                 val connected = controller
-                if (connected == null) {
+                if (connected == null && controllerError == null) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        val failure = controllerError
-                        if (failure == null) {
-                            CircularProgressIndicator()
-                        } else {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    failure,
-                                    style = TrosicType.settingSub,
-                                    color = T.c.t1,
-                                    modifier = Modifier.padding(horizontal = Spacing.xxl),
-                                )
-                                Button(onClick = { connectController() }, modifier = Modifier.padding(top = 12.dp)) {
-                                    Text("Try again", style = TrosicType.solidButton)
+                        CircularProgressIndicator()
+                    }
+                } else {
+                    val snapshot = if (connected == null) PlayerSnapshot() else rememberPlayerSnapshot(connected)
+                    val actions = remember(connected) { connected?.let(::PlayerActions) }
+                    // Once, when the controller arrives: it is null until then, and a restore
+                    // started before that would find nothing to restore into.
+                    LaunchedEffect(connected) {
+                        if (connected != null) {
+                            // A corrupt or unreadable saved queue must cost yesterday's queue, not
+                            // a crash loop that makes the app impossible to open at all.
+                            runCatching { restoreQueue(connected) }
+                                .onFailure { android.util.Log.w("TrosicRestore", "queue restore failed", it) }
+                        }
+                    }
+                    Box(Modifier.fillMaxSize()) {
+                        TrosicDesignApp(
+                            presenter = presenter,
+                            snapshot = snapshot,
+                            actions = actions,
+                            lyrics = lyrics,
+                            settings = userSettings,
+                            onWifiQuality = ::saveWifiQuality,
+                            onMobileQuality = ::saveMobileQuality,
+                            onTheme = ::saveTheme,
+                            onCacheSizeMb = ::saveCacheSizeMb,
+                        )
+                        if (connected == null && controllerError != null) {
+                            Column(Modifier.align(Alignment.TopCenter).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(controllerError.orEmpty(), style = TrosicType.settingSub, color = T.c.t1)
+                                Button(onClick = { connectController() }, modifier = Modifier.padding(top = 8.dp)) {
+                                    Text("Retry player", style = TrosicType.solidButton)
                                 }
                             }
                         }
                     }
-                } else {
-                    val snapshot = rememberPlayerSnapshot(connected)
-                    val actions = remember(connected) { PlayerActions(connected) }
-                    // Once, when the controller arrives: it is null until then, and a restore
-                    // started before that would find nothing to restore into.
-                    LaunchedEffect(connected) {
-                        // A corrupt or unreadable saved queue must cost yesterday's queue, not
-                        // a crash loop that makes the app impossible to open at all.
-                        runCatching { restoreQueue(connected) }
-                            .onFailure { android.util.Log.w("TrosicRestore", "queue restore failed", it) }
-                    }
-                    TrosicDesignApp(
-                        presenter = presenter,
-                        snapshot = snapshot,
-                        actions = actions,
-                        lyrics = lyrics,
-                        settings = userSettings,
-                        onWifiQuality = ::saveWifiQuality,
-                        onMobileQuality = ::saveMobileQuality,
-                        onTheme = ::saveTheme,
-                        onCacheSizeMb = ::saveCacheSizeMb,
-                    )
                 }
             }
         }

@@ -1971,17 +1971,14 @@ class BrowsePresenter(
     }
 
     /**
-     * What the login screen says when an ARL is turned away.
-     *
-     * Carries the gateway's own reason when it gave one. The bare sentence is a guess that the
-     * credential is bad, and the guess is wrong often enough to be expensive: a refused
-     * *session* looks exactly the same from here and has nothing to do with the ARL the user
-     * just pasted.
+     * A failed exchange is not proof that the ARL is invalid: DNS, connection and session
+     * failures can all produce a missing user result. Keep the message neutral and include the
+     * gateway/client detail when available so the offline choice remains a real alternative.
      */
     private fun arlRefused(): String {
         val reason = api.lastAuthError
-        return if (reason.isNullOrEmpty()) "Your account provider did not accept that ARL."
-        else "Your account provider did not accept that ARL - $reason."
+        return if (reason.isNullOrEmpty()) "Couldn't verify the Deezer session. Check your connection or account cookies."
+        else "Couldn't verify the Deezer session: $reason"
     }
 
     private fun tabFor(state: BrowseState): BrowseTab = when (state) {

@@ -119,6 +119,40 @@ fun mediaItemFor(track: Track, quality: Int = StreamQuality.value): MediaItem? {
         .build()
 }
 
+/** Plain local metadata that can be tested on the JVM without Android framework Uri stubs. */
+internal data class LocalMediaItemData(
+    val uri: String,
+    val title: String,
+    val artist: String,
+    val album: String?,
+    val artworkUri: String,
+)
+
+internal fun localMediaItemDataFor(track: LocalTrack) = LocalMediaItemData(
+    uri = track.uri,
+    title = track.title,
+    artist = track.artist,
+    album = track.album,
+    artworkUri = track.artworkUri,
+)
+
+/** A local file stays a content:// item; it never passes through Deezer's stream resolver. */
+internal fun localMediaItemFor(track: LocalTrack): MediaItem {
+    val data = localMediaItemDataFor(track)
+    return MediaItem.Builder()
+        .setMediaId(data.uri)
+        .setUri(data.uri.toUri())
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(data.title)
+                .setArtist(data.artist)
+                .setAlbumTitle(data.album)
+                .setArtworkUri(data.artworkUri.toUri())
+                .build(),
+        )
+        .build()
+}
+
 /** Everything a screen can ask of the session. */
 class PlayerActions(val controller: MediaController) {
 
@@ -162,6 +196,11 @@ class PlayerActions(val controller: MediaController) {
         )
     }
 
+    /** Play device files through Media3's ordinary content:// data source, never Deezer's resolver. */
+    fun playLocalQueue(tracks: List<LocalTrack>, startIndex: Int) {
+        val items = tracks.map(::localMediaItemFor)
+        playQueue(items, startIndex)
+    }
     fun playQueue(items: List<MediaItem>, startIndex: Int) {
         if (items.isEmpty()) return
         val index = startIndex.coerceIn(0, items.size - 1)

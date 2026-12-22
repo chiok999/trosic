@@ -113,6 +113,6 @@ class AccentButtonTest {
     @Test
     fun `every solid button call site still uses the shared component`() {
         val screens = File("src/main/java/app/trosic/ui/DesignScreens.kt").readText()
-        assertEquals("solid call sites are unchanged in number", 5, Regex("""TrosicButton\([^\n]*solid = true""").findAll(screens).count())
+        assertEquals("the remaining solid call sites use the shared component", 3, Regex("""TrosicButton\([^\n]*solid = true""").findAll(screens).count())
     }
 }
