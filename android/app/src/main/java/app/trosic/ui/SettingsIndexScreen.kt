@@ -65,6 +65,7 @@ import app.trosic.SealedStreamCache
 import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.METADATA_CACHE_FILE_NAME
 import app.trosic.core.deezer.SettingsFile
+import app.trosic.core.deezer.MusicMode
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.lyrics.LyricsPreferences
 import java.io.File
@@ -104,6 +105,10 @@ internal enum class SettingsDestination(
     STREAMING_QUALITY(
         "Streaming quality", SettingsIndexGroup.PLAYBACK_AND_CONTENT, SettingsIndexIcon.STREAMING,
         listOf("wi-fi", "wifi", "mobile data", "auto", "balanced", "high", "hifi", "data use"),
+    ),
+    MUSIC_MODE(
+        "Music mode", SettingsIndexGroup.PLAYBACK_AND_CONTENT, SettingsIndexIcon.MODE,
+        listOf("online", "local music", "local music mode", "hybrid", "source selection", "deezer catalog", "device music", "downloads"),
     ),
     APPEARANCE(
         "Appearance", SettingsIndexGroup.PERSONALIZATION, SettingsIndexIcon.APPEARANCE,
@@ -159,6 +164,7 @@ internal enum class SettingsIndexIcon {
     PLAYBACK,
     CONTENT,
     STREAMING,
+    MODE,
     APPEARANCE,
     LYRICS,
     DOWNLOADS,
@@ -197,6 +203,7 @@ internal fun TrosicSettingsDestinationPage(
     familyProfilesLoading: Boolean,
     familyProfilesError: String?,
     theme: SettingsTheme,
+    musicMode: MusicMode = MusicMode.DEFAULT,
     autoplayEnabled: Boolean,
     playbackAvailable: Boolean,
     onTheme: (SettingsTheme) -> Unit,
@@ -205,6 +212,7 @@ internal fun TrosicSettingsDestinationPage(
     onPreview: (PreviewSettings) -> Unit,
     onWifiQuality: (Int) -> Unit,
     onMobileQuality: (Int) -> Unit,
+    onMusicMode: (MusicMode) -> Unit = {},
     onSelectFamilyProfile: (String) -> Unit,
     onSignOut: () -> Unit,
     replayHistory: List<ReplayListen> = emptyList(),
@@ -261,6 +269,10 @@ internal fun TrosicSettingsDestinationPage(
                     mobileQuality = mobileQuality,
                     onWifiQuality = onWifiQuality,
                     onMobileQuality = onMobileQuality,
+                )
+                SettingsDestination.MUSIC_MODE -> MusicModeSettingsContent(
+                    mode = musicMode,
+                    onMode = onMusicMode,
                 )
                 SettingsDestination.DOWNLOADS -> DownloadsSettingsContent(
                     cacheSizeMb = cacheSizeMb,
@@ -748,6 +760,14 @@ private fun LyricsSettingsContent(
             )
         }
         SettingsCard {
+            SettingsSwitchRow(
+                title = "Fetch lyrics online",
+                description = "Allow lyric providers to search for new sheets. When off, lyrics already cached for a track remain available.",
+                checked = preview.lyricsOnlineLookupEnabled,
+                onCheckedChange = { onPreview(preview.copy(lyricsOnlineLookupEnabled = it)) },
+            )
+        }
+        SettingsCard {
             SettingsActionRow(
                 title = "Lyrics providers",
                 description = preview.lyricsEnabledSources.sortedBy { preview.lyricsSourceOrder.indexOf(it) }
@@ -918,6 +938,58 @@ private fun ContentSettingsContent(
             checked = preview.explicit,
             onCheckedChange = { onPreview(preview.copy(explicit = it)) },
         )
+    }
+}
+
+@Composable
+private fun MusicModeSettingsContent(
+    mode: MusicMode,
+    onMode: (MusicMode) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+        SettingsCard {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.md),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                SettingsCardHeading(
+                    title = "Choose your music sources",
+                    description = "This setting never signs you out. Lyrics can still use the internet when online lookup is enabled.",
+                )
+                TrosicSegmentedControl(
+                    options = listOf("Online", "Local Music", "Hybrid"),
+                    selected = when (mode) {
+                        MusicMode.ONLINE -> "Online"
+                        MusicMode.LOCAL_MUSIC -> "Local Music"
+                        MusicMode.HYBRID -> "Hybrid"
+                    },
+                    onSelected = { selected ->
+                        onMode(
+                            when (selected) {
+                                "Online" -> MusicMode.ONLINE
+                                "Local Music" -> MusicMode.LOCAL_MUSIC
+                                else -> MusicMode.HYBRID
+                            },
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        SettingsCard {
+            SettingsCardHeading(
+                title = when (mode) {
+                    MusicMode.ONLINE -> "Deezer online catalog"
+                    MusicMode.LOCAL_MUSIC -> "Device music and pinned downloads"
+                    MusicMode.HYBRID -> "Deezer and local music"
+                },
+                description = when (mode) {
+                    MusicMode.ONLINE -> "Browse, search and stream Deezer."
+                    MusicMode.LOCAL_MUSIC -> "Deezer browse and stream requests are suppressed. Lyrics networking remains controlled separately."
+                    MusicMode.HYBRID -> "Use the Deezer catalog, device music and pinned downloads together."
+                },
+            )
+        }
     }
 }
 
@@ -1326,6 +1398,7 @@ private fun SettingsMenuIcon(icon: SettingsIndexIcon) {
             contentAlignment = Alignment.Center,
         ) { Text("E", style = TrosicType.fullLabel, color = tint) }
         SettingsIndexIcon.STREAMING -> SettingsLineGlyph(icon, tint)
+        SettingsIndexIcon.MODE -> TrosicIcon("music", size = 22.dp, tint = tint)
         SettingsIndexIcon.APPEARANCE -> SettingsLineGlyph(icon, tint)
         SettingsIndexIcon.LYRICS -> TrosicIcon("list", size = 22.dp, tint = tint)
         SettingsIndexIcon.DOWNLOADS -> Box(

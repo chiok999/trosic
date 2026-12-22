@@ -44,6 +44,34 @@ class DeezerApiTest {
     }
 
     @Test
+    fun `local music policy blocks catalogue requests but lyrics have an independent gate`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        api.musicNetworkAllowed = { false }
+        try {
+            api.search("night drive")
+            fail("catalogue search must be blocked in Local Music mode")
+        } catch (expected: DeezerApiException) {
+            assertTrue(expected.message.orEmpty().contains("Local Music"))
+        }
+        assertTrue(http.requests.isEmpty())
+
+        http.enqueueResults("{}")
+        api.lyricsNetworkAllowed = { true }
+        api.lyricsLegacy("1")
+        assertEquals(1, http.callsTo("song.getLyrics").size)
+
+        api.lyricsNetworkAllowed = { false }
+        try {
+            api.lyricsLegacy("2")
+            fail("lyrics provider calls must respect their independent setting")
+        } catch (expected: DeezerApiException) {
+            assertTrue(expected.message.orEmpty().contains("lyrics"))
+        }
+        assertEquals(1, http.callsTo("song.getLyrics").size)
+    }
+
+    @Test
     fun `batch track resolution makes one gateway request and preserves rows`() = runTest {
         val http = FakeHttp()
         val api = api(http)

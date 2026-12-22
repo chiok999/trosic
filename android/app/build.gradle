@@ -358,8 +358,10 @@ android {
         // 1.10.82           Implement the offline home/library shell, local playlists, and shared
         //                  local playback/lyrics experience; keep Deezer downloads distinct.
         // 1.10.83           Render local MediaStore/file artwork in all shared cover surfaces.
-        versionCode 134
-        versionName "1.10.83"
+        // 1.10.84           Add independent Online, Local Music, and Hybrid source modes with
+        //                  persisted mode-specific queues and lyrics-independent networking.
+        versionCode 135
+        versionName "1.10.84"
     }
 
     signingConfigs {

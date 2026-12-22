@@ -51,6 +51,22 @@ class DeezerApi(
     private val authorizationDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
+    /** Dynamic app policy; authentication is allowed separately so a user can switch online. */
+    @Volatile
+    var musicNetworkAllowed: () -> Boolean = { true }
+
+    /** Lyrics have their own network preference, independent of the selected music mode. */
+    @Volatile
+    var lyricsNetworkAllowed: () -> Boolean = { true }
+
+    private fun requireMusicNetwork() {
+        if (!musicNetworkAllowed()) throw DeezerApiException("Deezer music network access is disabled in Local Music mode")
+    }
+
+    private fun requireLyricsNetwork() {
+        if (!lyricsNetworkAllowed()) throw DeezerApiException("Online lyrics lookup is disabled")
+    }
+
     /** The account cookie. Everything else is derived from it by [authorize]. */
     @Volatile
     var arl: String? = null
@@ -258,6 +274,11 @@ class DeezerApi(
         )
         if (gatewayInput != null) query.add("gateway_input" to gatewayInput)
 
+        when (method) {
+            METHOD_USER_DATA, METHOD_PING -> Unit // An explicit Online/Hybrid sign-in attempt is allowed.
+            "song.getLyrics" -> requireLyricsNetwork()
+            else -> requireMusicNetwork()
+        }
         val response = http.execute(
             HttpRequest(
                 method = "POST",
@@ -331,6 +352,7 @@ class DeezerApi(
 
     /** `https://api.deezer.com/…`. No auth, no cookies. */
     suspend fun callPublicApi(path: String): JsonObject {
+        requireMusicNetwork()
         val response = http.execute(HttpRequest("GET", "$PUBLIC_API/$path"))
         return response.json() as? JsonObject ?: throw DeezerApiException(
             "api.deezer.com/$path returned ${response.status}",
@@ -343,6 +365,7 @@ class DeezerApi(
      * mutate the cached JSON tree. A failed/cancelled call is never cached.
      */
     suspend fun callPublicApiCached(path: String, ttlMs: Long = PUBLIC_BROWSE_TTL_MS): JsonObject {
+        requireMusicNetwork()
         require(path.isNotBlank() && !path.startsWith('/') && !path.contains("..")) {
             "Public Deezer paths must be relative API paths"
         }
@@ -564,11 +587,14 @@ class DeezerApi(
         throw DeezerApiException("api.deezer.com/$path failed after retries")
     }
 
-    private suspend fun executePublicGetCancellable(path: String): HttpResponse =
-        http.executeCancellable(HttpRequest("GET", "$PUBLIC_API/$path"))
+    private suspend fun executePublicGetCancellable(path: String): HttpResponse {
+        requireMusicNetwork()
+        return http.executeCancellable(HttpRequest("GET", "$PUBLIC_API/$path"))
+    }
 
     /** The JWT the pipe endpoint wants. Short-lived; fetched per pipe call, as in Dart. */
     suspend fun getJsonWebToken(): String {
+        requireLyricsNetwork()
         val response = http.execute(
             HttpRequest("POST", "https://auth.deezer.com/login/arl?jo=p&rto=c&i=c", headers = headers()),
         )
@@ -576,6 +602,7 @@ class DeezerApi(
     }
 
     suspend fun callPipeApi(params: JsonObject?): JsonObject {
+        requireLyricsNetwork()
         val jwt = getJsonWebToken()
         val pipeHeaders = LinkedHashMap(headers())
         pipeHeaders["Authorization"] = "Bearer $jwt"
@@ -1519,6 +1546,7 @@ class DeezerApi(
         // Deezer has used three short domains; the manifest declares all of them.
         if (host in SHORT_LINK_HOSTS) {
             if (redirectsLeft <= 0) return null
+            requireMusicNetwork()
             val response = http.execute(HttpRequest("HEAD", url, headers = headers(), followRedirects = false))
             val location = response.headersNamed("Location").firstOrNull() ?: return null
             return parseLink(location, redirectsLeft - 1)

@@ -20,9 +20,12 @@ import java.io.File
  * by the reader that was here first. `QueueFile` and its tests carry that contract; this class is
  * only the file and the translation to and from [MediaItem].
  */
-class QueueStore(private val dir: File) {
+class QueueStore(
+    private val dir: File,
+    private val fileName: String = QueueFile.FILE_NAME,
+) {
 
-    private val file: File get() = File(dir, QueueFile.FILE_NAME)
+    private val file: File get() = File(dir, fileName)
 
     /** Both writers - the service and the activity's restore - share this lock. */
     private val fileLock = Any()
@@ -47,13 +50,19 @@ class QueueStore(private val dir: File) {
         val writeResult = runCatching {
             synchronized(fileLock) {
                 val previous = if (file.exists()) file.readText() else null
-                AtomicFile.write(File(dir, QueueFile.FILE_NAME), QueueFile.withPlayback(previous, playback))
+                AtomicFile.write(file, QueueFile.withPlayback(previous, playback))
             }
         }
         if (writeResult.isFailure) return
     }
 
     companion object {
+        const val EXTRA_OFFLINE_PIN = "trosicOfflinePin"
+
+        fun isDeviceFileId(id: String): Boolean = id.startsWith("content://") || id.startsWith("file://")
+
+        fun isPinnedOfflineEntry(entry: QueueEntry): Boolean =
+            (entry.extras as? JsonObject)?.get(EXTRA_OFFLINE_PIN)?.asString == "true"
 
         /**
          * The queue as it is right now.
@@ -115,17 +124,20 @@ class QueueStore(private val dir: File) {
          * Enough to draw the queue and to know what is playing; the caller that wants to *play*
          * it re-resolves the track first, which is what gives it a token that has not expired.
          */
-        fun itemOf(entry: QueueEntry): MediaItem = MediaItem.Builder()
-            .setMediaId(entry.id)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(entry.title)
-                    .setAlbumTitle(entry.album)
-                    .setArtist(entry.artist)
-                    .setDurationMs(entry.durationMs)
-                    .setArtworkUri(entry.artUri?.let { it.toUri() })
-                    .build(),
-            )
-            .build()
+        fun itemOf(entry: QueueEntry): MediaItem {
+            val builder = MediaItem.Builder()
+                .setMediaId(entry.id)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(entry.title)
+                        .setAlbumTitle(entry.album)
+                        .setArtist(entry.artist)
+                        .setDurationMs(entry.durationMs)
+                        .setArtworkUri(entry.artUri?.let { it.toUri() })
+                        .build(),
+                )
+            if (isDeviceFileId(entry.id)) builder.setUri(entry.id.toUri())
+            return builder.build()
+        }
     }
 }

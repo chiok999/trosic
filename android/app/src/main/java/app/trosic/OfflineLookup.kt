@@ -39,8 +39,9 @@ object OfflineLookup {
      * fallback rule means the entry may hold a different id's bytes. The index records the id
      * that was actually served, and that is the one the key belongs to.
      */
-    fun hit(vault: SealedStreamCache, uri: DeezerStreamUri): Hit? {
+    fun hit(vault: SealedStreamCache, uri: DeezerStreamUri, requirePinned: Boolean = false): Hit? {
         val (entry, file) = vault.lookup(uri.trackId) ?: return null
+        if (requirePinned && !entry.pinned) return null
         if (!entry.encrypted) return null
         if (entry.effectiveId.isBlank()) return null
         // A kept copy at another quality is not the copy that was asked for.

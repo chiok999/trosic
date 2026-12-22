@@ -248,6 +248,20 @@ class LookupTest {
     }
 
     @Test
+    fun `disabling online lookup serves cache and never contacts providers on a miss`() = runTest {
+        val cache = LyricsCache(MemoryStore(), this)
+        val provider = Fake("Deezer") { listOf(sheet("Deezer", "Headlights")) }
+        val lookup = LyricsLookup(listOf(provider), cache = cache)
+        assertTrue(lookup.lookup(query) is LyricsOutcome.Found)
+
+        val cached = lookup.lookup(query, LyricsPreferences(onlineLookupEnabled = false))
+        assertTrue(cached is LyricsOutcome.Found && cached.cached)
+        val miss = lookup.lookup(query.copy(title = "Unknown"), LyricsPreferences(onlineLookupEnabled = false))
+        assertTrue(miss is LyricsOutcome.NotFound)
+        assertEquals(1, provider.asked)
+    }
+
+    @Test
     fun `a cached hit is served without asking anyone again`() = runTest {
         val cache = LyricsCache(MemoryStore(), this)
         val provider = Fake("Good") { listOf(sheet("Good", "Headlights")) }

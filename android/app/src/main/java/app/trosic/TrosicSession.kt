@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import app.trosic.core.crypto.DeezerCrypto
 import app.trosic.core.crypto.StreamSecret
 import app.trosic.core.deezer.DeezerApi
+import app.trosic.core.deezer.MusicMode
+import app.trosic.core.deezer.QueueFile
+import app.trosic.ui.TrosicPreviewStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,16 +46,37 @@ object TrosicSession {
     lateinit var settings: SettingsStore
         private set
 
-    /** The one `playback.json` owner in this process, for the same reason as [settings]. */
-    lateinit var queueStore: QueueStore
-        private set
+    /** Mode-specific playback snapshots, shared by the activity and service. */
+    private val queueStores = mutableMapOf<MusicMode, QueueStore>()
+    private val queueLock = Any()
+    private lateinit var queueDirectory: java.io.File
+
+    /** The active mode's queue. Capture the old queue before persisting a mode change. */
+    val queueStore: QueueStore
+        get() = queueStoreFor(settings.musicMode)
+
+    fun queueStoreFor(mode: MusicMode): QueueStore = synchronized(queueLock) {
+        queueStores.getOrPut(mode) {
+            val name = when (mode) {
+                MusicMode.HYBRID -> QueueFile.FILE_NAME
+                MusicMode.ONLINE -> "playback-online.json"
+                MusicMode.LOCAL_MUSIC -> "playback-local-music.json"
+            }
+            QueueStore(queueDirectory, name)
+        }
+    }
 
     /** Called from [TrosicApp.onCreate], before any activity or service touches either store. */
     fun installStorage(filesDir: java.io.File, context: android.content.Context) {
         // applicationContext, not the caller's. TrosicApp passes itself today, but a future
         // caller passing an Activity must not be able to pin that Activity for the process.
-        settings = SettingsStore(filesDir, context.applicationContext)
-        queueStore = QueueStore(filesDir)
+        val appContext = context.applicationContext
+        settings = SettingsStore(filesDir, appContext)
+        api.musicNetworkAllowed = { settings.musicMode.allowsDeezerMusicNetwork }
+        val lyricsSettings = TrosicPreviewStore(appContext)
+        api.lyricsNetworkAllowed = { lyricsSettings.readSettings().lyricsOnlineLookupEnabled }
+        queueDirectory = filesDir
+        synchronized(queueLock) { queueStores.clear() }
     }
 
     /**
@@ -71,9 +95,14 @@ object TrosicSession {
      * activity exists. Until the fetch lands, the pinned fallback key keeps streams working.
      */
     fun primeStreamSecret(scope: CoroutineScope) {
+        if (!settings.musicMode.allowsDeezerMusicNetwork) return
         if (!secretPrimed.compareAndSet(false, true)) return
         scope.launch(Dispatchers.IO) {
-            DeezerCrypto.installSecret(StreamSecret.fetch())
+            if (settings.musicMode.allowsDeezerMusicNetwork) {
+                DeezerCrypto.installSecret(StreamSecret.fetch())
+            } else {
+                secretPrimed.set(false)
+            }
         }
     }
 }

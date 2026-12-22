@@ -46,6 +46,7 @@ import app.trosic.core.deezer.DeezerLinkType
 import app.trosic.core.deezer.LOW_STORAGE_THRESHOLD_BYTES
 import app.trosic.core.deezer.METADATA_CACHE_FILE_NAME
 import app.trosic.core.deezer.MetadataCache
+import app.trosic.core.deezer.MusicMode
 import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.UrlConnectionHttp
@@ -197,6 +198,7 @@ class MainActivity : ComponentActivity() {
             // Metadata cache for instant-on-launch: home, library and favourites render from
             // disk while the network refreshes in the background.
             metadataCache = MetadataCache(File(cacheDir, METADATA_CACHE_FILE_NAME)),
+            musicNetworkAllowed = { settings.musicMode.allowsDeezerMusicNetwork },
         )
     }
 
@@ -302,7 +304,9 @@ class MainActivity : ComponentActivity() {
                     }
                 } else {
                     val snapshot = if (connected == null) PlayerSnapshot() else rememberPlayerSnapshot(connected)
-                    val actions = remember(connected) { connected?.let(::PlayerActions) }
+                    val actions = remember(connected) {
+                        connected?.let { PlayerActions(it) { TrosicSession.settings.musicMode } }
+                    }
                     // Once, when the controller arrives: it is null until then, and a restore
                     // started before that would find nothing to restore into.
                     LaunchedEffect(connected) {
@@ -322,6 +326,7 @@ class MainActivity : ComponentActivity() {
                             settings = userSettings,
                             onWifiQuality = ::saveWifiQuality,
                             onMobileQuality = ::saveMobileQuality,
+                            onMusicMode = ::changeMusicMode,
                             onTheme = ::saveTheme,
                             onCacheSizeMb = ::saveCacheSizeMb,
                         )
@@ -367,6 +372,7 @@ class MainActivity : ComponentActivity() {
      * otherwise replace the detail screen the link just opened.
      */
     private fun openDeepLink(intent: Intent?) {
+        if (!settings.musicMode.allowsDeezerMusicNetwork) return
         val data = intent?.data ?: return
         val url = data.toString()
         // Search links carry a query, not a numeric media id. Handle only Deezer's own HTTPS
@@ -431,54 +437,54 @@ class MainActivity : ComponentActivity() {
         // left A's track selected. `mayRestoreQueue` compares the account recorded beside the
         // queue with the one signed in now; a different account, or none recorded while an
         // account is known, means this queue is not ours to open.
-        if (!presenter.mayRestoreQueue()) {
-            android.util.Log.i(
-                "TrosicRestore",
-                "not restoring the saved queue: it belongs to a different account",
-            )
-            return
-        }
+        val mode = settings.musicMode
         val saved = withContext(Dispatchers.IO) { queueStore.read() } ?: return
 
         // Bounded, like the deep-link path. Without a timeout a hung socket (15 s connect + 30 s
         // read, per hop) left the player empty with nothing on screen to explain it.
-        val (resolved, index) = withContext(Dispatchers.IO) {
-          withTimeoutOrNull(QUEUE_RESTORE_TIMEOUT_MS) {
-            // One shared authorization: the client single-flights it, so this and the
-            // presenter's sign-in cannot end up invalidating each other's token.
-            settings.arl?.let { arl ->
-                api.arl = arl
-                api.locale = settings.locale
-                api.authorize()
-            }
-
-            val resolved = coroutineScope {
-                saved.queue.mapIndexed { position, entry ->
-                    async {
-                        val track = runCatching { api.track(entry.id) }.getOrNull() ?: return@async position to null
-                        val item = mediaItemFor(track) ?: return@async position to null
-                        position to item
+        val restored = withContext(Dispatchers.IO) {
+            withTimeoutOrNull(QUEUE_RESTORE_TIMEOUT_MS) {
+                val pinned = if (mode.includesLocalMusic) {
+                    runCatching {
+                        SealedStreamCache.get(this@MainActivity).pinnedTracks().associateBy { it.id }
+                    }.getOrDefault(emptyMap())
+                } else emptyMap()
+                var authorized = false
+                if (mode.allowsDeezerMusicNetwork) {
+                    settings.arl?.let { arl ->
+                        api.arl = arl
+                        api.locale = settings.locale
+                        authorized = api.authorize()
                     }
-                }.map { it.await() }
+                }
+                val accountMatches = mode == MusicMode.LOCAL_MUSIC ||
+                    (authorized && presenter.mayRestoreQueue())
+                if (!accountMatches) {
+                    android.util.Log.i(
+                        "TrosicRestore",
+                        "not restoring the saved queue: it belongs to a different or unsigned account",
+                    )
+                    null
+                } else {
+                    ModeQueueResolver.restore(saved, mode, pinned) { id ->
+                        if (!authorized) {
+                            null
+                        } else {
+                            runCatching { api.track(id) }.getOrNull()?.let { track -> mediaItemFor(track) }
+                        }
+                    }
+                }
             }
-
-            val items = mutableListOf<MediaItem>()
-            var at = 0
-            for ((position, item) in resolved) {
-                if (item == null) continue
-                // The index follows the track, not the slot: a track that no longer resolves
-                // must not shift what the user was listening to onto its neighbour.
-                if (position == saved.index) at = items.size
-                items.add(item)
-            }
-            items to at
-          }
         } ?: return
 
-        if (resolved.isEmpty()) return
+        if (restored.items.isEmpty()) return
         connected.repeatMode = saved.repeatMode
         connected.shuffleModeEnabled = saved.shuffleModeEnabled
-        connected.setMediaItems(resolved, index.coerceIn(0, resolved.size - 1), saved.positionMs)
+        connected.setMediaItems(
+            restored.items,
+            restored.currentIndex.coerceIn(0, restored.items.size - 1),
+            restored.positionMs,
+        )
         connected.prepare()
     }
 
@@ -526,6 +532,33 @@ class MainActivity : ComponentActivity() {
         uiScope.launch {
             val saved = withContext(Dispatchers.IO) { settings.saveMobileQuality(quality) }
             if (saved) refreshUserSettings()
+        }
+    }
+
+    private fun changeMusicMode(mode: MusicMode) {
+        if (settings.musicMode == mode) return
+        uiScope.launch {
+            val oldMode = settings.musicMode
+            val connected = controller
+            if (connected != null) {
+                connected.pause()
+                val outgoing = QueueStore.snapshotOf(
+                    items = (0 until connected.mediaItemCount).map { connected.getMediaItemAt(it) },
+                    index = connected.currentMediaItemIndex,
+                    positionMs = connected.currentPosition,
+                    repeatMode = connected.repeatMode,
+                    shuffleModeEnabled = connected.shuffleModeEnabled,
+                )
+                if (outgoing != null) {
+                    withContext(Dispatchers.IO) { TrosicSession.queueStoreFor(oldMode).write(outgoing) }
+                }
+                connected.clearMediaItems()
+            }
+            withContext(Dispatchers.IO) { settings.saveMusicMode(mode) }
+            if (mode.allowsDeezerMusicNetwork) TrosicSession.primeStreamSecret(uiScope)
+            refreshUserSettings()
+            presenter.onMusicModeChanged()
+            if (connected != null) restoreQueue(connected)
         }
     }
 

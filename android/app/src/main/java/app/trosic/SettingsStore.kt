@@ -3,6 +3,7 @@ package app.trosic
 import app.trosic.core.deezer.AppSettings
 import app.trosic.core.deezer.AtomicFile
 import app.trosic.core.deezer.DeezerLocale
+import app.trosic.core.deezer.MusicMode
 import app.trosic.core.deezer.QueueOwnership
 import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
@@ -18,6 +19,7 @@ data class SettingsPreferences(
     val theme: SettingsTheme = SettingsTheme.DARK,
     /** The metadata cache size tier: 50 MB Low or 200 MB Normal. */
     val cacheSizeMb: Long = SettingsFile.CACHE_SIZE_NORMAL_MB,
+    val musicMode: MusicMode = MusicMode.DEFAULT,
 )
 
 /**
@@ -51,6 +53,7 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
             mobileQuality = SettingsFile.mobileQuality(json),
             theme = SettingsFile.themeMode(json),
             cacheSizeMb = SettingsFile.cacheSizeMb(json),
+            musicMode = SettingsFile.musicMode(json),
         )
     }.getOrDefault(SettingsPreferences())
 
@@ -105,6 +108,13 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
 
     override val familyProfile: String?
         get() = runCatching { SettingsFile.familyProfile(readJson()) }.getOrNull()
+
+    override val musicMode: MusicMode
+        get() = runCatching { SettingsFile.musicMode(readJson()) }.getOrDefault(MusicMode.DEFAULT)
+
+    override fun saveMusicMode(mode: MusicMode) {
+        updateDocument { SettingsFile.withMusicMode(it, mode) }
+    }
 
     override fun saveFamilyProfile(id: String?) {
         if (!updateDocument { SettingsFile.withFamilyProfile(it, id) }) return

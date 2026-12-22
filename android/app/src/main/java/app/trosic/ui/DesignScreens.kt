@@ -120,6 +120,7 @@ import app.trosic.core.deezer.Playlist
 import app.trosic.core.deezer.ReleaseFilter
 import app.trosic.core.deezer.ReleaseKind
 import app.trosic.core.deezer.SearchSection
+import app.trosic.core.deezer.MusicMode
 import app.trosic.core.deezer.SettingsTheme
 import app.trosic.core.deezer.Show
 import app.trosic.core.deezer.ShowEpisode
@@ -216,6 +217,7 @@ internal fun TrosicDesignApp(
     settings: SettingsPreferences,
     onWifiQuality: (Int) -> Unit,
     onMobileQuality: (Int) -> Unit,
+    onMusicMode: (MusicMode) -> Unit,
     onTheme: (SettingsTheme) -> Unit,
     onCacheSizeMb: (Long) -> Unit,
 ) {
@@ -225,9 +227,15 @@ internal fun TrosicDesignApp(
     val context = LocalContext.current
     val store = remember(context) { TrosicPreviewStore(context) }
     var previewSettings by remember(store) { mutableStateOf(store.readSettings()) }
-    val lyricsPreferences = remember(previewSettings.lyricsEnabled, previewSettings.lyricsEnabledSources, previewSettings.lyricsSourceOrder) {
+    val lyricsPreferences = remember(
+        previewSettings.lyricsEnabled,
+        previewSettings.lyricsOnlineLookupEnabled,
+        previewSettings.lyricsEnabledSources,
+        previewSettings.lyricsSourceOrder,
+    ) {
         LyricsPreferences(
             enabled = previewSettings.lyricsEnabled,
+            onlineLookupEnabled = previewSettings.lyricsOnlineLookupEnabled,
             enabledSources = previewSettings.lyricsEnabledSources,
             sourceOrder = previewSettings.lyricsSourceOrder,
         )
@@ -369,13 +377,25 @@ internal fun TrosicDesignApp(
     }
 
     val signedIn = state !is BrowseState.Loading && state !is BrowseState.SignedOut
-    LaunchedEffect(signedIn) {
-        if (signedIn) {
-            offlineAuthOpen = false
-            offlineMode = false
+    LaunchedEffect(settings.musicMode) {
+        if (settings.musicMode == MusicMode.LOCAL_MUSIC) {
+            offlineMode = true
             offlineLocalOpen = false
             offlineDownloadsOpen = false
-            returnToOnlineLibrary = false
+            offlineTab = 2
+        } else {
+            offlineMode = false
+        }
+    }
+    LaunchedEffect(signedIn, settings.musicMode) {
+        if (signedIn) {
+            offlineAuthOpen = false
+            if (settings.musicMode != MusicMode.LOCAL_MUSIC) {
+                offlineMode = false
+                offlineLocalOpen = false
+                offlineDownloadsOpen = false
+                returnToOnlineLibrary = false
+            }
         }
     }
     LaunchedEffect(signedIn, loadedLikedIds) {
@@ -1113,6 +1133,7 @@ internal fun TrosicDesignApp(
                             familyProfilesLoading = familyProfilesLoading,
                             familyProfilesError = familyProfilesError,
                             theme = settings.theme,
+                            musicMode = settings.musicMode,
                             autoplayEnabled = snapshot.repeatMode == Player.REPEAT_MODE_ALL,
                             playbackAvailable = actions != null,
                             onTheme = onTheme,
@@ -1121,6 +1142,7 @@ internal fun TrosicDesignApp(
                             onPreview = ::savePreview,
                             onWifiQuality = onWifiQuality,
                             onMobileQuality = onMobileQuality,
+                            onMusicMode = onMusicMode,
                             onSelectFamilyProfile = { id ->
                                 scope.launch {
                                     familyProfilesLoading = true

@@ -86,8 +86,10 @@ interface AppSettings {
     val locale: DeezerLocale
     /** The family profile remembered beside the ARL, or null for the account owner. */
     val familyProfile: String? get() = null
+    val musicMode: MusicMode get() = MusicMode.DEFAULT
     fun saveArl(arl: String?)
     fun saveFamilyProfile(id: String?) {}
+    fun saveMusicMode(mode: MusicMode) {}
 
     /**
      * The account the saved queue belongs to, or null when nothing was recorded.
@@ -346,6 +348,8 @@ class BrowsePresenter(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     /** Optional on-disk metadata cache for instant-on-launch. Null in tests and when unused. */
     private val metadataCache: MetadataCache? = null,
+    /** A Local Music selection blocks every catalog path without changing the saved account. */
+    private val musicNetworkAllowed: () -> Boolean = { true },
 ) {
 
     /**
@@ -463,8 +467,12 @@ class BrowsePresenter(
     }
 
     /** Reads the stored ARL and either lands on the home page or asks for one. */
-    fun start() {
+    fun start(forceOnline: Boolean = false) {
         scope.launch {
+            if (!forceOnline && !musicNetworkAllowed()) {
+                _state.value = BrowseState.SignedOut()
+                return@launch
+            }
             // Inside the launch, not before it: `settings.arl` opens and parses a file, and
             // `start` is called from `onCreate` on the main thread.
             val arl = settings.arl
@@ -489,6 +497,22 @@ class BrowsePresenter(
             loadHomeFromDiskCache()
             loadHome()
         }
+    }
+
+    /** Apply the selected source without ever clearing or replacing the Deezer credential/session. */
+    fun onMusicModeChanged() {
+        if (musicNetworkAllowed()) {
+            start()
+            return
+        }
+        cancelPublicBrowseRequests()
+        cancelSearchRequest()
+        favouritesJob?.cancel()
+        favouritesGeneration++
+        cancelNavigation()
+        // Keep the live authenticated account visible to settings; source selection is not sign-out.
+        if (api.isAuthorized) _state.value = home ?: BrowseState.SignedOut()
+        else _state.value = BrowseState.SignedOut()
     }
 
     /** Signs in with a pasted ARL. Stored only once Deezer has accepted it. */
@@ -1916,6 +1940,13 @@ class BrowsePresenter(
             return
         }
         settings.saveArl(arl)
+        if (!musicNetworkAllowed()) {
+            // Credential management remains available in Local Music mode, but successful sign-in
+            // must not start catalog or browse requests until the listener selects Online/Hybrid.
+            loadHomeFromDiskCache()
+            _state.value = home ?: BrowseState.SignedOut()
+            return
+        }
         // Deliberately does NOT touch the recorded queue owner. Writing "this account owns the
         // queue" at sign-in is what would launder a previous account's queue into the new one:
         // if sign-out never completed, the old queue is still on disk, and claiming it here
