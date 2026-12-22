@@ -73,7 +73,7 @@ class CacheTest {
         )
 
         assertEquals("local:content://media/external/audio/media/42:lyrics", LyricsLookup.keyFor(query))
-        assertEquals("the comets/night drive", LyricsLookup.keyFor(query.copy(cacheKey = null)))
+        assertEquals("thecomets/nightdrive", LyricsLookup.keyFor(query.copy(cacheKey = null)))
     }
 
     @Test
