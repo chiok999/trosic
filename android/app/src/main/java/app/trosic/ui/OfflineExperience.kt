@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import app.trosic.R
 import app.trosic.SealedStreamCache
+import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Calendar
@@ -59,6 +61,9 @@ private val Slate = Color(0xFFE9EDF3)
 /** The signed-out home/library and the local detail page share one offline navigation shell. */
 @Composable
 internal fun BoxScope.OfflineExperienceScreen(
+    localOnly: Boolean,
+    localFavouriteUris: Set<String>,
+    onToggleLocalFavourite: (String) -> Unit,
     selectedTab: Int,
     localMusicOpen: Boolean,
     downloadsOpen: Boolean,
@@ -100,12 +105,22 @@ internal fun BoxScope.OfflineExperienceScreen(
         tracks = withContext(Dispatchers.IO) { LocalMusicRepository.scan(context) }
         permissionBusy = false
     }
-    LaunchedEffect(context) {
-        savedTracks = withContext(Dispatchers.IO) {
+    LaunchedEffect(context, localOnly) {
+        savedTracks = if (localOnly) emptyList() else withContext(Dispatchers.IO) {
             runCatching { SealedStreamCache.get(context).pinnedTracks() }.getOrDefault(emptyList())
         }
     }
 
+    val localTrackUris = remember(tracks) { tracks.mapTo(mutableSetOf()) { it.uri } }
+    val localRecentHistory = remember(recentHistory, localTrackUris) {
+        recentHistory.filter { it.id in localTrackUris }
+    }
+    val localReplayHistory = remember(replayHistory, localTrackUris) {
+        replayHistory.filter { it.trackId in localTrackUris }
+    }
+    val localFavouriteTracks = remember(tracks, localFavouriteUris) {
+        tracks.filter { it.uri in localFavouriteUris }
+    }
     val localTab = if (localMusicOpen || downloadsOpen) 2 else selectedTab
     Box(Modifier.fillMaxSize().background(T.c.bg)) {
         Column(Modifier.fillMaxSize()) {
@@ -122,18 +137,41 @@ internal fun BoxScope.OfflineExperienceScreen(
                         onTrackPlay = onPlayLocal,
                         onTrackActions = { selectedTrack = it; playlists = playlistStore.read(); showPlaylistPicker = false },
                     )
-                    downloadsOpen -> DeezerDownloadsPage(
+                    downloadsOpen && !localOnly -> DeezerDownloadsPage(
                         tracks = savedTracks,
                         onBack = onBackFromLocal,
                         onLocalMusic = onOpenLocalMusic,
                         onPlay = onPlayDeezerOffline,
                     )
+                    localOnly && selectedTab == 1 -> LocalExplorePage(
+                        tracks = tracks,
+                        hasPermission = hasPermission,
+                        loading = permissionBusy,
+                        localFavouriteUris = localFavouriteUris,
+                        onSettings = onSettings,
+                        onRequestPermission = { permissionRequest.launch(LocalMusicRepository.permission()) },
+                        onOpenLocalMusic = onOpenLocalMusic,
+                        onPlayLocal = onPlayLocal,
+                        onToggleFavourite = onToggleLocalFavourite,
+                    )
+                    localOnly && selectedTab == 3 -> LocalFavouritesPage(
+                        tracks = localFavouriteTracks,
+                        hasPermission = hasPermission,
+                        loading = permissionBusy,
+                        onSettings = onSettings,
+                        onOpenLocalMusic = onOpenLocalMusic,
+                        onPlayLocal = onPlayLocal,
+                        onToggleFavourite = onToggleLocalFavourite,
+                    )
                     selectedTab == 0 -> OfflineHomePage(
+                        localOnly = localOnly,
                         signedIn = signedIn,
                         tracks = tracks,
-                        recentHistory = recentHistory,
-                        replayHistory = replayHistory,
+                        recentHistory = if (localOnly) localRecentHistory else recentHistory,
+                        replayHistory = if (localOnly) localReplayHistory else replayHistory,
+                        hasPermission = hasPermission,
                         loading = permissionBusy,
+                        onRequestPermission = { permissionRequest.launch(LocalMusicRepository.permission()) },
                         onConnectDeezer = onConnectDeezer,
                         onSettings = onSettings,
                         onLocal = onOpenLocalMusic,
@@ -141,9 +179,10 @@ internal fun BoxScope.OfflineExperienceScreen(
                         onPlayLocal = onPlayLocal,
                     )
                     selectedTab == 2 -> OfflineLibraryPage(
+                        localOnly = localOnly,
                         signedIn = signedIn,
                         tracks = tracks,
-                        history = recentHistory,
+                        history = if (localOnly) localRecentHistory else recentHistory,
                         onSettings = onSettings,
                         onConnectDeezer = onConnectDeezer,
                         onLocal = onOpenLocalMusic,
@@ -191,6 +230,15 @@ internal fun BoxScope.OfflineExperienceScreen(
                     }
                 }
             } else if (track != null) {
+                val isFavourite = track.uri in localFavouriteUris
+                SheetActionRow(
+                    "heart",
+                    if (isFavourite) "Remove from Favorites" else "Add to Favorites",
+                    "Saved only on this device",
+                ) {
+                    onToggleLocalFavourite(track.uri)
+                    selectedTrack = null
+                }
                 SheetActionRow("play", "Play", "Start this local track") {
                     onPlayLocal(listOf(track), 0)
                     selectedTrack = null
@@ -214,11 +262,14 @@ internal fun BoxScope.OfflineExperienceScreen(
 
 @Composable
 private fun OfflineHomePage(
+    localOnly: Boolean,
     signedIn: Boolean,
     tracks: List<LocalTrack>,
     recentHistory: List<RecentListen>,
     replayHistory: List<ReplayListen>,
+    hasPermission: Boolean,
     loading: Boolean,
+    onRequestPermission: () -> Unit,
     onConnectDeezer: () -> Unit,
     onSettings: () -> Unit,
     onLocal: () -> Unit,
@@ -243,8 +294,9 @@ private fun OfflineHomePage(
                 Text("Trosic", Modifier.padding(start = 10.dp), style = TrosicType.pageTitle, color = Midnight)
                 Spacer(Modifier.width(12.dp))
                 Text(
-                    "REPLAY ’26  ▶",
-                    Modifier.clip(CircleShape).background(Color(0xFFB4232E)).clickable { onLocal() }
+                    if (localOnly) "LOCAL MUSIC" else "REPLAY ’26  ▶",
+                    Modifier.clip(CircleShape).background(if (localOnly) Color(0xFF176E7A) else Color(0xFFB4232E))
+                        .then(if (localOnly) Modifier else Modifier.clickable { onLocal() })
                         .padding(horizontal = 12.dp, vertical = Spacing.step6),
                     style = TrosicType.chip, color = Color.White,
                 )
@@ -252,11 +304,16 @@ private fun OfflineHomePage(
                 ProfileButton(onSettings)
             }
         }
-        if (!signedIn) {
+        if (!localOnly && !signedIn) {
             item { DeezerConnectCard(onConnectDeezer) }
         }
         item {
-            Text("On Your Device", Modifier.padding(start = 18.dp, top = 26.dp, bottom = 12.dp), style = TrosicType.detailTitle, color = T.c.t1)
+            Text(
+                if (localOnly) "Your local collection" else "On Your Device",
+                Modifier.padding(start = 18.dp, top = 26.dp, bottom = 12.dp),
+                style = TrosicType.detailTitle,
+                color = T.c.t1,
+            )
         }
         item {
             LazyRow(
@@ -303,7 +360,7 @@ private fun OfflineHomePage(
                         onClick = { if (recentlyAdded.isNotEmpty()) onPlayLocal(recentlyAdded, 0) else onLocal() },
                     )
                 }
-                item {
+                if (!localOnly) item {
                     OfflineFeatureCard("Downloads", "Deezer offline saves", "download", listOf(Color(0xFF23174D), Color(0xFF337594)), onClick = onDownloads)
                 }
                 item {
@@ -316,7 +373,21 @@ private fun OfflineHomePage(
                 androidx.compose.material3.CircularProgressIndicator(color = T.c.brand)
             }
         }
-        if (tracks.isEmpty() && !loading) item {
+        if (localOnly && !hasPermission && !loading) item {
+            LocalModeEmptyState(
+                title = "Allow audio access",
+                description = "Trosic needs audio access to show music stored on this device.",
+                action = "Allow audio access",
+                onAction = onRequestPermission,
+            )
+        } else if (localOnly && tracks.isEmpty() && !loading) item {
+            LocalModeEmptyState(
+                title = "No local music yet",
+                description = "Audio files on this device will appear here when available.",
+                action = "Open Local Music",
+                onAction = onLocal,
+            )
+        } else if (tracks.isEmpty() && !loading) item {
             Text("Allow audio access in Local music to discover songs on this device.", Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp), style = TrosicType.settingSub, color = T.c.t3, textAlign = TextAlign.Center)
         }
     }
@@ -367,6 +438,7 @@ private fun OfflineFeatureCard(
 
 @Composable
 private fun OfflineLibraryPage(
+    localOnly: Boolean,
     signedIn: Boolean,
     tracks: List<LocalTrack>,
     history: List<RecentListen>,
@@ -414,15 +486,22 @@ private fun OfflineLibraryPage(
                 }
             }
         }
-        item { OfflineLibraryRow("download", "Downloads", "Deezer offline saves", onDownloads) }
+        if (!localOnly) item { OfflineLibraryRow("download", "Downloads", "Deezer offline saves", onDownloads) }
         item { OfflineLibraryRow("folder", "Local music", "${tracks.size} audio files on this device", onLocal) }
         item {
-            Text("Playlists", Modifier.padding(start = 20.dp, top = 22.dp, bottom = 10.dp), style = TrosicType.sectionTitle, color = T.c.t1)
+            Text(
+                if (localOnly) "Playlists on this device" else "Playlists",
+                Modifier.padding(start = 20.dp, top = 22.dp, bottom = 10.dp),
+                style = TrosicType.sectionTitle,
+                color = T.c.t1,
+            )
         }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 LibraryTile("＋", "New playlist", Modifier.weight(1f), onClick = onPlaylists)
-                LibraryTile("♥♪", if (signedIn) "Deezer playlists" else "Connect to Deezer", Modifier.weight(1f), onClick = if (signedIn) onPlaylists else onConnectDeezer)
+                if (!localOnly) {
+                    LibraryTile("♥♪", if (signedIn) "Deezer playlists" else "Connect to Deezer", Modifier.weight(1f), onClick = if (signedIn) onPlaylists else onConnectDeezer)
+                }
             }
         }
     }
@@ -481,6 +560,212 @@ private fun LibraryTile(label: String, title: String, modifier: Modifier = Modif
     ) {
         Text(label, style = TrosicType.pageTitleHero, color = Midnight)
         Text(title, style = TrosicType.rowTitle, color = T.c.t1, textAlign = TextAlign.Center, maxLines = 2)
+    }
+}
+
+@Composable
+private fun LocalExplorePage(
+    tracks: List<LocalTrack>,
+    hasPermission: Boolean,
+    loading: Boolean,
+    localFavouriteUris: Set<String>,
+    onSettings: () -> Unit,
+    onRequestPermission: () -> Unit,
+    onOpenLocalMusic: () -> Unit,
+    onPlayLocal: (List<LocalTrack>, Int) -> Unit,
+    onToggleFavourite: (String) -> Unit,
+) {
+    val recentlyAdded = remember(tracks) { tracks.sortedByDescending { it.dateAddedSeconds } }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = LocalBottomInset.current + 14.dp),
+    ) {
+        item {
+            Row(
+                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(start = 20.dp, end = 14.dp, top = 14.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Explore", style = TrosicType.pageTitleHero, color = T.c.t1)
+                    Text("Discover music on this device", style = TrosicType.settingSub, color = T.c.t3)
+                }
+                RoundTool("user", "Settings", onSettings)
+            }
+        }
+        when {
+            !hasPermission -> item {
+                LocalModeEmptyState(
+                    title = "Allow audio access",
+                    description = "Trosic needs audio access to explore music stored on this device.",
+                    action = "Allow audio access",
+                    onAction = onRequestPermission,
+                )
+            }
+            loading -> item {
+                Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) {
+                    androidx.compose.material3.CircularProgressIndicator(color = T.c.brand)
+                }
+            }
+            recentlyAdded.isEmpty() -> item {
+                LocalModeEmptyState(
+                    title = "No local music yet",
+                    description = "Audio files on this device will appear here when available.",
+                    action = "Open Local Music",
+                    onAction = onOpenLocalMusic,
+                )
+            }
+            else -> {
+                item {
+                    Text(
+                        "Recently added",
+                        Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp),
+                        style = TrosicType.sectionTitle,
+                        color = T.c.t1,
+                    )
+                }
+                itemsIndexed(recentlyAdded.take(30), key = { _, track -> track.uri }) { index, track ->
+                    LocalModeTrackRow(
+                        track = track,
+                        favourite = track.uri in localFavouriteUris,
+                        onPlay = { onPlayLocal(recentlyAdded, index) },
+                        onToggleFavourite = { onToggleFavourite(track.uri) },
+                    )
+                }
+                item {
+                    OfflineLibraryRow(
+                        "folder",
+                        "Browse all local music",
+                        "${tracks.size} tracks on this device",
+                        onOpenLocalMusic,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalFavouritesPage(
+    tracks: List<LocalTrack>,
+    hasPermission: Boolean,
+    loading: Boolean,
+    onSettings: () -> Unit,
+    onOpenLocalMusic: () -> Unit,
+    onPlayLocal: (List<LocalTrack>, Int) -> Unit,
+    onToggleFavourite: (String) -> Unit,
+) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = LocalBottomInset.current + 14.dp),
+    ) {
+        item {
+            Row(
+                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(start = 20.dp, end = 14.dp, top = 14.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Favorites", style = TrosicType.pageTitleHero, color = T.c.t1)
+                    Text("Tracks you favorited on this device", style = TrosicType.settingSub, color = T.c.t3)
+                }
+                RoundTool("user", "Settings", onSettings)
+            }
+        }
+        when {
+            !hasPermission -> item {
+                LocalModeEmptyState(
+                    title = "Allow audio access",
+                    description = "Your local favorites are stored on this device. Allow audio access to play them.",
+                    action = "Open Local Music",
+                    onAction = onOpenLocalMusic,
+                )
+            }
+            loading -> item {
+                Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) {
+                    androidx.compose.material3.CircularProgressIndicator(color = T.c.brand)
+                }
+            }
+            tracks.isEmpty() -> item {
+                LocalModeEmptyState(
+                    title = "No local favorites yet",
+                    description = "Tap the heart beside a local track to save it here. This list is separate from Deezer favorites.",
+                    action = "Browse local music",
+                    onAction = onOpenLocalMusic,
+                )
+            }
+            else -> itemsIndexed(tracks, key = { _, track -> track.uri }) { index, track ->
+                LocalModeTrackRow(
+                    track = track,
+                    favourite = true,
+                    onPlay = { onPlayLocal(tracks, index) },
+                    onToggleFavourite = { onToggleFavourite(track.uri) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalModeTrackRow(
+    track: LocalTrack,
+    favourite: Boolean,
+    onPlay: () -> Unit,
+    onToggleFavourite: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onPlay)
+            .padding(horizontal = 16.dp, vertical = Spacing.base),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(46.dp).clip(RoundedCornerShape(Radius.small)).background(T.c.s2),
+            contentAlignment = Alignment.Center,
+        ) {
+            TrosicIcon("music", size = 20.dp, tint = T.c.t3)
+            AsyncImage(model = track.artworkUri.toUri(), contentDescription = null, modifier = Modifier.fillMaxSize())
+        }
+        Column(Modifier.weight(1f).padding(start = Spacing.step10)) {
+            Text(track.title, style = TrosicType.rowTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(track.artist, style = TrosicType.rowSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onToggleFavourite),
+            contentAlignment = Alignment.Center,
+        ) {
+            TrosicIcon(
+                "heart",
+                size = 19.dp,
+                tint = if (favourite) T.c.brand else T.c.t3,
+                filled = favourite,
+                contentDescription = if (favourite) "Remove ${track.title} from local favorites" else "Add ${track.title} to local favorites",
+            )
+        }
+    }
+}
+
+@Composable
+private fun LocalModeEmptyState(
+    title: String,
+    description: String,
+    action: String,
+    onAction: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 44.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        TrosicIcon("music", size = 32.dp, tint = T.c.t3)
+        Text(title, style = TrosicType.sectionTitle, color = T.c.t1, textAlign = TextAlign.Center)
+        Text(description, style = TrosicType.settingSub, color = T.c.t2, textAlign = TextAlign.Center)
+        Text(
+            action,
+            Modifier.padding(top = Spacing.xs).clip(CircleShape).background(T.c.s1)
+                .clickable(onClick = onAction).padding(horizontal = 18.dp, vertical = 11.dp),
+            style = TrosicType.chip,
+            color = T.c.t1,
+        )
     }
 }
 

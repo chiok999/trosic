@@ -55,8 +55,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -939,6 +941,7 @@ private fun MusicModeSelector(
     mode: MusicMode,
     onMode: (MusicMode) -> Unit,
 ) {
+    var pendingMode by remember { mutableStateOf<MusicMode?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
         SettingsCard {
             Column(
@@ -946,8 +949,8 @@ private fun MusicModeSelector(
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 SettingsCardHeading(
-                    title = "Choose your music sources",
-                    description = "This setting never signs you out. Lyrics can still use the internet when online lookup is enabled.",
+                    title = "Music mode",
+                    description = "Your Deezer account stays signed in when you switch. Lyrics networking is controlled separately.",
                 )
                 TrosicSegmentedControl(
                     options = listOf("Online", "Local Music", "Hybrid"),
@@ -957,13 +960,12 @@ private fun MusicModeSelector(
                         MusicMode.HYBRID -> "Hybrid"
                     },
                     onSelected = { selected ->
-                        onMode(
-                            when (selected) {
-                                "Online" -> MusicMode.ONLINE
-                                "Local Music" -> MusicMode.LOCAL_MUSIC
-                                else -> MusicMode.HYBRID
-                            },
-                        )
+                        val requested = when (selected) {
+                            "Online" -> MusicMode.ONLINE
+                            "Local Music" -> MusicMode.LOCAL_MUSIC
+                            else -> MusicMode.HYBRID
+                        }
+                        if (requested != mode) pendingMode = requested
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -983,6 +985,36 @@ private fun MusicModeSelector(
                 },
             )
         }
+    }
+
+    pendingMode?.let { requested ->
+        val requestedName = when (requested) {
+            MusicMode.ONLINE -> "Online"
+            MusicMode.LOCAL_MUSIC -> "Local Music"
+            MusicMode.HYBRID -> "Hybrid"
+        }
+        AlertDialog(
+            onDismissRequest = { pendingMode = null },
+            title = { Text("Switch to $requestedName?") },
+            text = {
+                Text(
+                    when (requested) {
+                        MusicMode.ONLINE -> "Deezer pages and content will be shown again. Your account stays signed in."
+                        MusicMode.LOCAL_MUSIC -> "You will see local/offline Home, Explore, Library, and Favorites. Deezer stays signed in but its pages are hidden."
+                        MusicMode.HYBRID -> "Deezer and device music will both be available. Your account stays signed in."
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingMode = null
+                    onMode(requested)
+                }) { Text("Switch") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingMode = null }) { Text("Cancel") }
+            },
+        )
     }
 }
 

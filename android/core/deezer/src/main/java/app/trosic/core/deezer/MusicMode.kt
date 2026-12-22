@@ -16,6 +16,10 @@ enum class MusicMode {
     val allowsDeezerMusicNetwork: Boolean
         get() = this != LOCAL_MUSIC
 
+    /** Local Music presents only device-owned library surfaces, not the Deezer tab pages. */
+    val isLocalOnly: Boolean
+        get() = this == LOCAL_MUSIC
+
     val includesLocalMusic: Boolean
         get() = this != ONLINE
 
