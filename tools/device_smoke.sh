@@ -264,13 +264,18 @@ fi
 # back on the login screen, and that is a pass: nothing crashed, and the field survived a paste.
 shot "03-final"
 
-# The replacement login surface also exposes a genuinely independent local-library route. It
-# must render even though the fake ARL above was rejected and no provider session exists.
-tap_node "Continue offline" "open local music without a Deezer session"
+# The sign-in page returns to the offline-capable Home shell even though the fake ARL was rejected.
+# Navigate through the real Library row to verify the device-local screen without any provider
+# session, and without confusing it with Deezer's separate Downloads page.
+tap_node "Continue offline" "return to offline Home"
 sleep 2
-alive || fail "the process died opening the local library"
-node_centre "Local music works without Deezer or internet" >/dev/null ||
-    fail "offline route did not show the local library"
+alive || fail "the process died returning to offline Home"
+tap_node "Library" "open offline Library"
+sleep 1
+tap_node "Local music" "open device-local music"
+sleep 1
+node_centre "Audio files on device" >/dev/null ||
+    fail "offline route did not show the device-local library"
 shot "04-local-library"
 
 say "PASS: launched, submitted a 192-character cookie, and opened local music without Deezer"
