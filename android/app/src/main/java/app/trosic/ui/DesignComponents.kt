@@ -79,14 +79,17 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.zIndex
+import androidx.core.net.toUri
 import app.trosic.R
 import coil3.compose.AsyncImage
 
 /**
- * A real cover when Deezer supplied one, with the deterministic design tile as fallback.
+ * A real cover when Deezer supplied one or a device-local track has artwork, with the
+ * deterministic design tile as fallback.
  *
- * Only HTTPS is accepted: a feed-supplied cleartext URL would be both a broken image on a
- * strict-traffic device and an easy MITM hook, and the tile is a perfectly good answer.
+ * Network artwork remains HTTPS-only: a feed-supplied cleartext URL would be both a broken image
+ * on a strict-traffic device and an easy MITM hook. Local MediaStore/file URIs are accepted only
+ * through their explicit schemes, matching the direct Coil loading used by the local library.
  */
 @Composable
 internal fun DesignCoverImage(
@@ -113,10 +116,15 @@ internal fun DesignCoverImage(
     fallback: @Composable () -> Unit,
 ) {
     val secureUrl = url?.takeIf { it.startsWith("https://") }
-    if (secureUrl == null) {
+    val localUrl = url?.takeIf { it.startsWith("content://") || it.startsWith("file://") }
+    val artworkKey = secureUrl ?: localUrl
+    if (artworkKey == null) {
         fallback()
         return
     }
+    // Preserve the existing HTTPS String model exactly; local covers use Android Uri like
+    // LocalTrackRow and BitChord's MediaStore artwork requests.
+    val imageModel: Any = if (secureUrl != null) secureUrl else requireNotNull(localUrl).toUri()
     // CenterStart was the default and it showed: the fallback letter is the only child, and the
     // tiles that call this with a Text fallback (the mini player's art and TrosicArtTile) have no
     // alignment of their own, so the initial sat jammed into the tile's top-left corner rather
@@ -130,15 +138,15 @@ internal fun DesignCoverImage(
     // reduce-motion preference legitimately produces 0 - so the one code path that exists to be
     // calm would instead throw while the artwork drew.
     val fadeMillis = designMotionDuration(220).coerceAtLeast(1)
-    val alpha = remember(secureUrl) { Animatable(if (fadeArtworkIn) 0f else 1f) }
+    val alpha = remember(artworkKey) { Animatable(if (fadeArtworkIn) 0f else 1f) }
     if (fadeArtworkIn) {
-        LaunchedEffect(secureUrl) { alpha.animateTo(1f, tween(fadeMillis)) }
+        LaunchedEffect(artworkKey) { alpha.animateTo(1f, tween(fadeMillis)) }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
         fallback()
         // A failed or still-loading image draws nothing, so the tile stays visible behind it.
         AsyncImage(
-            model = secureUrl,
+            model = imageModel,
             contentDescription = null,
             modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.value },
             contentScale = ContentScale.Crop,

@@ -357,8 +357,9 @@ android {
         // 1.10.79           Add the full gradient library, palette editor, and nine extra renderers.
         // 1.10.82           Implement the offline home/library shell, local playlists, and shared
         //                  local playback/lyrics experience; keep Deezer downloads distinct.
-        versionCode 133
-        versionName "1.10.82"
+        // 1.10.83           Render local MediaStore/file artwork in all shared cover surfaces.
+        versionCode 134
+        versionName "1.10.83"
     }
 
     signingConfigs {
