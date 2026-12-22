@@ -24,6 +24,20 @@ enum class SettingsTheme { SYSTEM, DARK, LIGHT }
 object SettingsFile {
 
     const val FILE_NAME = "settings.json"
+    private const val MUSIC_MODE_KEY = "trosicMusicMode"
+
+    /** The selected music-source mode; older settings default to Hybrid to preserve current access. */
+    fun musicMode(json: String?): MusicMode =
+        json.parseJson()?.optString(MUSIC_MODE_KEY)?.let { stored ->
+            MusicMode.entries.firstOrNull { it.name == stored }
+        } ?: MusicMode.DEFAULT
+
+    /** Persist source policy independently; changing it never changes the saved Deezer ARL. */
+    fun withMusicMode(json: String?, mode: MusicMode): String {
+        val root = json.parseJson() as? JsonObject ?: JsonObject()
+        root.addProperty(MUSIC_MODE_KEY, mode.name)
+        return root.toString()
+    }
 
     /** The account cookie, or null when the user is not signed in (or the file is unreadable). */
     fun arl(json: String?): String? {

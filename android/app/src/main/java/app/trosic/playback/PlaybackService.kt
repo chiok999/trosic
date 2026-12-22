@@ -42,6 +42,7 @@ import app.trosic.R
 import app.trosic.DeezerDataSource
 import app.trosic.DeezerStreaming
 import app.trosic.SealedStreamCache
+import app.trosic.ModeQueueResolver
 import app.trosic.TrosicSession
 import app.trosic.QueueStore
 import app.trosic.core.deezer.AutoLibrary
@@ -132,7 +133,12 @@ class PlaybackService : MediaLibraryService() {
             positionMs = player.currentPosition,
             repeatMode = player.repeatMode,
             shuffleModeEnabled = player.shuffleModeEnabled,
-        ) ?: return
+        )
+        if (snapshot == null) {
+            saveJob?.cancel()
+            return
+        }
+        val targetStore = queueStore
         saveJob?.cancel()
         // The owner is recorded on the same snapshot as the queue, never at sign-in. A login says
         // who is signed in; only a write says whose music this is. Recording it here means a
@@ -140,7 +146,7 @@ class PlaybackService : MediaLibraryService() {
         // restore can still tell that it is not ours.
         val owner = api.userId?.takeIf { it.isNotBlank() && it != "0" } ?: api.userName
         saveJob = libraryScope.launch {
-            queueStore.write(snapshot)
+            targetStore.write(snapshot)
             if (!owner.isNullOrBlank()) settings.saveQueueAccount(owner)
         }
     }
@@ -414,6 +420,7 @@ class PlaybackService : MediaLibraryService() {
     ) {
         reconnectJob?.cancel()
         reconnectJob = libraryScope.launch {
+            if (!settings.musicMode.allowsDeezerMusicNetwork) return@launch
             val arl = settings.arl
             val reconnected = if (arl.isNullOrBlank()) {
                 false
@@ -566,6 +573,7 @@ class PlaybackService : MediaLibraryService() {
             // playback first opens the vault. Read here rather than held, because the
             // setting can change between launches and this factory is built once per service.
             vaultMaxBytes = settings.readPreferences().cacheSizeMb * 1024L * 1024L,
+            allowNetwork = { settings.musicMode.allowsDeezerMusicNetwork },
         )
         val mediaSourceFactory = DefaultMediaSourceFactory(streamDataSourceFactory)
             .setLoadErrorHandlingPolicy(SonoraLoadPolicy())
@@ -612,6 +620,7 @@ class PlaybackService : MediaLibraryService() {
      * callers inside one process.
      */
     private suspend fun signedIn(): Boolean = authMutex.withLock {
+        if (!settings.musicMode.allowsDeezerMusicNetwork) return@withLock false
         if (authorized && api.isAuthorized) return@withLock true
         val arl = settings.arl ?: return@withLock false
         api.arl = arl
@@ -623,7 +632,7 @@ class PlaybackService : MediaLibraryService() {
     /** Resolve real playable tracks, not catalogue previews that lack Deezer stream tokens. */
     private suspend fun searchPlayableTracks(query: String): List<MediaItem> {
         val term = query.trim().take(256)
-        if (term.isEmpty() || !signedIn()) return emptyList()
+        if (!settings.musicMode.allowsDeezerMusicNetwork || term.isEmpty() || !signedIn()) return emptyList()
         val candidates = api.search(term).tracks.take(10)
         return candidates.mapNotNull { candidate ->
             val id = candidate.id ?: return@mapNotNull null
@@ -644,6 +653,9 @@ class PlaybackService : MediaLibraryService() {
         val future = SettableFuture.create<SessionResult>()
         val rawUri = args.getString(KEY_OFFLINE_URI)
         val streamUri = rawUri?.let { runCatching { DeezerStreamUri.parse(it) }.getOrNull() }
+        if (!settings.musicMode.allowsDeezerMusicNetwork) {
+            return Futures.immediateFuture(offlineResult(false, "Deezer downloads are unavailable in Local Music mode"))
+        }
         if (rawUri == null || streamUri == null) {
             return Futures.immediateFuture(offlineResult(false, "This track cannot be saved offline"))
         }
@@ -797,20 +809,31 @@ class PlaybackService : MediaLibraryService() {
             val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
             libraryScope.launch {
                 val result = runCatching {
-                    if (!signedIn()) error("Deezer sign-in expired")
+                    val mode = settings.musicMode
                     val saved = queueStore.read() ?: error("no saved queue")
-                    val items = mutableListOf<MediaItem>()
-                    for (entry in saved.queue) {
-                        val track = runCatching { api.track(entry.id) }.getOrNull() ?: continue
-                        mediaItemFor(track)?.let(items::add)
-                    }
-                    if (items.isEmpty()) error("saved queue could not be resolved")
+                    var authorized = false
+                    if (mode.allowsDeezerMusicNetwork) authorized = signedIn()
+                    val pinned = if (mode.includesLocalMusic) {
+                        runCatching {
+                            SealedStreamCache.get(
+                                this@PlaybackService,
+                                settings.readPreferences().cacheSizeMb * 1024L * 1024L,
+                            ).pinnedTracks().associateBy { it.id }
+                        }.getOrDefault(emptyMap())
+                    } else emptyMap()
+                    val restored = ModeQueueResolver.restore(saved, mode, pinned) { id ->
+                        if (!authorized) {
+                            null
+                        } else {
+                            runCatching { api.track(id) }.getOrNull()?.let { track -> mediaItemFor(track) }
+                        }
+                    } ?: error("saved queue has no items available in ${mode.displayName}")
                     session.player.repeatMode = saved.repeatMode
                     session.player.shuffleModeEnabled = saved.shuffleModeEnabled
                     MediaSession.MediaItemsWithStartPosition(
-                        items,
-                        saved.index.coerceIn(0, items.size - 1),
-                        saved.positionMs,
+                        restored.items,
+                        restored.currentIndex.coerceIn(0, restored.items.size - 1),
+                        restored.positionMs,
                     )
                 }
                 result.fold(
@@ -877,6 +900,9 @@ class PlaybackService : MediaLibraryService() {
             pageSize: Int,
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            if (!settings.musicMode.allowsDeezerMusicNetwork) {
+                return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.of(), params))
+            }
             val target = AutoLibrary.parse(parentId)
                 ?: return Futures.immediateFuture(
                     LibraryResult.ofError(SessionError.ERROR_BAD_VALUE),
@@ -913,6 +939,9 @@ class PlaybackService : MediaLibraryService() {
             browser: MediaSession.ControllerInfo,
             mediaId: String,
         ): ListenableFuture<LibraryResult<MediaItem>> {
+            if (!settings.musicMode.allowsDeezerMusicNetwork) {
+                return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+            }
             val trackId = (AutoLibrary.parse(mediaId) as? AutoTarget.Track)?.id
                 ?: return Futures.immediateFuture(
                     LibraryResult.ofError(SessionError.ERROR_BAD_VALUE),

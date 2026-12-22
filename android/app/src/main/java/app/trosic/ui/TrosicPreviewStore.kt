@@ -40,6 +40,8 @@ internal data class PreviewSettings(
     val darkAccentId: String = "violet",
     val lightAccentId: String = "violet",
     val lyricsEnabled: Boolean = true,
+    /** When false, lyric lookups use only existing cached sheets and never contact providers. */
+    val lyricsOnlineLookupEnabled: Boolean = true,
     /** Persisted controls for the full-screen AMLL-style lyric player and gradient renderer. */
     val lyricsVisual: LyricSettings = LyricSettings(),
     val lyricsEnabledSources: Set<String> = app.trosic.core.lyrics.LyricsPreferences.DEFAULT_LYRICS_SOURCE_ORDER.toSet(),
@@ -206,6 +208,7 @@ internal class TrosicPreviewStore(context: Context) {
             darkAccentId = json.optString("darkAccent", "violet").ifBlank { "violet" },
             lightAccentId = json.optString("lightAccent", "violet").ifBlank { "violet" },
             lyricsEnabled = json.optBoolean("lyricsEnabled", true),
+            lyricsOnlineLookupEnabled = json.optBoolean("lyricsOnlineLookupEnabled", true),
             lyricsVisual = visual,
             lyricsEnabledSources = enabledLyrics.filterTo(linkedSetOf()) { it in lyricsNames },
             lyricsSourceOrder = lyricsOrder.filter { it in lyricsNames }.distinct() +
@@ -224,6 +227,7 @@ internal class TrosicPreviewStore(context: Context) {
             .put("darkAccent", value.darkAccentId)
             .put("lightAccent", value.lightAccentId)
             .put("lyricsEnabled", value.lyricsEnabled)
+            .put("lyricsOnlineLookupEnabled", value.lyricsOnlineLookupEnabled)
             .put("lyricsVisual", JSONObject().apply {
                 val visual = value.lyricsVisual
                 put("rendererMode", visual.rendererMode.name)

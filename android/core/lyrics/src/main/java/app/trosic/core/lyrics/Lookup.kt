@@ -88,6 +88,7 @@ class LyricsLookup(
         query: LyricsQuery,
         preferences: LyricsPreferences? = null,
     ): List<LyricsHit> {
+        if (preferences != null && (!preferences.enabled || !preferences.onlineLookupEnabled)) return emptyList()
         val selected = providersToAsk(query, preferences)
         val sourceOrder = preferences?.normalized()?.sourceOrder ?: priority
         val asked = ask(selected, query)
@@ -192,6 +193,10 @@ class LyricsLookup(
         // source toggles. Names are stable keys and cannot collide with a provider name.
         val enabled = wanted.map { it.name }.toSet() + "@order:${sourceOrder.joinToString("|")}"
         val cached = target.read(key)
+        if (preferences != null && !preferences.onlineLookupEnabled) {
+            val hit = cached?.hit?.takeIf { hit -> wanted.any { it.name == hit.source } }
+            return hit?.let { LyricsOutcome.Found(it, cached = true) } ?: LyricsOutcome.NotFound
+        }
         if (cached != null && cached.enabled == enabled && wanted.all { it.name in cached.answered }) {
             val hit = cached.hit ?: return LyricsOutcome.NotFound
             return LyricsOutcome.Found(hit, cached = true)

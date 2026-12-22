@@ -25,6 +25,16 @@ class SettingsFileTest {
     }
 
     @Test
+    fun `music mode persists independently and legacy settings default to hybrid`() {
+        assertEquals(MusicMode.HYBRID, SettingsFile.musicMode(document))
+        val local = SettingsFile.withMusicMode(document, MusicMode.LOCAL_MUSIC)
+        assertEquals(MusicMode.LOCAL_MUSIC, SettingsFile.musicMode(local))
+        assertEquals("stored-arL", SettingsFile.arl(local))
+        assertEquals("de", SettingsFile.locale(local).language)
+        assertEquals(MusicMode.HYBRID, SettingsFile.musicMode("""{"trosicMusicMode":"UNKNOWN"}"""))
+    }
+
+    @Test
     fun `the family profile is stored next to the ARL without dropping other keys`() {
         val withProfile = SettingsFile.withFamilyProfile(document, "654321")
         assertEquals("654321", SettingsFile.familyProfile(withProfile))

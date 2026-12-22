@@ -223,6 +223,8 @@ class DeezerDataSource(
     private val resolver: StreamUrlResolver,
     /** Sealed, pre-decryption cache. Null disables instant replay of recent tracks. */
     private val vault: SealedStreamCache? = null,
+    /** Dynamic music-mode policy; Local Music may use a verified vault hit but never resolve/fetch. */
+    private val allowNetwork: () -> Boolean = { true },
 ) : DataSource {
 
     // BaseDataSource exists for this, but keeps its listener list private and addTransferListener
@@ -251,9 +253,18 @@ class DeezerDataSource(
         // session. Read and authenticate the entry before deciding whether this is a hit; a
         // damaged entry is discarded and the normal resolver/cache path can fetch a replacement.
         val vault = this.vault
-        val offline = vault?.let { cache -> runCatching { OfflineLookup.hit(cache, parsed) }.getOrNull() }
+        val networkAllowed = allowNetwork()
+        val offline = vault?.let { cache ->
+            runCatching { OfflineLookup.hit(cache, parsed, requirePinned = !networkAllowed) }.getOrNull()
+        }
         val offlineBytes = offline?.let { hit -> runCatching { vault?.read(hit.file) }.getOrNull() }
         val usableOffline = offline?.takeIf { offlineBytes != null }
+        if (usableOffline == null && !networkAllowed) {
+            throw DataSourceException(
+                IOException("This Deezer track is not saved for Local Music playback"),
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            )
+        }
         // Leave the index row until a replacement stream completes: remember() will preserve
         // its pinned flag and title. If the network also fails, the next lookup drops the stale row.
         val served = usableOffline?.stream ?: try {
@@ -283,7 +294,7 @@ class DeezerDataSource(
         // bounded renewal, and every dropped read resumes at the first missing byte. It lives
         // below the player, so a hiccup never becomes a track change.
         val network = if (cached == null) {
-            ResumingByteSource(parsed, served, upstreamPosition, upstreamLength)
+            ResumingByteSource(parsed, served, upstreamPosition, upstreamLength, allowNetwork)
         } else null
         val sourceLength = when {
             cached != null -> (cached.size - upstreamPosition).coerceAtLeast(0L)
@@ -362,6 +373,7 @@ class DeezerDataSource(
         initial: ResolvedStream,
         private val position: Long,
         private val wantedLength: Long,
+        private val networkAllowed: () -> Boolean,
     ) : ByteSource {
         private var current = initial
         private val initialEffectiveId = initial.effectiveTrackId
@@ -380,6 +392,7 @@ class DeezerDataSource(
         }
 
         private fun connect() {
+            if (!networkAllowed()) throw IOException("Deezer streaming is disabled in Local Music mode")
             while (true) {
                 closeSource()
                 val next = httpFactory.createDataSource()
@@ -432,6 +445,7 @@ class DeezerDataSource(
         }
 
         private fun renewOrThrow() {
+            if (!networkAllowed()) throw IOException("Deezer streaming is disabled in Local Music mode")
             if (renewals >= SonoraStream.RENEWALS) {
                 throw IOException("cdn keeps refusing the signed url")
             }
@@ -447,6 +461,7 @@ class DeezerDataSource(
         }
 
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (!networkAllowed()) throw IOException("Deezer streaming is disabled in Local Music mode")
             if (length == 0) return 0
             while (true) {
                 val left = if (expected == C.LENGTH_UNSET.toLong()) {
@@ -579,6 +594,7 @@ class DeezerDataSource(
          * the vault rather than the metadata tier.
          */
         private val vaultMaxBytes: Long? = null,
+        private val allowNetwork: () -> Boolean = { true },
     ) : DataSource.Factory {
         // Resolved lazily so the Android KeyStore is not touched on the main thread at
         // construction time (and never in a JVM unit test that supplies its own cache).
@@ -612,7 +628,7 @@ class DeezerDataSource(
         private val ordinary = DefaultDataSource.Factory(context)
 
         private val deezer = DataSource.Factory {
-            resolverProvider()?.let { DeezerDataSource(httpFactory, it, streamVault) }
+            resolverProvider()?.let { DeezerDataSource(httpFactory, it, streamVault, allowNetwork) }
                 ?: UnresolvedDataSource()
         }
 

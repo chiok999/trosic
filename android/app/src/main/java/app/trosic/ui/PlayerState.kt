@@ -18,6 +18,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import app.trosic.core.deezer.AutoLibrary
+import app.trosic.core.deezer.MusicMode
+import app.trosic.QueueStore
 import app.trosic.SealedStreamCache
 import app.trosic.core.deezer.Track
 import app.trosic.core.deezer.deezerStreamUri
@@ -156,32 +158,38 @@ internal fun localMediaItemFor(track: LocalTrack): MediaItem {
         .build()
 }
 
+/** A sealed pinned Deezer item; its marker lets each mode's queue restore it without a catalog call. */
+fun offlineMediaItemFor(track: SealedStreamCache.PinnedTrack): MediaItem {
+    val uri = DeezerStreamUri(
+        quality = track.quality.takeIf { it in 1..9 } ?: 8,
+        trackId = track.id,
+        streamTrackId = track.id,
+        trackToken = "offline",
+        mediaVersion = "offline",
+        md5Origin = "offline",
+    )
+    return MediaItem.Builder()
+        .setMediaId(track.id)
+        .setUri(uri.toUriString())
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artist)
+                .setExtras(Bundle().apply { putString(QueueStore.EXTRA_OFFLINE_PIN, "true") })
+                .build(),
+        )
+        .build()
+}
+
 /** Everything a screen can ask of the session. */
-class PlayerActions(val controller: MediaController) {
+class PlayerActions(
+    val controller: MediaController,
+    private val musicMode: () -> MusicMode = { MusicMode.HYBRID },
+) {
 
     /** Play a vault entry without needing catalogue metadata or a network-backed lookup. */
     fun playOffline(track: SealedStreamCache.PinnedTrack) {
-        val uri = DeezerStreamUri(
-            quality = track.quality.takeIf { it in 1..9 } ?: 8,
-            trackId = track.id,
-            streamTrackId = track.id,
-            // OfflineLookup uses only the requested track id and quality on a vault hit. These
-            // non-empty fields keep the shared stream-URI parser strict without storing secrets.
-            trackToken = "offline",
-            mediaVersion = "offline",
-            md5Origin = "offline",
-        )
-        val item = MediaItem.Builder()
-            .setMediaId(track.id)
-            .setUri(uri.toUriString())
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(track.title)
-                    .setArtist(track.artist)
-                    .build(),
-            )
-            .build()
-        playQueue(listOf(item), 0)
+        if (musicMode().includesLocalMusic) playQueue(listOf(offlineMediaItemFor(track)), 0)
     }
 
     fun saveForOffline(track: Track): com.google.common.util.concurrent.ListenableFuture<SessionResult>? {
@@ -204,8 +212,20 @@ class PlayerActions(val controller: MediaController) {
         val items = tracks.map(::localMediaItemFor)
         playQueue(items, startIndex)
     }
+    private fun allowedByMode(item: MediaItem): Boolean {
+        val mode = musicMode()
+        val uri = item.localConfiguration?.uri
+        val pinned = item.mediaMetadata.extras?.getString(QueueStore.EXTRA_OFFLINE_PIN) == "true"
+        return when {
+            uri?.scheme == DeezerStreamUri.SCHEME ->
+                if (pinned) mode.includesLocalMusic else mode.allowsDeezerMusicNetwork
+            uri?.scheme == "content" || uri?.scheme == "file" -> mode.includesLocalMusic
+            else -> mode.allowsDeezerMusicNetwork
+        }
+    }
+
     fun playQueue(items: List<MediaItem>, startIndex: Int) {
-        if (items.isEmpty()) return
+        if (items.isEmpty() || items.any { !allowedByMode(it) }) return
         val index = startIndex.coerceIn(0, items.size - 1)
         controller.setMediaItems(items, index, 0)
         controller.prepare()
@@ -259,6 +279,7 @@ class PlayerActions(val controller: MediaController) {
 
     /** Add a real media item to the current queue, either immediately after the current item or last. */
     fun enqueue(item: MediaItem, playNext: Boolean = false) {
+        if (!allowedByMode(item)) return
         val count = controller.mediaItemCount
         if (count == 0) {
             // Queue is empty: add the item without starting playback. The user asked to add to

@@ -71,6 +71,17 @@ class OfflineLookupTest {
     }
 
     @Test
+    fun localMusicRequiresUserPinnedEntriesButHybridMayUseTheStreamCache() {
+        val (_, vault) = vault()
+        keep(vault, uiTrackId = "pin-me")
+        assertTrue(OfflineLookup.hit(vault, uri("pin-me")) != null)
+        assertNull(OfflineLookup.hit(vault, uri("pin-me"), requirePinned = true))
+
+        assertTrue(vault.pin("pin-me", "Pinned", "Artist"))
+        assertTrue(OfflineLookup.hit(vault, uri("pin-me"), requirePinned = true) != null)
+    }
+
+    @Test
     fun theIdDeezerActuallyServedIsTheOneUsedForTheKey() {
         // Fallback means the entry holds another id's bytes; the key follows the served id.
         val (_, vault) = vault()

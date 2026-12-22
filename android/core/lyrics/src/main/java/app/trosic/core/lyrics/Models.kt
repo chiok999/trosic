@@ -64,6 +64,8 @@ data class LyricsQuery(
 /** User-controlled lyrics feature and source order. Names are stable persisted provider keys. */
 data class LyricsPreferences(
     val enabled: Boolean = true,
+    /** Whether a cache miss may contact lyric providers; cached sheets remain available when false. */
+    val onlineLookupEnabled: Boolean = true,
     val enabledSources: Set<String> = DEFAULT_LYRICS_SOURCE_ORDER.toSet(),
     val sourceOrder: List<String> = DEFAULT_LYRICS_SOURCE_ORDER,
 ) {

@@ -56,6 +56,8 @@ class SettingsIndexTest {
         assertEquals(listOf(SettingsDestination.LOCAL_MUSIC), settingsDestinationsMatching("All audio folders"))
         assertEquals(listOf(SettingsDestination.DOWNLOADS), settingsDestinationsMatching("offline tracks"))
         assertEquals(listOf(SettingsDestination.DOWNLOADS), settingsDestinationsMatching("remove download"))
+        assertEquals(listOf(SettingsDestination.MUSIC_MODE), settingsDestinationsMatching("Local Music mode"))
+        assertEquals(listOf(SettingsDestination.MUSIC_MODE), settingsDestinationsMatching("online"))
         assertEquals(listOf(SettingsDestination.APP_UPDATES), settingsDestinationsMatching("release notes"))
         assertEquals(SettingsDestination.entries.toList(), settingsDestinationsMatching("  "))
         assertTrue(settingsDestinationsMatching("not a setting").isEmpty())
