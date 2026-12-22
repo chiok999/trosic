@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -35,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.flow.collect
 
 private enum class LocalLibraryTab(val label: String) {
     SONGS("Songs"), ARTISTS("Artists"), ALBUMS("Albums"), PLAYLISTS("Playlists"),
@@ -166,7 +170,7 @@ internal fun LocalMusicScreen(
             })
             Spacer(Modifier.weight(1f))
             Row(
-                Modifier.clip(CircleShape).background(T.c.s1).padding(horizontal = 5.dp),
+                Modifier.clip(CircleShape).background(T.c.s1).padding(horizontal = Spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CircleTool("search", if (searchOpen) "Close search" else "Search", onClick = {
@@ -190,16 +194,16 @@ internal fun LocalMusicScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
-                        Modifier.padding(top = 16.dp).size(132.dp).shadow(12.dp, RoundedCornerShape(28.dp))
-                            .clip(RoundedCornerShape(28.dp)).background(ColorPalette.localTile),
+                        Modifier.padding(top = 16.dp).size(132.dp).shadow(12.dp, RoundedCornerShape(Radius.hero))
+                            .clip(RoundedCornerShape(Radius.hero)).background(ColorPalette.localTile),
                         contentAlignment = Alignment.Center,
                     ) {
                         TrosicIcon("folder", size = 72.dp, tint = ColorPalette.midnight)
                         TrosicIcon("music", size = 30.dp, tint = ColorPalette.cyan,
-                            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 25.dp, bottom = 22.dp))
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(end = Spacing.step26, bottom = 22.dp))
                     }
                     Text("Local music", Modifier.padding(top = 18.dp), style = TrosicType.pageTitle, color = T.c.t1)
-                    Text("Audio files on device", Modifier.padding(top = 3.dp), style = TrosicType.heroDescription, color = T.c.t2)
+                    Text("Audio files on device", Modifier.padding(top = Spacing.base), style = TrosicType.heroDescription, color = T.c.t2)
                     Text(
                         "♪  ${tracks.size} Tracks · ${formatMinutes(totalDuration)}",
                         Modifier.padding(top = 4.dp), style = TrosicType.settingSub, color = T.c.t3,
@@ -232,7 +236,7 @@ internal fun LocalMusicScreen(
                             Modifier.weight(1f).clip(CircleShape)
                                 .background(if (active) T.c.bg else androidx.compose.ui.graphics.Color.Transparent)
                                 .clickable { selectedTab = tab; selectedGroup = null; query = "" }
-                                .padding(horizontal = 4.dp, vertical = 11.dp),
+                                .padding(horizontal = 4.dp, vertical = Spacing.step10),
                             style = TrosicType.chip,
                             color = if (active) T.c.t1 else T.c.t2,
                             textAlign = TextAlign.Center,
@@ -269,7 +273,7 @@ internal fun LocalMusicScreen(
                     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Your playlists", Modifier.weight(1f), style = TrosicType.sectionTitle, color = T.c.t1)
                         Text("＋ New", Modifier.clip(CircleShape).background(T.c.s1).clickable { createPlaylist = true }
-                            .padding(horizontal = 15.dp, vertical = 10.dp), style = TrosicType.chip, color = T.c.t1)
+                            .padding(horizontal = Spacing.step14, vertical = 10.dp), style = TrosicType.chip, color = T.c.t1)
                     }
                 }
                 if (playlists.isEmpty()) {
@@ -336,7 +340,7 @@ private fun PermissionState(onGrant: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         Text("Allow audio access to find and play music already stored on this phone. Trosic does not upload these files.", style = TrosicType.heroDescription, color = T.c.t2, textAlign = TextAlign.Center)
         Spacer(Modifier.height(18.dp))
-        Text("Allow access", Modifier.clip(CircleShape).background(T.c.brand).clickable(onClick = onGrant).padding(horizontal = 24.dp, vertical = 13.dp), style = TrosicType.solidButton, color = T.c.onBrand)
+        Text("Allow access", Modifier.clip(CircleShape).background(T.c.brand).clickable(onClick = onGrant).padding(horizontal = 24.dp, vertical = Spacing.step14), style = TrosicType.solidButton, color = T.c.onBrand)
     }
 }
 
@@ -365,7 +369,7 @@ private fun EmptyPlaylistState(onCreate: () -> Unit) {
 private fun GroupRow(title: String, subtitle: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp).clip(RoundedCornerShape(Radius.card))
-            .background(T.c.s1).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 13.dp),
+            .background(T.c.s1).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = Spacing.step14),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(46.dp).clip(RoundedCornerShape(Radius.small)).background(T.c.s2), contentAlignment = Alignment.Center) {
@@ -383,15 +387,15 @@ private fun GroupRow(title: String, subtitle: String, onClick: () -> Unit) {
 @Composable
 private fun LocalTrackRow(track: LocalTrack, onPlay: () -> Unit, onMore: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 3.dp).clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onPlay).padding(horizontal = 6.dp, vertical = 7.dp),
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.step14, vertical = Spacing.base).clip(RoundedCornerShape(Radius.card))
+            .clickable(onClick = onPlay).padding(horizontal = 6.dp, vertical = Spacing.step6),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(46.dp).clip(RoundedCornerShape(Radius.small)).background(T.c.s2), contentAlignment = Alignment.Center) {
             TrosicIcon("music", size = 20.dp, tint = T.c.t3)
             AsyncImage(model = track.artworkUri.toUri(), contentDescription = null, modifier = Modifier.fillMaxSize())
         }
-        Spacer(Modifier.width(11.dp))
+        Spacer(Modifier.width(Spacing.step10))
         Column(Modifier.weight(1f)) {
             Text(track.title, style = TrosicType.rowTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(track.artist, style = TrosicType.rowSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -404,19 +408,23 @@ private fun LocalTrackRow(track: LocalTrack, onPlay: () -> Unit, onMore: () -> U
 
 @Composable
 private fun LocalSearchField(value: String, onQuery: (String) -> Unit) {
+    val state = rememberTextFieldState(value)
+    LaunchedEffect(state) { snapshotFlow { state.text.toString() }.collect(onQuery) }
+    LaunchedEffect(value) {
+        if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
+    }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).clip(CircleShape).background(T.c.s1)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TrosicIcon("search", size = 17.dp, tint = T.c.t3)
-        Spacer(Modifier.width(9.dp))
+        Spacer(Modifier.width(Spacing.step10))
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text("Search local music", style = TrosicType.searchHint, color = T.c.t3)
             BasicTextField(
-                value = value,
-                onValueChange = onQuery,
-                singleLine = true,
+                state = state,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 textStyle = TrosicType.searchBody.copy(color = T.c.t1),
             )
         }

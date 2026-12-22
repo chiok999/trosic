@@ -239,13 +239,13 @@ private fun OfflineHomePage(
                 Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Image(painterResource(R.drawable.trosic_brand_icon), null, Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)))
+                Image(painterResource(R.drawable.trosic_brand_icon), null, Modifier.size(42.dp).clip(RoundedCornerShape(Radius.control)))
                 Text("Trosic", Modifier.padding(start = 10.dp), style = TrosicType.pageTitle, color = Midnight)
                 Spacer(Modifier.width(12.dp))
                 Text(
                     "REPLAY ’26  ▶",
                     Modifier.clip(CircleShape).background(Color(0xFFB4232E)).clickable { onLocal() }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                        .padding(horizontal = 12.dp, vertical = Spacing.step6),
                     style = TrosicType.chip, color = Color.White,
                 )
                 Spacer(Modifier.weight(1f))
@@ -260,7 +260,7 @@ private fun OfflineHomePage(
         }
         item {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 17.dp),
+                contentPadding = PaddingValues(horizontal = Spacing.step18),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item {
@@ -325,7 +325,7 @@ private fun OfflineHomePage(
 @Composable
 private fun DeezerConnectCard(onClick: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp).clip(RoundedCornerShape(24.dp))
+        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp).clip(RoundedCornerShape(Radius.hero))
             .background(Brush.linearGradient(listOf(Midnight, Color(0xFF5224B7), Color(0xFF06A9C8))))
             .padding(horizontal = 22.dp, vertical = 20.dp),
     ) {
@@ -351,8 +351,8 @@ private fun OfflineFeatureCard(
     onClick: () -> Unit,
 ) {
     Column(
-        Modifier.width(184.dp).height(198.dp).clip(RoundedCornerShape(22.dp))
-            .background(Brush.linearGradient(gradient)).clickable(onClick = onClick).padding(17.dp),
+        Modifier.width(184.dp).height(198.dp).clip(RoundedCornerShape(Radius.hero))
+            .background(Brush.linearGradient(gradient)).clickable(onClick = onClick).padding(Spacing.step18),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.weight(1f))
@@ -431,9 +431,9 @@ private fun OfflineLibraryPage(
 @Composable
 private fun ListeningStatsCard(metric: String, label: String, top: String, plays: String) {
     Column(
-        Modifier.width(318.dp).height(170.dp).clip(RoundedCornerShape(22.dp))
+        Modifier.width(318.dp).height(170.dp).clip(RoundedCornerShape(Radius.hero))
             .background(Brush.linearGradient(listOf(Color(0xFF101A36), Color(0xFF082F45))))
-            .border(1.dp, Color(0xFF38BDE3).copy(alpha = .75f), RoundedCornerShape(22.dp))
+            .border(1.dp, Color(0xFF38BDE3).copy(alpha = .75f), RoundedCornerShape(Radius.hero))
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -474,7 +474,7 @@ private fun OfflineLibraryRow(icon: String, title: String, subtitle: String, onC
 @Composable
 private fun LibraryTile(label: String, title: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
-        modifier.height(122.dp).clip(RoundedCornerShape(18.dp)).background(Slate).clickable(onClick = onClick)
+        modifier.height(122.dp).clip(RoundedCornerShape(Radius.card)).background(Slate).clickable(onClick = onClick)
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -493,7 +493,7 @@ private fun OfflinePlaceholderPage(title: String, description: String, action: S
     ) {
         Text(title, style = TrosicType.pageTitleHero, color = T.c.t1)
         Text(description, Modifier.padding(top = 12.dp), style = TrosicType.heroDescription, color = T.c.t2, textAlign = TextAlign.Center)
-        Text(action, Modifier.padding(top = 22.dp).clip(CircleShape).background(T.c.brand).clickable(onClick = onAction).padding(horizontal = 22.dp, vertical = 13.dp), style = TrosicType.solidButton, color = T.c.onBrand)
+        Text(action, Modifier.padding(top = 22.dp).clip(CircleShape).background(T.c.brand).clickable(onClick = onAction).padding(horizontal = 22.dp, vertical = Spacing.step14), style = TrosicType.solidButton, color = T.c.onBrand)
     }
 }
 
@@ -538,7 +538,7 @@ private fun ProfileButton(onClick: () -> Unit) {
 @Composable
 private fun SheetActionRow(icon: String, title: String, subtitle: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TrosicIcon(icon, size = 20.dp, tint = T.c.t1)
