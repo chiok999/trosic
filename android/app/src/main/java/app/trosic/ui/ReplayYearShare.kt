@@ -10,6 +10,7 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.core.content.FileProvider
+import androidx.core.graphics.createBitmap
 import java.io.File
 import java.io.FileOutputStream
 
@@ -52,7 +53,7 @@ private fun replayCardShareText(story: ReplayYearStory, slide: ReplayYearSlide):
 }
 
 private fun replayCardBitmap(story: ReplayYearStory, slide: ReplayYearSlide): Bitmap {
-    val bitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val colors = when (slide.ordinal % 6) {
         0 -> intArrayOf(0xFF3A167B.toInt(), 0xFFC12772.toInt(), 0xFF071B45.toInt())

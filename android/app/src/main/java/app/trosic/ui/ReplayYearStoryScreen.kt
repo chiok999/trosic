@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,7 +62,6 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -243,6 +243,7 @@ private fun storyTransition(target: Int, initial: Int, reduceMotion: Boolean): C
 
 @Composable
 private fun ReplaySlideContent(story: ReplayYearStory, slide: ReplayYearSlide, compact: Boolean) {
+    val locale = LocalConfiguration.current.locales[0]
     val summary = story.summary
     val hero = if (compact) 48.sp else 58.sp
     val titleStyle = TrosicType.pageTitleHero.copy(fontSize = if (compact) 23.sp else 28.sp, lineHeight = if (compact) 29.sp else 35.sp)
@@ -265,7 +266,7 @@ private fun ReplaySlideContent(story: ReplayYearStory, slide: ReplayYearSlide, c
             }
             ReplayYearSlide.BUSIEST_DAY -> {
                 StoryEyebrow("YOUR BIGGEST DAY")
-                val date = story.busiestDay?.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())).orEmpty()
+                val date = story.busiestDay?.format(DateTimeFormatter.ofPattern("MMM d", locale)).orEmpty()
                 Text(date, style = TrosicType.pageTitleHero.copy(fontSize = hero, fontWeight = FontWeight.Black), color = Color.White)
                 Text("${story.busiestDayMinutes} minutes of music", style = titleStyle, color = Color.White.copy(alpha = 0.86f))
                 ActivityGrid(story.dayMinutes, story.busiestDay, Modifier.fillMaxWidth().height(if (compact) 180.dp else 236.dp))
@@ -318,7 +319,7 @@ private fun ReplaySlideContent(story: ReplayYearStory, slide: ReplayYearSlide, c
             ReplayYearSlide.MONTHS -> {
                 StoryEyebrow("YOUR YEAR, MONTH BY MONTH")
                 story.monthTops.forEach { item ->
-                    StoryRankRow(item.month, Locale.getDefault().let { java.time.Month.of(item.month).getDisplayName(java.time.format.TextStyle.SHORT, it) }, item.item.name, item.item.artworkUrl, item.month == story.monthTops.firstOrNull()?.month, compact)
+                    StoryRankRow(item.month, java.time.Month.of(item.month).getDisplayName(java.time.format.TextStyle.SHORT, locale), item.item.name, item.item.artworkUrl, item.month == story.monthTops.firstOrNull()?.month, compact)
                 }
             }
             ReplayYearSlide.DISCOVERY -> {
@@ -386,6 +387,7 @@ private fun ReplayCover(url: String?, fallback: String, modifier: Modifier, radi
 
 @Composable
 private fun ActivityGrid(dayMinutes: Map<LocalDate, Long>, busiest: LocalDate?, modifier: Modifier) {
+    val locale = LocalConfiguration.current.locales[0]
     val year = busiest?.year ?: LocalDate.now().year
     val values = remember(dayMinutes, year) {
         val max = dayMinutes.values.maxOrNull()?.coerceAtLeast(1L) ?: 1L
@@ -402,7 +404,7 @@ private fun ActivityGrid(dayMinutes: Map<LocalDate, Long>, busiest: LocalDate?, 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.step3)) {
         values.forEachIndexed { month, days ->
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Spacing.step3)) {
-                Text(java.time.Month.of(month + 1).getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()), Modifier.width(12.dp), style = TrosicType.chip, color = Color.White.copy(alpha = 0.76f))
+                Text(java.time.Month.of(month + 1).getDisplayName(java.time.format.TextStyle.NARROW, locale), Modifier.width(12.dp), style = TrosicType.chip, color = Color.White.copy(alpha = 0.76f))
                 days.forEach { (date, level) ->
                     val color = when {
                         date == busiest -> Color.White
