@@ -15,6 +15,23 @@ import java.io.IOException
 class PlaybackErrorTest {
 
     @Test
+    fun `network failures become human-readable instead of leaking DNS diagnostics`() = run {
+        val dns = IOException("Unable to resolve host deezer.example: No address associated with hostname")
+        assertEquals(
+            "You're offline or the connection failed. Check your internet and try again.",
+            describeFailure("playback failed", 2000, dns),
+        )
+    }
+
+    @Test
+    fun `Deezer session failures ask the user to sign in again`() = run {
+        assertEquals(
+            "Your Deezer session needs attention. Sign in to Deezer again.",
+            describeFailure("No session is available", 2000, null),
+        )
+    }
+
+    @Test
     fun `the cause is what gets shown, not the wrapper`() = run {
         // DeezerDataSource throws a DataSourceException around the real reason, and the wrapper's
         // own message is generic. The useful text is one level down.

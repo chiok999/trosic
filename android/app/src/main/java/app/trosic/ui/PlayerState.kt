@@ -33,6 +33,9 @@ import app.trosic.core.stream.DeezerStreamUri
  */
 
 const val ACTION_SAVE_TRACK_OFFLINE = "app.trosic.saveTrackOffline"
+
+/** Device URIs are playback/cache identities, never catalogue ids for Deezer APIs. */
+internal fun isLocalMediaId(id: String): Boolean = id.startsWith("content://") || id.startsWith("file://")
 const val KEY_OFFLINE_URI = "offline_uri"
 const val KEY_OFFLINE_TRACK_ID = "offline_track_id"
 const val KEY_OFFLINE_TITLE = "offline_title"
@@ -435,10 +438,18 @@ internal fun describeFailure(summary: String?, code: Int, cause: Throwable?): St
     // carries the same text as its own cause, so taking the first non-blank message reports the
     // generic one and throws away the specific text underneath it - which is the only part worth
     // reading. Walking past duplicates is what surfaces the actual stream resolver failure.
-    val reason = generateSequence(cause) { it.cause }
-        .mapNotNull { throwable -> throwable.message?.takeIf { it.isNotBlank() } }
-        .firstOrNull { message -> message != headline }
+    val causes = generateSequence(cause) { it.cause }.toList()
+    val messages = causes.mapNotNull { it.message?.takeIf(String::isNotBlank) }
+    val reason = messages.firstOrNull { message -> message != headline }
+    val diagnosticText = (messages + headline).joinToString(" ").lowercase()
+    val networkFailure = causes.any { it.javaClass.simpleName == "UnknownHostException" } ||
+        listOf("unable to resolve host", "no address associated", "dns", "network is unreachable", "connection timed out")
+            .any(diagnosticText::contains)
+    val sessionFailure = listOf("no session", "session expired", "csrf", "unauthorized", "not authorized", "invalid arl")
+        .any(diagnosticText::contains)
     return when {
+        networkFailure -> "You're offline or the connection failed. Check your internet and try again."
+        sessionFailure -> "Your Deezer session needs attention. Sign in to Deezer again."
         reason == null -> "$headline (code $code)"
         else -> "$reason - $headline (code $code)"
     }

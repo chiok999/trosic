@@ -7,9 +7,9 @@ import org.junit.Test
 
 class LocalMusicRepositoryTest {
     @Test
-    fun scannerDurationFailuresAreNotMistakenForShortClips() {
-        assertTrue(LocalMusicRepository.isEligible(0, "album.flac", "/storage/emulated/0/Music/album.flac"))
-        assertTrue(LocalMusicRepository.isEligible(-1, "album.mp3", null))
+    fun scannerRejectsUnknownAndShortDurations() {
+        assertFalse(LocalMusicRepository.isEligible(0, "album.flac", "/storage/emulated/0/Music/album.flac"))
+        assertFalse(LocalMusicRepository.isEligible(-1, "album.mp3", null))
         assertFalse(LocalMusicRepository.isEligible(29_999, "notification.mp3", null))
         assertTrue(LocalMusicRepository.isEligible(30_000, "song.mp3", null))
     }

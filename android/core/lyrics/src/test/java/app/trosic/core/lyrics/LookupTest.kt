@@ -111,6 +111,19 @@ class LookupTest {
     }
 
     @Test
+    fun `local cache keys do not make a query eligible for id-only providers`() = runTest {
+        val deezer = Fake("Deezer", trust = 100, answersByIdOnly = true)
+        val byName = Fake("LRCLIB")
+        val local = query.copy(trackId = null, cacheKey = "local:content://media/42:lyrics")
+
+        LyricsLookup(listOf(deezer, byName)).search(local)
+
+        assertEquals(0, deezer.asked)
+        assertEquals(1, byName.asked)
+        assertEquals("local:content://media/42:lyrics", LyricsLookup.keyFor(local))
+    }
+
+    @Test
     fun `nobody having a sheet is an empty answer, not an error`() = runTest {
         assertTrue(LyricsLookup(listOf(Fake("Quiet"))).search(query).isEmpty())
     }

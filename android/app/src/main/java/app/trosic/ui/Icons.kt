@@ -74,6 +74,8 @@ private fun trosicIconResource(name: String, filled: Boolean): Int {
         "sun" -> R.drawable.ic_trosic_sun
         "moon" -> R.drawable.ic_trosic_moon
         "music" -> R.drawable.ic_trosic_music
+        "folder" -> R.drawable.ic_trosic_folder
+        "sort" -> R.drawable.ic_trosic_sort
         "bell" -> R.drawable.ic_trosic_bell
         "plus" -> R.drawable.ic_trosic_plus
         "x", "close" -> R.drawable.ic_trosic_x

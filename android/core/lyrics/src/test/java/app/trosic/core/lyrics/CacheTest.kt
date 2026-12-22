@@ -64,6 +64,19 @@ class CacheTest {
         LyricsCache(store, this, clock = { now })
 
     @Test
+    fun `local cache identity stays separate from a provider track id`() {
+        val query = LyricsQuery(
+            title = "Night Drive",
+            artist = "The Comets",
+            trackId = null,
+            cacheKey = "local:content://media/external/audio/media/42:lyrics",
+        )
+
+        assertEquals("local:content://media/external/audio/media/42:lyrics", LyricsLookup.keyFor(query))
+        assertEquals("the comets/night drive", LyricsLookup.keyFor(query.copy(cacheKey = null)))
+    }
+
+    @Test
     fun `a stored sheet is read back`() = runTest {
         val store = MemoryStore()
         val cache = cache(store)
