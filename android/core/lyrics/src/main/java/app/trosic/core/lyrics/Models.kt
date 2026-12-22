@@ -53,6 +53,12 @@ data class LyricsQuery(
     val durationMs: Long? = null,
     /** Deezer track id, when the query comes from the app's own catalogue. */
     val trackId: String? = null,
+    /**
+     * Optional local cache identity, independent of [trackId]. Device URIs must never be sent to
+     * id-based providers as though they were catalogue ids, but a local recording still needs a
+     * stable persistent lyrics-cache key.
+     */
+    val cacheKey: String? = null,
 )
 
 /** User-controlled lyrics feature and source order. Names are stable persisted provider keys. */

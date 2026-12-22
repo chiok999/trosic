@@ -56,7 +56,8 @@ fun rememberLyrics(
     durationMs: Long,
     preferences: LyricsPreferences = LyricsPreferences(),
 ): LyricsUi {
-    val state by produceState<LyricsUi>(LyricsUi.Loading, lookup, trackId, title, artist, preferences) {
+    val state by produceState<LyricsUi>(LyricsUi.Loading, lookup, trackId, title, artist, durationMs, preferences) {
+        value = LyricsUi.Loading
         if (!preferences.enabled) {
             value = LyricsUi.Disabled
             return@produceState
@@ -70,7 +71,12 @@ fun rememberLyrics(
                 title = title,
                 artist = artist,
                 durationMs = durationMs.takeIf { it > 0 },
-                trackId = trackId.takeIf { it.isNotEmpty() },
+                // MediaStore/file URIs identify local cache entries, not Deezer catalogue tracks.
+                // Keeping them out of trackId prevents the id-only Deezer provider from requesting
+                // lyrics for a content:// URI; cacheKey still gives this local recording durable
+                // offline lyrics between launches.
+                trackId = trackId.takeIf { it.isNotEmpty() && !isLocalMediaId(it) },
+                cacheKey = trackId.takeIf(::isLocalMediaId)?.let { "local:$it:lyrics" },
             ),
             preferences,
         ) }) {

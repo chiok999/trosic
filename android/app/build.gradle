@@ -355,8 +355,10 @@ android {
         //                  and real seek and transport controls on the full-page player.
         // 1.10.78           Match the reference's AMLL shaders, dither, spring lyric stage and sheet.
         // 1.10.79           Add the full gradient library, palette editor, and nine extra renderers.
-        versionCode 132
-        versionName "1.10.81"
+        // 1.10.82           Implement the offline home/library shell, local playlists, and shared
+        //                  local playback/lyrics experience; keep Deezer downloads distinct.
+        versionCode 133
+        versionName "1.10.82"
     }
 
     signingConfigs {

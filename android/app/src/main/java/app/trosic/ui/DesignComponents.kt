@@ -535,6 +535,7 @@ internal fun TrosicMiniPlayer(
     onLike: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
+    showLike: Boolean = true,
 ) {
     val art = designArt(title)
 
@@ -599,7 +600,7 @@ internal fun TrosicMiniPlayer(
                 }
                 Text(artist, style = TrosicType.playerArtist, color = T.c.t2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            MiniButton("heart", if (liked) "Remove from favourites" else "Add to favourites", onLike, tint = T.c.t1, filled = liked)
+            if (showLike) MiniButton("heart", if (liked) "Remove from favourites" else "Add to favourites", onLike, tint = T.c.t1, filled = liked)
             MiniButton(if (playing) "pause" else "play", if (playing) "Pause" else "Play", onPlayPause, tint = T.c.t1, filled = true)
             MiniButton("next", "Next track", onNext, tint = T.c.t1, filled = true)
         }
@@ -645,6 +646,7 @@ internal fun BoxScope.TrosicFloatingMiniPlayer(
     onLike: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
+    showLike: Boolean = true,
 ) {
     if (!visible) return
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -672,6 +674,7 @@ internal fun BoxScope.TrosicFloatingMiniPlayer(
             onLike = onLike,
             onPlayPause = onPlayPause,
             onNext = onNext,
+            showLike = showLike,
         )
     }
 }

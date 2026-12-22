@@ -31,9 +31,12 @@ class LookupTest {
     ) : LyricsProvider {
         var asked = 0
             private set
+        var lastQuery: LyricsQuery? = null
+            private set
 
         override suspend fun search(query: LyricsQuery): List<LyricsHit> {
             asked++
+            lastQuery = query
             return answer()
         }
     }
@@ -108,6 +111,20 @@ class LookupTest {
 
         assertEquals(1, byId.asked)
         assertEquals(0, byName.asked)
+    }
+
+    @Test
+    fun `local cache identity is never passed as a Deezer track id`() = runTest {
+        val deezer = Fake("Deezer", trust = 100, answersByIdOnly = true)
+        val byName = Fake("LRCLIB")
+        val local = query.copy(trackId = null, cacheKey = "local:content://media/42:lyrics")
+
+        LyricsLookup(listOf(deezer, byName)).search(local)
+
+        assertEquals(1, deezer.asked)
+        assertEquals(null, deezer.lastQuery?.trackId)
+        assertEquals(1, byName.asked)
+        assertEquals("local:content://media/42:lyrics", LyricsLookup.keyFor(local))
     }
 
     @Test

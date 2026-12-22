@@ -8,9 +8,12 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** A device-owned audio row. The content URI is its stable identity and playback source. */
 data class LocalTrack(
@@ -22,6 +25,7 @@ data class LocalTrack(
     val artworkUri: String,
     val path: String?,
     val trackNumber: Int?,
+    val dateAddedSeconds: Long = 0L,
 )
 
 /**
@@ -58,8 +62,9 @@ object LocalMusicRepository {
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DATA,
             MediaStore.Audio.Media.TRACK,
+            MediaStore.Audio.Media.DATE_ADDED,
         )
-        runCatching {
+        try {
             context.contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                 projection,
@@ -75,6 +80,7 @@ object LocalMusicRepository {
                 val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val pathColumn = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
                 val trackColumn = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
+                val dateAddedColumn = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
                 while (cursor.moveToNext()) {
                     val displayName = cursor.getString(nameColumn).orEmpty()
                     val path = pathColumn.takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getString)
@@ -96,15 +102,22 @@ object LocalMusicRepository {
                         artworkUri = Uri.withAppendedPath(uri, "albumart").toString(),
                         path = path,
                         trackNumber = trackNumber(rawTrack),
+                        dateAddedSeconds = dateAddedColumn.takeIf { it >= 0 && !cursor.isNull(it) }
+                            ?.let(cursor::getLong) ?: 0L,
                     )
                 }
             }
+        } catch (_: Exception) {
+            // Permission can be revoked or MediaStore can fail between the check and query.
+            // Keep any rows already scanned, and let the offline screen render an empty state.
         }
         rows
     }
 
     internal fun isEligible(durationMs: Long, displayName: String, path: String?): Boolean {
-        if (durationMs in 1L until MIN_MUSIC_DURATION_MS) return false
+        // MediaStore can report zero while the file is still being indexed or for an unreadable
+        // container. Unknown duration is not evidence that this is a music track: never import it.
+        if (durationMs <= 0L || durationMs < MIN_MUSIC_DURATION_MS) return false
         val name = path?.substringAfterLast('/')?.takeIf(String::isNotBlank) ?: displayName
         val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
         if (extension !in musicExtensions) return false
@@ -124,4 +137,61 @@ object LocalMusicRepository {
     private fun String.removeExtension(): String = substringBeforeLast('.', this).trim().ifBlank { this }
 
     private const val MIN_MUSIC_DURATION_MS = 30_000L
+}
+
+/** A small device-owned playlist; its entries are local MediaStore URIs, never Deezer ids. */
+data class DevicePlaylist(
+    val id: String,
+    val name: String,
+    val trackUris: List<String> = emptyList(),
+)
+
+/** Persists local playlists separately from Deezer's offline-save vault. */
+internal class DevicePlaylistStore(context: Context) {
+    private val preferences = context.getSharedPreferences("trosic.device-playlists", Context.MODE_PRIVATE)
+
+    fun read(): List<DevicePlaylist> = runCatching {
+        val rows = JSONArray(preferences.getString(KEY, "[]") ?: "[]")
+        buildList {
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                val id = row.optString("id").takeIf(String::isNotBlank) ?: continue
+                val name = row.optString("name").trim().takeIf(String::isNotBlank) ?: continue
+                val uris = row.optJSONArray("tracks") ?: JSONArray()
+                add(DevicePlaylist(id, name, buildList {
+                    for (trackIndex in 0 until uris.length()) {
+                        uris.optString(trackIndex).takeIf(String::isNotBlank)?.let(::add)
+                    }
+                }))
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    fun create(name: String): DevicePlaylist? {
+        val clean = name.trim().takeIf(String::isNotBlank) ?: return null
+        val playlist = DevicePlaylist(java.util.UUID.randomUUID().toString(), clean)
+        write(read() + playlist)
+        return playlist
+    }
+
+    fun addTrack(playlistId: String, uri: String) {
+        write(read().map { playlist ->
+            if (playlist.id == playlistId && uri !in playlist.trackUris) {
+                playlist.copy(trackUris = playlist.trackUris + uri)
+            } else playlist
+        })
+    }
+
+    private fun write(playlists: List<DevicePlaylist>) {
+        val rows = JSONArray()
+        playlists.forEach { playlist ->
+            val tracks = JSONArray().also { array -> playlist.trackUris.forEach(array::put) }
+            rows.put(JSONObject().put("id", playlist.id).put("name", playlist.name).put("tracks", tracks))
+        }
+        preferences.edit { putString(KEY, rows.toString()) }
+    }
+
+    private companion object {
+        const val KEY = "playlists"
+    }
 }

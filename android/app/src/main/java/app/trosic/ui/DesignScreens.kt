@@ -259,6 +259,13 @@ internal fun TrosicDesignApp(
     var amllLyricsOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(false) }
     var offlineMode by remember { mutableStateOf(false) }
+    var offlineAuthOpen by remember { mutableStateOf(false) }
+    var offlineTab by remember { mutableIntStateOf(0) }
+    var offlineLocalOpen by remember { mutableStateOf(false) }
+    var offlineDownloadsOpen by remember { mutableStateOf(false) }
+    var offlineReturnTab by remember { mutableIntStateOf(2) }
+    var offlineLocalInitialTab by remember { mutableIntStateOf(0) }
+    var returnToOnlineLibrary by remember { mutableStateOf(false) }
     var selectedSettingsDestination by remember { mutableStateOf<SettingsDestination?>(null) }
     var selectedSettingsSubpage by remember { mutableStateOf<SettingsSubpage?>(null) }
     var familyProfiles by remember { mutableStateOf<List<FamilyProfile>>(emptyList()) }
@@ -362,6 +369,15 @@ internal fun TrosicDesignApp(
     }
 
     val signedIn = state !is BrowseState.Loading && state !is BrowseState.SignedOut
+    LaunchedEffect(signedIn) {
+        if (signedIn) {
+            offlineAuthOpen = false
+            offlineMode = false
+            offlineLocalOpen = false
+            offlineDownloadsOpen = false
+            returnToOnlineLibrary = false
+        }
+    }
     LaunchedEffect(signedIn, loadedLikedIds) {
         if (signedIn && !loadedLikedIds) {
             // A failed lookup is not an empty account. Writing the fallback over the local cache
@@ -432,7 +448,7 @@ internal fun TrosicDesignApp(
     // it from Deezer so artist links on the player page are tappable.
     LaunchedEffect(snapshot.nowPlaying.trackId) {
         val id = snapshot.nowPlaying.trackId
-        if (id.isBlank() || id in knownTracks) return@LaunchedEffect
+        if (id.isBlank() || id in knownTracks || id.startsWith("content://") || id.startsWith("file://")) return@LaunchedEffect
         try {
             val track = presenter.track(id)
             noteKnownTracks(listOf(track))
@@ -922,7 +938,14 @@ internal fun TrosicDesignApp(
                 "history" -> onSectionSeeAll("history")
                 "favourite-tracks" -> presenter.showFavourites()
                 "top-tracks" -> onSectionSeeAll("charts")
-                "local:all" -> offlineMode = true
+                "local:all" -> {
+                    offlineMode = true
+                    returnToOnlineLibrary = true
+                    offlineTab = 2
+                    offlineReturnTab = 2
+                    offlineLocalInitialTab = 0
+                    offlineLocalOpen = true
+                }
                 else -> searchFor(item.title)
             }
         }
@@ -958,9 +981,9 @@ internal fun TrosicDesignApp(
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val systemAnimationsEnabled = remember { ValueAnimator.areAnimatorsEnabled() }
 
-    // The one place the mini player's presence is known, so the one place that can tell every
-    // list how much bottom room to reserve. Signed out there is no chrome worth reserving for.
-    val chromeVisible = snapshot.hasItem && state !is BrowseState.SignedOut
+    // The offline shell has the same floating player and bottom navigation as the signed-in
+    // browse pages, so local queues reserve the same content inset as Deezer queues.
+    val chromeVisible = snapshot.hasItem && !settingsPage && !offlineAuthOpen
     val baseColors = T.c
     val currentAccent = accentPalette(
         if (actualDark) previewSettings.darkAccentId else previewSettings.lightAccentId,
@@ -993,11 +1016,70 @@ internal fun TrosicDesignApp(
             Box(
                 Modifier.align(Alignment.TopCenter).widthIn(max = contentWidth).fillMaxSize(),
             ) {
-                if (offlineMode) {
-                    LocalMusicScreen(
+                if ((offlineMode || signedOut) && !settingsPage && !(signedOut && offlineAuthOpen)) {
+                    OfflineExperienceScreen(
+                        selectedTab = offlineTab,
+                        localMusicOpen = offlineLocalOpen,
+                        downloadsOpen = offlineDownloadsOpen,
+                        localInitialTab = offlineLocalInitialTab,
+                        signedIn = signedIn,
                         actions = actions,
-                        onBack = { offlineMode = false },
-                        onConnectAccount = { offlineMode = false },
+                        recentHistory = recentHistory,
+                        replayHistory = replayHistory,
+                        onTabSelect = { index ->
+                            offlineLocalOpen = false
+                            offlineDownloadsOpen = false
+                            offlineTab = index
+                            if (signedIn) {
+                                offlineMode = false
+                                returnToOnlineLibrary = false
+                                switchTab(index)
+                            }
+                        },
+                        onOpenLocalMusic = {
+                            offlineReturnTab = offlineTab
+                            offlineLocalInitialTab = 0
+                            offlineLocalOpen = true
+                            offlineDownloadsOpen = false
+                            offlineTab = 2
+                        },
+                        onOpenLocalPlaylists = {
+                            offlineReturnTab = offlineTab
+                            offlineLocalInitialTab = 3
+                            offlineLocalOpen = true
+                            offlineDownloadsOpen = false
+                            offlineTab = 2
+                        },
+                        onOpenDownloads = {
+                            offlineReturnTab = offlineTab
+                            offlineDownloadsOpen = true
+                            offlineLocalOpen = false
+                            offlineTab = 2
+                        },
+                        onConnectDeezer = { offlineAuthOpen = true },
+                        onSettings = {
+                            offlineMode = false
+                            settingsPage = true
+                            selectedSettingsDestination = null
+                            selectedSettingsSubpage = null
+                        },
+                        onPlayLocal = { tracks, start ->
+                            actions?.playLocalQueue(tracks, start)
+                            playerOpen = true
+                        },
+                        onPlayDeezerOffline = { track ->
+                            actions?.playOffline(track)
+                            playerOpen = true
+                        },
+                        onBackFromLocal = {
+                            offlineLocalOpen = false
+                            offlineDownloadsOpen = false
+                            offlineTab = offlineReturnTab
+                            if (returnToOnlineLibrary) {
+                                offlineMode = false
+                                returnToOnlineLibrary = false
+                            }
+                        },
                     )
                 } else if (settingsPage) {
                     val destination = selectedSettingsDestination
@@ -1094,7 +1176,7 @@ internal fun TrosicDesignApp(
                         error = (state as BrowseState.SignedOut).error,
                         dark = actualDark,
                         onSignIn = presenter::signInWithArl,
-                        onContinueOffline = { offlineMode = true },
+                        onContinueOffline = { offlineAuthOpen = false },
                     )
                 } else {
                     Column(Modifier.fillMaxSize().background(T.c.bg)) {
@@ -1457,7 +1539,7 @@ internal fun TrosicDesignApp(
                 // Keep the one shared mini player above Search's full-screen overlay as well as
                 // the page beneath it. Sheets and the full player are composed later and stay on
                 // top; this placement keeps the same mini-player behavior on every browse route.
-                val miniPlayerVisible = snapshot.hasItem && !signedOut && !loading && !settingsPage
+                val miniPlayerVisible = snapshot.hasItem && !loading && !settingsPage && !offlineAuthOpen
                 val miniPosition = rememberTickingPosition(
                     controller = actions?.controller,
                     active = miniPlayerVisible && snapshot.playing,
@@ -1474,9 +1556,14 @@ internal fun TrosicDesignApp(
                     playing = snapshot.playing,
                     liked = snapshot.nowPlaying.trackId in likedIds,
                     onOpen = { playerOpen = true },
-                    onLike = { snapshot.nowPlaying.trackId.takeIf(String::isNotBlank)?.let { setFavourite(it, it !in likedIds) } },
+                    onLike = {
+                        val id = snapshot.nowPlaying.trackId
+                        if (isLocalMediaId(id)) toast("Device-local tracks are kept separate from Deezer favourites")
+                        else id.takeIf(String::isNotBlank)?.let { setFavourite(it, it !in likedIds) }
+                    },
                     onPlayPause = { actions?.togglePlay(); runHaptic() },
                     onNext = { actions?.next(); runHaptic() },
+                    showLike = !signedOut && !offlineMode,
                 )
 
                 // App updates is a full-screen destination; do not leave the outgoing sheet's
@@ -1602,7 +1689,7 @@ internal fun TrosicDesignApp(
                 val trackArtists = currentTrack?.artists?.filter { it.id != null }?.map { it.id!! to (it.name ?: "") } ?: emptyList()
                 val hapticsEnabled = previewSettings.haptics
                 TrosicFullPlayer(
-                        visible = playerOpen && !signedOut && !settingsPage && !amllLyricsOpen,
+                        visible = playerOpen && !settingsPage && !offlineAuthOpen && !amllLyricsOpen,
                         snapshot = snapshot,
                         actions = actions,
                         lyrics = lyrics,
@@ -1610,7 +1697,11 @@ internal fun TrosicDesignApp(
                         onOpenAmllLyrics = { amllLyricsOpen = true },
                         liked = snapshot.nowPlaying.trackId in likedIds,
                         onClose = { playerOpen = false; amllLyricsOpen = false },
-                        onLike = { snapshot.nowPlaying.trackId.takeIf(String::isNotBlank)?.let { setFavourite(it, it !in likedIds) } },
+                        onLike = {
+                            val id = snapshot.nowPlaying.trackId
+                            if (isLocalMediaId(id)) toast("Device-local tracks are kept separate from Deezer favourites")
+                            else id.takeIf(String::isNotBlank)?.let { setFavourite(it, it !in likedIds) }
+                        },
                         onQueue = { playerOpen = false; queueOpen = true },
                         onShare = { shareNowPlaying(context, snapshot, ::toast) },
                         onSleep = { activeSheet = DesignSheet.SleepTimer },
@@ -1635,7 +1726,7 @@ internal fun TrosicDesignApp(
                         toast("Device output isn't available for Deezer accounts")
                     },
                 )
-                if (amllLyricsOpen && !signedOut && !settingsPage) {
+                if (amllLyricsOpen && !settingsPage && !offlineAuthOpen) {
                     AmllLyricsScreen(
                         snapshot = snapshot,
                         actions = actions,
@@ -1652,15 +1743,26 @@ internal fun TrosicDesignApp(
         }
     }
 
-    val canNavigateBack = offlineMode || amllLyricsOpen || playerOpen || queueOpen || activeSheet != null || settingsPage ||
+    val canNavigateBack = offlineMode || offlineLocalOpen || offlineDownloadsOpen || offlineAuthOpen ||
+        amllLyricsOpen || playerOpen || queueOpen || activeSheet != null || settingsPage ||
         searchState != null || state is BrowseState.Detail || state is BrowseState.PublicGenrePage ||
         state is BrowseState.Channel || state is BrowseState.ShowPage || state is BrowseState.SectionPage
     BackHandler(enabled = canNavigateBack) {
         when {
-            offlineMode -> offlineMode = false
             amllLyricsOpen -> amllLyricsOpen = false
             playerOpen -> playerOpen = false
             activeSheet != null -> activeSheet = null
+            offlineLocalOpen || offlineDownloadsOpen -> {
+                offlineLocalOpen = false
+                offlineDownloadsOpen = false
+                offlineTab = offlineReturnTab
+                if (returnToOnlineLibrary) {
+                    offlineMode = false
+                    returnToOnlineLibrary = false
+                }
+            }
+            offlineAuthOpen -> offlineAuthOpen = false
+            offlineMode -> offlineMode = false
             settingsPage && selectedSettingsSubpage != null -> selectedSettingsSubpage = null
             settingsPage && selectedSettingsDestination != null -> selectedSettingsDestination = null
             settingsPage -> settingsPage = false

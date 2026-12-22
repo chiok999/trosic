@@ -774,7 +774,7 @@ private class SchemeDispatchDataSource(
                         }
                     }
                 }
-                runCatching { partial.delete() }
+                partial.delete()
             }
             return read
         }
@@ -783,16 +783,24 @@ private class SchemeDispatchDataSource(
         private fun stopTee() {
             val sink = output
             output = null
-            runCatching { sink?.close() }
-            runCatching { partial.delete() }
+            try {
+                sink?.close()
+            } catch (_: Exception) {
+                // Best-effort teardown: the wrapped stream remains responsible for playback.
+            }
+            partial.delete()
         }
 
         override fun close() {
             delegate.close()
             val sink = output
             output = null
-            runCatching { sink?.close() }
-            if (!complete) runCatching { partial.delete() }
+            try {
+                sink?.close()
+            } catch (_: Exception) {
+                // Closing a partially cached copy must not interrupt closing the delegate.
+            }
+            if (!complete) partial.delete()
         }
     }
 
