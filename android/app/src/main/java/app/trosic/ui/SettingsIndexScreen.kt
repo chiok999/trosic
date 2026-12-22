@@ -92,7 +92,7 @@ internal enum class SettingsDestination(
 ) {
     ACCOUNT(
         "Account", SettingsIndexGroup.ACCOUNT, SettingsIndexIcon.ACCOUNT,
-        listOf("signed in", "signed out", "avatar", "deezer plan", "free", "premium", "hifi", "arl", "invalid", "expired", "sign out"),
+        listOf("signed in", "signed out", "avatar", "deezer plan", "free", "premium", "hifi", "arl", "invalid", "expired", "sign out", "music mode", "online", "local music", "local music mode", "hybrid", "source selection", "deezer catalog", "device music", "downloads"),
     ),
     PLAYBACK(
         "Playback", SettingsIndexGroup.PLAYBACK_AND_CONTENT, SettingsIndexIcon.PLAYBACK,
@@ -105,10 +105,6 @@ internal enum class SettingsDestination(
     STREAMING_QUALITY(
         "Streaming quality", SettingsIndexGroup.PLAYBACK_AND_CONTENT, SettingsIndexIcon.STREAMING,
         listOf("wi-fi", "wifi", "mobile data", "auto", "balanced", "high", "hifi", "data use"),
-    ),
-    MUSIC_MODE(
-        "Music mode", SettingsIndexGroup.PLAYBACK_AND_CONTENT, SettingsIndexIcon.MODE,
-        listOf("online", "local music", "local music mode", "hybrid", "source selection", "deezer catalog", "device music", "downloads"),
     ),
     APPEARANCE(
         "Appearance", SettingsIndexGroup.PERSONALIZATION, SettingsIndexIcon.APPEARANCE,
@@ -164,7 +160,6 @@ internal enum class SettingsIndexIcon {
     PLAYBACK,
     CONTENT,
     STREAMING,
-    MODE,
     APPEARANCE,
     LYRICS,
     DOWNLOADS,
@@ -252,6 +247,8 @@ internal fun TrosicSettingsDestinationPage(
                 SettingsDestination.ACCOUNT -> AccountSettingsContent(
                     accountName = accountName,
                     signedIn = signedIn,
+                    musicMode = musicMode,
+                    onMusicMode = onMusicMode,
                     familyEnabled = familyEnabled,
                     familyProfiles = familyProfiles,
                     activeProfileId = activeProfileId,
@@ -269,10 +266,6 @@ internal fun TrosicSettingsDestinationPage(
                     mobileQuality = mobileQuality,
                     onWifiQuality = onWifiQuality,
                     onMobileQuality = onMobileQuality,
-                )
-                SettingsDestination.MUSIC_MODE -> MusicModeSettingsContent(
-                    mode = musicMode,
-                    onMode = onMusicMode,
                 )
                 SettingsDestination.DOWNLOADS -> DownloadsSettingsContent(
                     cacheSizeMb = cacheSizeMb,
@@ -942,7 +935,7 @@ private fun ContentSettingsContent(
 }
 
 @Composable
-private fun MusicModeSettingsContent(
+private fun MusicModeSelector(
     mode: MusicMode,
     onMode: (MusicMode) -> Unit,
 ) {
@@ -1048,6 +1041,8 @@ private fun SettingsQualitySelector(
 private fun AccountSettingsContent(
     accountName: String?,
     signedIn: Boolean,
+    musicMode: MusicMode,
+    onMusicMode: (MusicMode) -> Unit,
     familyEnabled: Boolean,
     familyProfiles: List<FamilyProfile>,
     activeProfileId: String?,
@@ -1063,6 +1058,8 @@ private fun AccountSettingsContent(
                 description = accountName?.takeIf(String::isNotBlank) ?: "Account name unavailable",
             )
         }
+
+        MusicModeSelector(mode = musicMode, onMode = onMusicMode)
 
         if (familyEnabled) {
             SettingsCard {
@@ -1398,7 +1395,6 @@ private fun SettingsMenuIcon(icon: SettingsIndexIcon) {
             contentAlignment = Alignment.Center,
         ) { Text("E", style = TrosicType.fullLabel, color = tint) }
         SettingsIndexIcon.STREAMING -> SettingsLineGlyph(icon, tint)
-        SettingsIndexIcon.MODE -> TrosicIcon("music", size = 22.dp, tint = tint)
         SettingsIndexIcon.APPEARANCE -> SettingsLineGlyph(icon, tint)
         SettingsIndexIcon.LYRICS -> TrosicIcon("list", size = 22.dp, tint = tint)
         SettingsIndexIcon.DOWNLOADS -> Box(

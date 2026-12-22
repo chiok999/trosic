@@ -8,7 +8,7 @@ Trosic is an independent Android app for browsing and playing music from Deezer.
 ReFreezer and is not affiliated with or endorsed by Deezer.
 
 **Latest release:** [GitHub releases](https://github.com/chiok999/trosic/releases/latest).
-The current source build is v1.10.84 (version code 135).
+The current source build is v1.10.85 (version code 136).
 
 ## Features
 
