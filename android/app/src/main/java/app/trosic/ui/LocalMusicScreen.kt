@@ -80,7 +80,6 @@ internal fun LocalMusicScreen(
     var searchOpen by remember { mutableStateOf(false) }
     var sortMode by remember { mutableStateOf(0) }
     var createPlaylist by remember { mutableStateOf(false) }
-    var playlistName by remember { mutableStateOf("") }
     LaunchedEffect(playlistRevision) { playlists = playlistStore.read() }
 
     val groupedTracks = remember(tracks, selectedTab) {
@@ -129,32 +128,12 @@ internal fun LocalMusicScreen(
     }
 
     if (createPlaylist) {
-        AlertDialog(
-            onDismissRequest = { createPlaylist = false; playlistName = "" },
-            title = { Text("New playlist") },
-            text = {
-                BasicTextField(
-                    value = playlistName,
-                    onValueChange = { playlistName = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                    textStyle = TrosicType.searchBody.copy(color = T.c.t1),
-                    decorationBox = { inner ->
-                        Box {
-                            if (playlistName.isBlank()) Text("Playlist name", color = T.c.t3, style = TrosicType.searchHint)
-                            inner()
-                        }
-                    },
-                )
+        CreatePlaylistDialog(
+            onDismiss = { createPlaylist = false },
+            onCreate = { name ->
+                playlistStore.create(name)?.let { playlists = playlistStore.read() }
+                createPlaylist = false
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    playlistStore.create(playlistName)?.let { playlists = playlistStore.read() }
-                    createPlaylist = false
-                    playlistName = ""
-                }, enabled = playlistName.isNotBlank()) { Text("Create") }
-            },
-            dismissButton = { TextButton(onClick = { createPlaylist = false; playlistName = "" }) { Text("Cancel") } },
         )
     }
 
@@ -235,7 +214,7 @@ internal fun LocalMusicScreen(
                             tab.label,
                             Modifier.weight(1f).clip(CircleShape)
                                 .background(if (active) T.c.bg else androidx.compose.ui.graphics.Color.Transparent)
-                                .clickable { selectedTab = tab; selectedGroup = null; query = "" }
+                                .clickable { selectedTab = tab; selectedGroup = null; query = ""; searchOpen = false }
                                 .padding(horizontal = 4.dp, vertical = Spacing.step10),
                             style = TrosicType.chip,
                             color = if (active) T.c.t1 else T.c.t2,
@@ -299,6 +278,31 @@ internal fun LocalMusicScreen(
             }
         }
     }
+}
+
+@Composable
+private fun CreatePlaylistDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
+    val name = rememberTextFieldState()
+    val canCreate = name.text.toString().isNotBlank()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New playlist") },
+        text = {
+            Box(Modifier.fillMaxWidth().padding(vertical = Spacing.step10)) {
+                if (name.text.isEmpty()) Text("Playlist name", color = T.c.t3, style = TrosicType.searchHint)
+                BasicTextField(
+                    state = name,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = TrosicType.searchBody.copy(color = T.c.t1),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onCreate(name.text.toString()) }, enabled = canCreate) { Text("Create") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 private object ColorPalette {
@@ -408,11 +412,8 @@ private fun LocalTrackRow(track: LocalTrack, onPlay: () -> Unit, onMore: () -> U
 
 @Composable
 private fun LocalSearchField(value: String, onQuery: (String) -> Unit) {
-    val state = rememberTextFieldState(value)
+    val state = rememberTextFieldState()
     LaunchedEffect(state) { snapshotFlow { state.text.toString() }.collect(onQuery) }
-    LaunchedEffect(value) {
-        if (state.text.toString() != value) state.edit { replace(0, length, value) }
-    }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).clip(CircleShape).background(T.c.s1)
             .padding(horizontal = 16.dp, vertical = 12.dp),
