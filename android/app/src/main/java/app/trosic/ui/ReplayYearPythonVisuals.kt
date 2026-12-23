@@ -1,3 +1,5 @@
+@file:Suppress("UseKtx")
+
 package app.trosic.ui
 
 import android.graphics.Canvas as NativeCanvas
@@ -386,10 +388,10 @@ private fun drawBusiest(c: NativeCanvas, story: ReplayYearStory, t: Float) {
         val w = cell * .38f; val dp = cell * .55f
         val quad = listOf(project(x - w, y - dp, h), project(x + w, y - dp, h), project(x + w, y + dp, h), project(x - w, y + dp, h))
         val base = listOf(project(x - w, y - dp, 0f), project(x + w, y - dp, 0f), project(x + w, y + dp, 0f), project(x - w, y + dp, 0f))
-        val color = if (isBusy && t > reveal) 0xFFFFD166 else listOf(0xFF4F7DFF, 0xFF8B5CF6, 0xFF22D3EE)[(d.height * 7).toInt().coerceIn(0, 2)].toLong()
-        polygon(c, listOf(quad[3], quad[2], base[2], base[3]), color.toInt(), .62f)
-        polygon(c, listOf(quad[1], quad[2], base[2], base[1]), color.toInt(), .78f)
-        polygon(c, quad, color.toInt(), 1f)
+        val color = if (isBusy && t > reveal) 0xFFFFD166.toInt() else listOf(0xFF4F7DFF.toInt(), 0xFF8B5CF6.toInt(), 0xFF22D3EE.toInt())[(d.height * 7).toInt().coerceIn(0, 2)]
+        polygon(c, listOf(quad[3], quad[2], base[2], base[3]), color, .62f)
+        polygon(c, listOf(quad[1], quad[2], base[2], base[1]), color, .78f)
+        polygon(c, quad, color, 1f)
         if (isBusy && t > reveal) {
             val cx = (quad[0].x + quad[2].x) / 2f; val cy = (quad[0].y + quad[2].y) / 2f
             glow(c, cx, cy, 54f, 0xFFFFD166.toInt(), .7f)
