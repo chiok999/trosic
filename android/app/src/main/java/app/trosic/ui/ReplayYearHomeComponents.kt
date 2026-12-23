@@ -58,8 +58,8 @@ internal fun ReplayYearButton(year: Int, onClick: () -> Unit) {
     val transition = rememberInfiniteTransition(label = "replay-year-roll")
     val clock = transition.animateFloat(
         initialValue = 0f,
-        targetValue = if (reduceMotion) 0f else 6000f,
-        animationSpec = infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Restart),
+        targetValue = if (reduceMotion) 0f else 2400f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
         label = "replay-year-clock",
     )
     val interaction = remember { MutableInteractionSource() }
@@ -69,7 +69,24 @@ internal fun ReplayYearButton(year: Int, onClick: () -> Unit) {
         Modifier.height(34.dp)
             .clip(CircleShape)
             .background(Brush.linearGradient(listOf(Color(0xFFB52F61), Color(0xFF6F35B8), Color(0xFF1B7C91))))
-            .graphicsLayer { val scale = if (pressed) 0.96f else 1f; scaleX = scale; scaleY = scale }
+            .drawBehind {
+                if (!reduceMotion) {
+                    val center = loopTime / 2400f * size.width
+                    drawRect(
+                        Brush.linearGradient(
+                            listOf(Color.Transparent, Color.White.copy(alpha = 0.34f), Color.Transparent),
+                            Offset(center - Spacing.step18.toPx(), 0f),
+                            Offset(center + Spacing.step18.toPx(), size.height),
+                        ),
+                    )
+                }
+            }
+            .graphicsLayer {
+                val pulse = if (reduceMotion) 0f else sin(loopTime / 2400f * 2f * Math.PI).toFloat() * 0.025f
+                val scale = if (pressed) 0.96f else 1f + pulse
+                scaleX = scale
+                scaleY = scale
+            }
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "Open Replay ${year}" }
             .padding(start = 12.dp, end = 10.dp),
@@ -78,13 +95,13 @@ internal fun ReplayYearButton(year: Int, onClick: () -> Unit) {
     ) {
         val label = "REPLAY ’${(year % 100).toString().padStart(2, '0')}"
         label.forEachIndexed { index, char ->
-            val glyphTime = ((loopTime - index * 46f) % 6000f + 6000f) % 6000f
-            val enter = (glyphTime / 330f).coerceIn(0f, 1f)
+            val glyphTime = ((loopTime - index * 52f) % 2400f + 2400f) % 2400f
+            val enter = (glyphTime / 420f).coerceIn(0f, 1f)
             val from = if (index % 2 == 0) -1f else 1f
             Text(
                 char.toString(),
                 Modifier.graphicsLayer {
-                    if (!reduceMotion && glyphTime < 330f) {
+                    if (!reduceMotion && glyphTime < 420f) {
                         translationY = from * size.height * (1f - enter) * 0.9f
                         alpha = enter
                         val scale = 0.82f + enter * 0.18f + sin(enter * Math.PI).toFloat() * 0.06f
@@ -100,7 +117,17 @@ internal fun ReplayYearButton(year: Int, onClick: () -> Unit) {
             )
         }
         Spacer(Modifier.width(4.dp))
-        TrosicIcon("play", size = 13.dp, tint = Color.White, filled = true)
+        TrosicIcon(
+            "play",
+            modifier = Modifier.graphicsLayer {
+                val pulse = if (reduceMotion) 0f else sin(loopTime / 2400f * 2f * Math.PI).toFloat() * 0.1f
+                scaleX = 1f + pulse
+                scaleY = 1f + pulse
+            },
+            size = 13.dp,
+            tint = Color.White,
+            filled = true,
+        )
     }
 }
 

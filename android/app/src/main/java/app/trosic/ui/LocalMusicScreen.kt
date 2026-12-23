@@ -62,6 +62,8 @@ private enum class LocalLibraryTab(val label: String) {
 @Composable
 internal fun LocalMusicScreen(
     tracks: List<LocalTrack>,
+    signedIn: Boolean,
+    onConnectDeezer: () -> Unit,
     hasPermission: Boolean,
     initialTab: Int = 0,
     playlistRevision: Int = 0,
@@ -188,6 +190,9 @@ internal fun LocalMusicScreen(
                         Modifier.padding(top = 4.dp), style = TrosicType.settingSub, color = T.c.t3,
                     )
                 }
+            }
+            if (!signedIn) {
+                item { DeezerConnectCard(onConnectDeezer) }
             }
             item {
                 Row(
