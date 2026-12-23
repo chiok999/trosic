@@ -49,6 +49,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -68,7 +70,46 @@ internal fun ReplayYearSlideContent(
     confetti: List<Color>,
     enterPortal: Boolean = false,
 ) {
-    ReplayYearPythonCard(story, slide, accent, confetti, enterPortal)
+    val clock = LocalSlideClock.current
+    val portal = if (enterPortal && !clock.reduceMotion) {
+        Modifier.drawWithContent {
+            val progress = window(clock.elapsed(), 0L, slide.timeline.exitMs)
+            if (progress >= 1f) {
+                drawContent()
+            } else {
+                val radius = size.width * 1.12f * progress
+                val center = Offset(size.width / 2f, size.height * (630f / 1_280f))
+                val mask = androidx.compose.ui.graphics.Path().apply {
+                    addOval(androidx.compose.ui.geometry.Rect(
+                        center.x - radius, center.y - radius, center.x + radius, center.y + radius,
+                    ))
+                }
+                androidx.compose.ui.graphics.drawscope.clipPath(mask) { drawContent() }
+            }
+        }
+    } else Modifier
+
+    Column(
+        Modifier.fillMaxSize().clipToBounds().then(portal)
+            .padding(horizontal = 22.dp)
+            .padding(top = CHROME_HEIGHT + 6.dp, bottom = STORY_BOTTOM_RESERVE),
+    ) {
+        when (slide) {
+            ReplayYearSlide.OPENER -> Opener(story, accent, confetti)
+            ReplayYearSlide.MINUTES -> Minutes(story, accent, confetti)
+            ReplayYearSlide.BUSIEST_DAY -> BusiestDay(story, accent)
+            ReplayYearSlide.LISTENING_HOURS -> ListeningHours(story, accent)
+            ReplayYearSlide.TOP_GENRE -> Genres(story, accent)
+            ReplayYearSlide.TOP_ARTIST -> ArtistReveal(story, accent, confetti)
+            ReplayYearSlide.TOP_ARTISTS -> TopArtists(story, accent)
+            ReplayYearSlide.SONG_OF_YEAR -> SongReveal(story, accent, confetti)
+            ReplayYearSlide.TOP_SONGS -> RankList("YOUR TOP SONGS", story.summary.topSongs.drop(1).take(4), accent, firstRank = 2)
+            ReplayYearSlide.TOP_ALBUMS -> RankList("YOUR TOP ALBUMS", story.summary.topAlbums.take(5), accent)
+            ReplayYearSlide.MONTHS -> Months(story, accent)
+            ReplayYearSlide.DISCOVERY -> Discovery(story, accent)
+            ReplayYearSlide.SUMMARY -> Summary(story, accent)
+        }
+    }
 }
 
 private val Setup = TrosicType.replaySetup.copy(color = Color.White)
@@ -85,7 +126,7 @@ private fun SetupLine(text: String, start: Long = 120) {
 @Composable
 private fun ColumnScope.Opener(story: ReplayYearStory, accent: Color, confetti: List<Color>) {
     val clock = LocalSlideClock.current
-    val reveal = ReplayYearSlide.OPENER.revealAtMs
+    val reveal = ReplayYearSlide.OPENER.timeline.revealMs
     SetupLine("YOUR YEAR IN MUSIC")
     Spacer(Modifier.height(12.dp))
     Box(Modifier.fillMaxWidth().weight(1f).clipToBounds(), contentAlignment = Alignment.Center) {
@@ -114,7 +155,7 @@ private fun CoverWall(story: ReplayYearStory, modifier: Modifier) {
     val clock = LocalSlideClock.current
     val rows = remember(story) {
         val art = (story.summary.topSongs.mapNotNull { it.artworkUrl } + story.summary.topAlbums.mapNotNull { it.artworkUrl })
-            .distinct().take(WALL_ROWS * 7)
+            .distinct().take(WALL_ROWS * WALL_COVERS_PER_ROW)
         if (art.isEmpty()) emptyList() else List(WALL_ROWS) { row ->
             art.filterIndexed { index, _ -> index % WALL_ROWS == row }
                 .ifEmpty { art.drop(row % art.size) + art.take(row % art.size) }
@@ -157,7 +198,7 @@ private fun CoverWall(story: ReplayYearStory, modifier: Modifier) {
         ) {
             rows.forEachIndexed { row, art ->
                 clock.beat(60L + row * 120L + 360L, Haptic.Tick)
-                val shown = remember(art) { List(art.size + 10) { art[it % art.size] } }
+                val shown = remember(art) { List((art.size + WALL_WRAP_COVERS).coerceAtMost(art.size * 2)) { art[it % art.size] } }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(WALL_GAP),
                     modifier = Modifier.wrapContentWidth(Alignment.Start, unbounded = true).graphicsLayer {
@@ -183,12 +224,14 @@ private val WALL_COVER = 96.dp
 private val WALL_GAP = 10.dp
 private val WALL_BLEED = 90.dp
 private const val WALL_ROWS = 3
+private const val WALL_COVERS_PER_ROW = 4
+private const val WALL_WRAP_COVERS = 4
 private const val WALL_SPEED_DP = 16f
 
 @Composable
 private fun ColumnScope.Minutes(story: ReplayYearStory, accent: Color, confetti: List<Color>) {
     val clock = LocalSlideClock.current
-    val reveal = ReplayYearSlide.MINUTES.revealAtMs
+    val reveal = ReplayYearSlide.MINUTES.timeline.revealMs
     val land = reveal + 1_900L
     clock.beat(land, Haptic.Slam)
     SetupLine("TIME WELL SPENT")
@@ -230,7 +273,7 @@ private fun ColumnScope.Minutes(story: ReplayYearStory, accent: Color, confetti:
 private fun ColumnScope.BusiestDay(story: ReplayYearStory, accent: Color) {
     val clock = LocalSlideClock.current
     val date = story.busiestDay ?: return
-    val reveal = ReplayYearSlide.BUSIEST_DAY.revealAtMs
+    val reveal = ReplayYearSlide.BUSIEST_DAY.timeline.revealMs
     SetupLine("YOUR BIGGEST DAY")
     Spacer(Modifier.height(10.dp))
     Text(date.format(java.time.format.DateTimeFormatter.ofPattern("MMMM d")), style = huge(58.sp), color = accent,
@@ -303,7 +346,7 @@ private fun YearGrid(story: ReplayYearStory, busiest: LocalDate, accent: Color, 
 private fun ColumnScope.ListeningHours(story: ReplayYearStory, accent: Color) {
     val clock = LocalSlideClock.current
     val peak = story.peakHour ?: 0
-    val reveal = ReplayYearSlide.LISTENING_HOURS.revealAtMs
+    val reveal = ReplayYearSlide.LISTENING_HOURS.timeline.revealMs
     for (hour in 0 until 24) {
         clock.beat(BAR_START + hour * BAR_STAGGER + BAR_GROW * 45 / 100, Haptic.Tick)
     }
@@ -338,6 +381,108 @@ private fun ColumnScope.ListeningHours(story: ReplayYearStory, accent: Color) {
         modifier = Modifier.enter(clock, reveal + 650, fromScale = .5f, fromY = 0.dp))
     Spacer(Modifier.height(8.dp))
     Text("Your peak listening hour", style = Detail, modifier = Modifier.enter(clock, reveal + 1_000))
+}
+
+@Composable
+private fun ColumnScope.TopArtists(story: ReplayYearStory, accent: Color) {
+    val clock = LocalSlideClock.current
+    val artists = story.summary.topArtists.take(5)
+    SetupLine("YOUR TOP ARTISTS")
+    Spacer(Modifier.height(12.dp))
+    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+        val podiumOrder = listOf(1, 0, 2) // left, winner, right; rank one always owns the centre crown.
+        Row(
+            Modifier.fillMaxWidth().align(Alignment.BottomCenter),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            podiumOrder.forEach { rankIndex ->
+                val artist = artists.getOrNull(rankIndex) ?: return@forEach
+                val reveal = when (rankIndex) { 0 -> 1_600L; 1 -> 1_000L; else -> 550L }
+                val winner = rankIndex == 0
+                Column(
+                    Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Bottom,
+                ) {
+                    if (winner) ReplayCrown(clock, reveal)
+                    ReplayArtistArtwork(
+                        artist,
+                        Modifier.size(if (winner) 82.dp else 64.dp)
+                            .enter(clock, reveal, fromY = 42.dp, fromScale = .72f, haptic = Haptic.Tap),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        artist.name,
+                        style = TrosicType.replayRow.copy(color = Color.White, fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().enter(clock, reveal + 180L),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        Modifier.fillMaxWidth().height(when (rankIndex) { 0 -> 154.dp; 1 -> 112.dp; else -> 82.dp })
+                            .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                            .background(if (winner) accent.copy(alpha = .86f) else Color.White.copy(alpha = .2f))
+                            .enter(clock, reveal, fromY = 72.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("#${rankIndex + 1}", style = huge(if (winner) 44.sp else 34.sp), color = Color.White)
+                    }
+                }
+            }
+        }
+    }
+    artists.drop(3).take(2).forEachIndexed { index, artist ->
+        val start = 2_200L + index * 180L
+        Row(
+            Modifier.fillMaxWidth().height(58.dp)
+                .enter(clock, start, fromX = 80.dp, haptic = Haptic.Tap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("#${index + 4}", style = huge(26.sp), color = accent, modifier = Modifier.width(54.dp))
+            ReplayArtistArtwork(artist, Modifier.size(44.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(artist.name, style = TrosicType.replayRow.copy(color = Color.White), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun ReplayCrown(clock: SlideClock, start: Long) {
+    Canvas(Modifier.size(34.dp, 25.dp).enter(clock, start, fromY = 16.dp, fromScale = .6f)) {
+        val crown = androidx.compose.ui.graphics.Path().apply {
+            moveTo(size.width * .08f, size.height * .82f)
+            lineTo(size.width * .18f, size.height * .28f)
+            lineTo(size.width * .40f, size.height * .54f)
+            lineTo(size.width * .50f, size.height * .08f)
+            lineTo(size.width * .62f, size.height * .54f)
+            lineTo(size.width * .84f, size.height * .28f)
+            lineTo(size.width * .92f, size.height * .82f)
+            close()
+        }
+        drawPath(crown, Color(0xFFFFD166))
+    }
+}
+
+@Composable
+private fun ReplayArtistArtwork(artist: ReplayRankedItem, modifier: Modifier) {
+    Box(
+        modifier.clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF422276), Color(0xFFE05D91))))
+            .semantics { contentDescription = artist.artworkDescription ?: "Monogram for artist ${artist.name}" },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!artist.artworkUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = artist.artworkUrl,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            Text(replayArtistMonogram(artist.name), style = huge(27.sp), color = Color.White, maxLines = 1)
+        }
+    }
 }
 
 @Composable
@@ -390,7 +535,7 @@ private fun ColumnScope.RankList(
 private fun ColumnScope.Genres(story: ReplayYearStory, accent: Color) {
     val clock = LocalSlideClock.current
     val genres = story.summary.topGenres.take(5)
-    val reveal = ReplayYearSlide.TOP_GENRE.revealAtMs
+    val reveal = ReplayYearSlide.TOP_GENRE.timeline.revealMs
     SetupLine("YOUR SOUND THIS YEAR")
     BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
         if (genres.isNotEmpty()) {
@@ -430,7 +575,7 @@ private fun ColumnScope.Genres(story: ReplayYearStory, accent: Color) {
 private fun ColumnScope.ArtistReveal(story: ReplayYearStory, accent: Color, confetti: List<Color>) {
     val clock = LocalSlideClock.current
     val top = story.summary.topArtists.firstOrNull() ?: return
-    val reveal = ReplayYearSlide.TOP_ARTIST.revealAtMs
+    val reveal = ReplayYearSlide.TOP_ARTIST.timeline.revealMs
     SetupLine("YOUR TOP ARTIST WAS")
     Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
         val runners = story.summary.topArtists.drop(1).take(4).reversed()
@@ -458,8 +603,10 @@ private fun ColumnScope.ArtistReveal(story: ReplayYearStory, accent: Color, conf
         }
         OrbitRings(reveal, accent, Modifier.size(280.dp))
         Burst(reveal + 380, confetti, Modifier.size(320.dp))
-        ReplayArt(top.artworkUrl, top.name, Modifier.size(210.dp), true,
-            effect = Modifier.breathe(clock, reveal + 900).slam(clock, reveal, from = 2.4f))
+        ReplayArtistArtwork(
+            top,
+            Modifier.size(210.dp).breathe(clock, reveal + 900).slam(clock, reveal, from = 2.4f),
+        )
     }
     KineticText(listOf(HeadlineRun(top.name, true)), start = reveal + 420, style = huge(46.sp).copy(letterSpacing = (-1.5).sp))
     Spacer(Modifier.height(8.dp))
@@ -474,7 +621,7 @@ private fun ColumnScope.SongReveal(story: ReplayYearStory, accent: Color, confet
         title = top.name,
         artist = top.detail,
         playsLine = "${top.plays} plays this year",
-        reveal = ReplayYearSlide.SONG_OF_YEAR.revealAtMs,
+        reveal = ReplayYearSlide.SONG_OF_YEAR.timeline.revealMs,
         accent = accent,
         confetti = confetti,
         modifier = Modifier.fillMaxWidth().weight(1f),
@@ -486,6 +633,7 @@ private fun ColumnScope.SongReveal(story: ReplayYearStory, accent: Color, confet
 @Composable
 private fun ColumnScope.Months(story: ReplayYearStory, accent: Color) {
     val clock = LocalSlideClock.current
+    val timeline = ReplayYearSlide.MONTHS.timeline
     val locale = LocalLocale.current.platformLocale
     SetupLine("YOUR YEAR, MONTH BY MONTH")
     Spacer(Modifier.weight(.5f))
@@ -498,12 +646,12 @@ private fun ColumnScope.Months(story: ReplayYearStory, accent: Color) {
         for (step in 1..passes) {
             val progressAtCard = ((card + gap).value * step / travel.value).coerceIn(0f, 1f)
             val progressTime = inverseOf(::easeInOutCubic, progressAtCard)
-            clock.beat(RIBBON_START + (RIBBON_MS * progressTime).toLong(), Haptic.Tick)
+            clock.beat(timeline.carouselStartMs + (timeline.carouselDurationMs * progressTime).toLong(), Haptic.Tick)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier
             .wrapContentWidth(Alignment.Start, unbounded = true)
             .graphicsLayer {
-                val p = if (clock.reduceMotion) 0f else easeInOutCubic(window(clock.elapsed(), RIBBON_START, RIBBON_MS))
+                val p = if (clock.reduceMotion) 0f else easeInOutCubic(window(clock.elapsed(), timeline.carouselStartMs, timeline.carouselDurationMs))
                 translationX = -travel.toPx() * p
             }) {
             tops.forEachIndexed { index, month ->
@@ -529,7 +677,7 @@ private fun ColumnScope.Months(story: ReplayYearStory, accent: Color) {
 @Composable
 private fun ColumnScope.Discovery(story: ReplayYearStory, accent: Color) {
     val clock = LocalSlideClock.current
-    val reveal = ReplayYearSlide.DISCOVERY.revealAtMs
+    val reveal = ReplayYearSlide.DISCOVERY.timeline.revealMs
     SetupLine("THIS YEAR YOU EXPLORED")
     val stats = listOf("songs" to story.summary.songs, "artists" to story.summary.artists, "albums" to story.albums)
         .filter { it.second > 0 }
@@ -563,8 +711,12 @@ private fun ColumnScope.Summary(story: ReplayYearStory, accent: Color) {
     val artist = story.summary.topArtists.firstOrNull()
     val song = story.summary.topSongs.firstOrNull()
     Row(verticalAlignment = Alignment.CenterVertically) {
-        ReplayArt(artist?.artworkUrl ?: song?.artworkUrl, artist?.name.orEmpty(), Modifier.size(112.dp), artist != null,
-            effect = Modifier.slam(clock, 200, from = 1.8f))
+        if (artist != null) {
+            ReplayArtistArtwork(artist, Modifier.size(112.dp).slam(clock, 200, from = 1.8f))
+        } else {
+            ReplayArt(song?.artworkUrl, song?.name.orEmpty(), Modifier.size(112.dp), false,
+                effect = Modifier.slam(clock, 200, from = 1.8f))
+        }
         Spacer(Modifier.width(16.dp))
         Text("YOUR ${story.year} REPLAY", style = huge(44.sp).copy(letterSpacing = (-1.5).sp), modifier = Modifier.enter(clock, 450), maxLines = 2)
     }
@@ -616,11 +768,19 @@ internal fun ReplayArt(
     round: Boolean,
     radius: androidx.compose.ui.unit.Dp = 8.dp,
     effect: Modifier = Modifier,
+    description: String? = fallback.takeIf(String::isNotBlank),
 ) {
-    Box(modifier.then(effect).clip(if (round) CircleShape else RoundedCornerShape(radius)).background(Color.White.copy(alpha = .14f)),
-        contentAlignment = Alignment.Center) {
+    Box(
+        modifier.then(effect)
+            .clip(if (round) CircleShape else RoundedCornerShape(radius))
+            .background(Color.White.copy(alpha = .14f))
+            .semantics(mergeDescendants = true) { if (description != null) contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
         TrosicIcon("music", size = 30.dp, tint = Color.White.copy(alpha = .55f))
-        if (!url.isNullOrBlank()) AsyncImage(model = url, contentDescription = fallback.ifBlank { null }, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (!url.isNullOrBlank()) {
+            AsyncImage(model = url, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
     }
 }
 
@@ -631,8 +791,6 @@ private val STORY_BOTTOM_RESERVE = 72.dp
 private const val BAR_START = 150L
 private const val BAR_STAGGER = 45L
 private const val BAR_GROW = 520L
-private const val RIBBON_START = 1_500L
-private const val RIBBON_MS = 9_000L
 
 private fun inverseOf(curve: (Float) -> Float, y: Float): Float {
     var low = 0f

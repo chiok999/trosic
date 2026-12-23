@@ -362,6 +362,14 @@ internal fun TrosicDesignApp(
         replayResumePlayback = false
     }
 
+    fun pauseReplayRecord() {
+        replayAudioPlayer.pause()
+    }
+
+    fun resumeReplayRecord() {
+        if (replayAudioPlayer.mediaItemCount > 0 && replayStoryOpen) replayAudioPlayer.play()
+    }
+
     fun playReplayRecord(listen: ReplayListen?) {
         val request = ++replayAudioRequest
         if (listen == null) {
@@ -391,6 +399,19 @@ internal fun TrosicDesignApp(
                     replayAudioPlayer.prepare()
                     replayAudioPlayer.play()
                 }
+            }
+        }
+    }
+
+    fun startReplayShare(story: ReplayYearStory, card: ReplayYearSlide, onComplete: (Boolean) -> Unit) {
+        scope.launch {
+            try {
+                shareReplayCard(context, story, card)
+                onComplete(true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                onComplete(false)
             }
         }
     }
@@ -1160,8 +1181,10 @@ internal fun TrosicDesignApp(
                             }
                         },
                         onCloseReplay = ::closeReplayYearStory,
-                        onShareReplayCard = { story, card -> shareReplayCard(context, story, card) },
+                        onShareReplayCard = { story, card, complete -> startReplayShare(story, card, complete) },
                         onPlayReplayRecord = ::playReplayRecord,
+                        onPauseReplayRecord = ::pauseReplayRecord,
+                        onResumeReplayRecord = ::resumeReplayRecord,
                         hapticsEnabled = previewSettings.haptics,
                         onTabSelect = { index ->
                             offlineLocalOpen = false
@@ -1894,8 +1917,10 @@ internal fun TrosicDesignApp(
             ReplayYearStoryScreen(
                 story = replayStory,
                 onClose = ::closeReplayYearStory,
-                onShare = { story, card -> shareReplayCard(context, story, card) },
+                onShare = { story, card, complete -> startReplayShare(story, card, complete) },
                 onPlayRecord = ::playReplayRecord,
+                onPauseRecord = ::pauseReplayRecord,
+                onResumeRecord = ::resumeReplayRecord,
                 hapticsEnabled = previewSettings.haptics,
             )
         }

@@ -249,8 +249,9 @@ fun KineticText(
     // Each word is its own text, carrying its side bearings into the gap, so the
     // gap is set well under a typed space to read as one.
     val gap = style.fontSize.value.dp * 0.16f
+    val accessibilityText = remember(runs) { runs.map { it.text.trim() }.filter(String::isNotBlank).joinToString(" ") }
     FlowRow(
-        modifier = modifier,
+        modifier = modifier.semantics(mergeDescendants = true) { contentDescription = accessibilityText },
         horizontalArrangement = if (center) Arrangement.spacedBy(gap, Alignment.CenterHorizontally) else Arrangement.spacedBy(gap),
     ) {
         words.forEachIndexed { index, (word, bold) ->

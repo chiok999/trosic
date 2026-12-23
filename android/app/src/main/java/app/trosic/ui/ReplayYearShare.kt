@@ -6,22 +6,46 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RadialGradient
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 
-internal fun shareReplayCard(context: Context, story: ReplayYearStory, slide: ReplayYearSlide) {
+internal suspend fun shareReplayCard(
+    context: Context,
+    story: ReplayYearStory,
+    slide: ReplayYearSlide,
+) {
     val text = replayCardShareText(story, slide)
-    val bitmap = replayCardBitmap(story, slide)
-    val directory = File(context.cacheDir, "replay-share").apply { mkdirs() }
-    directory.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000L }?.forEach { it.delete() }
-    val image = File(directory, "replay-${story.year}-${slide.name.lowercase()}-${System.currentTimeMillis()}.png")
-    FileOutputStream(image).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    bitmap.recycle()
+    val image = withContext(Dispatchers.IO) {
+        val artwork = loadReplayShareArtwork(context, replayShareArtworkUrl(story, slide))
+        val bitmap = replayCardBitmap(story, slide, artwork)
+        val directory = File(context.cacheDir, "replay-share").apply { mkdirs() }
+        directory.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000L }?.forEach { it.delete() }
+        val file = File(directory, "replay-${story.year}-${slide.name.lowercase(Locale.ROOT)}-${System.currentTimeMillis()}.png")
+        try {
+            FileOutputStream(file).use { stream ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) { "Could not encode Replay card" }
+            }
+        } finally {
+            bitmap.recycle()
+        }
+        file
+    }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", image)
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "image/png"
@@ -31,6 +55,31 @@ internal fun shareReplayCard(context: Context, story: ReplayYearStory, slide: Re
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(send, "Share your Replay"))
+}
+
+private suspend fun loadReplayShareArtwork(context: Context, url: String?): Bitmap? {
+    if (url.isNullOrBlank()) return null
+    return try {
+        val request = ImageRequest.Builder(context).data(url).size(640, 640).allowHardware(false).build()
+        (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap()
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun replayShareArtworkUrl(story: ReplayYearStory, slide: ReplayYearSlide): String? = when (slide) {
+    ReplayYearSlide.OPENER, ReplayYearSlide.MINUTES, ReplayYearSlide.DISCOVERY ->
+        story.summary.topSongs.firstOrNull()?.artworkUrl ?: story.summary.topAlbums.firstOrNull()?.artworkUrl
+    ReplayYearSlide.BUSIEST_DAY -> story.busiestDaySong?.artworkUrl
+    ReplayYearSlide.TOP_ARTIST, ReplayYearSlide.TOP_ARTISTS -> story.summary.topArtists.firstOrNull()?.artworkUrl
+    ReplayYearSlide.SONG_OF_YEAR, ReplayYearSlide.TOP_SONGS -> story.summary.topSongs.firstOrNull()?.artworkUrl
+    ReplayYearSlide.TOP_ALBUMS -> story.summary.topAlbums.firstOrNull()?.artworkUrl
+    ReplayYearSlide.MONTHS -> story.monthTops.firstOrNull()?.item?.artworkUrl
+    ReplayYearSlide.LISTENING_HOURS, ReplayYearSlide.TOP_GENRE -> null
+    ReplayYearSlide.SUMMARY -> story.summary.topArtists.firstOrNull()?.artworkUrl
+        ?: story.summary.topSongs.firstOrNull()?.artworkUrl
 }
 
 private fun replayCardShareText(story: ReplayYearStory, slide: ReplayYearSlide): String {
@@ -52,17 +101,10 @@ private fun replayCardShareText(story: ReplayYearStory, slide: ReplayYearSlide):
     }
 }
 
-private fun replayCardBitmap(story: ReplayYearStory, slide: ReplayYearSlide): Bitmap {
+private fun replayCardBitmap(story: ReplayYearStory, slide: ReplayYearSlide, artwork: Bitmap?): Bitmap {
     val bitmap = createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    val colors = when (slide.ordinal % 6) {
-        0 -> intArrayOf(0xFF3A167B.toInt(), 0xFFC12772.toInt(), 0xFF071B45.toInt())
-        1 -> intArrayOf(0xFFBA283D.toInt(), 0xFFFF8B42.toInt(), 0xFF36124C.toInt())
-        2 -> intArrayOf(0xFF0B6A81.toInt(), 0xFF2359A8.toInt(), 0xFF101534.toInt())
-        3 -> intArrayOf(0xFF0E8065.toInt(), 0xFF17A6B7.toInt(), 0xFF36166C.toInt())
-        4 -> intArrayOf(0xFF8026B1.toInt(), 0xFFE34686.toInt(), 0xFF28154C.toInt())
-        else -> intArrayOf(0xFFB97516.toInt(), 0xFFD7414B.toInt(), 0xFF3B234D.toInt())
-    }
+    val colors = slide.visualSpec.fallbackArgb.take(3).map { it.toInt() }.toIntArray()
     val background = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = LinearGradient(0f, 0f, 1080f, 1920f, colors, null, Shader.TileMode.CLAMP)
     }
@@ -84,6 +126,28 @@ private fun replayCardBitmap(story: ReplayYearStory, slide: ReplayYearSlide): Bi
     val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = white; textSize = 34f; typeface = Typeface.create("sans-serif-bold", Typeface.NORMAL) }
     canvas.drawText("TROSIC   ·   REPLAY ’${(story.year % 100).toString().padStart(2, '0')}", 82f, 122f, brandPaint)
     canvas.drawRoundRect(82f, 164f, 998f, 171f, 4f, 4f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFFFFF })
+    artwork?.let { cover ->
+        val bounds = RectF(678f, 218f, 998f, 538f)
+        val cropScale = maxOf(bounds.width() / cover.width, bounds.height() / cover.height)
+        val cropWidth = (bounds.width() / cropScale).toInt().coerceAtLeast(1)
+        val cropHeight = (bounds.height() / cropScale).toInt().coerceAtLeast(1)
+        val source = Rect(
+            ((cover.width - cropWidth) / 2).coerceAtLeast(0),
+            ((cover.height - cropHeight) / 2).coerceAtLeast(0),
+            ((cover.width + cropWidth) / 2).coerceAtMost(cover.width),
+            ((cover.height + cropHeight) / 2).coerceAtMost(cover.height),
+        )
+        val mask = Path().apply { addRoundRect(bounds, 34f, 34f, Path.Direction.CW) }
+        canvas.save()
+        canvas.clipPath(mask)
+        canvas.drawBitmap(cover, source, bounds, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        canvas.restore()
+        canvas.drawRoundRect(bounds, 34f, 34f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x77FFFFFF
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        })
+    }
 
     val (label, title, details) = cardCopy(story, slide)
     canvas.drawText(label.uppercase(), 82f, 560f, eyebrow)
