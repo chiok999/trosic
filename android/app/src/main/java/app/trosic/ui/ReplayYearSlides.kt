@@ -365,6 +365,7 @@ private fun ColumnScope.RankList(
     firstRank: Int = 1,
 ) {
     val clock = LocalSlideClock.current
+    val reveal = 900L
     SetupLine(title)
     BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
         if (rows.isNotEmpty()) {
@@ -375,7 +376,7 @@ private fun ColumnScope.RankList(
                     val targetSize = if (lead) 96.dp else 62.dp
                     val size = (rowHeight - 8.dp).coerceAtMost(targetSize).coerceAtLeast(32.dp)
                     Row(Modifier.fillMaxWidth().height(rowHeight)
-                        .enter(clock, 900L + index * 170L, duration = 600, fromX = 140.dp, fromY = 0.dp, fromRotation = 3f),
+                        .enter(clock, reveal + index * 170L, duration = 600, fromX = 140.dp, fromY = 0.dp, fromRotation = 3f),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text("${firstRank + index}", style = huge(if (lead) 46.sp else 32.sp).copy(letterSpacing = (-1).sp),
                             color = if (lead) accent else Color.White.copy(alpha = .85f), modifier = Modifier.width(44.dp))
