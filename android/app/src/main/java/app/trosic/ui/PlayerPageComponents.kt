@@ -103,19 +103,19 @@ internal data class PlayerChromeColors(
 )
 
 internal fun playerChromeColors(highContrast: Boolean) = PlayerChromeColors(
-    ink = Color.White,
-    secondary = Color.White.copy(alpha = if (highContrast) .98f else .84f),
-    inactive = Color.White.copy(alpha = if (highContrast) .90f else .64f),
-    container = Color.White.copy(alpha = if (highContrast) .22f else .11f),
-    pressed = Color.White.copy(alpha = if (highContrast) .36f else .20f),
-    border = Color.White.copy(alpha = if (highContrast) .60f else .16f),
-    borderStrong = Color.White.copy(alpha = if (highContrast) .96f else .38f),
-    sheet = if (highContrast) Color(0xFF07060A) else Color(0xFF15131C),
-    sheetInk = Color(0xFFF6F3FA),
-    sheetMuted = Color(0xFFB9B2C9),
-    accent = Color(0xFFFF8FA2),
-    liked = Color(0xFFFF9DB4),
-    scrim = Color.Black.copy(alpha = if (highContrast) .76f else .48f),
+    ink = PlayerGlassTokens.primaryText,
+    secondary = PlayerGlassTokens.secondaryText,
+    inactive = PlayerGlassTokens.secondaryText,
+    container = PlayerGlassTokens.cardFill,
+    pressed = PlayerGlassTokens.pillFill,
+    border = PlayerGlassTokens.hairline(highContrast),
+    borderStrong = PlayerGlassTokens.hairline(highContrast),
+    sheet = PlayerGlassTokens.cardFill,
+    sheetInk = PlayerGlassTokens.primaryText,
+    sheetMuted = PlayerGlassTokens.secondaryText,
+    accent = Color.White,
+    liked = Color.White,
+    scrim = PlayerGlassTokens.scrim(highContrast),
 )
 
 private fun Rgb.toComposeColor() = Color(r, g, b)
@@ -183,6 +183,7 @@ internal fun PlayerControlButton(
     state: String? = null,
     size: Int = 48,
     iconSize: Int = 26,
+    glassSurface: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -191,8 +192,8 @@ internal fun PlayerControlButton(
         modifier.size(size.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
-            .background(if (pressed || active) colors.pressed else Color.Transparent)
-            .then(if (active) Modifier.border(1.dp, colors.borderStrong, CircleShape) else Modifier)
+            .background(if (glassSurface) PlayerGlassTokens.pillFill else if (pressed || active) colors.pressed else Color.Transparent)
+            .then(if (glassSurface || active) Modifier.border(1.dp, colors.borderStrong, CircleShape) else Modifier)
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(color = colors.ink),

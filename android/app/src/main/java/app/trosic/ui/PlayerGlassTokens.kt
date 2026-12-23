@@ -1,0 +1,28 @@
+package app.trosic.ui
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+
+/** Shared neutral glass palette for every surface over album artwork. */
+internal object PlayerGlassTokens {
+    val cardFill = Color.White.copy(alpha = .08f)
+    val pillFill = Color.White.copy(alpha = .10f)
+    val divider = Color.White.copy(alpha = .12f)
+    val artworkBorder = Color.White.copy(alpha = .25f)
+    val primaryText = Color.White.copy(alpha = .95f)
+    val secondaryText = Color.White.copy(alpha = .65f)
+    val sectionText = Color.White.copy(alpha = .60f)
+    val dragHandle = Color.White.copy(alpha = .52f)
+    val offTrack = Color.Black.copy(alpha = .18f)
+    val offThumb = Color.White.copy(alpha = .62f)
+    val onThumb = Color.Black.copy(alpha = .82f)
+
+    fun hairline(highContrast: Boolean): Color = Color.White.copy(alpha = if (highContrast) .38f else .22f)
+    fun scrim(highContrast: Boolean): Color = Color.Black.copy(alpha = if (highContrast) .72f else .45f)
+
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val groupShape = RoundedCornerShape(19.dp)
+    val pillShape = RoundedCornerShape(999.dp)
+    val miniArtworkShape = RoundedCornerShape(12.dp)
+}
