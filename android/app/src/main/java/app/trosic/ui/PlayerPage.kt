@@ -205,14 +205,14 @@ internal fun TrosicPlayerPage(
                     Modifier.width(pageWidth).verticalScroll(rememberScrollState()).height(pageHeight),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Spacer(Modifier.height(if (compact) 4.dp else 9.dp))
+                    Spacer(Modifier.height(if (compact) Spacing.xs else Spacing.step9))
                     PlayerHeader(
                         snapshot = snapshot,
                         colors = colors,
                         animateLevels = snapshot.playing && !reducedMotion && isResumed,
                         onClose = onClose,
                         onOptions = { panel = PlayerPanel.Artwork },
-                        modifier = Modifier.padding(horizontal = side - 5.dp),
+                        modifier = Modifier.padding(horizontal = side - Spacing.step5),
                     )
                     Spacer(Modifier.height(10.dp))
                     Spacer(Modifier.weight(1f))
@@ -406,14 +406,14 @@ private fun PlayerHeader(
         Column(Modifier.weight(1f).padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 PlayerEqualizer(snapshot.playing, animateLevels, colors.secondary, Modifier.size(14.dp))
-                Text("NOW PLAYING", fontSize = 11.sp, letterSpacing = 1.7.sp, fontWeight = FontWeight.Bold, color = colors.secondary, maxLines = 1)
+                Text("NOW PLAYING", style = TrosicType.detailKicker, letterSpacing = 1.7.sp, fontWeight = FontWeight.Bold, color = colors.secondary, maxLines = 1)
             }
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(Spacing.step3))
             Text(
                 snapshot.queue.getOrNull(snapshot.currentIndex)?.mediaMetadata?.albumTitle?.toString().orEmpty(),
                 color = colors.ink,
+                style = TrosicType.fullArtist,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -454,7 +454,7 @@ private fun PlayerArtworkCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(Radius.album)
     val haptics = LocalHapticFeedback.current
     var dragX by remember(title) { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var armed by remember(title) { mutableStateOf(false) }
@@ -490,8 +490,7 @@ private fun PlayerArtworkCard(
             title.uppercase(),
             Modifier.fillMaxWidth(.75f).padding(18.dp),
             color = Color.White,
-            fontSize = 14.sp,
-            lineHeight = 18.sp,
+            style = TrosicType.coverName,
             letterSpacing = .35.sp,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 3,
@@ -499,7 +498,7 @@ private fun PlayerArtworkCard(
         )
         if (armed) {
             Surface(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), color = colors.scrim, shape = CircleShape) {
-                Text(if (dragX < 0f) "Release to skip next" else "Release to skip previous", Modifier.padding(horizontal = 14.dp, vertical = 7.dp), color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (dragX < 0f) "Release to skip next" else "Release to skip previous", Modifier.padding(horizontal = Spacing.step14, vertical = Spacing.step7), color = colors.ink, style = TrosicType.rowSub, fontWeight = FontWeight.SemiBold)
             }
         }
         Box(Modifier.fillMaxSize().border(1.dp, colors.border, shape))
@@ -521,7 +520,7 @@ private fun PlayerCoverImage(title: String, url: String?, retryToken: Int, onSta
         if (model == null) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Rounded.Album, contentDescription = null, modifier = Modifier.size(72.dp), tint = Color.White.copy(alpha = .6f))
-                Text("NO ARTWORK", color = Color.White.copy(alpha = .8f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("NO ARTWORK", color = Color.White.copy(alpha = .8f), style = TrosicType.detailKicker, fontWeight = FontWeight.Bold)
             }
         } else {
             val request = remember(context, accepted, retryToken) {
@@ -559,8 +558,8 @@ private fun PlayerSongInfo(
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(snapshot.nowPlaying.title.ifBlank { "Nothing playing" }, fontSize = 28.sp, lineHeight = 33.sp, fontWeight = FontWeight.Bold, color = colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(3.dp))
+            Text(snapshot.nowPlaying.title.ifBlank { "Nothing playing" }, style = TrosicType.fullTitle, fontWeight = FontWeight.Bold, color = colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(Spacing.step3))
             Text(
                 snapshot.nowPlaying.subtitle.orEmpty(),
                 modifier = if (artistId != null) Modifier.clickable(
@@ -568,14 +567,13 @@ private fun PlayerSongInfo(
                     onClickLabel = "Open artist",
                     onClick = { onArtistTap(artistId) },
                 ) else Modifier,
-                fontSize = 16.sp,
-                lineHeight = 22.sp,
+                style = TrosicType.replayRow,
                 fontWeight = FontWeight.Medium,
                 color = colors.secondary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            snapshot.error?.let { Text(it, Modifier.padding(top = 5.dp), fontSize = 12.sp, color = Color(0xFFFF9DAA), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            snapshot.error?.let { Text(it, Modifier.padding(top = Spacing.step5), style = TrosicType.rowSub, color = Color(0xFFFF9DAA), maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
         PlayerFavoriteButton(liked, colors, onFavorite)
     }
@@ -599,13 +597,13 @@ private fun PlayerActionPill(icon: androidx.compose.ui.graphics.vector.ImageVect
         contentColor = colors.ink,
         border = androidx.compose.foundation.BorderStroke(1.dp, colors.border),
     ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        Row(Modifier.padding(horizontal = Spacing.step14, vertical = Spacing.step10), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(7.dp))
-            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(Spacing.step7))
+            Text(label, style = TrosicType.rowTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (badge != null) {
-                Spacer(Modifier.width(7.dp))
-                Text(badge.toString(), Modifier.clip(CircleShape).background(colors.pressed).padding(horizontal = 7.dp, vertical = 1.dp), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(Spacing.step7))
+                Text(badge.toString(), Modifier.clip(CircleShape).background(colors.pressed).padding(horizontal = Spacing.step7, vertical = Spacing.base), style = TrosicType.detailKicker, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -620,8 +618,8 @@ private fun PlayerQueueSheet(snapshot: PlayerSnapshot, actions: PlayerActions?, 
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Queue", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = colors.sheetInk)
-                    Text("${snapshot.queue.size} ${if (snapshot.queue.size == 1) "track" else "tracks"}", color = colors.sheetMuted, fontSize = 14.sp)
+                    Text("Queue", style = TrosicType.fullTitle, fontWeight = FontWeight.Bold, color = colors.sheetInk)
+                    Text("${snapshot.queue.size} ${if (snapshot.queue.size == 1) "track" else "tracks"}", color = colors.sheetMuted, style = TrosicType.fullArtist)
                 }
                 if (snapshot.queue.size > 1) TextButton(onClick = { actions?.clearQueueKeepCurrent() }) { Text("Clear up next", color = colors.accent, fontWeight = FontWeight.SemiBold) }
             }
@@ -630,7 +628,7 @@ private fun PlayerQueueSheet(snapshot: PlayerSnapshot, actions: PlayerActions?, 
                 Column(Modifier.fillMaxWidth().padding(vertical = 38.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Rounded.Album, contentDescription = null, modifier = Modifier.size(44.dp), tint = colors.sheetMuted)
                     Spacer(Modifier.height(12.dp))
-                    Text("Queue is empty", color = colors.sheetInk, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                    Text("Queue is empty", color = colors.sheetInk, style = TrosicType.detailTitle, fontWeight = FontWeight.Bold)
                 }
             } else {
                 LazyColumn(
@@ -676,7 +674,7 @@ private fun PlayerQueueRow(item: MediaItem, index: Int, lastIndex: Int, currentI
     val title = metadata.title?.toString().orEmpty().ifBlank { "Unknown track" }
     val artist = metadata.artist?.toString().orEmpty()
     val cover = metadata.artworkUri?.toString()
-    val rowShape = RoundedCornerShape(14.dp)
+    val rowShape = RoundedCornerShape(Radius.control)
     Row(
         Modifier.fillMaxWidth().clip(rowShape).background(if (current) colors.pressed else Color.Transparent)
             .then(if (current) Modifier.border(1.dp, colors.borderStrong, rowShape) else Modifier)
@@ -685,7 +683,7 @@ private fun PlayerQueueRow(item: MediaItem, index: Int, lastIndex: Int, currentI
             .padding(vertical = 8.dp, horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(52.dp).clip(RoundedCornerShape(11.dp)).background(colors.container), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(52.dp).clip(RoundedCornerShape(Radius.small)).background(colors.container), contentAlignment = Alignment.Center) {
             if (cover != null) AsyncImage(model = cover, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             else Icon(Icons.Rounded.Album, contentDescription = null, tint = colors.sheetMuted)
             if (current) {
@@ -695,9 +693,9 @@ private fun PlayerQueueRow(item: MediaItem, index: Int, lastIndex: Int, currentI
             }
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = colors.sheetInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(2.dp))
-            Text(if (current) "Now playing · $artist" else artist, color = if (current) colors.accent else colors.sheetMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, fontWeight = FontWeight.SemiBold, style = TrosicType.rowTitle, color = colors.sheetInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(Spacing.base))
+            Text(if (current) "Now playing · $artist" else artist, color = if (current) colors.accent else colors.sheetMuted, style = TrosicType.rowSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box {
             IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.MoreVert, contentDescription = "Queue options for $title", tint = colors.sheetMuted) }
@@ -732,23 +730,23 @@ private fun PlayerArtworkSheet(
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = colors.sheet, contentColor = colors.sheetInk) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(colors.container), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(64.dp).clip(RoundedCornerShape(Radius.control)).background(colors.container), contentAlignment = Alignment.Center) {
                     if (coverUrl == null) Icon(Icons.Rounded.Album, contentDescription = null, tint = colors.sheetMuted)
                     else AsyncImage(model = coverUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), onState = { artworkAvailable = it !is coil3.compose.AsyncImagePainter.State.Error })
                 }
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                    Text(snapshot.nowPlaying.title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.sheetInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(snapshot.nowPlaying.subtitle.orEmpty(), fontSize = 14.sp, color = colors.sheetMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(snapshot.queue.getOrNull(snapshot.currentIndex)?.mediaMetadata?.albumTitle?.toString().orEmpty(), fontSize = 12.sp, color = colors.sheetMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(snapshot.nowPlaying.title, style = TrosicType.detailTitle, fontWeight = FontWeight.Bold, color = colors.sheetInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(snapshot.nowPlaying.subtitle.orEmpty(), style = TrosicType.fullArtist, color = colors.sheetMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(snapshot.queue.getOrNull(snapshot.currentIndex)?.mediaMetadata?.albumTitle?.toString().orEmpty(), style = TrosicType.rowSub, color = colors.sheetMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = 18.dp), color = colors.sheetInk.copy(alpha = .12f))
-            Text("Player artwork", fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = colors.sheetInk)
+            Text("Player artwork", fontWeight = FontWeight.SemiBold, style = TrosicType.railTitle, color = colors.sheetInk)
             Text(
                 if (failed || !artworkAvailable) "Couldn't load this cover. Retry or choose another image." else "Player colors adapt to the current cover automatically.",
                 color = colors.sheetMuted,
-                fontSize = 14.sp,
-                modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+                style = TrosicType.fullArtist,
+                modifier = Modifier.padding(top = Spacing.xs, bottom = Spacing.step10),
             )
             if (failed || !artworkAvailable) PlayerSheetAction(Icons.Outlined.Refresh, "Retry artwork", colors, onRetry)
             PlayerSheetAction(Icons.Outlined.AddPhotoAlternate, "Choose an image", colors, onChoose)
@@ -763,10 +761,10 @@ private fun PlayerArtworkSheet(
 
 @Composable
 private fun PlayerSheetAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, colors: PlayerChromeColors, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = label, onClick = onClick).padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).clickable(role = Role.Button, onClickLabel = label, onClick = onClick).padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(23.dp), tint = colors.sheetInk)
         Spacer(Modifier.width(16.dp))
-        Text(label, fontWeight = FontWeight.Medium, fontSize = 15.sp, color = colors.sheetInk)
+        Text(label, fontWeight = FontWeight.Medium, style = TrosicType.sheetTitle, color = colors.sheetInk)
     }
 }
 
@@ -800,9 +798,9 @@ internal fun PlayerPageSettingsScreen(
         Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             PlayerControlButton(Icons.Rounded.ExpandMore, "Back to player", playerChromeColors(preferences.highContrast), onBack)
             Spacer(Modifier.width(8.dp))
-            Text("Settings", fontWeight = FontWeight.Bold, fontSize = 26.sp, color = T.c.t1)
+            Text("Settings", fontWeight = FontWeight.Bold, style = TrosicType.pageTitle, color = T.c.t1)
         }
-        Text("PLAYER", Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp), fontSize = 12.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold, color = T.c.brand)
+        Text("PLAYER", Modifier.padding(start = Spacing.xs, top = Spacing.md, bottom = Spacing.sm), style = TrosicType.detailKicker, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold, color = T.c.brand)
         PlayerPreferenceSwitch("High contrast", "Stronger text, borders and darker gradients for readability.", preferences.highContrast) {
             onChange(preferences.copy(highContrast = it))
             @Suppress("DEPRECATION")
@@ -824,7 +822,7 @@ internal fun PlayerPageSettingsScreen(
             view.announceForAccessibility(if (it) "Haptics on" else "Haptics off")
         }
         Spacer(Modifier.height(16.dp))
-        Text("Player preferences are stored separately from lyrics appearance, so the lyrics page keeps its own background and colors.", color = T.c.t3, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
+        Text("Player preferences are stored separately from lyrics appearance, so the lyrics page keeps its own background and colors.", color = T.c.t3, style = TrosicType.settingSub, modifier = Modifier.padding(horizontal = Spacing.xs, vertical = Spacing.sm))
     }
 }
 
@@ -835,9 +833,9 @@ private fun PlayerPreferenceSwitch(title: String, description: String, checked: 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = if (enabled) T.c.t1 else T.c.t3)
-            Spacer(Modifier.height(3.dp))
-            Text(description, color = T.c.t3, fontSize = 13.sp, lineHeight = 18.sp)
+            Text(title, fontWeight = FontWeight.SemiBold, style = TrosicType.sheetTitle, color = if (enabled) T.c.t1 else T.c.t3)
+            Spacer(Modifier.height(Spacing.step3))
+            Text(description, color = T.c.t3, style = TrosicType.settingSub)
         }
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }

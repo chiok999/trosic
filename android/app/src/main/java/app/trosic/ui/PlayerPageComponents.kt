@@ -352,7 +352,7 @@ internal fun PlayerSeekBar(
                 },
             contentAlignment = Alignment.CenterStart,
         ) {
-            Canvas(Modifier.fillMaxSize().padding(top = 13.dp, bottom = 4.dp)) {
+            Canvas(Modifier.fillMaxSize().padding(top = Spacing.md, bottom = Spacing.xs)) {
                 val y = size.height / 2f
                 val x = size.width * fraction
                 val step = size.width / waveform.size
@@ -377,16 +377,16 @@ internal fun PlayerSeekBar(
                     modifier = Modifier.align(Alignment.TopStart).offset { IntOffset(x, 0) }.widthIn(min = 64.dp),
                     color = colors.sheet,
                     contentColor = colors.sheetInk,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(Radius.palette),
                     shadowElevation = 5.dp,
                 ) {
-                    Text(formatPlayerTime(shown), Modifier.padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(formatPlayerTime(shown), Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.step3), style = TrosicType.playerTime, fontWeight = FontWeight.Bold)
                 }
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (known) formatPlayerTime(shown) else "--:--", color = colors.secondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            Text(if (known) "-${formatPlayerTime((durationMs - shown).coerceAtLeast(0L))}" else "Duration unknown", color = colors.secondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(if (known) formatPlayerTime(shown) else "--:--", color = colors.secondary, style = TrosicType.playerTime, fontWeight = FontWeight.Medium)
+            Text(if (known) "-${formatPlayerTime((durationMs - shown).coerceAtLeast(0L))}" else "Duration unknown", color = colors.secondary, style = TrosicType.playerTime, fontWeight = FontWeight.Medium)
         }
     }
 }
