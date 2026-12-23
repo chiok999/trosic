@@ -73,7 +73,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.abs
 
 private const val STORY_ASPECT = 9f / 16f
-private const val PAGE_MS = 15_000f
+private const val PAGE_MS = 6_000f
 private const val BACK_ZONE = 0.32f
 private const val SWIPE_PX = 120f
 
@@ -290,15 +290,18 @@ private fun ReplayYearBackdrop(colors: List<Color>) {
 
 private fun replayYearTransition(slide: ReplayYearSlide, forward: Boolean, reduceMotion: Boolean): ContentTransform {
     if (reduceMotion) return fadeIn(tween(220)) togetherWith fadeOut(tween(180))
-    val enter = 420
-    val exit = 320
+    val enter = 600
+    val exit = 600
     return when (slide.ordinal % 3) {
-        0 -> (scaleIn(tween(enter), initialScale = if (forward) .82f else 1.18f) + fadeIn(tween(enter))) togetherWith
-            (scaleOut(tween(exit), targetScale = if (forward) 1.2f else .85f) + fadeOut(tween(exit)))
-        1 -> (slideInVertically(tween(enter)) { if (forward) it / 2 else -it / 2 } + fadeIn(tween(enter))) togetherWith
-            (slideOutVertically(tween(exit)) { if (forward) -it / 4 else it / 4 } + fadeOut(tween(exit)))
-        else -> (slideInHorizontally(tween(enter)) { if (forward) it else -it } + fadeIn(tween(enter / 2))) togetherWith
-            (slideOutHorizontally(tween(exit)) { if (forward) -it / 3 else it / 3 } + fadeOut(tween(exit)))
+        // The reel's portal: outgoing card pushes toward the lens, next card opens from a small iris.
+        0 -> (scaleIn(tween(enter), initialScale = if (forward) .65f else 1.35f) + fadeIn(tween(enter))) togetherWith
+            (scaleOut(tween(exit), targetScale = if (forward) 1.35f else .65f) + fadeOut(tween(exit)))
+        // The cube turn is represented by a narrow horizontal hinge and a counter-sliding face.
+        1 -> (slideInHorizontally(tween(enter)) { if (forward) it / 2 else -it / 2 } + scaleIn(tween(enter), initialScale = .88f) + fadeIn(tween(enter))) togetherWith
+            (slideOutHorizontally(tween(exit)) { if (forward) -it / 2 else it / 2 } + scaleOut(tween(exit), targetScale = .88f) + fadeOut(tween(exit)))
+        // Vertical whip, with a short blur-like scale squeeze at the cut.
+        else -> (slideInVertically(tween(enter)) { if (forward) it else -it } + scaleIn(tween(enter), initialScale = .96f) + fadeIn(tween(enter))) togetherWith
+            (slideOutVertically(tween(exit)) { if (forward) -it else it } + scaleOut(tween(exit), targetScale = 1.04f) + fadeOut(tween(exit)))
     }
 }
 

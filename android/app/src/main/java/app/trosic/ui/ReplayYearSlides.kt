@@ -67,25 +67,7 @@ internal fun ReplayYearSlideContent(
     accent: Color,
     confetti: List<Color>,
 ) {
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = 22.dp).padding(top = CHROME_HEIGHT + 6.dp, bottom = STORY_BOTTOM_RESERVE),
-    ) {
-        when (slide) {
-            ReplayYearSlide.OPENER -> Opener(story, accent, confetti)
-            ReplayYearSlide.MINUTES -> Minutes(story, accent, confetti)
-            ReplayYearSlide.BUSIEST_DAY -> BusiestDay(story, accent)
-            ReplayYearSlide.LISTENING_HOURS -> ListeningHours(story, accent)
-            ReplayYearSlide.TOP_GENRE -> Genres(story, accent)
-            ReplayYearSlide.TOP_ARTIST -> ArtistReveal(story, accent, confetti)
-            ReplayYearSlide.TOP_ARTISTS -> RankList("YOUR TOP ARTISTS", story.summary.topArtists.take(5), accent, circular = true)
-            ReplayYearSlide.SONG_OF_YEAR -> SongReveal(story, accent, confetti)
-            ReplayYearSlide.TOP_SONGS -> RankList("THE REST OF YOUR TOP SONGS", story.summary.topSongs.drop(1).take(5), accent, firstRank = 2)
-            ReplayYearSlide.TOP_ALBUMS -> RankList("ALBUMS YOU LIVED IN", story.summary.topAlbums.take(5), accent)
-            ReplayYearSlide.MONTHS -> Months(story, accent)
-            ReplayYearSlide.DISCOVERY -> Discovery(story, accent)
-            ReplayYearSlide.SUMMARY -> Summary(story, accent)
-        }
-    }
+    ReplayYearPythonCard(story, slide, accent, confetti)
 }
 
 private val Setup = TrosicType.replaySetup.copy(color = Color.White)
@@ -626,7 +608,7 @@ private fun SummaryStat(label: String, value: String, start: Long, modifier: Mod
 }
 
 @Composable
-private fun ReplayArt(
+internal fun ReplayArt(
     url: String?,
     fallback: String,
     modifier: Modifier,
