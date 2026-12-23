@@ -108,6 +108,9 @@ sealed interface BrowseState {
     /** Before the first answer. Not an error state: it happens on every cold start. */
     data object Loading : BrowseState
 
+    /** A saved account exists, but the selected Local Music mode deliberately prevents Deezer calls. */
+    data object SavedAccountOffline : BrowseState
+
     /**
      * No usable ARL. The only state that offers a way to sign in.
      *
@@ -469,13 +472,21 @@ class BrowsePresenter(
     /** Reads the stored ARL and either lands on the home page or asks for one. */
     fun start(forceOnline: Boolean = false) {
         scope.launch {
-            if (!forceOnline && !musicNetworkAllowed()) {
-                _state.value = BrowseState.SignedOut()
-                return@launch
-            }
             // Inside the launch, not before it: `settings.arl` opens and parses a file, and
             // `start` is called from `onCreate` on the main thread.
             val arl = settings.arl
+            if (!forceOnline && !musicNetworkAllowed()) {
+                // Local Music suppresses Deezer requests; it does not sign the account out. An ARL
+                // is only persisted after Deezer accepted it, so retain the signed-in UI state from
+                // that saved session without authorizing or browsing over the network. Otherwise
+                // a cold launch falsely offers the Deezer sign-in card in the offline Home.
+                _state.value = if (arl.isNullOrEmpty()) {
+                    BrowseState.SignedOut()
+                } else {
+                    BrowseState.SavedAccountOffline
+                }
+                return@launch
+            }
             if (arl.isNullOrEmpty()) {
                 _state.value = BrowseState.SignedOut()
                 return@launch
@@ -2023,7 +2034,7 @@ class BrowsePresenter(
         is BrowseState.ArtistPage -> state.originTab
         is BrowseState.Library -> BrowseTab.LIBRARY
         is BrowseState.Favourites -> BrowseTab.FAVOURITES
-        is BrowseState.Home, is BrowseState.Loading, is BrowseState.SignedOut -> BrowseTab.HOME
+        is BrowseState.Home, is BrowseState.Loading, is BrowseState.SignedOut, BrowseState.SavedAccountOffline -> BrowseTab.HOME
     }
 
     private fun describe(e: Throwable): String = e.message ?: e.javaClass.simpleName
