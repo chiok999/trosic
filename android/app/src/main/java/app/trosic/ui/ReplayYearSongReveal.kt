@@ -1,6 +1,6 @@
 package app.trosic.ui
 
-// Song-reveal choreography ported from the supplied BitChord Replay reference.
+// Sleeve, vinyl, spectrum, and title choreography ported from supplied replays/ReplayYearSongReveal.kt.
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints

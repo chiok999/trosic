@@ -1,7 +1,7 @@
 package app.trosic.ui
 
-// Card arrangements and motion timings follow the supplied BitChord ReplayYearSlides reference,
-// with Trosic ReplayYearStory/ReplaySummary fields wired in place of BitChord's data types.
+// Port the card choreography from the supplied assests-for-trosic/replays/ReplayYearSlides.kt,
+// using Trosic data and design tokens while retaining its per-card animation timings and beats.
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -59,7 +59,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Trosic's Replay cards, laid out and animated from the supplied BitChord story source. */
+/** Trosic's 13 Replay cards, animated from the supplied upgraded Replay reference sources. */
 @Composable
 internal fun ReplayYearSlideContent(
     story: ReplayYearStory,
@@ -320,6 +320,9 @@ private fun ColumnScope.ListeningHours(story: ReplayYearStory, accent: Color) {
     val clock = LocalSlideClock.current
     val peak = story.peakHour ?: 0
     val reveal = ReplayYearSlide.LISTENING_HOURS.revealAtMs
+    for (hour in 0 until 24) {
+        clock.beat(BAR_START + hour * BAR_STAGGER + BAR_GROW * 45 / 100, Haptic.Tick)
+    }
     SetupLine("WHEN MUSIC FINDS YOU")
     Spacer(Modifier.weight(.4f))
     BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
@@ -331,7 +334,7 @@ private fun ColumnScope.ListeningHours(story: ReplayYearStory, accent: Color) {
             val outer = size.minDimension / 2f
             val inner = outer * .42f
             for (hour in 0 until 24) {
-                val grow = easeOutBack(window(clock.elapsed(), 150L + hour * 45L, 520))
+                val grow = easeOutBack(window(clock.elapsed(), BAR_START + hour * BAR_STAGGER, BAR_GROW))
                 if (grow <= 0f) continue
                 val angle = hour / 24f * 2f * PI.toFloat() - PI.toFloat() / 2f
                 val length = (outer - inner) * (.12f + .88f * (story.hourPlays.getOrElse(hour) { 0 } / max)) * grow
@@ -376,7 +379,14 @@ private fun ColumnScope.RankList(
                         verticalAlignment = Alignment.CenterVertically) {
                         Text("${firstRank + index}", style = huge(if (lead) 46.sp else 32.sp).copy(letterSpacing = (-1).sp),
                             color = if (lead) accent else Color.White.copy(alpha = .85f), modifier = Modifier.width(44.dp))
-                        ReplayArt(item.artworkUrl, item.name, Modifier.size(size), circular, radius = 7.dp)
+                        ReplayArt(
+                            item.artworkUrl,
+                            item.name,
+                            Modifier.size(size),
+                            circular,
+                            radius = 7.dp,
+                            effect = if (lead) Modifier.breathe(clock, reveal + 700L) else Modifier,
+                        )
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text(item.name, style = (if (lead) TrosicType.fullTitle else TrosicType.replayRow).copy(color = Color.White),
@@ -499,9 +509,15 @@ private fun ColumnScope.Months(story: ReplayYearStory, accent: Color) {
     BoxWithConstraints(Modifier.fillMaxWidth().height(card + 70.dp).clipToBounds()) {
         val tops = story.monthTops
         val travel = ((card + gap) * tops.size - gap - maxWidth).coerceAtLeast(0.dp)
+        val passes = (travel / (card + gap)).toInt()
+        for (step in 1..passes) {
+            val progressAtCard = ((card + gap).value * step / travel.value).coerceIn(0f, 1f)
+            val progressTime = inverseOf(::easeInOutCubic, progressAtCard)
+            clock.beat(RIBBON_START + (RIBBON_MS * progressTime).toLong(), Haptic.Tick)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier
             .graphicsLayer {
-                val p = if (clock.reduceMotion) 0f else easeInOutCubic(window(clock.elapsed(), 1_500, 9_000))
+                val p = if (clock.reduceMotion) 0f else easeInOutCubic(window(clock.elapsed(), RIBBON_START, RIBBON_MS))
                 translationX = -travel.toPx() * p
             }) {
             tops.forEachIndexed { index, month ->
@@ -523,6 +539,7 @@ private fun ColumnScope.Months(story: ReplayYearStory, accent: Color) {
 @Composable
 private fun ColumnScope.Discovery(story: ReplayYearStory, accent: Color) {
     val clock = LocalSlideClock.current
+    val reveal = ReplayYearSlide.DISCOVERY.revealAtMs
     SetupLine("THIS YEAR YOU EXPLORED")
     val stats = listOf("songs" to story.summary.songs, "artists" to story.summary.artists, "albums" to story.albums)
         .filter { it.second > 0 }
@@ -532,7 +549,7 @@ private fun ColumnScope.Discovery(story: ReplayYearStory, accent: Color) {
             val widthSp = with(LocalDensity.current) { maxWidth.toSp().value }
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
                 stats.forEachIndexed { index, (label, count) ->
-                    val start = 900L + index * 550L
+                    val start = reveal + index * 550L
                     val availableCountWidth = widthSp * .56f
                     val fitted = (availableCountWidth / (count.toString().length * .62f)).sp
                     val rowFont = minOf(80f, with(LocalDensity.current) { (rowHeight * .72f).toSp().value }, fitted.value).coerceAtLeast(36f).sp
@@ -619,3 +636,20 @@ private fun ReplayArt(
 
 private val CHROME_HEIGHT = 96.dp
 private val STORY_BOTTOM_RESERVE = 72.dp
+
+// Replay's visual cues and their haptics share these exact timelines.
+private const val BAR_START = 150L
+private const val BAR_STAGGER = 45L
+private const val BAR_GROW = 520L
+private const val RIBBON_START = 1_500L
+private const val RIBBON_MS = 9_000L
+
+private fun inverseOf(curve: (Float) -> Float, y: Float): Float {
+    var low = 0f
+    var high = 1f
+    repeat(24) {
+        val middle = (low + high) / 2f
+        if (curve(middle) < y) low = middle else high = middle
+    }
+    return (low + high) / 2f
+}
