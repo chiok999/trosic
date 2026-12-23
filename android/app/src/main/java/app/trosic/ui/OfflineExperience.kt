@@ -88,6 +88,7 @@ internal fun BoxScope.OfflineExperienceScreen(
     onPlayLocal: (List<LocalTrack>, Int) -> Unit,
     onPlayDeezerOffline: (SealedStreamCache.PinnedTrack) -> Unit,
     onBackFromLocal: () -> Unit,
+    hapticsEnabled: Boolean = true,
 ) {
     val context = LocalContext.current
     var hasPermission by remember { mutableStateOf(LocalMusicRepository.hasPermission(context)) }
@@ -277,6 +278,7 @@ internal fun BoxScope.OfflineExperienceScreen(
                 onClose = onCloseReplay,
                 onShare = onShareReplayCard,
                 onPlayRecord = onPlayReplayRecord,
+                hapticsEnabled = hapticsEnabled,
             )
         }
     }

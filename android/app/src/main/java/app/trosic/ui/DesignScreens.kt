@@ -456,6 +456,9 @@ internal fun TrosicDesignApp(
     }
 
     val signedIn = state !is BrowseState.Loading && state !is BrowseState.SignedOut
+    // The cold-start account lookup is asynchronous. Keep offline sign-in prompts hidden until it
+    // resolves; otherwise a saved Deezer user sees a one-frame false sign-out card on launch.
+    val offlineAccountUiSignedIn = signedIn || state is BrowseState.Loading
     LaunchedEffect(settings.musicMode, requestedMusicMode) {
         if (requestedMusicMode != null && requestedMusicMode == settings.musicMode) {
             // Close Account settings only after the new preference has actually been persisted.
@@ -1143,7 +1146,7 @@ internal fun TrosicDesignApp(
                         localMusicOpen = offlineLocalOpen,
                         downloadsOpen = offlineDownloadsOpen,
                         localInitialTab = offlineLocalInitialTab,
-                        signedIn = signedIn,
+                        signedIn = offlineAccountUiSignedIn,
                         actions = actions,
                         recentHistory = recentHistory,
                         replayHistory = replayHistory,
@@ -1159,6 +1162,7 @@ internal fun TrosicDesignApp(
                         onCloseReplay = ::closeReplayYearStory,
                         onShareReplayCard = { story, card -> shareReplayCard(context, story, card) },
                         onPlayReplayRecord = ::playReplayRecord,
+                        hapticsEnabled = previewSettings.haptics,
                         onTabSelect = { index ->
                             offlineLocalOpen = false
                             offlineDownloadsOpen = false
@@ -1684,7 +1688,7 @@ internal fun TrosicDesignApp(
                 // Keep the one shared mini player above Search's full-screen overlay as well as
                 // the page beneath it. Sheets and the full player are composed later and stay on
                 // top; this placement keeps the same mini-player behavior on every browse route.
-                val miniPlayerVisible = snapshot.hasItem && !loading && !settingsPage && !offlineAuthOpen
+                val miniPlayerVisible = snapshot.hasItem && !loading && !settingsPage && !offlineAuthOpen && !replayStoryOpen
                 val miniPosition = rememberTickingPosition(
                     controller = actions?.controller,
                     active = miniPlayerVisible && snapshot.playing,
@@ -1892,6 +1896,7 @@ internal fun TrosicDesignApp(
                 onClose = ::closeReplayYearStory,
                 onShare = { story, card -> shareReplayCard(context, story, card) },
                 onPlayRecord = ::playReplayRecord,
+                hapticsEnabled = previewSettings.haptics,
             )
         }
     }

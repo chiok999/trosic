@@ -112,6 +112,42 @@ class BrowsePresenterTest {
     }
 
     @Test
+    fun `Local Music cold start keeps a saved Deezer session signed in without network access`() = runTest {
+        val http = FakeHttp()
+        val presenter = BrowsePresenter(
+            this,
+            DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined),
+            FakeSettings(validArl),
+            io = StandardTestDispatcher(testScheduler),
+            musicNetworkAllowed = { false },
+        )
+
+        presenter.start()
+        advanceUntilIdle()
+
+        assertEquals(BrowseState.SavedAccountOffline, presenter.state.value)
+        assertTrue("Local Music startup must not contact Deezer", http.requests.isEmpty())
+    }
+
+    @Test
+    fun `Local Music cold start without a saved Deezer session remains signed out`() = runTest {
+        val http = FakeHttp()
+        val presenter = BrowsePresenter(
+            this,
+            DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined),
+            FakeSettings(null),
+            io = StandardTestDispatcher(testScheduler),
+            musicNetworkAllowed = { false },
+        )
+
+        presenter.start()
+        advanceUntilIdle()
+
+        assertEquals(BrowseState.SignedOut(), presenter.state.value)
+        assertTrue("Local Music startup must not contact Deezer", http.requests.isEmpty())
+    }
+
+    @Test
     fun `a stored ARL signs in and lands on the home page`() = runTest {
         val http = FakeHttp()
         http.enqueueResults(userResults)

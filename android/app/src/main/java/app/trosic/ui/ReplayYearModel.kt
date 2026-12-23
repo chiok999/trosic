@@ -20,7 +20,23 @@ internal enum class ReplayYearSlide {
     TOP_ALBUMS,
     MONTHS,
     DISCOVERY,
-    SUMMARY,
+    SUMMARY;
+
+    /** Replay reveal beats and per-card palette turns from BitChord's year-story model. */
+    val revealAtMs: Long
+        get() = when (this) {
+            TOP_ARTIST -> 3_400L
+            SONG_OF_YEAR -> 3_000L
+            OPENER -> 1_200L
+            else -> 1_600L
+        }
+
+    val hue: Float
+        get() = REPLAY_HUES[ordinal]
+
+    private companion object {
+        val REPLAY_HUES = floatArrayOf(0f, 40f, 75f, 120f, 160f, 205f, 235f, 270f, 300f, 330f, 20f, 100f, 180f)
+    }
 }
 
 internal data class ReplayMonthTop(
@@ -43,6 +59,10 @@ internal data class ReplayYearStory(
     val albums: Int,
     val slides: List<ReplayYearSlide>,
 )
+
+internal fun formatReplayHour(hour: Int): String =
+    java.time.LocalTime.of(hour.coerceIn(0, 23), 0)
+        .format(java.time.format.DateTimeFormatter.ofPattern("h a", Locale.getDefault()))
 
 internal fun replayYearShown(today: LocalDate = LocalDate.now()): Int? =
     today.year.takeIf { today.month == Month.DECEMBER }
