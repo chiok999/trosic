@@ -391,7 +391,7 @@ private fun ColumnScope.TopArtists(story: ReplayYearStory, accent: Color) {
     val artists = story.summary.topArtists.take(5)
     SetupLine("YOUR TOP ARTISTS")
     Spacer(Modifier.height(12.dp))
-    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+    Box(Modifier.fillMaxWidth().weight(1f)) {
         val podiumOrder = listOf(1, 0, 2) // left, winner, right; rank one always owns the centre crown.
         Row(
             Modifier.fillMaxWidth().align(Alignment.BottomCenter),

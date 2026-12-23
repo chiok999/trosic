@@ -14,6 +14,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withClip
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -138,10 +139,9 @@ private fun replayCardBitmap(story: ReplayYearStory, slide: ReplayYearSlide, art
             ((cover.height + cropHeight) / 2).coerceAtMost(cover.height),
         )
         val mask = Path().apply { addRoundRect(bounds, 34f, 34f, Path.Direction.CW) }
-        canvas.save()
-        canvas.clipPath(mask)
-        canvas.drawBitmap(cover, source, bounds, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-        canvas.restore()
+        canvas.withClip(mask) {
+            drawBitmap(cover, source, bounds, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        }
         canvas.drawRoundRect(bounds, 34f, 34f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0x77FFFFFF
             style = Paint.Style.STROKE
