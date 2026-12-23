@@ -322,21 +322,13 @@ private fun OfflineHomePage(
                     Spacer(Modifier.weight(1f))
                     ProfileButton(onSettings)
                 }
-                if (replayYear != null || localOnly) {
+                if (replayYear != null) {
                     Row(
                         Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (replayYear != null) ReplayYearButton(replayYear, onOpenReplay)
-                        if (localOnly) {
-                            Text(
-                                "LOCAL MUSIC",
-                                Modifier.clip(CircleShape).background(Color(0xFF176E7A)).padding(horizontal = 12.dp, vertical = Spacing.step6),
-                                style = TrosicType.chip,
-                                color = Color.White,
-                            )
-                        }
                     }
                 }
             }
