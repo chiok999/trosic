@@ -15,6 +15,7 @@
 - [x] Keep the final summary visible and expose Replay again / Close actions; the persistent Share control remains available.
 - [x] Move share artwork decode, bitmap drawing, and PNG writing to IO; include selected-card copy, representative artwork/fallback palette, progress/error/retry UI, and share-sheet pause handling.
 - [x] Add JVM checks for timeline invariants, extended reveal/carousel timing, artist-cover selection/accessibility text, and Unicode monograms.
+- [x] Bump release metadata from shipped `1.10.91`/142 to `1.10.92`/143 so the repository's strict Actions release-version gate can validate this branch.
 
 ### Remaining implementation and verification
 
