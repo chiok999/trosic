@@ -4,7 +4,7 @@
 
 ## Current repair checklist
 
-### Implemented in source (not yet build-verified)
+### Implemented in source (GitHub Actions build-verified)
 
 - [x] Route all 13 card types through the Compose card renderer; remove the obsolete native Canvas prototype from the active source tree.
 - [x] Provide ranked artists with the most representative saved track cover, honest accessible wording, a Unicode monogram fallback, and rank-one podium/crown placement.
@@ -24,7 +24,7 @@
 - [ ] Verify reduced-motion visuals, long-press/swipe/control gesture arbitration, lifecycle/share resume behavior, exported-card fidelity, and all 13 cards on a device/emulator.
 - [ ] Add Compose interaction/accessibility and deterministic screenshot/golden-export tests; the current additions are JVM tests only.
 - [ ] Profile frame time/allocations and verify palette/backdrop overdraw on representative devices; no profiler or device evidence is available here.
-- [ ] Run and pass the GitHub Actions Build workflow for this commit (JVM tests, instrumentation-source compile, lint, and debug/release APK builds).
+- [x] GitHub Actions Build succeeded for code commit `1baaf40069c55de8345d906625d8477e2daddb86` (run [51293049354](https://github.com/chiok999/trosic/actions/runs/51293049354)): JVM tests, instrumentation-source compile, lint, debug/release APK builds, and workflow screenshot/device-smoke jobs passed. The device jobs did not specifically inspect Replay cards, so Replay-specific device checks remain open.
 - [ ] Run locale, large-font, TalkBack, visual, and frame-time checks only when device evidence is available; do not mark them complete from source inspection.
 
 ---
