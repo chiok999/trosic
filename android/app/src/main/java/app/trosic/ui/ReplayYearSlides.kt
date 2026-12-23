@@ -85,7 +85,8 @@ internal fun ReplayYearSlideContent(
                         center.x - radius, center.y - radius, center.x + radius, center.y + radius,
                     ))
                 }
-                clipPath(mask) { drawContent() }
+                val content = this
+                clipPath(mask) { content.drawContent() }
             }
         }
     } else Modifier
