@@ -12,10 +12,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -73,7 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.abs
 
 private const val STORY_ASPECT = 9f / 16f
-private const val PAGE_MS = 15_000f
+private const val PAGE_MS = 5_400f // 6 s reference card duration minus its 600 ms overlap transition.
 private const val BACK_ZONE = 0.32f
 private const val SWIPE_PX = 120f
 
@@ -194,7 +190,13 @@ internal fun ReplayYearStoryScreen(
                             else SlideClock({ lastSeen[0] }, reduceMotion)
                         }
                         androidx.compose.runtime.CompositionLocalProvider(LocalSlideClock provides clock) {
-                            ReplayYearSlideContent(story, story.slides[shown], accent, confetti)
+                            ReplayYearSlideContent(
+                                story,
+                                story.slides[shown],
+                                accent,
+                                confetti,
+                                enterPortal = isLive && (shown > 0 || !forward),
+                            )
                         }
                     }
                 }
@@ -288,18 +290,14 @@ private fun ReplayYearBackdrop(colors: List<Color>) {
     }
 }
 
+@Suppress("UNUSED_PARAMETER")
 private fun replayYearTransition(slide: ReplayYearSlide, forward: Boolean, reduceMotion: Boolean): ContentTransform {
     if (reduceMotion) return fadeIn(tween(220)) togetherWith fadeOut(tween(180))
-    val enter = 420
-    val exit = 320
-    return when (slide.ordinal % 3) {
-        0 -> (scaleIn(tween(enter), initialScale = if (forward) .82f else 1.18f) + fadeIn(tween(enter))) togetherWith
-            (scaleOut(tween(exit), targetScale = if (forward) 1.2f else .85f) + fadeOut(tween(exit)))
-        1 -> (slideInVertically(tween(enter)) { if (forward) it / 2 else -it / 2 } + fadeIn(tween(enter))) togetherWith
-            (slideOutVertically(tween(exit)) { if (forward) -it / 4 else it / 4 } + fadeOut(tween(exit)))
-        else -> (slideInHorizontally(tween(enter)) { if (forward) it else -it } + fadeIn(tween(enter / 2))) togetherWith
-            (slideOutHorizontally(tween(exit)) { if (forward) -it / 3 else it / 3 } + fadeOut(tween(exit)))
-    }
+    // The Python reel uses a single 600 ms portal cut: the outgoing card pushes
+    // toward the lens while the incoming scene opens from a smaller scale.
+    val duration = 600
+    return (scaleIn(tween(duration), initialScale = if (forward) .82f else 1.35f) + fadeIn(tween(duration))) togetherWith
+        (scaleOut(tween(duration), targetScale = if (forward) 1.35f else .82f) + fadeOut(tween(duration)))
 }
 
 private fun replayCoverForSlide(story: ReplayYearStory, slide: ReplayYearSlide): String? = when (slide) {
