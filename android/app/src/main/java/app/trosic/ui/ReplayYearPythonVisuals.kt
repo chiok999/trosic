@@ -302,7 +302,7 @@ private fun drawOpener(c: NativeCanvas, story: ReplayYearStory, t: Float) {
     pyShake(c, t, 1.2f, 16f)
     centered(c, year, 0f, 84f, yearPaint)
     c.restore()
-    drawShockwave(c, t, 1.2f, 360f, 650f, 0xFFFFB25C)
+    drawShockwave(c, t, 1.2f, 360f, 650f, 0xFFFFB25C.toInt())
     drawConfetti(c, t, 1.2f, 360f, 650f, intArrayOf(0xFFFF4E8A.toInt(), 0xFFFFB25C.toInt(), 0xFF8E6BFF.toInt(), -1), 84, 4)
     glyphsUp(c, "Let's play it back.", 360f, 1_040f, 40f, t, 1.7f, centered = true, weight = Typeface.NORMAL, stagger = .02f)
 }
@@ -345,7 +345,7 @@ private fun drawMinutes(c: NativeCanvas, story: ReplayYearStory, t: Float) {
     val days = minutes / 1_440.0
     val detail = if (days >= 1) "That's ${"%.1f".format(java.util.Locale.ROOT, days)} days of music." else "That's ${minutes / 60} hours of music."
     glyphsUp(c, detail, 360f, 1_090f, 35f, t, land + .4f, centered = true, weight = Typeface.NORMAL, stagger = .018f)
-    drawShockwave(c, t, land, 360f, 650f, 0xFF7CF7E4)
+    drawShockwave(c, t, land, 360f, 650f, 0xFF7CF7E4.toInt())
     drawConfetti(c, t, land, 360f, 640f, intArrayOf(0xFF7CF7E4.toInt(), 0xFF6FB6FF.toInt(), -1), 90, 5)
 }
 
@@ -404,7 +404,7 @@ private fun drawBusiest(c: NativeCanvas, story: ReplayYearStory, t: Float) {
         text(c, "${story.busiestDayMinutes} minutes", 196f, 1_150f, 38f, -1, centered = false)
         text(c, song?.let { "${it.name} on repeat" } ?: "Your biggest listening day", 196f, 1_192f, 25f, 0xFFD2DCEB.toInt(), weight = Typeface.NORMAL)
     }
-    drawShockwave(c, t, reveal, 360f, 600f, 0xFFFFD166)
+    drawShockwave(c, t, reveal, 360f, 600f, 0xFFFFD166.toInt())
     drawConfetti(c, t, reveal, 360f, 600f, intArrayOf(0xFFFFD166.toInt(), 0xFF22D3EE.toInt(), 0xFF8B5CF6.toInt(), -1), 80, 12)
 }
 
@@ -459,7 +459,7 @@ private fun drawClock(c: NativeCanvas, story: ReplayYearStory, t: Float) {
     val personality = story.listeningPersonality ?: "Night Owl"
     glyphsUp(c, personality, 360f, 1_100f, 94f, t, reveal + .55f, color = 0xFFD7B8FF.toInt(), centered = true, stagger = .045f)
     glyphsUp(c, "Your peak listening hour", 360f, 1_160f, 32f, t, reveal + 1f, centered = true, weight = Typeface.NORMAL)
-    drawShockwave(c, t, reveal, cx, cy, 0xFFFFE08A)
+    drawShockwave(c, t, reveal, cx, cy, 0xFFFFE08A.toInt())
     val peakPoint = point(peak.toFloat(), 290f)
     glow(c, peakPoint.x, peakPoint.y, 30f, 0xFFFFE08A.toInt(), pyBeat(t, reveal))
 }
@@ -747,12 +747,12 @@ private fun drawDiscovery(c: NativeCanvas, story: ReplayYearStory, t: Float) {
         c.save(); c.translate(360f, y); val scale = pyLerp(.15f, 1f, p) * (1f + .025f * pyBeat(t, reveal)); c.scale(scale, scale)
         val rect = RectF(-290f, -110f, 290f, 120f)
         glassPanel(c, rect, 46f)
-        c.drawRoundRect(rect, 46f, 46f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = color and 0x88000000.toInt(); style = Paint.Style.STROKE; strokeWidth = 4f })
+        c.drawRoundRect(rect, 46f, 46f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color and 0x88000000.toInt(); style = Paint.Style.STROKE; strokeWidth = 4f })
         val valueNow = (count * pyOut3(pyWindow(t, start, 1.2f))).toLong()
         text(c, String.format(java.util.Locale.ROOT, "%,d", valueNow), 0f, 34f, 130f, color, centered = true)
         text(c, label, 0f, 88f, 32f, -1, centered = true, weight = Typeface.NORMAL)
         c.restore()
-        if (index == 0) drawShockwave(c, t, start, 360f, y, color.toLong())
+        if (index == 0) drawShockwave(c, t, start, 360f, y, color)
     }
     drawConfetti(c, t, reveal + 1.1f, 360f, 940f, intArrayOf(0xFF7DF9FF.toInt(), 0xFFC4A8FF.toInt(), 0xFFFF9BD2.toInt(), -1), 68, 18)
 }
@@ -800,7 +800,7 @@ private fun drawSummary(c: NativeCanvas, story: ReplayYearStory, t: Float) {
 }
 
 private fun drawVinyl(c: NativeCanvas, cx: Float, cy: Float, radius: Float, angle: Float) {
-    c.drawCircle(cx, cy + 16f, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x88000000; maskFilter = android.graphics.BlurMaskFilter(24f, android.graphics.BlurMaskFilter.Blur.NORMAL) })
+    c.drawCircle(cx, cy + 16f, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x88000000.toInt(); maskFilter = android.graphics.BlurMaskFilter(24f, android.graphics.BlurMaskFilter.Blur.NORMAL) })
     c.drawCircle(cx, cy, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = RadialGradient(cx - radius * .2f, cy - radius * .3f, radius, intArrayOf(0xFF303039.toInt(), 0xFF0B0B0F.toInt()), null, Shader.TileMode.CLAMP) })
     var r = radius * .45f
     while (r < radius - 6f) { c.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x12FFFFFF; style = Paint.Style.STROKE; strokeWidth = 1.2f }); r += 7f }
@@ -810,7 +810,7 @@ private fun drawVinyl(c: NativeCanvas, cx: Float, cy: Float, radius: Float, angl
 
 private fun drawCrown(c: NativeCanvas, x: Float, y: Float) {
     val path = NativePath().apply { moveTo(x - 52f, y + 20f); lineTo(x - 62f, y - 32f); lineTo(x - 26f, y - 6f); lineTo(x, y - 46f); lineTo(x + 26f, y - 6f); lineTo(x + 62f, y - 32f); lineTo(x + 52f, y + 20f); close() }
-    c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCCFFC93C; maskFilter = android.graphics.BlurMaskFilter(14f, android.graphics.BlurMaskFilter.Blur.NORMAL) })
+    c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCCFFC93C.toInt(); maskFilter = android.graphics.BlurMaskFilter(14f, android.graphics.BlurMaskFilter.Blur.NORMAL) })
     c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFE08A.toInt() })
 }
 
