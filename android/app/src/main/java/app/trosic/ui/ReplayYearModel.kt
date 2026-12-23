@@ -22,7 +22,7 @@ internal enum class ReplayYearSlide {
     DISCOVERY,
     SUMMARY;
 
-    /** Replay reveal beats and per-card palette turns from BitChord's year-story model. */
+    /** Per-card reveal beats and palette turns from the supplied upgraded Replay year model. */
     val revealAtMs: Long
         get() = when (this) {
             TOP_ARTIST -> 3_400L
