@@ -60,6 +60,10 @@ internal data class ReplayYearStory(
     val slides: List<ReplayYearSlide>,
 )
 
+internal fun formatReplayHour(hour: Int): String =
+    java.time.LocalTime.of(hour.coerceIn(0, 23), 0)
+        .format(java.time.format.DateTimeFormatter.ofPattern("h a", Locale.getDefault()))
+
 internal fun replayYearShown(today: LocalDate = LocalDate.now()): Int? =
     today.year.takeIf { today.month == Month.DECEMBER }
 

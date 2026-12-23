@@ -213,7 +213,7 @@ private fun ColumnScope.Minutes(story: ReplayYearStory, accent: Color, confetti:
         val digits = story.summary.minutesListened.toString().length
         val widthSp = with(LocalDensity.current) { maxWidth.toSp().value }
         val fittedSize = (widthSp / ((digits + (digits - 1).coerceAtLeast(0) / 3f) * .62f)).sp
-        val numberSize = maxOf(42.sp, minOf(if (digits > 6) 84.sp else 104.sp, fittedSize))
+        val numberSize = minOf(if (digits > 6) 84f else 104f, fittedSize.value).coerceAtLeast(42f).sp
         OrbitRings(reveal, accent, Modifier.matchParentSize().aspectRatio(1f))
         Burst(land, confetti, Modifier.matchParentSize())
         Column(Modifier.shake(clock, land)) {
@@ -399,7 +399,7 @@ private fun ColumnScope.Genres(story: ReplayYearStory, accent: Color) {
     BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
         if (genres.isNotEmpty()) {
             val rowHeight = maxHeight / genres.size
-            val size = minOf(70.sp, with(LocalDensity.current) { (rowHeight * .82f).toSp() })
+            val size = minOf(70f, with(LocalDensity.current) { (rowHeight * .82f).toSp().value }).sp
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
                 genres.forEachIndexed { index, genre ->
                     Row(
@@ -533,13 +533,13 @@ private fun ColumnScope.Discovery(story: ReplayYearStory, accent: Color) {
                     val start = 900L + index * 550L
                     val availableCountWidth = widthSp * .56f
                     val fitted = (availableCountWidth / (count.toString().length * .62f)).sp
-                    val rowFont = minOf(80.sp, with(LocalDensity.current) { (rowHeight * .72f).toSp() }, fitted).coerceAtLeast(36.sp)
+                    val rowFont = minOf(80f, with(LocalDensity.current) { (rowHeight * .72f).toSp().value }, fitted.value).coerceAtLeast(36f).sp
                     Row(verticalAlignment = Alignment.Bottom,
                         modifier = Modifier.fillMaxWidth().height(rowHeight).enter(clock, start, fromX = (-160).dp, fromY = 0.dp)) {
                         CountUp(count.toLong(), start, 1_300, huge(rowFont), modifier = Modifier.weight(1.1f),
                             color = if (index == 0) accent else Color.White, maxLines = 1, format = { it.toString() })
                         Spacer(Modifier.width(10.dp))
-                        Text(label, style = huge(minOf(26.sp, rowFont * .48f)).copy(letterSpacing = (-.5).sp),
+                        Text(label, style = huge(minOf(26f, rowFont.value * .48f).sp).copy(letterSpacing = (-.5).sp),
                             modifier = Modifier.weight(.9f).padding(bottom = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
