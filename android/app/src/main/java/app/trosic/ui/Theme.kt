@@ -247,6 +247,13 @@ object TrosicType {
     val cardTitle = specText(Manrope, FontWeight.W700, 12.sp, 15.5.sp)
     val cardSub = specText(Manrope, FontWeight.W400, 12.sp, 15.5.sp)
     val rowTitle = specText(Manrope, FontWeight.W600, 14.sp, 20.5.sp)
+    // Replay card roles use the same ten-step ladder as the rest of Trosic, while keeping the
+    // expressive hierarchy measured in the supplied story reference.
+    val replaySetup = specText(Outfit, FontWeight.W800, 36.sp, 41.sp, (-0.60).sp)
+    val replayDetail = specText(Manrope, FontWeight.W600, 20.sp, 24.sp)
+    val replayRow = specText(Manrope, FontWeight.W700, 16.sp, 20.sp)
+    val replayMeta = specText(Manrope, FontWeight.W500, 14.sp, 20.sp)
+    val replayLabel = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.sp)
     val chartTitle = specText(Manrope, FontWeight.W700, 14.sp, 20.5.sp)
     val rowSub = specText(Manrope, FontWeight.W400, 12.sp, 17.5.sp)
     val duration = specText(Manrope, FontWeight.W400, 12.sp, features = "tnum")

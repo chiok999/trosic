@@ -255,18 +255,18 @@ private fun ReplayYearChrome(
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
             repeat(count) { i ->
                 val fraction = when { i < current -> 1f; i > current -> 0f; else -> progress() }
-                Box(Modifier.weight(1f).height(2.5.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = .28f))) {
+                Box(Modifier.weight(1f).height(2.5.dp).clip(RoundedCornerShape(Radius.micro)).background(Color.White.copy(alpha = .28f))) {
                     Box(Modifier.fillMaxWidth(fraction).height(2.5.dp).background(Color.White))
                 }
             }
         }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Replay ${story.year % 100}", style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+            Text("Replay ${story.year % 100}", style = TrosicType.brandName,
                 fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
             TrosicIcon("music", size = 17.dp, tint = Color.White.copy(alpha = .9f))
-            Spacer(Modifier.width(7.dp))
-            Text("Trosic", style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+            Spacer(Modifier.width(Spacing.step7))
+            Text("Trosic", style = TrosicType.brandName,
                 fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = .9f))
         }
     }

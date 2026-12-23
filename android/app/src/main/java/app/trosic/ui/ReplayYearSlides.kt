@@ -68,7 +68,7 @@ internal fun ReplayYearSlideContent(
     confetti: List<Color>,
 ) {
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 22.dp).padding(top = CHROME_HEIGHT + 6.dp, bottom = 72.dp),
+        Modifier.fillMaxSize().padding(horizontal = 22.dp).padding(top = CHROME_HEIGHT + 6.dp, bottom = STORY_BOTTOM_RESERVE),
     ) {
         when (slide) {
             ReplayYearSlide.OPENER -> Opener(story, accent, confetti)
@@ -88,8 +88,8 @@ internal fun ReplayYearSlideContent(
     }
 }
 
-private val Setup = TextStyle(fontSize = 30.sp, lineHeight = 34.sp, letterSpacing = (-0.5).sp)
-private val Detail = TextStyle(fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+private val Setup = TrosicType.replaySetup.copy(color = Color.White)
+private val Detail = TrosicType.replayDetail.copy(color = Color.White)
 private fun huge(size: androidx.compose.ui.unit.TextUnit) = TextStyle(
     fontSize = size, lineHeight = size * 0.95f, fontWeight = FontWeight.Black, letterSpacing = (-2).sp, color = Color.White,
 )
@@ -238,7 +238,7 @@ private fun ColumnScope.Minutes(story: ReplayYearStory, accent: Color, confetti:
             HeadlineRun("${story.summary.plays} plays · ", false),
             HeadlineRun("${story.summary.songs} songs", true),
             HeadlineRun(" · ${story.summary.artists} artists", false),
-        ), start = land + 450, style = Setup.copy(fontSize = 26.sp, lineHeight = 30.sp),
+        ), start = land + 450, style = TrosicType.fullTitle.copy(color = Color.White),
     )
 }
 
@@ -281,7 +281,7 @@ private fun YearGrid(story: ReplayYearStory, busiest: LocalDate, accent: Color, 
     Row(modifier) {
         Column(Modifier.padding(end = 6.dp), verticalArrangement = Arrangement.SpaceEvenly) {
             labels.forEachIndexed { i, label ->
-                Text(label, style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = Color.White.copy(alpha = .6f),
+                Text(label, style = TrosicType.replayLabel, color = Color.White.copy(alpha = .6f),
                     modifier = Modifier.weight(1f).enter(clock, 200L + i * 70L, fromY = 0.dp, fromX = (-12).dp))
             }
         }
@@ -378,10 +378,10 @@ private fun ColumnScope.RankList(
                         ReplayArt(item.artworkUrl, item.name, Modifier.size(size), circular, radius = 7.dp)
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(item.name, style = TextStyle(fontSize = if (lead) 24.sp else 19.sp, fontWeight = FontWeight.ExtraBold),
-                                color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(item.detail.ifBlank { "${item.plays} plays" }, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
-                                color = Color.White.copy(alpha = .7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(item.name, style = (if (lead) TrosicType.fullTitle else TrosicType.replayRow).copy(color = Color.White),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(item.detail.ifBlank { "${item.plays} plays" }, style = TrosicType.replayMeta.copy(color = Color.White.copy(alpha = .7f)),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -509,7 +509,7 @@ private fun ColumnScope.Months(story: ReplayYearStory, accent: Color) {
                     Spacer(Modifier.height(6.dp))
                     ReplayArt(month.item.artworkUrl, month.item.name, Modifier.size(card), false, radius = 8.dp)
                     Spacer(Modifier.height(6.dp))
-                    Text(month.item.name, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = Color.White,
+                    Text(month.item.name, style = TrosicType.replayRow.copy(color = Color.White),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -579,12 +579,12 @@ private fun ColumnScope.Summary(story: ReplayYearStory, accent: Color) {
 private fun SummaryColumn(title: String, names: List<String>, start: Long, accent: Color, modifier: Modifier) {
     val clock = LocalSlideClock.current
     Column(modifier) {
-        Text(title, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold), color = Color.White.copy(alpha = .7f), modifier = Modifier.enter(clock, start))
+        Text(title, style = TrosicType.replayMeta.copy(fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = .7f)), modifier = Modifier.enter(clock, start))
         Spacer(Modifier.height(6.dp))
         names.forEachIndexed { index, name ->
             Row(Modifier.padding(vertical = 2.dp).enter(clock, start + 120L + index * 110L, fromY = 18.dp)) {
-                Text("${index + 1}", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Black), color = accent, modifier = Modifier.width(20.dp))
-                Text(name, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${index + 1}", style = TrosicType.replayRow.copy(fontWeight = FontWeight.Black, color = accent), modifier = Modifier.width(20.dp))
+                Text(name, style = TrosicType.replayRow.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -594,7 +594,7 @@ private fun SummaryColumn(title: String, names: List<String>, start: Long, accen
 private fun SummaryStat(label: String, value: String, start: Long, modifier: Modifier) {
     val clock = LocalSlideClock.current
     Column(modifier.enter(clock, start, fromScale = .7f)) {
-        Text(label, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold), color = Color.White.copy(alpha = .7f))
+        Text(label, style = TrosicType.replayMeta.copy(fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = .7f)))
         Text(value, style = huge(28.sp).copy(letterSpacing = (-.8).sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -616,3 +616,4 @@ private fun ReplayArt(
 }
 
 private val CHROME_HEIGHT = 96.dp
+private val STORY_BOTTOM_RESERVE = 72.dp

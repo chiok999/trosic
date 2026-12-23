@@ -23,8 +23,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,26 +77,20 @@ fun SongRevealStage(
         SpringText(
             title,
             start = reveal + 300,
-            style = TextStyle(
-                fontSize = 44.sp,
-                lineHeight = 46.sp,
-                fontWeight = FontWeight.W900,
-                letterSpacing = (-1.2).sp,
-                color = Color.White,
-            ),
+            style = TrosicType.heroTitle.copy(color = Color.White),
             modifier = Modifier.fillMaxWidth(),
             maxLines = 2,
         )
         SpringText(
             artist,
             start = reveal + 700,
-            style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.W600, color = accent),
+            style = TrosicType.replayDetail.copy(color = accent),
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(8.dp))
         Text(
             playsLine,
-            style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.W500, color = Color.White),
+            style = TrosicType.replayMeta.copy(color = Color.White),
             modifier = Modifier.enter(clock, reveal + 1_100),
         )
     }
@@ -146,7 +138,7 @@ private fun MysterySleeve(side: Dp, reveal: Long, accent: Color) {
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Text("?", style = TextStyle(fontSize = 110.sp, fontWeight = FontWeight.W900, color = Color.White))
+            Text("?", style = TrosicType.heroTitle.copy(fontSize = TrosicType.heroTitle.fontSize * 2.4f, color = Color.White))
         }
     }
 }
