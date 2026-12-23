@@ -173,6 +173,7 @@ private fun CoverWall(story: ReplayYearStory, modifier: Modifier) {
             verticalArrangement = Arrangement.spacedBy(WALL_GAP, Alignment.CenterVertically),
         ) {
             rows.forEachIndexed { row, art ->
+                clock.beat(60L + row * 120L + 360L, Haptic.Tick)
                 val shown = remember(art) { List(art.size + 10) { art[it % art.size] } }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(WALL_GAP),
@@ -252,7 +253,7 @@ private fun ColumnScope.BusiestDay(story: ReplayYearStory, accent: Color) {
     Text(date.format(java.time.format.DateTimeFormatter.ofPattern("MMMM d")), style = huge(58.sp), color = accent,
         modifier = Modifier.slam(clock, reveal, from = 2.2f), maxLines = 1, overflow = TextOverflow.Ellipsis)
     Spacer(Modifier.height(14.dp))
-    YearGrid(story, date, accent, Modifier.fillMaxWidth().weight(1f))
+    YearGrid(story, date, accent, reveal, Modifier.fillMaxWidth().weight(1f))
     Spacer(Modifier.height(14.dp))
     Text("${story.busiestDayMinutes} minutes of music", style = Detail, modifier = Modifier.enter(clock, reveal + 500))
     story.busiestDaySong?.let { song ->
@@ -266,7 +267,7 @@ private fun ColumnScope.BusiestDay(story: ReplayYearStory, accent: Color) {
 }
 
 @Composable
-private fun YearGrid(story: ReplayYearStory, busiest: LocalDate, accent: Color, modifier: Modifier) {
+private fun YearGrid(story: ReplayYearStory, busiest: LocalDate, accent: Color, reveal: Long, modifier: Modifier) {
     val clock = LocalSlideClock.current
     val cells = remember(story, busiest.year) {
         val max = story.dayMinutes.values.maxOrNull()?.coerceAtLeast(1L) ?: 1L
@@ -303,7 +304,7 @@ private fun YearGrid(story: ReplayYearStory, busiest: LocalDate, accent: Color, 
             }
             val month = busiest.monthValue - 1
             val day = busiest.dayOfMonth - 1
-            val p = window(clock.elapsed(), 1_000, 900)
+            val p = window(clock.elapsed(), reveal, 900)
             if (p > 0f) {
                 val cx = day * cell + box / 2f
                 val cy = month * rowH + rowH / 2f
@@ -376,7 +377,7 @@ private fun ColumnScope.RankList(
                     val targetSize = if (lead) 96.dp else 62.dp
                     val size = (rowHeight - 8.dp).coerceAtMost(targetSize).coerceAtLeast(32.dp)
                     Row(Modifier.fillMaxWidth().height(rowHeight)
-                        .enter(clock, reveal + index * 170L, duration = 600, fromX = 140.dp, fromY = 0.dp, fromRotation = 3f),
+                        .enter(clock, reveal + index * 170L, duration = 600, fromX = 140.dp, fromY = 0.dp, fromRotation = 3f, haptic = Haptic.Tap),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text("${firstRank + index}", style = huge(if (lead) 46.sp else 32.sp).copy(letterSpacing = (-1).sp),
                             color = if (lead) accent else Color.White.copy(alpha = .85f), modifier = Modifier.width(44.dp))
@@ -517,12 +518,17 @@ private fun ColumnScope.Months(story: ReplayYearStory, accent: Color) {
             clock.beat(RIBBON_START + (RIBBON_MS * progressTime).toLong(), Haptic.Tick)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier
+            .wrapContentWidth(Alignment.Start, unbounded = true)
             .graphicsLayer {
                 val p = if (clock.reduceMotion) 0f else easeInOutCubic(window(clock.elapsed(), RIBBON_START, RIBBON_MS))
                 translationX = -travel.toPx() * p
             }) {
             tops.forEachIndexed { index, month ->
-                Column(Modifier.width(card).enter(clock, 500L + index * 90L, fromY = 60.dp, fromRotation = if (index % 2 == 0) -6f else 6f)) {
+                Column(
+                    Modifier.width(card)
+                        .enter(clock, 500L + index * 90L, fromY = 60.dp, fromRotation = if (index % 2 == 0) -6f else 6f)
+                        .graphicsLayer { rotationZ = if (index % 2 == 0) -2f else 2f },
+                ) {
                     Text(java.time.Month.of(month.month).getDisplayName(DateTextStyle.SHORT, locale).uppercase(locale),
                         style = huge(26.sp).copy(letterSpacing = 0.sp), color = accent)
                     Spacer(Modifier.height(6.dp))
