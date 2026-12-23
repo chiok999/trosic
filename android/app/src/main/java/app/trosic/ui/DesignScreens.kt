@@ -1887,7 +1887,7 @@ internal fun TrosicDesignApp(
                             playerPageStore.write(next)
                         },
                         onClose = { playerOpen = false; playerSettingsOpen = false; amllLyricsOpen = false },
-                        onLyrics = { selectedTab = AppTab.Lyrics; playerOpen = false },
+                        onLyrics = { amllLyricsOpen = true },
                         onFavorite = {
                             val id = snapshot.nowPlaying.trackId
                             if (isLocalMediaId(id)) toast("Device-local tracks are kept separate from Deezer favourites")
