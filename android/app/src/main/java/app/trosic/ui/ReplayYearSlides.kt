@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -84,7 +85,7 @@ internal fun ReplayYearSlideContent(
                         center.x - radius, center.y - radius, center.x + radius, center.y + radius,
                     ))
                 }
-                androidx.compose.ui.graphics.drawscope.clipPath(mask) { drawContent() }
+                clipPath(mask) { drawContent() }
             }
         }
     } else Modifier
