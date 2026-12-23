@@ -21,8 +21,8 @@ internal object PlayerGlassTokens {
     fun hairline(highContrast: Boolean): Color = Color.White.copy(alpha = if (highContrast) .38f else .22f)
     fun scrim(highContrast: Boolean): Color = Color.Black.copy(alpha = if (highContrast) .72f else .45f)
 
-    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    val groupShape = RoundedCornerShape(19.dp)
-    val pillShape = RoundedCornerShape(999.dp)
-    val miniArtworkShape = RoundedCornerShape(12.dp)
+    val sheetShape = RoundedCornerShape(topStart = Radius.playerSheet, topEnd = Radius.playerSheet)
+    val groupShape = RoundedCornerShape(Radius.hero)
+    val pillShape = RoundedCornerShape(Radius.full)
+    val miniArtworkShape = RoundedCornerShape(Radius.control)
 }

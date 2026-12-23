@@ -238,6 +238,9 @@ object Radius {
      */
     val full = 1000.dp
 
+    /** Player artwork sheet top corners, matching its modal glass silhouette. */
+    val playerSheet = 28.dp
+
     /** Reference-specific corner aliases for the lyrics sheet handle, palette chips, and cover. */
     val handle = 4.dp
     val palette = 8.dp
