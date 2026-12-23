@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyColumn
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.HideImage
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Restore
@@ -51,6 +53,7 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -62,6 +65,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -74,7 +78,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -106,6 +115,7 @@ private enum class PlayerPanel { Queue, Artwork }
 @Composable
 internal fun TrosicPlayerPage(
     visible: Boolean,
+    glassOverlay: Boolean = false,
     snapshot: PlayerSnapshot,
     actions: PlayerActions?,
     coverUrl: String?,
@@ -179,7 +189,7 @@ internal fun TrosicPlayerPage(
 
     if (!visible) return
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().blur(if (glassOverlay || panel != null) 24.dp else 0.dp)) {
         PlayerBackdrop(
             palette = palette,
             playing = snapshot.playing,
@@ -727,10 +737,55 @@ private fun PlayerArtworkSheet(
 ) {
     var artworkAvailable by remember(coverUrl) { mutableStateOf(true) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = colors.sheet, contentColor = colors.sheetInk) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp)) {
+    val outerShape = PlayerGlassTokens.sheetShape
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = PlayerGlassTokens.cardFill,
+        contentColor = PlayerGlassTokens.primaryText,
+        scrimColor = colors.scrim,
+        shape = outerShape,
+        tonalElevation = 0.dp,
+        dragHandle = {
+            Box(
+                Modifier.fillMaxWidth().height(22.dp).drawBehind {
+                    val stroke = 1.dp.toPx()
+                    val corner = 28.dp.toPx()
+                    val outline = Path().apply {
+                        moveTo(0f, size.height)
+                        lineTo(0f, corner)
+                        quadraticTo(0f, 0f, corner, 0f)
+                        lineTo(size.width - corner, 0f)
+                        quadraticTo(size.width, 0f, size.width, corner)
+                        lineTo(size.width, size.height)
+                    }
+                    drawPath(outline, colors.border, style = Stroke(stroke))
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.width(36.dp).height(4.dp).clip(CircleShape).background(PlayerGlassTokens.dragHandle))
+            }
+        },
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .clip(outerShape)
+                .drawBehind {
+                    val stroke = 1.dp.toPx()
+                    drawLine(colors.border, Offset(0f, 0f), Offset(0f, size.height), stroke)
+                    drawLine(colors.border, Offset(size.width, 0f), Offset(size.width, size.height), stroke)
+                    drawLine(colors.border, Offset(0f, size.height), Offset(size.width, size.height), stroke)
+                }
+                .padding(horizontal = 22.dp)
+                .padding(bottom = 28.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(64.dp).clip(RoundedCornerShape(Radius.control)).background(colors.container), contentAlignment = Alignment.Center) {
+                val artShape = PlayerGlassTokens.miniArtworkShape
+                Box(
+                    Modifier.size(64.dp).clip(artShape).background(colors.container)
+                        .border(1.dp, PlayerGlassTokens.artworkBorder, artShape),
+                    contentAlignment = Alignment.Center,
+                ) {
                     if (coverUrl == null) Icon(Icons.Rounded.Album, contentDescription = null, tint = colors.sheetMuted)
                     else AsyncImage(model = coverUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), onState = { artworkAvailable = it !is coil3.compose.AsyncImagePainter.State.Error })
                 }
@@ -740,31 +795,97 @@ private fun PlayerArtworkSheet(
                     Text(snapshot.queue.getOrNull(snapshot.currentIndex)?.mediaMetadata?.albumTitle?.toString().orEmpty(), style = TrosicType.rowSub, color = colors.sheetMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            HorizontalDivider(Modifier.padding(vertical = 18.dp), color = colors.sheetInk.copy(alpha = .12f))
-            Text("Player artwork", fontWeight = FontWeight.SemiBold, style = TrosicType.railTitle, color = colors.sheetInk)
+            HorizontalDivider(Modifier.padding(top = 18.dp, bottom = 16.dp), color = PlayerGlassTokens.divider)
+            Text("PLAYER ARTWORK", style = TrosicType.detailKicker, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold, color = PlayerGlassTokens.sectionText)
             Text(
                 if (failed || !artworkAvailable) "Couldn't load this cover. Retry or choose another image." else "Player colors adapt to the current cover automatically.",
-                color = colors.sheetMuted,
+                color = PlayerGlassTokens.secondaryText,
                 style = TrosicType.fullArtist,
-                modifier = Modifier.padding(top = Spacing.xs, bottom = Spacing.step10),
+                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
             )
-            if (failed || !artworkAvailable) PlayerSheetAction(Icons.Outlined.Refresh, "Retry artwork", colors, onRetry)
-            PlayerSheetAction(Icons.Outlined.AddPhotoAlternate, "Choose an image", colors, onChoose)
-            if (coverUrl != null) PlayerSheetAction(Icons.Outlined.HideImage, "Remove artwork", colors, onRemove)
-            if (hasOverride) PlayerSheetAction(Icons.Outlined.Restore, "Restore original artwork", colors, onRestore)
-            PlayerSheetAction(Icons.Outlined.Share, "Share track", colors, onShare)
-            PlayerSheetAction(Icons.Outlined.Tune, "Player settings", colors, onSettings)
-            PlayerSheetAction(Icons.Rounded.MoreHoriz, "Sleep timer", colors, onSleepTimer)
+            if (failed || !artworkAvailable) {
+                PlayerSheetSimpleAction(Icons.Outlined.Refresh, "Retry artwork", colors, onRetry)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PlayerSheetPillAction(Icons.Outlined.AddPhotoAlternate, "Choose an image", colors, Modifier.weight(1f), onChoose)
+                if (coverUrl != null) {
+                    PlayerSheetPillAction(Icons.Outlined.HideImage, "Remove artwork", colors, Modifier.weight(1f), onRemove)
+                }
+            }
+            if (hasOverride) PlayerSheetSimpleAction(Icons.Outlined.Restore, "Restore original artwork", colors, onRestore)
+            Spacer(Modifier.height(16.dp))
+            Column(
+                Modifier.fillMaxWidth().clip(PlayerGlassTokens.groupShape)
+                    .background(PlayerGlassTokens.cardFill)
+                    .border(1.dp, colors.border, PlayerGlassTokens.groupShape),
+            ) {
+                PlayerSheetGroupedAction(Icons.Outlined.Share, "Share track", colors, onShare)
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = PlayerGlassTokens.divider)
+                PlayerSheetGroupedAction(Icons.Outlined.Tune, "Player settings", colors, onSettings)
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = PlayerGlassTokens.divider)
+                PlayerSheetGroupedAction(Icons.Outlined.Timer, "Sleep timer", colors, onSleepTimer)
+            }
         }
     }
 }
 
 @Composable
-private fun PlayerSheetAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, colors: PlayerChromeColors, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).clickable(role = Role.Button, onClickLabel = label, onClick = onClick).padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(23.dp), tint = colors.sheetInk)
-        Spacer(Modifier.width(16.dp))
-        Text(label, fontWeight = FontWeight.Medium, style = TrosicType.sheetTitle, color = colors.sheetInk)
+private fun PlayerSheetPillAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    colors: PlayerChromeColors,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier.clip(PlayerGlassTokens.pillShape).background(PlayerGlassTokens.pillFill).border(1.dp, colors.border, PlayerGlassTokens.pillShape)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp), tint = PlayerGlassTokens.primaryText)
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = TrosicType.sheetTitle, fontWeight = FontWeight.Medium, color = PlayerGlassTokens.primaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun PlayerSheetSimpleAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    colors: PlayerChromeColors,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(PlayerGlassTokens.pillShape)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.sheetInk)
+        Spacer(Modifier.width(10.dp))
+        Text(label, style = TrosicType.sheetTitle, fontWeight = FontWeight.Medium, color = colors.sheetInk)
+    }
+}
+
+@Composable
+private fun PlayerSheetGroupedAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    colors: PlayerChromeColors,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .heightIn(min = 50.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = PlayerGlassTokens.primaryText)
+        Spacer(Modifier.width(14.dp))
+        Text(label, modifier = Modifier.weight(1f), style = TrosicType.sheetTitle, fontWeight = FontWeight.Medium, color = PlayerGlassTokens.primaryText)
+        Text("›", style = TrosicType.railTitle, color = PlayerGlassTokens.secondaryText)
     }
 }
 
@@ -792,51 +913,122 @@ internal fun PlayerPageSettingsScreen(
 ) {
     val view = LocalView.current
     val reducedMotion = LocalReduceMotion.current
-    Column(
-        Modifier.fillMaxSize().background(T.c.bg).windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+    val highContrast = preferences.highContrast
+    Box(
+        Modifier.fillMaxSize()
+            .background(PlayerGlassTokens.scrim(highContrast))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
     ) {
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            PlayerControlButton(Icons.Rounded.ExpandMore, "Back to player", playerChromeColors(preferences.highContrast), onBack)
-            Spacer(Modifier.width(8.dp))
-            Text("Settings", fontWeight = FontWeight.Bold, style = TrosicType.pageTitle, color = T.c.t1)
-        }
-        Text("PLAYER", Modifier.padding(start = Spacing.xs, top = Spacing.md, bottom = Spacing.sm), style = TrosicType.detailKicker, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold, color = T.c.brand)
-        PlayerPreferenceSwitch("High contrast", "Stronger text, borders and darker gradients for readability.", preferences.highContrast) {
-            onChange(preferences.copy(highContrast = it))
-            @Suppress("DEPRECATION")
-            view.announceForAccessibility(if (it) "High contrast on" else "High contrast off")
-        }
-        PlayerPreferenceSwitch(
-            "Static background",
-            if (reducedMotion) "System reduce motion is active, so the background is already still." else "Keep the cover colors still instead of letting the backdrop drift.",
-            preferences.staticBackground || reducedMotion,
-            enabled = !reducedMotion,
+        Column(
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
         ) {
-            onChange(preferences.copy(staticBackground = it))
-            @Suppress("DEPRECATION")
-            view.announceForAccessibility(if (it) "Static background on" else "Static background off")
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                PlayerControlButton(
+                    Icons.Rounded.ExpandMore,
+                    "Back to player",
+                    playerChromeColors(highContrast),
+                    onBack,
+                    size = 44,
+                    glassSurface = true,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Settings", fontWeight = FontWeight.Bold, style = TrosicType.pageTitle, color = PlayerGlassTokens.primaryText)
+            }
+            Text(
+                "PLAYER",
+                Modifier.padding(start = Spacing.xs, top = Spacing.md, bottom = Spacing.sm),
+                style = TrosicType.detailKicker,
+                letterSpacing = 1.4.sp,
+                fontWeight = FontWeight.Bold,
+                color = PlayerGlassTokens.sectionText,
+            )
+            Column(
+                Modifier.fillMaxWidth().clip(PlayerGlassTokens.groupShape)
+                    .background(PlayerGlassTokens.cardFill)
+                    .border(1.dp, PlayerGlassTokens.hairline(highContrast), PlayerGlassTokens.groupShape)
+                    .padding(horizontal = 16.dp),
+            ) {
+                PlayerPreferenceSwitch("High contrast", "Stronger text, borders and darker gradients for readability.", preferences.highContrast, highContrast) {
+                    onChange(preferences.copy(highContrast = it))
+                    @Suppress("DEPRECATION")
+                    view.announceForAccessibility(if (it) "High contrast on" else "High contrast off")
+                }
+                HorizontalDivider(color = PlayerGlassTokens.divider)
+                PlayerPreferenceSwitch(
+                    "Static background",
+                    if (reducedMotion) "System reduce motion is active, so the background is already still." else "Keep the cover colors still instead of letting the backdrop drift.",
+                    preferences.staticBackground || reducedMotion,
+                    highContrast,
+                    enabled = !reducedMotion,
+                ) {
+                    onChange(preferences.copy(staticBackground = it))
+                    @Suppress("DEPRECATION")
+                    view.announceForAccessibility(if (it) "Static background on" else "Static background off")
+                }
+                HorizontalDivider(color = PlayerGlassTokens.divider)
+                PlayerPreferenceSwitch("Haptic feedback", "Vibrate on play, skip, shuffle, repeat and artwork actions.", hapticsEnabled, highContrast) {
+                    onHaptics(it)
+                    @Suppress("DEPRECATION")
+                    view.announceForAccessibility(if (it) "Haptics on" else "Haptics off")
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 20.dp)
+                    .clip(PlayerGlassTokens.groupShape)
+                    .background(PlayerGlassTokens.cardFill)
+                    .border(1.dp, PlayerGlassTokens.hairline(highContrast), PlayerGlassTokens.groupShape)
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Icon(Icons.Outlined.Info, contentDescription = null, modifier = Modifier.padding(top = Spacing.base).size(20.dp), tint = PlayerGlassTokens.secondaryText)
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    "Player preferences are stored separately from lyrics appearance, so the lyrics page keeps its own background and colors.",
+                    color = PlayerGlassTokens.secondaryText,
+                    style = TrosicType.settingSub,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
-        PlayerPreferenceSwitch("Haptic feedback", "Vibrate on play, skip, shuffle, repeat and artwork actions.", hapticsEnabled) {
-            onHaptics(it)
-            @Suppress("DEPRECATION")
-            view.announceForAccessibility(if (it) "Haptics on" else "Haptics off")
-        }
-        Spacer(Modifier.height(16.dp))
-        Text("Player preferences are stored separately from lyrics appearance, so the lyrics page keeps its own background and colors.", color = T.c.t3, style = TrosicType.settingSub, modifier = Modifier.padding(horizontal = Spacing.xs, vertical = Spacing.sm))
     }
 }
 
 @Composable
-private fun PlayerPreferenceSwitch(title: String, description: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+private fun PlayerPreferenceSwitch(
+    title: String,
+    description: String,
+    checked: Boolean,
+    highContrast: Boolean,
+    enabled: Boolean = true,
+    onChange: (Boolean) -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Switch, onClickLabel = title, onClick = { onChange(!checked) }).padding(vertical = 12.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold, style = TrosicType.sheetTitle, color = if (enabled) T.c.t1 else T.c.t3)
+            Text(title, fontWeight = FontWeight.SemiBold, style = TrosicType.sheetTitle, color = if (enabled) PlayerGlassTokens.primaryText else PlayerGlassTokens.secondaryText)
             Spacer(Modifier.height(Spacing.step3))
-            Text(description, color = T.c.t3, style = TrosicType.settingSub)
+            Text(description, color = PlayerGlassTokens.secondaryText, style = TrosicType.settingSub)
         }
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = PlayerGlassTokens.onThumb,
+                checkedTrackColor = Color.White,
+                checkedBorderColor = Color.White,
+                uncheckedThumbColor = PlayerGlassTokens.offThumb,
+                uncheckedTrackColor = PlayerGlassTokens.offTrack,
+                uncheckedBorderColor = PlayerGlassTokens.hairline(highContrast),
+                disabledCheckedThumbColor = PlayerGlassTokens.onThumb.copy(alpha = .5f),
+                disabledCheckedTrackColor = Color.White.copy(alpha = .45f),
+                disabledUncheckedThumbColor = PlayerGlassTokens.offThumb.copy(alpha = .45f),
+                disabledUncheckedTrackColor = PlayerGlassTokens.offTrack.copy(alpha = .45f),
+                disabledUncheckedBorderColor = PlayerGlassTokens.hairline(highContrast).copy(alpha = .55f),
+            ),
+        )
     }
 }

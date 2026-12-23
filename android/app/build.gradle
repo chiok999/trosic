@@ -365,8 +365,8 @@ android {
         // 1.10.86           Confirm mode changes, preserve each mode's queue, and give Local Music
         //                  local-only Home, Explore, Library, and Favorites surfaces.
         // 1.10.93           Replace the full player with the reference layout and a scrollable live queue.
-        versionCode 144
-        versionName "1.10.93"
+        versionCode 145
+        versionName "1.10.94"
     }
 
     signingConfigs {
