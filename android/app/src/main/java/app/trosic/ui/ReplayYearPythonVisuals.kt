@@ -60,14 +60,15 @@ internal fun ReplayYearPythonCard(
     clock.beat(slide.revealAtMs, Haptic.Slam)
     val portalMask = if (enterPortal && !clock.reduceMotion) {
         Modifier.drawWithContent {
+            val content = this
             val p = pyWindow(clock.elapsed() / 1_000f, 0f, .6f)
             if (p >= 1f) {
-                drawContent()
+                content.drawContent()
             } else {
                 val radius = 800f * (size.width / DESIGN_W) * p
                 val center = Offset(size.width / 2f, size.height * (630f / DESIGN_H))
                 val path = Path().apply { addOval(Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius)) }
-                clipPath(path) { drawContent() }
+                clipPath(path) { content.drawContent() }
             }
         }
     } else {
@@ -207,9 +208,9 @@ internal fun ReplayYearPythonCard(
                             scaleY = posterScale
                         },
                 ) {
-                    top?.let { PosterArt(it.artworkUrl, it.name, 130f, 145f, 200f, maxWidth, maxHeight, clock, .55f, round = true) }
+                    top?.let { PosterArt(it.artworkUrl, it.name, 130f, 145f, 200f, clock, .55f, round = true) }
                     songs.take(5).forEachIndexed { index, item ->
-                        PosterArt(item.artworkUrl, item.name, 92f + index * 114f, 732f, 104f, maxWidth, maxHeight, clock, 1.9f + index * .08f)
+                        PosterArt(item.artworkUrl, item.name, 92f + index * 114f, 732f, 104f, clock, 1.9f + index * .08f)
                     }
                 }
             }
