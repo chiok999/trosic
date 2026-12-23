@@ -19,8 +19,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
@@ -38,8 +43,9 @@ import kotlin.random.Random
 
 /**
  * Native Compose translation of the user's render.py + more_cards.py prototype.
- * Scene geometry is authored in the prototype's 720x1280 coordinate space; all
- * sample values and cover URLs come from ReplayYearStory, never demo fixtures.
+ * The fixed 9:16 shell is the BitChord layout frame; the Python 720x1280 scene
+ * coordinates are normalized to that frame, so layout remains density-agnostic.
+ * Sample values and cover URLs always come from ReplayYearStory, never fixtures.
  */
 @Suppress("UNUSED_PARAMETER")
 @Composable
@@ -48,10 +54,26 @@ internal fun ReplayYearPythonCard(
     slide: ReplayYearSlide,
     accent: androidx.compose.ui.graphics.Color,
     confetti: List<androidx.compose.ui.graphics.Color>,
+    enterPortal: Boolean,
 ) {
     val clock = LocalSlideClock.current
     clock.beat(slide.revealAtMs, Haptic.Slam)
-    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+    val portalMask = if (enterPortal && !clock.reduceMotion) {
+        Modifier.drawWithContent {
+            val p = pyWindow(clock.elapsed() / 1_000f, 0f, .6f)
+            if (p >= 1f) {
+                drawContent()
+            } else {
+                val radius = 800f * (size.width / DESIGN_W) * p
+                val center = Offset(size.width / 2f, size.height * (630f / DESIGN_H))
+                val path = Path().apply { addOval(Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius)) }
+                clipPath(path) { drawContent() }
+            }
+        }
+    } else {
+        Modifier
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().then(portalMask)) {
         Canvas(Modifier.fillMaxSize()) {
             val c = drawContext.canvas.nativeCanvas
             val checkpoint = c.save()
@@ -64,8 +86,9 @@ internal fun ReplayYearPythonCard(
         val albums = story.summary.topAlbums
         when (slide) {
             ReplayYearSlide.OPENER -> {
-                val covers = (songs.mapNotNull { it.artworkUrl } + albums.mapNotNull { it.artworkUrl }).distinct().take(30)
-                covers.forEachIndexed { index, url ->
+                val sourceCovers = (songs.mapNotNull { it.artworkUrl } + albums.mapNotNull { it.artworkUrl }).distinct()
+                repeat(if (sourceCovers.isEmpty()) 0 else 46) { index ->
+                    val url = sourceCovers[index % sourceCovers.size]
                     val seed = index + 11
                     val angle = seeded(seed, 0f, TAU)
                     val radius = seeded(seed + 1, 330f, 670f)
@@ -94,7 +117,7 @@ internal fun ReplayYearPythonCard(
                     transform = { t -> PrototypeTransform(dy = if (t > 2.3f) 0f else 160f, scale = if (t > 2.3f) 1f else .75f, alpha = if (t > 2.3f) 1f else .6f) })
             }
             ReplayYearSlide.TOP_ARTIST -> artists.firstOrNull()?.let { item ->
-                PrototypeArt(item.artworkUrl, item.name, 360f, 620f, 420f, maxWidth, maxHeight, clock, round = true,
+                PrototypeArt(item.artworkUrl, item.name, 360f, 620f, 375f, maxWidth, maxHeight, clock, round = true,
                     transform = { t -> val p = pySpring(t - 3.4f, 1.8f, .46f); PrototypeTransform(scale = .2f + .8f * p * (1f + .035f * pyBeat(t, 3.4f)), alpha = pyWindow(t, 3.4f, .12f)) })
             }
             ReplayYearSlide.TOP_ARTISTS -> {
@@ -118,7 +141,7 @@ internal fun ReplayYearPythonCard(
                 }
             }
             ReplayYearSlide.SONG_OF_YEAR -> songs.firstOrNull()?.let { item ->
-                PrototypeArt(item.artworkUrl, item.name, 360f, 600f, 430f, maxWidth, maxHeight, clock, round = false, radius = 10.dp,
+                PrototypeArt(item.artworkUrl, item.name, 360f, 600f, 419f, maxWidth, maxHeight, clock, round = false, radius = 10.dp,
                     transform = { t -> val p = pySpring(t - 3f, 1.7f, .5f); PrototypeTransform(dx = -95f * pySpring(t - 3.35f, 1.3f, .72f), scale = 1f + .025f * pyBeat(t, 3f), rotationY = if (t < 3f) 0f else (1f - p) * 88f, alpha = if (t < 3f) 0f else pyWindow(t, 3f, .12f)) })
             }
             ReplayYearSlide.TOP_SONGS -> songs.drop(1).take(4).forEachIndexed { index, item ->
@@ -126,26 +149,30 @@ internal fun ReplayYearPythonCard(
                     transform = { t -> val p = pySpring(t - .55f - index * .35f, 1.5f, .62f); PrototypeTransform(dx = -66f * pySpring(t - .85f - index * .35f, 1.3f, .7f), rotationY = (1f - p) * 90f, alpha = p) })
             }
             ReplayYearSlide.TOP_ALBUMS -> albums.take(5).forEachIndexed { index, item ->
-                PrototypeArt(item.artworkUrl, item.name, 360f, 530f, 290f, maxWidth, maxHeight, clock, round = false, radius = 10.dp,
+                PrototypeArt(item.artworkUrl, item.name, 360f, 530f, 278f, maxWidth, maxHeight, clock, round = false, radius = 10.dp,
                     transform = { t ->
                         val spin = -3f * TAU * (1f - pyOut3(pyWindow(t, .1f, 1.85f)))
                         val angle = index / 5f * TAU + spin
                         val p = pySpring(t - .1f, 1.4f, .7f)
                         val x = 360f + sin(angle) * 255f * p
                         val y = 530f - 16f * (1f - cos(angle))
-                        PrototypeTransform(dx = x - 360f, dy = y - 530f, scale = .78f + .22f * cos(angle).coerceAtLeast(0f), rotationY = -sin(angle) * 52f, alpha = .45f + .55f * cos(angle).coerceAtLeast(0f))
+                        val focus = if (index == 0) 1f + .21f * pySpring(t - 1.6f, 1.8f, .45f) else 1f
+                        PrototypeTransform(dx = x - 360f, dy = y - 530f, scale = (.78f + .22f * cos(angle).coerceAtLeast(0f)) * focus, rotationY = -sin(angle) * 52f, alpha = .45f + .55f * cos(angle).coerceAtLeast(0f))
                     })
             }
             ReplayYearSlide.MONTHS -> story.monthTops.forEachIndexed { index, month ->
                 val item = month.item
-                PrototypeArt(item.artworkUrl, item.name, 360f, 630f, 390f, maxWidth, maxHeight, clock, round = false, radius = 10.dp,
+                PrototypeArt(item.artworkUrl, item.name, 360f, 630f, 278f, maxWidth, maxHeight, clock, round = false, radius = 10.dp,
                     transform = { t ->
-                        val cur = ((t - .9f) / 4.4f).coerceIn(0f, 1f) * 11f
+                        val raw = pyWindow(t, .9f, 4.4f) * story.monthTops.lastIndex.coerceAtLeast(0)
+                        val whole = floor(raw)
+                        val fraction = raw - whole
+                        val cur = whole + pyInOut3(fraction) * .7f + fraction * .3f
                         val d = index - cur
                         val side = d.coerceIn(-1f, 1f)
                         val intro = pySpring(t - .25f, 1.4f, .65f)
-                        val x = 360f + side * 215f + (d - side) * 95f + (1f - intro) * 900f
-                        val scale = if (abs(d) > 3.4f) 0f else (1f - abs(d) * .08f).coerceAtLeast(.55f)
+                        val x = 360f + d * 302f + (1f - intro) * 900f
+                        val scale = if (abs(d) > 2.4f) 0f else (1f - abs(d) * .08f).coerceAtLeast(.7f)
                         PrototypeTransform(dx = x - 360f, scale = scale, rotationY = side * 57f, alpha = if (abs(d) < 3.4f) 1f else 0f)
                     })
             }
@@ -163,11 +190,27 @@ internal fun ReplayYearPythonCard(
             }
             ReplayYearSlide.SUMMARY -> {
                 val top = artists.firstOrNull() ?: songs.firstOrNull()
-                top?.let { PrototypeArt(it.artworkUrl, it.name, 150f, 360f, 180f, maxWidth, maxHeight, clock, round = true,
-                    transform = { t -> val p = pySpring(t - .55f, 1.9f, .65f); PrototypeTransform(scale = p, alpha = p) }) }
-                songs.take(5).forEachIndexed { index, item ->
-                    PrototypeArt(item.artworkUrl, item.name, 128f + index * 114f, 732f, 104f, maxWidth, maxHeight, clock, round = false, radius = 14.dp,
-                        transform = { t -> val p = pySpring(t - 1.9f - index * .08f, 1.9f, .65f); PrototypeTransform(dy = (1f - p) * 120f, alpha = p) })
+                val t = clock.elapsed() / 1_000f
+                val p = pySpring(t - .1f, 1.2f, .6f)
+                val settle = 1f - pyInOut3(pyWindow(t, 3.6f, 1.2f))
+                val tilt = (1f - p) * 2.6f + sin(t * 1.7f) * .16f * settle
+                val posterScale = pyLerp(.85f, 1f, p)
+                // 600x976 reference poster fits the BitChord 9:16 content safe-area;
+                // keep its art in poster-local 640x1040 coordinates and move it as one layer.
+                BoxWithConstraints(
+                    Modifier.offset(x = maxWidth * (60f / DESIGN_W), y = maxHeight * (194f / DESIGN_H))
+                        .size(maxWidth * (600f / DESIGN_W), maxHeight * (976f / DESIGN_H))
+                        .clipToBounds()
+                        .graphicsLayer {
+                            rotationZ = tilt * 180f / PI.toFloat()
+                            scaleX = posterScale
+                            scaleY = posterScale
+                        },
+                ) {
+                    top?.let { PosterArt(it.artworkUrl, it.name, 130f, 145f, 200f, maxWidth, maxHeight, clock, .55f, round = true) }
+                    songs.take(5).forEachIndexed { index, item ->
+                        PosterArt(item.artworkUrl, item.name, 92f + index * 114f, 732f, 104f, maxWidth, maxHeight, clock, 1.9f + index * .08f)
+                    }
                 }
             }
             else -> Unit
@@ -183,6 +226,41 @@ private data class PrototypeTransform(
     val rotationY: Float = 0f,
     val rotationZ: Float = 0f,
 )
+
+@Composable
+private fun PosterArt(
+    url: String?,
+    label: String,
+    x: Float,
+    y: Float,
+    side: Float,
+    clock: SlideClock,
+    start: Float,
+    round: Boolean = false,
+) {
+    if (url.isNullOrBlank()) return
+    BoxWithConstraints {
+        val width = maxWidth * (side / 640f)
+        val height = maxHeight * (side / 1_040f)
+        val effect = Modifier.graphicsLayer {
+            val p = pySpring(clock.elapsed() / 1_000f - start, 1.9f, .65f)
+            scaleX = p
+            scaleY = p
+            alpha = p.coerceIn(0f, 1f)
+        }
+        ReplayArt(
+            url = url,
+            fallback = label,
+            modifier = Modifier.offset(
+                x = maxWidth * (x / 640f) - width / 2,
+                y = maxHeight * (y / 1_040f) - height / 2,
+            ).size(width, height),
+            round = round,
+            radius = 14.dp,
+            effect = effect,
+        )
+    }
+}
 
 @Composable
 private fun PrototypeArt(
@@ -681,7 +759,7 @@ private fun drawAlbums(c: NativeCanvas, story: ReplayYearStory, t: Float) {
         val front = cos(a)
         val x = 360f + sin(a) * 255f * pySpring(t - .1f, 1.4f, .7f)
         val z = (1f - front) * 330f
-        val size = 290f + if (index == 0) 60f * pySpring(t - reveal, 1.8f, .45f) else 0f
+        val size = 278f + if (index == 0) 57f * pySpring(t - reveal, 1.8f, .45f) else 0f
         val rect = RectF(x - size / 2, cy - size / 2 - 16f * (1f - front), x + size / 2, cy + size / 2 - 16f * (1f - front))
         c.drawRoundRect(rect, 12f, 12f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = NativeColor.argb((180 - (z / 5f).toInt()).coerceIn(40, 180), 14, 19, 40) })
         c.drawRoundRect(rect, 12f, 12f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55FFFFFF; style = Paint.Style.STROKE; strokeWidth = 3f })
@@ -710,21 +788,25 @@ private fun drawMonths(c: NativeCanvas, story: ReplayYearStory, t: Float) {
     setupLine(c, t, "Twelve months,", "twelve obsessions.")
     val tops = story.monthTops
     if (tops.isEmpty()) return
-    val cur = ((t - .9f) / 4.4f).coerceIn(0f, 1f) * (tops.lastIndex).coerceAtLeast(0)
+    val raw = pyWindow(t, .9f, 4.4f) * tops.lastIndex.coerceAtLeast(0)
+    val whole = floor(raw)
+    val fraction = raw - whole
+    val cur = whole + pyInOut3(fraction) * .7f + fraction * .3f
     val intro = pySpring(t - .25f, 1.4f, .65f)
     tops.indices.sortedByDescending { abs(it - cur) }.forEach { i ->
         val d = i - cur
         if (abs(d) > 3.4f) return@forEach
         val side = d.coerceIn(-1f, 1f)
-        val x = 360f + side * 215f + (d - side) * 95f + (1f - intro) * 900f
+        val x = 360f + d * 302f + (1f - intro) * 900f
         val y = 630f
-        val rect = RectF(x - 195f, y - 195f, x + 195f, y + 195f)
+        val cardSide = 278f
+        val rect = RectF(x - cardSide / 2f, y - cardSide / 2f, x + cardSide / 2f, y + cardSide / 2f)
         c.drawRoundRect(rect, 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = NativeColor.argb((255f * (.9f - abs(d) * .18f).coerceIn(.25f, .9f)).toInt(), 16, 26, 34) })
         c.drawRoundRect(rect, 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55FFFFFF; style = Paint.Style.STROKE; strokeWidth = 3f })
         c.save(); c.rotate(-side * 7f, x, y)
         val monthName = java.time.Month.of(tops[i].month).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()).uppercase()
-        text(c, monthName, x, y - 145f, 50f, 0xFFFFD08A.toInt(), centered = true)
-        fitText(c, tops[i].item.name, x, y + 155f, 36f, 330f, -1, centered = true)
+        text(c, monthName, x, y - 150f, 50f, 0xFFFFD08A.toInt(), centered = true)
+        fitText(c, tops[i].item.name, x, y + 155f, 36f, 260f, -1, centered = true)
         c.restore()
     }
     val selected = cur.roundToInt().coerceIn(tops.indices)
@@ -739,6 +821,22 @@ private fun drawMonths(c: NativeCanvas, story: ReplayYearStory, t: Float) {
 private fun drawDiscovery(c: NativeCanvas, story: ReplayYearStory, t: Float) {
     val reveal = 1.6f
     setupLine(c, t, "You went", "exploring.")
+    fun travel(at: Float) = 160f * at + 2_800f / 1.5f * (1f - exp(-max(at, 0f) * 1.5f)) + 500f * pyOut3(pyWindow(at, 1.35f, .6f))
+    val random = Random(31)
+    repeat(330) {
+        val angle = random.nextFloat() * TAU
+        val radius = 60f + random.nextFloat() * 700f
+        val startDepth = random.nextFloat() * 2_000f
+        val z = ((startDepth - travel(t)) % 2_000f + 2_000f) % 2_000f + 40f
+        val z2 = z + max(4f, (travel(t) - travel(t - .06f)) * 1.1f)
+        val near = 260f / z
+        val far = 260f / z2
+        if (near > 6f) return@repeat
+        val color = when (it % 3) { 0 -> -1; 1 -> 0xFF9BE8FF.toInt(); else -> 0xFFC9B6FF.toInt() }
+        val alpha = ((2_000f - z) / 900f).coerceIn(0f, 1f)
+        line(c, 360f + cos(angle) * radius * far, 690f + sin(angle) * radius * far,
+            360f + cos(angle) * radius * near, 690f + sin(angle) * radius * near, color.withAlpha(alpha), 1f + min(4f, near * 1.4f))
+    }
     val metrics = listOf(Triple("${story.summary.songs}", "different songs", 0xFF7DF9FF.toInt()), Triple("${story.summary.artists}", "artists", 0xFFC4A8FF.toInt()), Triple("${story.albums}", "albums", 0xFFFF9BD2.toInt()))
     metrics.forEachIndexed { index, (value, label, color) ->
         val count = value.toLongOrNull() ?: 0L
@@ -762,41 +860,62 @@ private fun drawDiscovery(c: NativeCanvas, story: ReplayYearStory, t: Float) {
 private fun drawSummary(c: NativeCanvas, story: ReplayYearStory, t: Float) {
     val p = pySpring(t - .1f, 1.2f, .6f)
     val settle = 1f - pyInOut3(pyWindow(t, 3.6f, 1.2f))
-    val ry = (1f - p) * 2.6f + sin(t * 1.7f) * .16f * settle
-    val rx = sin(t * 1.25f + 1f) * .08f * settle
-    val scale = pyLerp(.85f, 1f, p)
-    c.save(); c.translate(360f, 682f); c.rotate(ry * 180f / PI.toFloat()); c.scale(scale, scale)
-    val rect = RectF(-300f, -488f, 300f, 488f)
-    val poster = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(-300f, -488f, 300f, 488f, intArrayOf(0xFF2A0E55.toInt(), 0xFF8A1253.toInt(), 0xFF0F172A.toInt()), null, Shader.TileMode.CLAMP) }
-    c.drawRoundRect(rect, 40f, 40f, poster)
-    repeat(10) { k -> c.drawCircle(250f, -458f, 60f + k * 46f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x0DFFFFFF; style = Paint.Style.STROKE; strokeWidth = 14f }) }
-    val artistItems = story.summary.topArtists.take(5)
-    val songItems = story.summary.topSongs.take(5)
-    text(c, "Replay ${story.year}", -240f, -350f, 68f)
-    text(c, "in sound", -240f, -285f, 54f, 0xFFFF9BD2.toInt())
-    text(c, "Top artists", -260f, -182f, 24f, 0xA6FFFFFF.toInt(), weight = Typeface.BOLD)
-    text(c, "Top songs", 40f, -182f, 24f, 0xA6FFFFFF.toInt(), weight = Typeface.BOLD)
-    artistItems.forEachIndexed { i, item ->
-        text(c, "${i + 1}", -260f, -130f + i * 52f, 25f, 0xFFFF9BD2.toInt())
-        fitText(c, item.name, -224f, -130f + i * 52f, 24f, 220f)
+    val tilt = (1f - p) * 2.6f + sin(t * 1.7f) * .16f * settle
+    val cardScale = pyLerp(.85f, 1f, p)
+    c.save()
+    c.translate(360f, 682f)
+    c.rotate(tilt * 180f / PI.toFloat())
+    c.scale(cardScale * 600f / 640f, cardScale * 976f / 1_040f)
+    c.translate(-320f, -520f)
+
+    val poster = RectF(0f, 0f, 640f, 1_040f)
+    val background = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(0f, 0f, 640f, 1_040f, intArrayOf(0xFF2A0E55.toInt(), 0xFF8A1253.toInt(), 0xFF0F172A.toInt()), null, Shader.TileMode.CLAMP)
     }
-    songItems.forEachIndexed { i, item ->
-        text(c, "${i + 1}", 40f, -130f + i * 52f, 25f, 0xFFFF9BD2.toInt())
-        fitText(c, item.name, 75f, -130f + i * 52f, 24f, 205f)
+    c.drawRoundRect(poster, 40f, 40f, background)
+    repeat(10) { k -> c.drawCircle(588f, 62f, 60f + k * 46f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x0DFFFFFF; style = Paint.Style.STROKE; strokeWidth = 14f }) }
+
+    glyphsUp(c, "Replay ${story.year}", 252f, 138f, 82f, t, .7f, weight = Typeface.BOLD, stagger = .025f)
+    glyphsUp(c, "in sound", 252f, 214f, 70f, t, .9f, color = 0xFFFF9BD2.toInt(), weight = Typeface.BOLD, stagger = .03f)
+    val artistStart = 1.15f
+    val songStart = 1.3f
+    text(c, "Top artists", 36f, 322f, 27f, 0xA6FFFFFF.toInt().withAlpha(pyWindow(t, artistStart, .3f)), weight = Typeface.BOLD)
+    text(c, "Top songs", 338f, 322f, 27f, 0xA6FFFFFF.toInt().withAlpha(pyWindow(t, songStart, .3f)), weight = Typeface.BOLD)
+    story.summary.topArtists.take(5).forEachIndexed { i, item ->
+        val start = artistStart + .1f + i * .11f
+        val q = pySpring(t - start, 1.9f, .65f)
+        val y = 378f + i * 62f + (1f - q) * 40f
+        val alpha = q.coerceIn(0f, 1f)
+        text(c, "${i + 1}", 36f, y, 30f, 0xFFFF9BD2.toInt().withAlpha(alpha))
+        fitText(c, item.name, 66f, y, 30f, 238f, 0xFFFFFFFF.toInt().withAlpha(alpha))
     }
-    c.drawRect( -260f, 130f, 260f, 132f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x38FFFFFF })
-    text(c, "Minutes", -260f, 188f, 24f, 0xA6FFFFFF.toInt(), weight = Typeface.BOLD)
-    text(c, String.format(java.util.Locale.ROOT, "%,d", story.summary.minutesListened), -260f, 256f, 59f)
-    text(c, "Top genre", 40f, 188f, 24f, 0xA6FFFFFF.toInt(), weight = Typeface.BOLD)
-    fitText(c, story.summary.topGenres.firstOrNull()?.name ?: "—", 40f, 256f, 46f, 210f)
-    text(c, "${story.listeningPersonality ?: "Replay"} · Trosic Replay", 0f, 445f, 21f, 0x99FFFFFF.toInt(), centered = true, weight = Typeface.NORMAL)
+    story.summary.topSongs.take(5).forEachIndexed { i, item ->
+        val start = songStart + .1f + i * .11f
+        val q = pySpring(t - start, 1.9f, .65f)
+        val y = 378f + i * 62f + (1f - q) * 40f
+        val alpha = q.coerceIn(0f, 1f)
+        text(c, "${i + 1}", 338f, y, 30f, 0xFFFF9BD2.toInt().withAlpha(alpha))
+        fitText(c, item.name, 368f, y, 30f, 238f, 0xFFFFFFFF.toInt().withAlpha(alpha))
+    }
+    val stats = pyWindow(t, 2.1f, .3f)
+    c.drawRect(36f, 818f, 604f, 820f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x38FFFFFF.toInt().withAlpha(stats) })
+    text(c, "Minutes", 36f, 872f, 27f, 0xA6FFFFFF.toInt().withAlpha(stats), weight = Typeface.BOLD)
+    val minutes = (story.summary.minutesListened * pyOut3(pyWindow(t, 2.1f, 1.2f))).toLong()
+    text(c, String.format(java.util.Locale.ROOT, "%,d", minutes), 36f, 942f, 68f, -1.withAlpha(stats))
+    text(c, "Top genre", 338f, 872f, 27f, 0xA6FFFFFF.toInt().withAlpha(stats), weight = Typeface.BOLD)
+    fitText(c, story.summary.topGenres.firstOrNull()?.name ?: "—", 338f, 942f, 58f, 260f, -1.withAlpha(stats))
+    text(c, "${story.listeningPersonality ?: "Replay"} · Trosic Replay", 320f, 1_006f, 26f, 0x99FFFFFF.toInt().withAlpha(stats), centered = true, weight = Typeface.NORMAL)
+
     val foil = pyWindow(t, 1f, .4f) * settle
     if (foil > 0f) {
-        val shimmer = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(-260f + sin(t * 1.7f) * 520f, -280f, 260f + sin(t * 1.7f) * 520f, 220f,
-            intArrayOf(0x005EEAD4, 0x335EEAD4, 0x44FDE68A, 0x33F0ABFC, 0x00FFFFFF), null, Shader.TileMode.CLAMP); xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN) }
-        c.drawRect(rect, shimmer)
+        val shimmer = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(sin(t * 1.7f) * 520f, 400f, 640f + sin(t * 1.7f) * 520f, 900f,
+                intArrayOf(0x005EEAD4, 0x335EEAD4, 0x44FDE68A, 0x33F0ABFC, 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN)
+        }
+        c.drawRect(poster, shimmer)
     }
-    c.drawRoundRect(rect, 40f, 40f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x73FFFFFF; style = Paint.Style.STROKE; strokeWidth = 2.5f })
+    c.drawRoundRect(poster, 40f, 40f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x73FFFFFF; style = Paint.Style.STROKE; strokeWidth = 2.5f })
     c.restore()
     drawConfetti(c, t, 1.6f, 360f, 300f, intArrayOf(0xFFFF5CB0.toInt(), 0xFFFDE68A.toInt(), 0xFF5EEAD4.toInt(), -1), 100, 19)
 }

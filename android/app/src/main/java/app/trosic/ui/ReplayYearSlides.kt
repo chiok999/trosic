@@ -66,8 +66,9 @@ internal fun ReplayYearSlideContent(
     slide: ReplayYearSlide,
     accent: Color,
     confetti: List<Color>,
+    enterPortal: Boolean = false,
 ) {
-    ReplayYearPythonCard(story, slide, accent, confetti)
+    ReplayYearPythonCard(story, slide, accent, confetti, enterPortal)
 }
 
 private val Setup = TrosicType.replaySetup.copy(color = Color.White)
