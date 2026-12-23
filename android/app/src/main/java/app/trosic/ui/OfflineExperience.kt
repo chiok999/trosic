@@ -138,6 +138,8 @@ internal fun BoxScope.OfflineExperienceScreen(
                 when {
                     localMusicOpen -> LocalMusicScreen(
                         tracks = tracks,
+                        signedIn = signedIn,
+                        onConnectDeezer = onConnectDeezer,
                         hasPermission = hasPermission,
                         initialTab = localInitialTab,
                         playlistRevision = playlistRevision,
@@ -310,25 +312,25 @@ private fun OfflineHomePage(
         contentPadding = PaddingValues(bottom = LocalBottomInset.current + 12.dp),
     ) {
         item {
-            Row(
-                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 18.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Image(painterResource(R.drawable.trosic_brand_icon), null, Modifier.size(42.dp).clip(RoundedCornerShape(Radius.control)))
-                Text("Trosic", Modifier.padding(start = 10.dp), style = TrosicType.pageTitle, color = Midnight)
-                Spacer(Modifier.width(12.dp))
-                if (replayYear != null) ReplayYearButton(replayYear, onOpenReplay)
-                if (localOnly) {
-                    if (replayYear != null) Spacer(Modifier.width(8.dp))
-                    Text(
-                        "LOCAL MUSIC",
-                        Modifier.clip(CircleShape).background(Color(0xFF176E7A)).padding(horizontal = 12.dp, vertical = Spacing.step6),
-                        style = TrosicType.chip,
-                        color = Color.White,
-                    )
+            Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(painterResource(R.drawable.trosic_brand_icon), null, Modifier.size(42.dp).clip(RoundedCornerShape(Radius.control)))
+                    Text("Trosic", Modifier.padding(start = 10.dp), style = TrosicType.pageTitle, color = Midnight)
+                    Spacer(Modifier.weight(1f))
+                    ProfileButton(onSettings)
                 }
-                Spacer(Modifier.weight(1f))
-                ProfileButton(onSettings)
+                if (replayYear != null) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (replayYear != null) ReplayYearButton(replayYear, onOpenReplay)
+                    }
+                }
             }
         }
         if (!signedIn) {
@@ -421,7 +423,7 @@ private fun OfflineHomePage(
 }
 
 @Composable
-private fun DeezerConnectCard(onClick: () -> Unit) {
+internal fun DeezerConnectCard(onClick: () -> Unit) {
     Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp).clip(RoundedCornerShape(Radius.hero))) {
         AnimatedWelcomeGradient(Modifier.matchParentSize(), motion = LocalReduceMotion.current.not())
         Column(Modifier.padding(horizontal = 22.dp, vertical = 20.dp)) {
