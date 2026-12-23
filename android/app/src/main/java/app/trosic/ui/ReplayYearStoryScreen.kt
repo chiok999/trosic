@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.core.graphics.ColorUtils
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
@@ -38,7 +39,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -55,6 +58,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -64,21 +69,30 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlin.math.abs
 
 private const val STORY_ASPECT = 9f / 16f
-private const val PAGE_MS = 5_400f // 6 s reference card duration minus its 600 ms overlap transition.
 private const val BACK_ZONE = 0.32f
-private const val SWIPE_PX = 120f
+private const val SWIPE_DP = 72f
 
 @Composable
 internal fun ReplayYearStoryScreen(
     story: ReplayYearStory,
     onClose: () -> Unit,
-    onShare: (ReplayYearStory, ReplayYearSlide) -> Unit,
+    onShare: (ReplayYearStory, ReplayYearSlide, (Boolean) -> Unit) -> Unit,
     onPlayRecord: (ReplayListen?) -> Unit,
+    onPauseRecord: () -> Unit = {},
+    onResumeRecord: () -> Unit = {},
     hapticsEnabled: Boolean = true,
 ) {
     val reduceMotion = LocalReduceMotion.current
@@ -87,22 +101,60 @@ internal fun ReplayYearStoryScreen(
     var held by remember(story) { mutableStateOf(false) }
     var muted by remember(story) { mutableStateOf(false) }
     var forward by remember(story) { mutableStateOf(true) }
+    var completed by remember(story) { mutableStateOf(false) }
+    var sharePending by remember(story) { mutableStateOf(false) }
+    var shareWasPaused by remember(story) { mutableStateOf(false) }
+    var sharePreparing by remember(story) { mutableStateOf(false) }
+    var shareFailed by remember(story) { mutableStateOf(false) }
     val slide = story.slides[index.coerceIn(0, story.slides.lastIndex)]
+    val timeline = slide.timeline
+    val pageDurationMs = timeline.pageDurationMs.toFloat()
     val haptics = LocalHapticFeedback.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
-    val hidden = !lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+    val hidden = !lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val swipeThresholdPx = with(LocalDensity.current) { SWIPE_DP.dp.toPx() }
+
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> if (sharePending) shareWasPaused = true
+                Lifecycle.Event.ON_RESUME -> if (sharePending && shareWasPaused) {
+                    sharePending = false
+                    shareWasPaused = false
+                }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    DisposableEffect(onPauseRecord) {
+        onDispose { onPauseRecord() }
+    }
 
     fun goTo(target: Int) {
         if (target !in story.slides.indices) return
         forward = target > index
         progress = 0f
+        completed = false
         index = target
     }
 
     fun step(ahead: Boolean) {
-        if (ahead && index == story.slides.lastIndex) onClose()
-        else goTo(index + if (ahead) 1 else -1)
+        if (ahead && index == story.slides.lastIndex) return
+        goTo(index + if (ahead) 1 else -1)
+    }
+
+    fun beginShare() {
+        sharePending = true
+        shareWasPaused = false
+        sharePreparing = true
+        shareFailed = false
+        onShare(story, slide) { success ->
+            sharePreparing = false
+            shareFailed = !success
+        }
     }
 
     BackHandler(onBack = onClose)
@@ -111,14 +163,17 @@ internal fun ReplayYearStoryScreen(
         val relevant = replayRecordFor(story, slide)
         onPlayRecord(if (muted) null else relevant)
     }
+    LaunchedEffect(held, hidden, sharePending) {
+        if (held || hidden || sharePending) onPauseRecord() else onResumeRecord()
+    }
 
     val beats = remember(index) { HapticBeats() }
-    LaunchedEffect(index, beats, hapticsEnabled, reduceMotion) {
+    LaunchedEffect(index, beats, hapticsEnabled, reduceMotion, timeline) {
         var last = -1f
-        snapshotFlow { progress * PAGE_MS }.collect { now ->
+        snapshotFlow { progress * pageDurationMs }.collect { now ->
             val cue = beats.strongestBetween(last, now)
             last = now
-            if (hapticsEnabled && cue != null && !(reduceMotion && cue == Haptic.Tick)) {
+            if (hapticsEnabled && !reduceMotion && cue != null) {
                 haptics.performHapticFeedback(
                     if (cue == Haptic.Slam) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove,
                 )
@@ -126,17 +181,46 @@ internal fun ReplayYearStoryScreen(
         }
     }
 
-    LaunchedEffect(index, held, hidden, story) {
-        if (held || hidden) return@LaunchedEffect
-        val remaining = ((1f - progress) * PAGE_MS).toInt().coerceAtLeast(0)
+    LaunchedEffect(index, held, hidden, sharePending, completed, story, timeline) {
+        if (held || hidden || sharePending || completed) return@LaunchedEffect
+        val remaining = ((1f - progress) * pageDurationMs).toInt().coerceAtLeast(0)
         animate(progress, 1f, animationSpec = tween(remaining, easing = LinearEasing)) { value, _ -> progress = value }
-        if (index == story.slides.lastIndex) onClose() else goTo(index + 1)
+        if (index == story.slides.lastIndex) {
+            progress = 1f
+            completed = true
+        } else {
+            goTo(index + 1)
+        }
     }
 
     val art = remember(slide, story) { replayCoverForSlide(story, slide) }
+    val context = LocalContext.current
+    val nextSlide = story.slides.getOrNull(index + 1)
+    val preloadUrls = remember(story, index) {
+        (replayArtworkForSlide(story, slide) + nextSlide?.let { replayArtworkForSlide(story, it).orEmpty() }.orEmpty())
+            .filter(String::isNotBlank).distinct().take(8)
+    }
+    LaunchedEffect(preloadUrls, context) {
+        val loader = SingletonImageLoader.get(context)
+        coroutineScope {
+            preloadUrls.map { url ->
+                async(Dispatchers.IO) {
+                    try {
+                        loader.execute(ImageRequest.Builder(context).data(url).size(480, 480).allowHardware(false).build())
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // A failed prefetch is ordinary; ReplayArt keeps its branded fallback.
+                    }
+                }
+            }.awaitAll()
+        }
+    }
     val sampled = rememberCoverPalette(art)
-    val colors = remember(sampled, slide) {
-        (sampled?.ambientColors() ?: replayFallbackPalette(slide)).let { rotateReplayColors(it, slide.hue) }
+    val visualSpec = slide.visualSpec
+    val colors = remember(sampled, slide, visualSpec.hueShiftDegrees) {
+        val fallback = visualSpec.fallbackArgb.map { Color(it.toInt()) }
+        (sampled?.ambientColors() ?: fallback).let { rotateReplayColors(it, visualSpec.hueShiftDegrees) }
     }
     val accent = colors.firstOrNull() ?: Color(0xFF9A67FF)
     val confetti = remember(colors) { colors.map { liftReplayColor(it) } + Color.White }
@@ -173,7 +257,8 @@ internal fun ReplayYearStoryScreen(
                             detectHorizontalDragGestures(
                                 onDragStart = { dragged = 0f },
                                 onHorizontalDrag = { change, amount -> dragged += amount; change.consume() },
-                                onDragEnd = { if (abs(dragged) > SWIPE_PX) step(ahead = dragged < 0f) },
+                                onDragEnd = { if (abs(dragged) > swipeThresholdPx) step(ahead = dragged < 0f) },
+                                onDragCancel = { dragged = 0f },
                             )
                         },
                 ) {
@@ -184,15 +269,24 @@ internal fun ReplayYearStoryScreen(
                         label = "replay-year-card",
                     ) { shown ->
                         val isLive = shown == index
+                        val shownSlide = story.slides[shown]
+                        val shownDuration = shownSlide.timeline.pageDurationMs.toFloat()
                         val lastSeen = remember { floatArrayOf(0f) }
-                        val clock = remember(isLive, reduceMotion, beats) {
-                            if (isLive) SlideClock({ (progress * PAGE_MS).also { lastSeen[0] = it } }, reduceMotion, beats)
-                            else SlideClock({ lastSeen[0] }, reduceMotion)
+                        val clock = remember(shown, isLive, reduceMotion, beats, shownDuration) {
+                            SlideClock(
+                                elapsed = {
+                                    if (reduceMotion) shownDuration
+                                    else if (isLive) (progress * shownDuration).also { lastSeen[0] = it }
+                                    else lastSeen[0]
+                                },
+                                reduceMotion = reduceMotion,
+                                beats = if (isLive) beats else null,
+                            )
                         }
                         androidx.compose.runtime.CompositionLocalProvider(LocalSlideClock provides clock) {
                             ReplayYearSlideContent(
                                 story,
-                                story.slides[shown],
+                                shownSlide,
                                 accent,
                                 confetti,
                                 enterPortal = isLive && (shown > 0 || !forward),
@@ -209,14 +303,63 @@ internal fun ReplayYearStoryScreen(
                     onMute = { muted = !muted },
                     onClose = onClose,
                 )
-                Box(
-                    Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 18.dp)
-                        .size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = .18f))
-                        .clickable(role = Role.Button) { onShare(story, slide) }
-                        .semantics { contentDescription = "Share this Replay card" },
-                    contentAlignment = Alignment.Center,
+                if (!completed) {
+                    Box(
+                        Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 18.dp)
+                            .size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = .18f))
+                            .clickable(role = Role.Button, onClick = ::beginShare)
+                            .semantics { contentDescription = "Share this Replay card" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        TrosicIcon("share", size = 20.dp, tint = Color.White)
+                    }
+                }
+                AnimatedVisibility(
+                    visible = completed,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(120)),
                 ) {
-                    TrosicIcon("share", size = 20.dp, tint = Color.White)
+                    Row(
+                        Modifier.padding(bottom = 18.dp).zIndex(20f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TextButton(onClick = { goTo(0) }) { Text("Replay again", color = Color.White) }
+                        TextButton(onClick = ::beginShare) { Text("Share", color = Color.White) }
+                        TextButton(onClick = onClose) { Text("Close Replay", color = Color.White) }
+                    }
+                }
+                AnimatedVisibility(
+                    visible = sharePending && !hidden,
+                    modifier = Modifier.fillMaxSize().zIndex(30f),
+                    enter = fadeIn(tween(120)),
+                    exit = fadeOut(tween(120)),
+                ) {
+                    Column(
+                        Modifier.fillMaxSize().zIndex(30f).background(Color.Black.copy(alpha = .76f)),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            when {
+                                sharePreparing -> "Preparing your share card…"
+                                shareFailed -> "Couldn’t prepare the share card"
+                                else -> "Replay paused"
+                            },
+                            style = TrosicType.fullTitle.copy(color = Color.White),
+                        )
+                        if (shareFailed) {
+                            TextButton(onClick = ::beginShare) { Text("Try again", color = Color.White) }
+                        }
+                        TextButton(onClick = {
+                            sharePending = false
+                            shareWasPaused = false
+                            sharePreparing = false
+                            shareFailed = false
+                        }) {
+                            Text("Continue Replay", color = Color.White)
+                        }
+                    }
                 }
             }
         }
@@ -240,7 +383,7 @@ private fun ReplayYearChrome(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(30.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onMute)
+                Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onMute)
                     .semantics { contentDescription = if (muted) "Unmute Replay" else "Mute Replay" },
                 contentAlignment = Alignment.Center,
             ) {
@@ -248,7 +391,7 @@ private fun ReplayYearChrome(
             }
             Spacer(Modifier.width(8.dp))
             Box(
-                Modifier.size(30.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClose)
+                Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClose)
                     .semantics { contentDescription = "Close Replay" },
                 contentAlignment = Alignment.Center,
             ) { TrosicIcon("x", size = 20.dp, tint = Color.White) }
@@ -290,12 +433,11 @@ private fun ReplayYearBackdrop(colors: List<Color>) {
     }
 }
 
-@Suppress("UNUSED_PARAMETER")
 private fun replayYearTransition(slide: ReplayYearSlide, forward: Boolean, reduceMotion: Boolean): ContentTransform {
     if (reduceMotion) return fadeIn(tween(220)) togetherWith fadeOut(tween(180))
     // The Python reel uses a single 600 ms portal cut: the outgoing card pushes
     // toward the lens while the incoming scene opens from a smaller scale.
-    val duration = 600
+    val duration = slide.timeline.exitMs.toInt()
     return (scaleIn(tween(duration), initialScale = if (forward) .82f else 1.35f) + fadeIn(tween(duration))) togetherWith
         (scaleOut(tween(duration), targetScale = if (forward) 1.35f else .82f) + fadeOut(tween(duration)))
 }
@@ -309,13 +451,16 @@ private fun replayCoverForSlide(story: ReplayYearStory, slide: ReplayYearSlide):
     else -> story.summary.topSongs.firstOrNull()?.artworkUrl ?: story.summary.topArtists.firstOrNull()?.artworkUrl
 }
 
-private fun replayFallbackPalette(slide: ReplayYearSlide): List<Color> = when (slide.ordinal % 6) {
-    0 -> listOf(Color(0xFF3A167B), Color(0xFFC12772), Color(0xFF071B45), Color(0xFF201339))
-    1 -> listOf(Color(0xFFBA283D), Color(0xFFFF8B42), Color(0xFF36124C), Color(0xFF25152E))
-    2 -> listOf(Color(0xFF0B6A81), Color(0xFF2359A8), Color(0xFF101534), Color(0xFF12172E))
-    3 -> listOf(Color(0xFF0E8065), Color(0xFF17A6B7), Color(0xFF36166C), Color(0xFF141B33))
-    4 -> listOf(Color(0xFF8026B1), Color(0xFFE34686), Color(0xFF28154C), Color(0xFF1B1436))
-    else -> listOf(Color(0xFFB97516), Color(0xFFD7414B), Color(0xFF3B234D), Color(0xFF1D1937))
+private fun replayArtworkForSlide(story: ReplayYearStory, slide: ReplayYearSlide): List<String> = when (slide) {
+    ReplayYearSlide.OPENER -> story.summary.topSongs.mapNotNull { it.artworkUrl } + story.summary.topAlbums.mapNotNull { it.artworkUrl }
+    ReplayYearSlide.BUSIEST_DAY -> listOfNotNull(story.busiestDaySong?.artworkUrl)
+    ReplayYearSlide.TOP_ARTIST, ReplayYearSlide.TOP_ARTISTS -> story.summary.topArtists.mapNotNull { it.artworkUrl }
+    ReplayYearSlide.SONG_OF_YEAR, ReplayYearSlide.TOP_SONGS -> story.summary.topSongs.mapNotNull { it.artworkUrl }
+    ReplayYearSlide.TOP_ALBUMS -> story.summary.topAlbums.mapNotNull { it.artworkUrl }
+    ReplayYearSlide.MONTHS -> story.monthTops.mapNotNull { it.item.artworkUrl }
+    ReplayYearSlide.DISCOVERY -> story.summary.topSongs.mapNotNull { it.artworkUrl } + story.summary.topAlbums.mapNotNull { it.artworkUrl }
+    ReplayYearSlide.MINUTES, ReplayYearSlide.LISTENING_HOURS, ReplayYearSlide.TOP_GENRE, ReplayYearSlide.SUMMARY ->
+        listOfNotNull(story.summary.topSongs.firstOrNull()?.artworkUrl, story.summary.topArtists.firstOrNull()?.artworkUrl)
 }
 
 private fun rotateReplayColors(colors: List<Color>, degrees: Float): List<Color> =

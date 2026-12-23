@@ -270,10 +270,12 @@ class PlayerActions(
     }
 
     /** Move an entry one place earlier or later in the queue. */
-    fun move(item: MediaItem, offset: Int) {
-        val from = indexOf(item)
+    fun move(item: MediaItem, offset: Int) = moveAt(indexOf(item), offset)
+
+    /** Move the queue entry represented by its current visible position. */
+    fun moveAt(from: Int, offset: Int) {
         val to = from + offset
-        if (from < 0 || to < 0 || to >= controller.mediaItemCount) return
+        if (from < 0 || from >= controller.mediaItemCount || to < 0 || to >= controller.mediaItemCount) return
         controller.moveMediaItem(from, to)
     }
 

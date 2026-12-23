@@ -364,8 +364,9 @@ android {
         //                  switch between Online, Local Music, and Hybrid.
         // 1.10.86           Confirm mode changes, preserve each mode's queue, and give Local Music
         //                  local-only Home, Explore, Library, and Favorites surfaces.
-        versionCode 142
-        versionName "1.10.91"
+        // 1.10.93           Replace the full player with the reference layout and a scrollable live queue.
+        versionCode 144
+        versionName "1.10.93"
     }
 
     signingConfigs {
@@ -462,6 +463,7 @@ dependencies {
     // unversioned because the BOM decides it.
     implementation platform('androidx.compose:compose-bom:2026.12.00')
     implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-extended'
     implementation 'androidx.compose.animation:animation'
     implementation 'androidx.compose.ui:ui'
     implementation 'androidx.compose.ui:ui-tooling-preview'

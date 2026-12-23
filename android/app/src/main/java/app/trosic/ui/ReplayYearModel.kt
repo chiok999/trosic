@@ -22,21 +22,6 @@ internal enum class ReplayYearSlide {
     DISCOVERY,
     SUMMARY;
 
-    /** Per-card reveal beats and palette turns from the supplied upgraded Replay year model. */
-    val revealAtMs: Long
-        get() = when (this) {
-            TOP_ARTIST -> 3_400L
-            SONG_OF_YEAR -> 3_000L
-            OPENER -> 1_200L
-            else -> 1_600L
-        }
-
-    val hue: Float
-        get() = REPLAY_HUES[ordinal]
-
-    private companion object {
-        val REPLAY_HUES = floatArrayOf(0f, 40f, 75f, 120f, 160f, 205f, 235f, 270f, 300f, 330f, 20f, 100f, 180f)
-    }
 }
 
 internal data class ReplayMonthTop(

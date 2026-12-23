@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -55,6 +56,8 @@ internal data class ReplayRankedItem(
     val detail: String,
     val plays: Int,
     val artworkUrl: String?,
+    /** Accessible explanation when this is representative track art rather than an artist portrait. */
+    val artworkDescription: String? = null,
 )
 
 internal data class ReplaySummary(
@@ -140,6 +143,14 @@ internal fun replaySummary(
     )
 }
 
+internal fun replayArtistMonogram(name: String): String = name.trim()
+    .split(Regex("\\s+"))
+    .asSequence()
+    .mapNotNull { word -> word.codePoints().findFirst().orElse(-1).takeIf { it >= 0 } }
+    .take(2)
+    .map { String(Character.toChars(it)).uppercase(Locale.ROOT) }
+    .joinToString("")
+
 private fun rankArtistItems(records: List<ReplayListen>): List<ReplayRankedItem> {
     val artistRecords = records.flatMap { record ->
         record.artistNames.mapNotNull { rawName ->
@@ -148,8 +159,25 @@ private fun rankArtistItems(records: List<ReplayListen>): List<ReplayRankedItem>
         }.distinctBy { it.first }
     }
     return artistRecords.groupBy({ it.first }, { it.second })
-        .map { (name, matches) -> ReplayRankedItem(name, "", matches.size, null) }
-        .sortedWith(compareByDescending<ReplayRankedItem> { it.plays }.thenBy { it.name.lowercase() })
+        .map { (name, matches) ->
+            val representative = matches.asSequence()
+                .mapNotNull { record -> record.artworkUrl?.takeIf(String::isNotBlank)?.let { it to record } }
+                .groupBy({ it.first }, { it.second })
+                .entries
+                .sortedWith(compareByDescending<Map.Entry<String, List<ReplayListen>>> { it.value.size }.thenBy { it.key })
+                .firstOrNull()
+            val coverSource = representative?.value?.minByOrNull { it.title.lowercase(Locale.ROOT) }
+            ReplayRankedItem(
+                name = name,
+                detail = "",
+                plays = matches.size,
+                artworkUrl = representative?.key,
+                artworkDescription = coverSource?.let {
+                    "Track cover for ${it.title}, representing artist $name"
+                } ?: "Monogram avatar for artist $name",
+            )
+        }
+        .sortedWith(compareByDescending<ReplayRankedItem> { it.plays }.thenBy { it.name.lowercase(Locale.ROOT) })
         .take(5)
 }
 
@@ -171,7 +199,7 @@ private fun rankReplayItems(
             artworkUrl = matches.firstNotNullOfOrNull(artwork),
         )
     }
-    .sortedWith(compareByDescending<ReplayRankedItem> { it.plays }.thenBy { it.name.lowercase() })
+    .sortedWith(compareByDescending<ReplayRankedItem> { it.plays }.thenBy { it.name.lowercase(Locale.ROOT) })
     .take(5)
 
 @Composable
@@ -349,10 +377,13 @@ private fun ReplayArtistSection(items: List<ReplayRankedItem>) {
                     ) {
                         val art = designArt(item.name)
                         Box(
-                            Modifier.size(64.dp).clip(CircleShape).background(art.color),
+                            Modifier.size(64.dp).clip(CircleShape).background(art.color)
+                                .semantics { contentDescription = item.artworkDescription ?: "Monogram avatar for artist ${item.name}" },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(item.name.take(1).uppercase(), style = TrosicType.artistInitials, color = art.onColor())
+                            DesignCoverImage(item.artworkUrl, Modifier.fillMaxSize(), fallback = {
+                                Text(replayArtistMonogram(item.name), style = TrosicType.artistInitials, color = art.onColor())
+                            })
                         }
                         Text(item.name, style = TrosicType.rowSub, color = T.c.t2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }

@@ -77,8 +77,10 @@ internal fun BoxScope.OfflineExperienceScreen(
     replayOpen: Boolean,
     onOpenReplay: () -> Unit,
     onCloseReplay: () -> Unit,
-    onShareReplayCard: (ReplayYearStory, ReplayYearSlide) -> Unit,
+    onShareReplayCard: (ReplayYearStory, ReplayYearSlide, (Boolean) -> Unit) -> Unit,
     onPlayReplayRecord: (ReplayListen?) -> Unit,
+    onPauseReplayRecord: () -> Unit = {},
+    onResumeReplayRecord: () -> Unit = {},
     onTabSelect: (Int) -> Unit,
     onOpenLocalMusic: () -> Unit,
     onOpenLocalPlaylists: () -> Unit,
@@ -278,6 +280,8 @@ internal fun BoxScope.OfflineExperienceScreen(
                 onClose = onCloseReplay,
                 onShare = onShareReplayCard,
                 onPlayRecord = onPlayReplayRecord,
+                onPauseRecord = onPauseReplayRecord,
+                onResumeRecord = onResumeReplayRecord,
                 hapticsEnabled = hapticsEnabled,
             )
         }

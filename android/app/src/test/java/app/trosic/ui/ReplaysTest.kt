@@ -20,6 +20,7 @@ class ReplaysTest {
         albumTitle: String? = "First Album",
         genreId: Int? = 132,
         durationSeconds: Int = 180,
+        artworkUrl: String? = null,
     ) = ReplayListen(
         trackId = trackId,
         title = title,
@@ -27,7 +28,7 @@ class ReplaysTest {
         albumId = albumId,
         albumTitle = albumTitle,
         genreId = genreId,
-        artworkUrl = null,
+        artworkUrl = artworkUrl,
         durationSeconds = durationSeconds,
         playedAtEpochMs = day.atStartOfDay(utc).toInstant().toEpochMilli(),
     )
@@ -69,6 +70,25 @@ class ReplaysTest {
         assertEquals(2, summary.topAlbums.first().plays)
         assertEquals("Pop", summary.topGenres.first().name)
         assertEquals(2, summary.topGenres.first().plays)
+    }
+
+    @Test
+    fun artistArtworkUsesTheMostRepresentativeTrackCoverAndLabelsItHonestly() {
+        val records = listOf(
+            listen(today, "one", "First Track", artists = listOf("Aster"), artworkUrl = "https://img/a.jpg"),
+            listen(today, "one", "First Track", artists = listOf("Aster"), artworkUrl = "https://img/a.jpg"),
+            listen(today, "two", "Second Track", artists = listOf("Aster"), artworkUrl = "https://img/b.jpg"),
+            listen(today, "three", "No Art", artists = listOf("Nova")),
+        )
+
+        val artists = replaySummary(records, ReplayRange.ALL_TIME, today, utc).topArtists
+        val aster = artists.first { it.name == "Aster" }
+        val nova = artists.first { it.name == "Nova" }
+        assertEquals("https://img/a.jpg", aster.artworkUrl)
+        assertEquals("Track cover for First Track, representing artist Aster", aster.artworkDescription)
+        assertEquals(null, nova.artworkUrl)
+        assertEquals("Monogram avatar for artist Nova", nova.artworkDescription)
+        assertEquals("AJ", replayArtistMonogram("Aster Jones"))
     }
 
     @Test
