@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -198,7 +199,7 @@ internal fun ReplayYearPythonCard(
                 val posterScale = pyLerp(.85f, 1f, p)
                 // 600x976 reference poster fits the BitChord 9:16 content safe-area;
                 // keep its art in poster-local 640x1040 coordinates and move it as one layer.
-                BoxWithConstraints(
+                Box(
                     Modifier.offset(x = maxWidth * (60f / DESIGN_W), y = maxHeight * (194f / DESIGN_H))
                         .size(maxWidth * (600f / DESIGN_W), maxHeight * (976f / DESIGN_H))
                         .clipToBounds()
