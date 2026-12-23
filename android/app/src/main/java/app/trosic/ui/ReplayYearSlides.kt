@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,7 +55,6 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import java.time.LocalDate
 import java.time.format.TextStyle as DateTextStyle
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -277,7 +277,8 @@ private fun YearGrid(story: ReplayYearStory, busiest: LocalDate, accent: Color, 
             }
         }
     }
-    val labels = remember { java.time.Month.entries.map { it.getDisplayName(DateTextStyle.NARROW, Locale.getDefault()) } }
+    val locale = LocalLocale.current.platformLocale
+    val labels = remember(locale) { java.time.Month.entries.map { it.getDisplayName(DateTextStyle.NARROW, locale) } }
     Row(modifier) {
         Column(Modifier.padding(end = 6.dp), verticalArrangement = Arrangement.SpaceEvenly) {
             labels.forEachIndexed { i, label ->
@@ -490,6 +491,7 @@ private fun ColumnScope.SongReveal(story: ReplayYearStory, accent: Color, confet
 @Composable
 private fun ColumnScope.Months(story: ReplayYearStory, accent: Color) {
     val clock = LocalSlideClock.current
+    val locale = LocalLocale.current.platformLocale
     SetupLine("YOUR YEAR, MONTH BY MONTH")
     Spacer(Modifier.weight(.5f))
     val card = 156.dp
@@ -504,7 +506,7 @@ private fun ColumnScope.Months(story: ReplayYearStory, accent: Color) {
             }) {
             tops.forEachIndexed { index, month ->
                 Column(Modifier.width(card).enter(clock, 500L + index * 90L, fromY = 60.dp, fromRotation = if (index % 2 == 0) -6f else 6f)) {
-                    Text(java.time.Month.of(month.month).getDisplayName(DateTextStyle.SHORT, Locale.getDefault()).uppercase(),
+                    Text(java.time.Month.of(month.month).getDisplayName(DateTextStyle.SHORT, locale).uppercase(locale),
                         style = huge(26.sp).copy(letterSpacing = 0.sp), color = accent)
                     Spacer(Modifier.height(6.dp))
                     ReplayArt(month.item.artworkUrl, month.item.name, Modifier.size(card), false, radius = 8.dp)
