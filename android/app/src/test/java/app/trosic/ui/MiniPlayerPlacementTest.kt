@@ -35,9 +35,9 @@ class MiniPlayerPlacementTest {
         }
 
         val modalSheet = source.indexOf("TrosicBottomSheet(", startIndex = mini)
-        val fullPlayer = source.indexOf("TrosicFullPlayer(", startIndex = mini)
+        val fullPlayer = source.indexOf("TrosicPlayerPage(", startIndex = mini)
         assertTrue("the mini player must remain below modal sheets", modalSheet > mini)
-        assertTrue("the mini player must remain below the full player", fullPlayer > mini)
+        assertTrue("the mini player must remain below the replacement full player", fullPlayer > mini)
         assertTrue(
             "tapping the shared mini player must open the full player route",
             source.substring(mini, modalSheet).contains("onOpen = { playerOpen = true }"),

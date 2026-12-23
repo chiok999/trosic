@@ -47,7 +47,9 @@ import coil3.toBitmap
  */
 @Composable
 internal fun rememberCoverPalette(url: String?): PaletteEntry? {
-    if (url == null || !url.startsWith("https://")) return null
+    if (url == null || !url.startsWith("https://") && !url.startsWith("content://") &&
+        !url.startsWith("file://") && !url.startsWith("android.resource://")
+    ) return null
 
     val context = LocalContext.current
     // The wash depends on the theme background, so the cache key must too. Keying by URL alone

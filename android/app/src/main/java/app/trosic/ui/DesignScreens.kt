@@ -231,6 +231,8 @@ internal fun TrosicDesignApp(
     val modeScope = rememberCoroutineScope()
     val context = LocalContext.current
     val store = remember(context) { TrosicPreviewStore(context) }
+    val playerPageStore = remember(context) { PlayerPageStore(context) }
+    var playerPagePreferences by remember(playerPageStore) { mutableStateOf(playerPageStore.read()) }
     val replayAudioPlayer = remember(context, settings.musicMode) {
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(
@@ -297,6 +299,7 @@ internal fun TrosicDesignApp(
     var librarySort by remember { mutableStateOf("A–Z") }
     var queueOpen by remember { mutableStateOf(false) }
     var playerOpen by remember { mutableStateOf(false) }
+    var playerSettingsOpen by remember { mutableStateOf(false) }
     var amllLyricsOpen by remember { mutableStateOf(false) }
     var settingsPage by remember { mutableStateOf(false) }
     var requestedMusicMode by remember { mutableStateOf<MusicMode?>(null) }
@@ -1737,7 +1740,6 @@ internal fun TrosicDesignApp(
                     onNext = { actions?.next(); runHaptic() },
                     showLike = !signedOut && !offlineMode,
                 )
-
                 // App updates is a full-screen destination; do not leave the outgoing sheet's
                 // animated scrim composed over it during the route transition.
                 if (!settingsPage) TrosicBottomSheet(
@@ -1858,46 +1860,49 @@ internal fun TrosicDesignApp(
                 }
 
                 val currentTrack = knownTracks[snapshot.nowPlaying.trackId]
-                val trackArtists = currentTrack?.artists?.filter { it.id != null }?.map { it.id!! to (it.name ?: "") } ?: emptyList()
+                val artistId = currentTrack?.artists?.firstOrNull { it.id != null }?.id
                 val hapticsEnabled = previewSettings.haptics
-                TrosicFullPlayer(
+                if (playerSettingsOpen) {
+                    PlayerPageSettingsScreen(
+                        preferences = playerPagePreferences,
+                        hapticsEnabled = previewSettings.haptics,
+                        onChange = { next ->
+                            playerPagePreferences = next
+                            playerPageStore.write(next)
+                        },
+                        onHaptics = { enabled -> savePreview(previewSettings.copy(haptics = enabled)) },
+                        onBack = { playerSettingsOpen = false },
+                    )
+                } else {
+                    TrosicPlayerPage(
                         visible = playerOpen && !settingsPage && !offlineAuthOpen && !amllLyricsOpen,
                         snapshot = snapshot,
                         actions = actions,
-                        lyrics = lyrics,
-                        lyricsPreferences = lyricsPreferences,
-                        onOpenAmllLyrics = { amllLyricsOpen = true },
+                        coverUrl = playerPagePreferences.artworkFor(snapshot.nowPlaying.trackId, snapshot.nowPlaying.coverUrl),
                         liked = snapshot.nowPlaying.trackId in likedIds,
-                        onClose = { playerOpen = false; amllLyricsOpen = false },
-                        onLike = {
+                        preferences = playerPagePreferences,
+                        hapticsEnabled = previewSettings.haptics,
+                        onPreferences = { next ->
+                            playerPagePreferences = next
+                            playerPageStore.write(next)
+                        },
+                        onClose = { playerOpen = false; playerSettingsOpen = false; amllLyricsOpen = false },
+                        onLyrics = { selectedTab = AppTab.Lyrics; playerOpen = false },
+                        onFavorite = {
                             val id = snapshot.nowPlaying.trackId
                             if (isLocalMediaId(id)) toast("Device-local tracks are kept separate from Deezer favourites")
                             else id.takeIf(String::isNotBlank)?.let { setFavourite(it, it !in likedIds) }
                         },
-                        onQueue = { playerOpen = false; queueOpen = true },
-                        onShare = { shareNowPlaying(context, snapshot, ::toast) },
-                        onSleep = { activeSheet = DesignSheet.SleepTimer },
-                        onPrevious = { actions?.previous(); runHaptic() },
-                        onPlayPause = { actions?.togglePlay(); runHaptic() },
-                        onNext = { actions?.next(); runHaptic() },
-                        onArtistTap = { artistId ->
+                        artistId = artistId,
+                        onArtistTap = { id ->
                             playerOpen = false
-                            presenter.openArtist(artistId)
+                            presenter.openArtist(id)
                         },
-                        artists = trackArtists,
-                    // F3: the seek drag buzzes at each 10% step, and only when haptics are on.
-                    onSeekHaptic = if (hapticsEnabled) {
-                        { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
-                    } else {
-                        null
-                    },
-                    onCast = null,
-                    // Deezer has no device network, so this cannot offer one. Saying so is the
-                    // honest behaviour; the button used to swallow the tap.
-                    onDevicesUnavailable = {
-                        toast("Device output isn't available for Deezer accounts")
-                    },
-                )
+                        onShare = { shareNowPlaying(context, snapshot, ::toast) },
+                        onOpenPlayerSettings = { playerSettingsOpen = true },
+                        onSleepTimer = { activeSheet = DesignSheet.SleepTimer },
+                    )
+                }
                 if (amllLyricsOpen && !settingsPage && !offlineAuthOpen) {
                     AmllLyricsScreen(
                         snapshot = snapshot,
@@ -1927,14 +1932,15 @@ internal fun TrosicDesignApp(
     }
 
     val canNavigateBack = replayStoryOpen || offlineMode || offlineLocalOpen || offlineDownloadsOpen || offlineAuthOpen ||
-        amllLyricsOpen || playerOpen || queueOpen || activeSheet != null || settingsPage ||
+        amllLyricsOpen || playerSettingsOpen || playerOpen || queueOpen || activeSheet != null || settingsPage ||
         searchState != null || state is BrowseState.Detail || state is BrowseState.PublicGenrePage ||
         state is BrowseState.Channel || state is BrowseState.ShowPage || state is BrowseState.SectionPage
     BackHandler(enabled = canNavigateBack) {
         when {
             replayStoryOpen -> closeReplayYearStory()
             amllLyricsOpen -> amllLyricsOpen = false
-            playerOpen -> playerOpen = false
+            playerSettingsOpen -> playerSettingsOpen = false
+            playerOpen -> { playerOpen = false; playerSettingsOpen = false }
             activeSheet != null -> activeSheet = null
             offlineLocalOpen || offlineDownloadsOpen -> {
                 offlineLocalOpen = false
