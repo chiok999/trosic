@@ -1753,6 +1753,20 @@ internal fun TrosicDesignApp(
                         null -> null
                     },
                     onDismiss = { activeSheet = null },
+                    playerBackdrop = if (activeSheet == DesignSheet.SleepTimer) {
+                        {
+                            PlayerBackdrop(
+                                palette = rememberCoverPalette(
+                                    playerPagePreferences.artworkFor(snapshot.nowPlaying.trackId, snapshot.nowPlaying.coverUrl),
+                                ),
+                                playing = snapshot.playing,
+                                visible = true,
+                                staticBackground = playerPagePreferences.staticBackground || LocalReduceMotion.current,
+                                highContrast = playerPagePreferences.highContrast,
+                                modifier = Modifier.matchParentSize(),
+                            )
+                        }
+                    } else null,
                 ) {
                     when (val sheet = activeSheet) {
 

@@ -89,6 +89,7 @@ internal fun BoxScope.TrosicBottomSheet(
     visible: Boolean,
     title: String?,
     onDismiss: () -> Unit,
+    playerBackdrop: (@Composable BoxScope.() -> Unit)? = null,
     body: @Composable ColumnScope.() -> Unit,
 ) {
     val motion = designMotionDuration(340)
@@ -140,34 +141,39 @@ internal fun BoxScope.TrosicBottomSheet(
             animationSpec = tween(motion, easing = CubicBezierEasing(.22f, .9f, .24f, 1f)),
         ) + fadeOut(animationSpec = tween(designMotionDuration(120))),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = maxHeight)
+        Box(
+            modifier = Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = Radius.hero, topEnd = Radius.hero))
-                .background(T.c.s1)
-                .drawBehind { drawLine(sheetBorder, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
-                // The sheet was anchored to the window bottom with no IME inset, so a sheet opened
-                // from search - keyboard still up - sat entirely behind the keyboard. The openers
-                // now hide the keyboard first, and this keeps the sheet above it for any path that
-                // cannot: a sheet is always better over the IME than under it.
-                .imePadding(),
+                .background(if (playerBackdrop != null) PlayerGlassTokens.opaqueBase else T.c.s1),
         ) {
-            SheetHandle(onDismiss = onDismiss)
-            if (title != null) SheetTitleRow(title, onDismiss)
+            playerBackdrop?.invoke(this)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-                    // Spend the actual system navigation inset inside the scroll range. Unlike
-                    // outer sheet padding, this keeps the final row reachable above both gesture
-                    // and three-button navigation even when the viewport is height-constrained.
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = Spacing.xl)
-                    .padding(bottom = Spacing.step6),
+                    .heightIn(max = maxHeight)
+                    .drawBehind { drawLine(sheetBorder, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
+                    // The sheet was anchored to the window bottom with no IME inset, so a sheet opened
+                    // from search - keyboard still up - sat entirely behind the keyboard. The openers
+                    // now hide the keyboard first, and this keeps the sheet above it for any path that
+                    // cannot: a sheet is always better over the IME than under it.
+                    .imePadding(),
             ) {
-                body()
+                SheetHandle(onDismiss = onDismiss)
+                if (title != null) SheetTitleRow(title, onDismiss)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        // Spend the actual system navigation inset inside the scroll range. Unlike
+                        // outer sheet padding, this keeps the final row reachable above both gesture
+                        // and three-button navigation even when the viewport is height-constrained.
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(horizontal = Spacing.xl)
+                        .padding(bottom = Spacing.step6),
+                ) {
+                    body()
+                }
             }
         }
     }
