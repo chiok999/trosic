@@ -368,8 +368,10 @@ android {
         // 1.10.94           Add the album-derived glass treatment to player options and settings.
         // 1.10.95           Isolate Settings behind its own backdrop, darken modal sheets, and
         //                  simplify sheet borders and action labels for reliable readability.
-        versionCode 146
-        versionName "1.10.95"
+        // 1.10.96           Restyle the sleep timer and keep player-sheet outlines attached to
+        //                  their animated surfaces.
+        versionCode 147
+        versionName "1.10.96"
     }
 
     signingConfigs {

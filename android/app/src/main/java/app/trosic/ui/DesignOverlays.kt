@@ -245,13 +245,40 @@ internal fun TrosicSettingsPage(
 
 @Composable
 internal fun TrosicSleepTimerContent(onMinutes: (Int) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = Spacing.lg)) {
-        listOf(0, 15, 30, 45, 60).forEach { minutes ->
-            ActionSettingRow(
-                "clock",
-                if (minutes == 0) "Off" else "$minutes minutes",
-                onClick = { onMinutes(minutes) },
-            )
+    val choices = listOf(0, 15, 30, 45, 60)
+    val shape = RoundedCornerShape(Radius.hero)
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(shape)
+            .background(T.c.s2)
+            .border(1.dp, T.c.line2, shape)
+            .padding(horizontal = Spacing.base),
+    ) {
+        choices.forEachIndexed { index, minutes ->
+            Row(
+                Modifier.fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clickable { onMinutes(minutes) }
+                    .padding(horizontal = Spacing.step6),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TrosicIcon("clock", size = 20.dp, tint = T.c.t2)
+                Spacer(Modifier.width(Spacing.step14))
+                Text(
+                    if (minutes == 0) "Off" else "$minutes minutes",
+                    style = TrosicType.rowTitle,
+                    color = T.c.t1,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (index < choices.lastIndex) {
+                Box(
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.step6)
+                        .height(1.dp).background(T.c.line),
+                )
+            }
         }
     }
 }
