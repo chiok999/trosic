@@ -335,6 +335,10 @@ internal fun TrosicPlayerPage(
     when (panel) {
         PlayerPanel.Queue -> PlayerQueueSheet(
             snapshot = snapshot,
+            palette = palette,
+            playing = snapshot.playing,
+            staticBackground = preferences.staticBackground || reducedMotion,
+            highContrast = preferences.highContrast,
             actions = actions,
             colors = colors,
             hapticsEnabled = hapticsEnabled,
@@ -344,6 +348,10 @@ internal fun TrosicPlayerPage(
         PlayerPanel.Artwork -> PlayerArtworkSheet(
             snapshot = snapshot,
             coverUrl = coverUrl,
+            palette = palette,
+            playing = snapshot.playing,
+            staticBackground = preferences.staticBackground || reducedMotion,
+            highContrast = preferences.highContrast,
             failed = artworkFailed,
             colors = colors,
             onRetry = { artworkAttempt++ },
@@ -616,68 +624,89 @@ private fun PlayerActionPill(icon: androidx.compose.ui.graphics.vector.ImageVect
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlayerQueueSheet(snapshot: PlayerSnapshot, actions: PlayerActions?, colors: PlayerChromeColors, hapticsEnabled: Boolean, listState: LazyListState, onDismiss: () -> Unit) {
+private fun PlayerQueueSheet(
+    snapshot: PlayerSnapshot,
+    palette: PaletteEntry?,
+    playing: Boolean,
+    staticBackground: Boolean,
+    highContrast: Boolean,
+    actions: PlayerActions?,
+    colors: PlayerChromeColors,
+    hapticsEnabled: Boolean,
+    listState: LazyListState,
+    onDismiss: () -> Unit,
+) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptics = LocalHapticFeedback.current
     val sheetShape = PlayerGlassTokens.sheetShape
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = colors.sheet,
+        containerColor = PlayerGlassTokens.opaqueBase,
         contentColor = colors.sheetInk,
         scrimColor = colors.scrim,
         shape = sheetShape,
         tonalElevation = 0.dp,
         dragHandle = null,
     ) {
-        Column(
-            Modifier.fillMaxWidth().border(1.dp, colors.border, sheetShape)
-                .padding(horizontal = 20.dp),
-        ) {
-            PlayerSheetDragHandle()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Queue", style = TrosicType.fullTitle, fontWeight = FontWeight.Bold, color = colors.sheetInk)
-                    Text("${snapshot.queue.size} ${if (snapshot.queue.size == 1) "track" else "tracks"}", color = colors.sheetMuted, style = TrosicType.fullArtist)
+        Box(Modifier.fillMaxWidth().background(PlayerGlassTokens.opaqueBase)) {
+            PlayerBackdrop(
+                palette = palette,
+                playing = playing,
+                visible = true,
+                staticBackground = staticBackground,
+                highContrast = highContrast,
+                modifier = Modifier.matchParentSize(),
+            )
+            Column(
+                Modifier.fillMaxWidth().border(1.dp, colors.border, sheetShape)
+                    .padding(horizontal = 20.dp),
+            ) {
+                PlayerSheetDragHandle()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Queue", style = TrosicType.fullTitle, fontWeight = FontWeight.Bold, color = colors.sheetInk)
+                        Text("${snapshot.queue.size} ${if (snapshot.queue.size == 1) "track" else "tracks"}", color = colors.sheetMuted, style = TrosicType.fullArtist)
+                    }
+                    if (snapshot.queue.size > 1) TextButton(onClick = { actions?.clearQueueKeepCurrent() }) { Text("Clear up next", color = colors.accent, fontWeight = FontWeight.SemiBold) }
                 }
-                if (snapshot.queue.size > 1) TextButton(onClick = { actions?.clearQueueKeepCurrent() }) { Text("Clear up next", color = colors.accent, fontWeight = FontWeight.SemiBold) }
-            }
-            Spacer(Modifier.height(12.dp))
-            if (snapshot.queue.isEmpty()) {
-                Column(Modifier.fillMaxWidth().padding(vertical = 38.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Rounded.Album, contentDescription = null, modifier = Modifier.size(44.dp), tint = colors.sheetMuted)
-                    Spacer(Modifier.height(12.dp))
-                    Text("Queue is empty", color = colors.sheetInk, style = TrosicType.detailTitle, fontWeight = FontWeight.Bold)
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).weight(1f, fill = false),
-                    contentPadding = PaddingValues(bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    itemsIndexed(snapshot.queue, key = { index, item -> "$index|${item.mediaId}|${item.localConfiguration?.uri}" }) { index, item ->
-                        PlayerQueueRow(
-                            item = item,
-                            index = index,
-                            lastIndex = snapshot.queue.lastIndex,
-                            currentIndex = snapshot.currentIndex,
-                            playing = snapshot.playing,
-                            colors = colors,
-                            onSelect = {
-                                actions?.jumpTo(index)
-                                if (hapticsEnabled) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                onDismiss()
-                            },
-                            onMove = { delta ->
-                                actions?.moveAt(index, delta)
-                                if (hapticsEnabled) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                            },
-                            onRemove = {
-                                actions?.removeAt(index)
-                                if (hapticsEnabled) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                            },
-                        )
+                Spacer(Modifier.height(12.dp))
+                if (snapshot.queue.isEmpty()) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 38.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Rounded.Album, contentDescription = null, modifier = Modifier.size(44.dp), tint = colors.sheetMuted)
+                        Spacer(Modifier.height(12.dp))
+                        Text("Queue is empty", color = colors.sheetInk, style = TrosicType.detailTitle, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).weight(1f, fill = false),
+                        contentPadding = PaddingValues(bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        itemsIndexed(snapshot.queue, key = { index, item -> "$index|${item.mediaId}|${item.localConfiguration?.uri}" }) { index, item ->
+                            PlayerQueueRow(
+                                item = item,
+                                index = index,
+                                lastIndex = snapshot.queue.lastIndex,
+                                currentIndex = snapshot.currentIndex,
+                                playing = snapshot.playing,
+                                colors = colors,
+                                onSelect = {
+                                    actions?.jumpTo(index)
+                                    if (hapticsEnabled) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                    onDismiss()
+                                },
+                                onMove = { delta ->
+                                    actions?.moveAt(index, delta)
+                                    if (hapticsEnabled) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                },
+                                onRemove = {
+                                    actions?.removeAt(index)
+                                    if (hapticsEnabled) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -732,6 +761,10 @@ private fun PlayerQueueRow(item: MediaItem, index: Int, lastIndex: Int, currentI
 private fun PlayerArtworkSheet(
     snapshot: PlayerSnapshot,
     coverUrl: String?,
+    palette: PaletteEntry?,
+    playing: Boolean,
+    staticBackground: Boolean,
+    highContrast: Boolean,
     failed: Boolean,
     colors: PlayerChromeColors,
     onRetry: () -> Unit,
@@ -750,64 +783,74 @@ private fun PlayerArtworkSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = colors.sheet,
+        containerColor = PlayerGlassTokens.opaqueBase,
         contentColor = PlayerGlassTokens.primaryText,
         scrimColor = colors.scrim,
         shape = outerShape,
         tonalElevation = 0.dp,
         dragHandle = null,
     ) {
-        Column(
-            Modifier.fillMaxWidth().border(1.dp, colors.border, outerShape)
-                .padding(horizontal = 22.dp)
-                .padding(bottom = 28.dp),
-        ) {
-            PlayerSheetDragHandle()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val artShape = PlayerGlassTokens.miniArtworkShape
-                Box(
-                    Modifier.size(64.dp).clip(artShape).background(colors.container)
-                        .border(1.dp, PlayerGlassTokens.artworkBorder, artShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (coverUrl == null) Icon(Icons.Rounded.Album, contentDescription = null, tint = colors.sheetMuted)
-                    else AsyncImage(model = coverUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), onState = { artworkAvailable = it !is coil3.compose.AsyncImagePainter.State.Error })
-                }
-                Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                    Text(snapshot.nowPlaying.title, style = TrosicType.detailTitle, fontWeight = FontWeight.Bold, color = colors.sheetInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(snapshot.nowPlaying.subtitle.orEmpty(), style = TrosicType.fullArtist, color = colors.sheetMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(snapshot.queue.getOrNull(snapshot.currentIndex)?.mediaMetadata?.albumTitle?.toString().orEmpty(), style = TrosicType.rowSub, color = colors.sheetMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            HorizontalDivider(Modifier.padding(top = 18.dp, bottom = 16.dp), color = PlayerGlassTokens.divider)
-            Text("PLAYER ARTWORK", style = TrosicType.detailKicker, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold, color = PlayerGlassTokens.sectionText)
-            Text(
-                if (failed || !artworkAvailable) "Couldn't load this cover. Retry or choose another image." else "Player colors adapt to the current cover automatically.",
-                color = PlayerGlassTokens.secondaryText,
-                style = TrosicType.fullArtist,
-                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+        Box(Modifier.fillMaxWidth().background(PlayerGlassTokens.opaqueBase)) {
+            PlayerBackdrop(
+                palette = palette,
+                playing = playing,
+                visible = true,
+                staticBackground = staticBackground,
+                highContrast = highContrast,
+                modifier = Modifier.matchParentSize(),
             )
-            if (failed || !artworkAvailable) {
-                PlayerSheetSimpleAction(Icons.Outlined.Refresh, "Retry artwork", colors, onRetry)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PlayerSheetPillAction(Icons.Outlined.AddPhotoAlternate, "Choose image", colors, Modifier.weight(1f), onChoose)
-                if (coverUrl != null) {
-                    PlayerSheetPillAction(Icons.Outlined.HideImage, "Remove", colors, Modifier.weight(1f), onRemove)
-                }
-            }
-            if (hasOverride) PlayerSheetSimpleAction(Icons.Outlined.Restore, "Restore original artwork", colors, onRestore)
-            Spacer(Modifier.height(16.dp))
             Column(
-                Modifier.fillMaxWidth().clip(PlayerGlassTokens.groupShape)
-                    .background(PlayerGlassTokens.cardFill)
-                    .border(1.dp, colors.border, PlayerGlassTokens.groupShape),
+                Modifier.fillMaxWidth().border(1.dp, colors.border, outerShape)
+                    .padding(horizontal = 22.dp)
+                    .padding(bottom = 28.dp),
             ) {
-                PlayerSheetGroupedAction(Icons.Outlined.Share, "Share track", colors, onShare)
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = PlayerGlassTokens.divider)
-                PlayerSheetGroupedAction(Icons.Outlined.Tune, "Player settings", colors, onSettings)
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = PlayerGlassTokens.divider)
-                PlayerSheetGroupedAction(Icons.Outlined.Timer, "Sleep timer", colors, onSleepTimer)
+                PlayerSheetDragHandle()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val artShape = PlayerGlassTokens.miniArtworkShape
+                    Box(
+                        Modifier.size(64.dp).clip(artShape).background(colors.container)
+                            .border(1.dp, PlayerGlassTokens.artworkBorder, artShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (coverUrl == null) Icon(Icons.Rounded.Album, contentDescription = null, tint = colors.sheetMuted)
+                        else AsyncImage(model = coverUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), onState = { artworkAvailable = it !is coil3.compose.AsyncImagePainter.State.Error })
+                    }
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                        Text(snapshot.nowPlaying.title, style = TrosicType.detailTitle, fontWeight = FontWeight.Bold, color = colors.sheetInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(snapshot.nowPlaying.subtitle.orEmpty(), style = TrosicType.fullArtist, color = colors.sheetMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(snapshot.queue.getOrNull(snapshot.currentIndex)?.mediaMetadata?.albumTitle?.toString().orEmpty(), style = TrosicType.rowSub, color = colors.sheetMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                HorizontalDivider(Modifier.padding(top = 18.dp, bottom = 16.dp), color = PlayerGlassTokens.divider)
+                Text("PLAYER ARTWORK", style = TrosicType.detailKicker, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold, color = PlayerGlassTokens.sectionText)
+                Text(
+                    if (failed || !artworkAvailable) "Couldn't load this cover. Retry or choose another image." else "Player colors adapt to the current cover automatically.",
+                    color = PlayerGlassTokens.secondaryText,
+                    style = TrosicType.fullArtist,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+                )
+                if (failed || !artworkAvailable) {
+                    PlayerSheetSimpleAction(Icons.Outlined.Refresh, "Retry artwork", colors, onRetry)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PlayerSheetPillAction(Icons.Outlined.AddPhotoAlternate, "Choose image", colors, Modifier.weight(1f), onChoose)
+                    if (coverUrl != null) {
+                        PlayerSheetPillAction(Icons.Outlined.HideImage, "Remove", colors, Modifier.weight(1f), onRemove)
+                    }
+                }
+                if (hasOverride) PlayerSheetSimpleAction(Icons.Outlined.Restore, "Restore original artwork", colors, onRestore)
+                Spacer(Modifier.height(16.dp))
+                Column(
+                    Modifier.fillMaxWidth().clip(PlayerGlassTokens.groupShape)
+                        .background(PlayerGlassTokens.cardFill)
+                        .border(1.dp, colors.border, PlayerGlassTokens.groupShape),
+                ) {
+                    PlayerSheetGroupedAction(Icons.Outlined.Share, "Share track", colors, onShare)
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = PlayerGlassTokens.divider)
+                    PlayerSheetGroupedAction(Icons.Outlined.Tune, "Player settings", colors, onSettings)
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = PlayerGlassTokens.divider)
+                    PlayerSheetGroupedAction(Icons.Outlined.Timer, "Sleep timer", colors, onSleepTimer)
+                }
             }
         }
     }
