@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.dp
 
 /** Shared neutral glass palette for every surface over album artwork. */
 internal object PlayerGlassTokens {
+    val opaqueBase = Color(0xFF0C0C0C)
     val cardFill = Color.White.copy(alpha = .08f)
     val pillFill = Color.White.copy(alpha = .10f)
     val divider = Color.White.copy(alpha = .12f)
@@ -19,7 +20,8 @@ internal object PlayerGlassTokens {
     val onThumb = Color.Black.copy(alpha = .82f)
 
     fun hairline(highContrast: Boolean): Color = Color.White.copy(alpha = if (highContrast) .38f else .22f)
-    fun scrim(highContrast: Boolean): Color = Color.Black.copy(alpha = if (highContrast) .72f else .45f)
+    fun sheetFill(highContrast: Boolean): Color = opaqueBase.copy(alpha = if (highContrast) .96f else .94f)
+    fun scrim(highContrast: Boolean): Color = Color.Black.copy(alpha = if (highContrast) .72f else .60f)
 
     val sheetShape = RoundedCornerShape(topStart = Radius.playerSheet, topEnd = Radius.playerSheet)
     val groupShape = RoundedCornerShape(Radius.hero)
