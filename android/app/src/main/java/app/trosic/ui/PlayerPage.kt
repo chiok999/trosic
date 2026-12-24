@@ -80,10 +80,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -115,7 +111,6 @@ private enum class PlayerPanel { Queue, Artwork }
 @Composable
 internal fun TrosicPlayerPage(
     visible: Boolean,
-    glassOverlay: Boolean = false,
     snapshot: PlayerSnapshot,
     actions: PlayerActions?,
     coverUrl: String?,
@@ -189,7 +184,7 @@ internal fun TrosicPlayerPage(
 
     if (!visible) return
 
-    Box(Modifier.fillMaxSize().blur(if (glassOverlay || panel != null) 24.dp else 0.dp)) {
+    Box(Modifier.fillMaxSize().blur(if (panel != null) 24.dp else 0.dp)) {
         PlayerBackdrop(
             palette = palette,
             playing = snapshot.playing,
@@ -624,7 +619,17 @@ private fun PlayerActionPill(icon: androidx.compose.ui.graphics.vector.ImageVect
 private fun PlayerQueueSheet(snapshot: PlayerSnapshot, actions: PlayerActions?, colors: PlayerChromeColors, hapticsEnabled: Boolean, listState: LazyListState, onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptics = LocalHapticFeedback.current
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = colors.sheet, contentColor = colors.sheetInk) {
+    val sheetShape = PlayerGlassTokens.sheetShape
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.border(1.dp, colors.border, sheetShape),
+        sheetState = sheetState,
+        containerColor = colors.sheet,
+        contentColor = colors.sheetInk,
+        scrimColor = colors.scrim,
+        shape = sheetShape,
+        tonalElevation = 0.dp,
+    ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -740,43 +745,21 @@ private fun PlayerArtworkSheet(
     val outerShape = PlayerGlassTokens.sheetShape
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        modifier = Modifier.border(1.dp, colors.border, outerShape),
         sheetState = sheetState,
-        containerColor = PlayerGlassTokens.cardFill,
+        containerColor = colors.sheet,
         contentColor = PlayerGlassTokens.primaryText,
         scrimColor = colors.scrim,
         shape = outerShape,
         tonalElevation = 0.dp,
         dragHandle = {
-            Box(
-                Modifier.fillMaxWidth().height(22.dp).drawBehind {
-                    val stroke = 1.dp.toPx()
-                    val corner = 28.dp.toPx()
-                    val outline = Path().apply {
-                        moveTo(0f, size.height)
-                        lineTo(0f, corner)
-                        quadraticTo(0f, 0f, corner, 0f)
-                        lineTo(size.width - corner, 0f)
-                        quadraticTo(size.width, 0f, size.width, corner)
-                        lineTo(size.width, size.height)
-                    }
-                    drawPath(outline, colors.border, style = Stroke(stroke))
-                },
-                contentAlignment = Alignment.Center,
-            ) {
+            Box(Modifier.fillMaxWidth().height(22.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.width(36.dp).height(4.dp).clip(CircleShape).background(PlayerGlassTokens.dragHandle))
             }
         },
     ) {
         Column(
-            Modifier.fillMaxWidth()
-                .clip(outerShape)
-                .drawBehind {
-                    val stroke = 1.dp.toPx()
-                    drawLine(colors.border, Offset(0f, 0f), Offset(0f, size.height), stroke)
-                    drawLine(colors.border, Offset(size.width, 0f), Offset(size.width, size.height), stroke)
-                    drawLine(colors.border, Offset(0f, size.height), Offset(size.width, size.height), stroke)
-                }
-                .padding(horizontal = 22.dp)
+            Modifier.fillMaxWidth().padding(horizontal = 22.dp)
                 .padding(bottom = 28.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -807,9 +790,9 @@ private fun PlayerArtworkSheet(
                 PlayerSheetSimpleAction(Icons.Outlined.Refresh, "Retry artwork", colors, onRetry)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PlayerSheetPillAction(Icons.Outlined.AddPhotoAlternate, "Choose an image", colors, Modifier.weight(1f), onChoose)
+                PlayerSheetPillAction(Icons.Outlined.AddPhotoAlternate, "Choose image", colors, Modifier.weight(1f), onChoose)
                 if (coverUrl != null) {
-                    PlayerSheetPillAction(Icons.Outlined.HideImage, "Remove artwork", colors, Modifier.weight(1f), onRemove)
+                    PlayerSheetPillAction(Icons.Outlined.HideImage, "Remove", colors, Modifier.weight(1f), onRemove)
                 }
             }
             if (hasOverride) PlayerSheetSimpleAction(Icons.Outlined.Restore, "Restore original artwork", colors, onRestore)
@@ -841,7 +824,7 @@ private fun PlayerSheetPillAction(
         modifier.clip(PlayerGlassTokens.pillShape).background(PlayerGlassTokens.pillFill).border(1.dp, colors.border, PlayerGlassTokens.pillShape)
             .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
             .heightIn(min = 48.dp)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -905,6 +888,8 @@ private fun PlayerConfirmDialog(title: String, message: String, confirmLabel: St
 
 @Composable
 internal fun PlayerPageSettingsScreen(
+    coverUrl: String?,
+    playing: Boolean,
     preferences: PlayerPagePreferences,
     hapticsEnabled: Boolean,
     onChange: (PlayerPagePreferences) -> Unit,
@@ -914,11 +899,18 @@ internal fun PlayerPageSettingsScreen(
     val view = LocalView.current
     val reducedMotion = LocalReduceMotion.current
     val highContrast = preferences.highContrast
+    val palette = rememberCoverPalette(coverUrl)
     Box(
-        Modifier.fillMaxSize()
-            .background(PlayerGlassTokens.scrim(highContrast))
+        Modifier.fillMaxSize().background(PlayerGlassTokens.opaqueBase)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
     ) {
+        PlayerBackdrop(
+            palette = palette,
+            playing = playing,
+            visible = true,
+            staticBackground = preferences.staticBackground || reducedMotion,
+            highContrast = highContrast,
+        )
         Column(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                 .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),

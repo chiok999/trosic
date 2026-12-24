@@ -1861,37 +1861,11 @@ internal fun TrosicDesignApp(
 
                 val currentTrack = knownTracks[snapshot.nowPlaying.trackId]
                 val artistId = currentTrack?.artists?.firstOrNull { it.id != null }?.id
-                TrosicPlayerPage(
-                    visible = playerOpen && !settingsPage && !offlineAuthOpen && !amllLyricsOpen,
-                    glassOverlay = playerSettingsOpen,
-                    snapshot = snapshot,
-                    actions = actions,
-                    coverUrl = playerPagePreferences.artworkFor(snapshot.nowPlaying.trackId, snapshot.nowPlaying.coverUrl),
-                    liked = snapshot.nowPlaying.trackId in likedIds,
-                    preferences = playerPagePreferences,
-                    hapticsEnabled = previewSettings.haptics,
-                    onPreferences = { next ->
-                        playerPagePreferences = next
-                        playerPageStore.write(next)
-                    },
-                    onClose = { playerOpen = false; playerSettingsOpen = false; amllLyricsOpen = false },
-                    onLyrics = { amllLyricsOpen = true },
-                    onFavorite = {
-                        val id = snapshot.nowPlaying.trackId
-                        if (isLocalMediaId(id)) toast("Device-local tracks are kept separate from Deezer favourites")
-                        else id.takeIf(String::isNotBlank)?.let { setFavourite(it, it !in likedIds) }
-                    },
-                    artistId = artistId,
-                    onArtistTap = { id ->
-                        playerOpen = false
-                        presenter.openArtist(id)
-                    },
-                    onShare = { shareNowPlaying(context, snapshot, ::toast) },
-                    onOpenPlayerSettings = { playerSettingsOpen = true },
-                    onSleepTimer = { activeSheet = DesignSheet.SleepTimer },
-                )
+                val playerCoverUrl = playerPagePreferences.artworkFor(snapshot.nowPlaying.trackId, snapshot.nowPlaying.coverUrl)
                 if (playerSettingsOpen) {
                     PlayerPageSettingsScreen(
+                        coverUrl = playerCoverUrl,
+                        playing = snapshot.playing,
                         preferences = playerPagePreferences,
                         hapticsEnabled = previewSettings.haptics,
                         onChange = { next ->
@@ -1900,6 +1874,35 @@ internal fun TrosicDesignApp(
                         },
                         onHaptics = { enabled -> savePreview(previewSettings.copy(haptics = enabled)) },
                         onBack = { playerSettingsOpen = false },
+                    )
+                } else {
+                    TrosicPlayerPage(
+                        visible = playerOpen && !settingsPage && !offlineAuthOpen && !amllLyricsOpen,
+                        snapshot = snapshot,
+                        actions = actions,
+                        coverUrl = playerCoverUrl,
+                        liked = snapshot.nowPlaying.trackId in likedIds,
+                        preferences = playerPagePreferences,
+                        hapticsEnabled = previewSettings.haptics,
+                        onPreferences = { next ->
+                            playerPagePreferences = next
+                            playerPageStore.write(next)
+                        },
+                        onClose = { playerOpen = false; playerSettingsOpen = false; amllLyricsOpen = false },
+                        onLyrics = { amllLyricsOpen = true },
+                        onFavorite = {
+                            val id = snapshot.nowPlaying.trackId
+                            if (isLocalMediaId(id)) toast("Device-local tracks are kept separate from Deezer favourites")
+                            else id.takeIf(String::isNotBlank)?.let { setFavourite(it, it !in likedIds) }
+                        },
+                        artistId = artistId,
+                        onArtistTap = { id ->
+                            playerOpen = false
+                            presenter.openArtist(id)
+                        },
+                        onShare = { shareNowPlaying(context, snapshot, ::toast) },
+                        onOpenPlayerSettings = { playerSettingsOpen = true },
+                        onSleepTimer = { activeSheet = DesignSheet.SleepTimer },
                     )
                 }
                 if (amllLyricsOpen && !settingsPage && !offlineAuthOpen) {

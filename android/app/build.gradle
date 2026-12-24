@@ -365,8 +365,11 @@ android {
         // 1.10.86           Confirm mode changes, preserve each mode's queue, and give Local Music
         //                  local-only Home, Explore, Library, and Favorites surfaces.
         // 1.10.93           Replace the full player with the reference layout and a scrollable live queue.
-        versionCode 145
-        versionName "1.10.94"
+        // 1.10.94           Add the album-derived glass treatment to player options and settings.
+        // 1.10.95           Isolate Settings behind its own backdrop, darken modal sheets, and
+        //                  simplify sheet borders and action labels for reliable readability.
+        versionCode 146
+        versionName "1.10.95"
     }
 
     signingConfigs {
