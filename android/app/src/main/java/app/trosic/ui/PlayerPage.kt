@@ -622,15 +622,19 @@ private fun PlayerQueueSheet(snapshot: PlayerSnapshot, actions: PlayerActions?, 
     val sheetShape = PlayerGlassTokens.sheetShape
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        modifier = Modifier.border(1.dp, colors.border, sheetShape),
         sheetState = sheetState,
         containerColor = colors.sheet,
         contentColor = colors.sheetInk,
         scrimColor = colors.scrim,
         shape = sheetShape,
         tonalElevation = 0.dp,
+        dragHandle = null,
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+        Column(
+            Modifier.fillMaxWidth().border(1.dp, colors.border, sheetShape)
+                .padding(horizontal = 20.dp),
+        ) {
+            PlayerSheetDragHandle()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Queue", style = TrosicType.fullTitle, fontWeight = FontWeight.Bold, color = colors.sheetInk)
@@ -745,23 +749,20 @@ private fun PlayerArtworkSheet(
     val outerShape = PlayerGlassTokens.sheetShape
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        modifier = Modifier.border(1.dp, colors.border, outerShape),
         sheetState = sheetState,
         containerColor = colors.sheet,
         contentColor = PlayerGlassTokens.primaryText,
         scrimColor = colors.scrim,
         shape = outerShape,
         tonalElevation = 0.dp,
-        dragHandle = {
-            Box(Modifier.fillMaxWidth().height(22.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.width(36.dp).height(4.dp).clip(CircleShape).background(PlayerGlassTokens.dragHandle))
-            }
-        },
+        dragHandle = null,
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 22.dp)
+            Modifier.fillMaxWidth().border(1.dp, colors.border, outerShape)
+                .padding(horizontal = 22.dp)
                 .padding(bottom = 28.dp),
         ) {
+            PlayerSheetDragHandle()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val artShape = PlayerGlassTokens.miniArtworkShape
                 Box(
@@ -809,6 +810,13 @@ private fun PlayerArtworkSheet(
                 PlayerSheetGroupedAction(Icons.Outlined.Timer, "Sleep timer", colors, onSleepTimer)
             }
         }
+    }
+}
+
+@Composable
+private fun PlayerSheetDragHandle() {
+    Box(Modifier.fillMaxWidth().height(22.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(36.dp).height(4.dp).clip(CircleShape).background(PlayerGlassTokens.dragHandle))
     }
 }
 
