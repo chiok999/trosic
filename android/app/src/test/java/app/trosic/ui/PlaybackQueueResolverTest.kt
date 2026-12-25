@@ -76,7 +76,7 @@ class PlaybackQueueResolverTest {
         assertTrue(artistDispatcher.contains("playTrack(track,"))
         assertTrue(detailDispatcher.contains("playTrack(track, current.tracks)"))
         assertTrue(trackTap.contains("resolvePlaybackQueueTracks("))
-        assertTrue(trackTap.contains("resolve = presenter::resolvePlaybackTrack"))
+        assertTrue(trackTap.contains("resolve = { candidate -> presenter.resolvePlaybackTrack(candidate) }"))
     }
 
     private fun track(id: String, playable: Boolean = false) = Track(

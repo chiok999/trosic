@@ -697,11 +697,15 @@ internal fun TrosicDesignApp(
                 // List and artist rows often have display metadata but no stream token. Favorites
                 // arrive playable already; resolve the rest of the selected collection too, or the
                 // player gets only one entry and has nothing to advance to when it ends.
+                // Resolve the tapped row first so the rest of the collection never makes the
+                // listener wait for that selected track's credentials.
+                val playable = if (mediaItemFor(track) != null) track else presenter.resolvePlaybackTrack(track)
+                val queueTracks = tracks.map { candidate -> if (candidate.id == id) playable else candidate }
                 val playableTracks = resolvePlaybackQueueTracks(
-                    tracks = tracks,
+                    tracks = queueTracks,
                     selectedTrackId = id,
                     isPlayable = { mediaItemFor(it) != null },
-                    resolve = presenter::resolvePlaybackTrack,
+                    resolve = { candidate -> presenter.resolvePlaybackTrack(candidate) },
                 )
                 val items = playableTracks.mapNotNull(::mediaItemFor)
                 val index = items.indexOfFirst { it.mediaId == id }
