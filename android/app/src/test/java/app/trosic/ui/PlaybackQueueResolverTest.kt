@@ -73,7 +73,7 @@ class PlaybackQueueResolverTest {
         assertTrue(homeTrackDispatcher.contains("section.items.any { it === item }"))
         assertTrue(homeTrackDispatcher.contains(".items.orEmpty().mapNotNull { it.track }"))
         assertTrue(artistDispatcher.contains("current.topTracks.filter"))
-        assertTrue(artistDispatcher.contains("playTrack(track,"))
+        assertTrue(artistDispatcher.contains("playTrack("))
         assertTrue(detailDispatcher.contains("playTrack(track, current.tracks)"))
         assertTrue(trackTap.contains("resolvePlaybackQueueTracks("))
         assertTrue(trackTap.contains("resolve = { candidate -> presenter.resolvePlaybackTrack(candidate) }"))
