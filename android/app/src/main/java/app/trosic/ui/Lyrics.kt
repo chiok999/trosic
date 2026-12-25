@@ -10,9 +10,8 @@ import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.core.lyrics.LyricsOutcome
 import app.trosic.core.lyrics.LyricsPreferences
 import app.trosic.core.lyrics.LyricsQuery
-import kotlinx.coroutines.Dispatchers
 import java.io.File
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.collect
 
 /**
  * The lyrics lookup the player screen drives.
@@ -41,11 +40,11 @@ sealed interface LyricsUi {
 }
 
 /**
- * Asks for the lyrics of the track that is on screen, once per track.
+ * Observes the lyrics session for the track that is on screen.
  *
- * Keyed on the track id, so a seek or a pause does not re-ask, and so the next track does. The
- * lookup itself is cheap on a repeat - it answers from its cache - but a recomposition is not a
- * reason to walk the provider list again.
+ * The app owns the lookup session, so leaving this page stops only the UI collector. Reopening the
+ * same track attaches to any request still in flight; completed answers come back through the
+ * normal lyrics cache. A seek or recomposition is not a reason to start another provider walk.
  */
 @Composable
 fun rememberLyrics(
@@ -66,26 +65,34 @@ fun rememberLyrics(
             value = LyricsUi.None
             return@produceState
         }
-        value = when (val outcome = withContext(Dispatchers.IO) { lookup.lookup(
-            LyricsQuery(
-                title = title,
-                artist = artist,
-                durationMs = durationMs.takeIf { it > 0 },
-                // MediaStore/file URIs identify local cache entries, not Deezer catalogue tracks.
-                // Keeping them out of trackId prevents the id-only Deezer provider from requesting
-                // lyrics for a content:// URI; cacheKey still gives this local recording durable
-                // offline lyrics between launches.
-                trackId = trackId.takeIf { it.isNotEmpty() && !isLocalMediaId(it) },
-                cacheKey = trackId.takeIf(::isLocalMediaId)?.let { "local:$it:lyrics" },
-            ),
-            preferences,
-        ) }) {
-            is LyricsOutcome.Found -> LyricsUi.Ready(outcome.hit)
-            LyricsOutcome.Disabled -> LyricsUi.Disabled
-            LyricsOutcome.NotFound -> LyricsUi.None
+        val query = LyricsQuery(
+            title = title,
+            artist = artist,
+            durationMs = durationMs.takeIf { it > 0 },
+            // MediaStore/file URIs identify local cache entries, not Deezer catalogue tracks.
+            // Keeping them out of trackId prevents the id-only Deezer provider from requesting
+            // lyrics for a content:// URI; cacheKey still gives this local recording durable
+            // offline lyrics between launches.
+            trackId = trackId.takeIf { it.isNotEmpty() && !isLocalMediaId(it) },
+            cacheKey = trackId.takeIf(::isLocalMediaId)?.let { "local:$it:lyrics" },
+        )
+        val shared = lookup.observe(query, preferences)
+        if (shared != null) {
+            shared.collect { outcome ->
+                if (outcome != null) value = outcome.toLyricsUi()
+            }
+        } else {
+            val outcome = lookup.lookup(query, preferences) { update -> value = update.toLyricsUi() }
+            value = outcome.toLyricsUi()
         }
     }
     return state
+}
+
+private fun LyricsOutcome.toLyricsUi(): LyricsUi = when (this) {
+    is LyricsOutcome.Found -> LyricsUi.Ready(hit)
+    LyricsOutcome.Disabled -> LyricsUi.Disabled
+    LyricsOutcome.NotFound -> LyricsUi.None
 }
 
 /**

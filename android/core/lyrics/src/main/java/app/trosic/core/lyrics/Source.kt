@@ -4,6 +4,7 @@ import app.trosic.core.deezer.Http
 import app.trosic.core.deezer.HttpRequest
 import app.trosic.core.deezer.HttpResponse
 import app.trosic.core.deezer.encodeQueryComponent
+import java.util.concurrent.CancellationException
 
 /**
  * One source of lyrics.
@@ -71,12 +72,12 @@ fun queryUrl(host: String, path: String, params: List<Pair<String, String>>): St
  * throttled host, an HTML error page - and every caller's answer to it is the same empty list,
  * so it is handled once rather than four times.
  */
-fun Http.getOrNull(
+suspend fun Http.getOrNull(
     url: String,
     extraHeaders: Map<String, String> = emptyMap(),
 ): HttpResponse? {
     val response = try {
-        execute(
+        executeCancellable(
             HttpRequest(
                 method = "GET",
                 url = url,
@@ -85,10 +86,11 @@ fun Http.getOrNull(
                 readTimeoutMs = PROVIDER_TIMEOUT_MS,
             ),
         )
+    } catch (cancelled: CancellationException) {
+        // A timed-out or abandoned lookup must reach HttpCancellation so the socket can disconnect.
+        throw cancelled
     } catch (error: Exception) {
-        // A provider that cannot reach its host is an empty answer, not a failed lookup. `Exception`
-        // rather than `RuntimeException` because a connection that fails throws an IOException,
-        // which is neither - and a lookup must not depend on which one it happened to be.
+        // A provider that cannot reach its host is an empty answer, not a failed lookup.
         return null
     }
     return if (response.status == 200) response else null

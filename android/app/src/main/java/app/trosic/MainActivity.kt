@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,6 +60,7 @@ import app.trosic.ui.Spacing
 import app.trosic.ui.TrosicType
 import app.trosic.ui.T
 import app.trosic.ui.TrosicDesignApp
+import app.trosic.ui.TrosicLoadingLogo
 import app.trosic.ui.TrosicTheme
 import app.trosic.ui.mediaItemFor
 import app.trosic.ui.rememberPlayerSnapshot
@@ -150,6 +150,7 @@ class MainActivity : ComponentActivity() {
                 store = FileLyricsCacheStore(File(filesDir, "lyrics_cache.json")),
                 scope = lyricsScope,
             ),
+            sessionScope = lyricsScope,
         )
     }
 
@@ -300,7 +301,7 @@ class MainActivity : ComponentActivity() {
                 val connected = controller
                 if (connected == null && controllerError == null) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                        TrosicLoadingLogo(size = 88.dp)
                     }
                 } else {
                     val snapshot = if (connected == null) PlayerSnapshot() else rememberPlayerSnapshot(connected)

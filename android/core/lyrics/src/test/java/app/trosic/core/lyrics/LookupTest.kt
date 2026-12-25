@@ -2,6 +2,12 @@ package app.trosic.core.lyrics
 
 import app.trosic.core.deezer.DeezerApi
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -259,6 +265,75 @@ class LookupTest {
         val miss = lookup.lookup(query.copy(title = "Unknown"), LyricsPreferences(onlineLookupEnabled = false))
         assertTrue(miss is LyricsOutcome.NotFound)
         assertEquals(1, provider.asked)
+    }
+
+    @Test
+    fun `a usable provider result is emitted before slower sources finish`() = runTest {
+        val slowAnswer = CompletableDeferred<List<LyricsHit>>()
+        val slow = Fake("Slow") { slowAnswer.await() }
+        val fast = Fake("Fast") { listOf(sheet("Fast", "Headlights", words = true)) }
+        val lookup = LyricsLookup(listOf(slow, fast))
+        val firstUpdate = CompletableDeferred<LyricsOutcome>()
+        val job = launch { lookup.lookup(query) { update -> firstUpdate.complete(update) } }
+
+        val early = firstUpdate.await()
+        assertTrue(early is LyricsOutcome.Found)
+        assertEquals("Fast", (early as LyricsOutcome.Found).hit.source)
+        assertTrue(job.isActive)
+
+        slowAnswer.complete(emptyList())
+        job.join()
+    }
+
+    @Test
+    fun `lookup survives its screen collector and reopening shares the in flight request`() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val answer = CompletableDeferred<List<LyricsHit>>()
+        val provider = Fake("Slow") {
+            started.complete(Unit)
+            answer.await()
+        }
+        val lookup = LyricsLookup(listOf(provider), sessionScope = this)
+        val firstSession = checkNotNull(lookup.observe(query))
+        val screenCollector = launch { firstSession.collect {} }
+
+        started.await()
+        screenCollector.cancelAndJoin()
+        val reopened = checkNotNull(lookup.observe(query))
+        assertEquals(1, provider.asked)
+
+        answer.complete(listOf(sheet("Slow", "Headlights")))
+        val outcome = reopened.filterNotNull().first()
+        assertTrue(outcome is LyricsOutcome.Found)
+        assertEquals(1, provider.asked)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `cached lyrics are emitted before a pending provider finishes`() = runTest {
+        val cache = LyricsCache(MemoryStore(), this)
+        val cachedHit = sheet("Fast", "Headlights")
+        val signature = setOf("Fast", "Slow", "@order:Fast|Slow")
+        cache.write(
+            key = LyricsLookup.keyFor(query),
+            hit = cachedHit,
+            answered = setOf("Fast"),
+            enabled = signature,
+        )
+        val waiting = CompletableDeferred<List<LyricsHit>>()
+        val slow = Fake("Slow") { waiting.await() }
+        val lookup = LyricsLookup(listOf(Fake("Fast"), slow), cache = cache)
+        val updates = mutableListOf<LyricsOutcome>()
+        val job = launch { lookup.lookup(query) { updates += it } }
+
+        runCurrent()
+        assertTrue(updates.firstOrNull() is LyricsOutcome.Found)
+        assertEquals(cachedHit, (updates.first() as LyricsOutcome.Found).hit)
+        assertTrue(job.isActive)
+
+        waiting.complete(listOf(sheet("Slow", "Brighter Road", words = true)))
+        job.join()
+        assertTrue(updates.last() is LyricsOutcome.Found)
     }
 
     @Test
