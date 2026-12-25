@@ -690,22 +690,26 @@ internal fun TrosicDesignApp(
             runHaptic()
             return
         }
-        val tracks = collection.filter { previewSettings.explicit || it.explicit != true }
+        val visibleTracks = collection.filter { previewSettings.explicit || it.explicit != true }
+        val tracks = if (visibleTracks.any { it.id == id }) visibleTracks else visibleTracks + track
         scope.launch {
             try {
-                // Feed/list records are not guaranteed to carry stream credentials. Resolve the
-                // selected row through `song.getData` before building its media item; every
-                // surface that taps a Track comes through this one route.
-                val playable = if (mediaItemFor(track) != null) track else presenter.resolvePlaybackTrack(track)
-                val items = tracks.mapNotNull { candidate ->
-                    if (candidate.id == id) mediaItemFor(playable) else mediaItemFor(candidate)
-                }
+                // List and artist rows often have display metadata but no stream token. Favorites
+                // arrive playable already; resolve the rest of the selected collection too, or the
+                // player gets only one entry and has nothing to advance to when it ends.
+                val playableTracks = resolvePlaybackQueueTracks(
+                    tracks = tracks,
+                    selectedTrackId = id,
+                    isPlayable = { mediaItemFor(it) != null },
+                    resolve = presenter::resolvePlaybackTrack,
+                )
+                val items = playableTracks.mapNotNull(::mediaItemFor)
                 val index = items.indexOfFirst { it.mediaId == id }
                 check(index >= 0) { "Resolved track $id did not produce a media item" }
                 player.playQueue(items, index)
                 playerOpen = true
                 runHaptic()
-                noteKnownTracks(listOf(playable))
+                noteKnownTracks(playableTracks)
                 noteKnownTracks(collection)
             } catch (e: CancellationException) {
                 throw e
@@ -834,7 +838,20 @@ internal fun TrosicDesignApp(
 
     fun openHomeItem(item: HomePageItem) {
         when (item.type) {
-            HomePageItemType.TRACK -> item.track?.let { playTrack(it, listOf(it)) }
+            HomePageItemType.TRACK -> item.track?.let { track ->
+                val sections = when (val current = state) {
+                    is BrowseState.Home -> current.sections
+                    is BrowseState.Explore -> current.sections
+                    is BrowseState.SectionPage -> current.sections
+                    is BrowseState.Channel -> current.sections
+                    else -> emptyList()
+                }
+                // A track tapped in a feed rail starts that rail's full track run, not a
+                // one-item queue. This is especially important for the track list under mixes.
+                val collection = sections.firstOrNull { section -> section.items.any { it === item } }
+                    ?.items.orEmpty().mapNotNull { it.track }
+                playTrack(track, collection.ifEmpty { listOf(track) })
+            }
             else -> presenter.open(item)
         }
     }
@@ -1583,7 +1600,12 @@ internal fun TrosicDesignApp(
                                             shuffle,
                                         )
                                     },
-                                    onTrack = { track -> playTrack(track) },
+                                    onTrack = { track ->
+                                        playTrack(
+                                            track,
+                                            current.topTracks.filter { previewSettings.explicit || it.explicit != true },
+                                        )
+                                    },
                                     onAlbum = { id -> presenter.openAlbum(id) },
                                     onFavourite = { track ->
                                         track.id?.takeIf(String::isNotBlank)?.let { id ->
