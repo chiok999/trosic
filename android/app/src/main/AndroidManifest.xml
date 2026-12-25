@@ -272,7 +272,7 @@
              AppIcon.current migrates to the chosen current icon at app startup. -->
         <activity-alias
             android:name="app.trosic.PearlIconActivity"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_midnight"
             android:roundIcon="@mipmap/ic_launcher_midnight"
