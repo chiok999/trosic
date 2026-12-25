@@ -71,6 +71,11 @@ class BrandAssetsTest {
             legacyPearl.contains("android:icon=\"@mipmap/ic_launcher_midnight\""))
         assertTrue("legacy recovery alias stays disabled for new installs",
             legacyPearl.contains("android:enabled=\"false\""))
+        assertTrue("component state is repaired during package replacement",
+            manifest.contains("android.intent.action.MY_PACKAGE_REPLACED") &&
+                manifest.contains("app.trosic.ui.IconMigrationReceiver"))
+        assertTrue(File("src/main/java/app/trosic/ui/IconMigrationReceiver.kt").readText()
+            .contains("AppIcon.current(context)"))
         expectedTitles.forEach { title ->
             val aliasName = title.split(' ').joinToString("") { it.replaceFirstChar(Char::uppercase) }
             assertTrue("missing launcher alias for $title", manifest.contains("app.trosic.${aliasName}IconActivity"))
