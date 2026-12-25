@@ -56,15 +56,35 @@ internal enum class AppIcon(
         ComponentName(context.packageName, "app.trosic.$aliasName")
 
     companion object {
+        private fun legacyPearlComponent(context: Context) =
+            ComponentName(context.packageName, "app.trosic.PearlIconActivity")
+
         fun current(context: Context): AppIcon {
             val packageManager = context.packageManager
+            val legacyPearl = legacyPearlComponent(context)
+            if (packageManager.getComponentEnabledSetting(legacyPearl) ==
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            ) {
+                // A previous release may have left Pearl as the only enabled alias. The manifest
+                // keeps a recovery entry so install remains launchable; migrate it to Midnight.
+                apply(context, MIDNIGHT)
+                return MIDNIGHT
+            }
             val selected = entries.firstOrNull {
                 packageManager.getComponentEnabledSetting(it.component(context)) ==
                     PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             }
-            if (selected != null) return selected
-            // Older releases offered a Pearl alias that is no longer part of this pack. If its
-            // removal leaves no enabled known alias, restore Midnight so the launcher stays usable.
+            if (selected != null) {
+                // The recovery alias defaults on only so an update cannot leave the app unlaunchable.
+                packageManager.setComponentEnabledSetting(
+                    legacyPearl,
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP,
+                )
+                return selected
+            }
+            // If a stale component state leaves no current alias enabled, restore Midnight so the
+            // launcher stays usable.
             apply(context, MIDNIGHT)
             return MIDNIGHT
         }
@@ -75,6 +95,11 @@ internal enum class AppIcon(
             packageManager.setComponentEnabledSetting(
                 icon.component(context),
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP,
+            )
+            packageManager.setComponentEnabledSetting(
+                legacyPearlComponent(context),
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                 PackageManager.DONT_KILL_APP,
             )
             entries.filterNot { it == icon }.forEach { other ->

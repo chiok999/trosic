@@ -266,6 +266,25 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Recovery alias for upgrades from releases that let the user select Pearl. Android
+             remembers per-component states across updates; keep this exact old name and use
+             Midnight artwork so an old Pearl selection remains launchable. It is not in the picker.
+             AppIcon.current migrates to the chosen current icon at app startup. -->
+        <activity-alias
+            android:name="app.trosic.PearlIconActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_midnight"
+            android:roundIcon="@mipmap/ic_launcher_midnight"
+            android:targetActivity="app.trosic.MainActivity">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- media3's session service: playback, the notification, Android Auto, Wear and the
              headset buttons. Both filters are needed - the first is what a MediaController binds
              with, the second what a media browser (Auto, Wear) binds with. It has to be exported
