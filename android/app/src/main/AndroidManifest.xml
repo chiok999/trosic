@@ -266,21 +266,6 @@
             </intent-filter>
         </activity-alias>
 
-        <activity-alias
-            android:name="app.trosic.PearlIconActivity"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_pearl"
-            android:roundIcon="@mipmap/ic_launcher_pearl"
-            android:targetActivity="app.trosic.MainActivity">
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
         <!-- media3's session service: playback, the notification, Android Auto, Wear and the
              headset buttons. Both filters are needed - the first is what a MediaController binds
              with, the second what a media browser (Auto, Wear) binds with. It has to be exported

@@ -10,7 +10,7 @@ import javax.imageio.ImageIO
 
 class BrandAssetsTest {
     @Test
-    fun `home and sign in render the supplied 3D icon and wordmark assets`() {
+    fun `home and sign in render the supplied soundwave icon and wordmark assets`() {
         val components = File("src/main/java/app/trosic/ui/DesignComponents.kt").readText()
         val landing = File("src/main/java/app/trosic/ui/TrosicLandingScreen.kt").readText()
 
@@ -22,10 +22,10 @@ class BrandAssetsTest {
     }
 
     @Test
-    fun `all ten new icons have previews adaptive layers and launcher aliases`() {
+    fun `all nine soundwave icons have previews adaptive layers and launcher aliases`() {
         val expectedTitles = listOf(
             "Midnight", "Electric", "Ocean", "Emerald", "Gold",
-            "Crimson", "Sunset", "Neon Pink", "Acid Lime", "Pearl",
+            "Crimson", "Sunset", "Neon Pink", "Acid Lime",
         )
         assertEquals(expectedTitles, AppIcon.entries.map(AppIcon::title))
 
@@ -49,11 +49,16 @@ class BrandAssetsTest {
                 themedIcon.readText().contains("<monochrome android:drawable=\"@drawable/launcher_monochrome\""))
         }
         assertNotNull(ImageIO.read(File(drawableDir, "launcher_monochrome.png")))
+        assertFalse("retired Pearl preview remains", File(drawableDir, "app_icon_preview_pearl.png").exists())
+        assertFalse("retired Pearl layer remains", File(drawableDir, "launcher_pearl_foreground.png").exists())
+        assertFalse("retired Pearl adaptive resource remains",
+            File("src/main/res/mipmap-anydpi/ic_launcher_pearl.xml").exists())
 
         val manifest = File("src/main/AndroidManifest.xml").readText()
         val aliases = Regex("android:name=\"app\\.trosic\\.[A-Za-z]+IconActivity\"")
             .findAll(manifest).count()
-        assertEquals("one launcher alias per supplied variant", 10, aliases)
+        assertEquals("one launcher alias per supplied variant", 9, aliases)
+        assertFalse("retired Pearl launcher alias remains", manifest.contains("PearlIconActivity"))
         expectedTitles.forEach { title ->
             val aliasName = title.split(' ').joinToString("") { it.replaceFirstChar(Char::uppercase) }
             assertTrue("missing launcher alias for $title", manifest.contains("app.trosic.${aliasName}IconActivity"))
