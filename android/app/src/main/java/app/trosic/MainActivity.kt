@@ -343,14 +343,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        // Reconcile the migration/recovery launcher alias only after the target activity has
-        // started; disabling an alias from Application.onCreate can cancel the launch itself.
-        window.decorView.post {
-            runCatching { AppIcon.current(this) }
-                .onFailure { error ->
-                    android.util.Log.w("TrosicIcons", "Could not migrate the launcher icon selection", error)
-                }
-        }
+        // Reconcile the migration/recovery launcher alias after the new Activity has had time to
+        // draw. Disabling the alias that Android just used to launch us too early can cancel startup.
+        window.decorView.postDelayed({
+            if (!isFinishing) {
+                runCatching { AppIcon.current(this) }
+                    .onFailure { error ->
+                        android.util.Log.w("TrosicIcons", "Could not migrate the launcher icon selection", error)
+                    }
+            }
+        }, 1_500L)
     }
 
     /** Binds (or rebinds) the media session, reporting failures instead of spinning forever. */
