@@ -53,6 +53,7 @@ import app.trosic.core.deezer.UrlConnectionHttp
 import app.trosic.core.lyrics.LyricsCache
 import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.playback.PlaybackService
+import app.trosic.ui.AppIcon
 import app.trosic.ui.FileLyricsCacheStore
 import app.trosic.ui.PlayerActions
 import app.trosic.ui.PlayerSnapshot
@@ -341,6 +342,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+        // Reconcile the migration/recovery launcher alias only after the target activity has
+        // started; disabling an alias from Application.onCreate can cancel the launch itself.
+        window.decorView.post {
+            runCatching { AppIcon.current(this) }
+                .onFailure { error ->
+                    android.util.Log.w("TrosicIcons", "Could not migrate the launcher icon selection", error)
+                }
         }
     }
 

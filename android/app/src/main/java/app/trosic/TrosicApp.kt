@@ -3,7 +3,6 @@ package app.trosic
 import android.app.Application
 import android.content.Context
 import android.util.Log
-import app.trosic.ui.AppIcon
 import java.io.File
 import java.time.LocalDateTime
 
@@ -22,10 +21,6 @@ class TrosicApp : Application() {
         // each build their own SettingsStore and QueueStore, so their locks were private to
         // objects guarding a file both of them wrote.
         TrosicSession.installStorage(filesDir, this)
-        runCatching { AppIcon.current(this) }
-            .onFailure { error ->
-                Log.w("TrosicIcons", "Could not migrate the launcher icon selection", error)
-            }
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
