@@ -2065,9 +2065,9 @@ private fun episodeMediaItem(episode: ShowEpisode): MediaItem? {
 }
 
 @Composable
-private fun LoadingScreen() {
+internal fun LoadingScreen() {
     Box(Modifier.fillMaxSize().background(T.c.bg), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(color = T.c.brand, strokeWidth = 2.dp)
+        TrosicLoadingLogo(size = 88.dp)
     }
 }
 
