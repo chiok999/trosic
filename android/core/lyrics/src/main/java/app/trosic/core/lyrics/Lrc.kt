@@ -18,6 +18,10 @@ private val WORD_TAG = Regex("<(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?>")
 
 private val OFFSET_TAG = Regex("^\\s*\\[offset:\\s*([+-]?\\d+)\\s*\\]", RegexOption.MULTILINE)
 
+private val BACKGROUND_TAG = Regex("^\\s*\\[bg:(.*)]\\s*$", RegexOption.IGNORE_CASE)
+
+private data class LrcRow(val source: String, val backgrounds: MutableList<String> = mutableListOf())
+
 /**
  * A timestamp to milliseconds.
  *
@@ -44,10 +48,23 @@ private fun stamp(match: MatchResult): Long {
  */
 fun parseLrc(source: String, trackLengthMs: Long? = null): List<LyricsLine> {
     val offset = OFFSET_TAG.find(source)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+    val rows = mutableListOf<LrcRow>()
+    var lead: LrcRow? = null
+    for (raw in source.lineSequence()) {
+        val background = BACKGROUND_TAG.matchEntire(raw)?.groupValues?.get(1)
+        if (background != null) {
+            lead?.backgrounds?.add(background)
+            continue
+        }
+        val row = LrcRow(raw)
+        rows += row
+        // A background row belongs to the preceding timestamped lead row, not a metadata line.
+        if (STAMP_TAG.find(raw)?.range?.first == 0) lead = row
+    }
 
     val lines = mutableListOf<LyricsLine>()
-    for (raw in source.split("\n")) {
-        val line = raw.trimEnd()
+    for (row in rows) {
+        val line = row.source.trimEnd()
         if (line.isEmpty()) continue
 
         // Only the run of timestamps at the very start belongs to this line.
@@ -83,6 +100,10 @@ fun parseLrc(source: String, trackLengthMs: Long? = null): List<LyricsLine> {
 
         val lineText = text.toString().trim()
         if (lineText.isEmpty()) continue
+        val backgroundText = row.backgrounds
+            .map { bodyText -> WORD_TAG.replace(bodyText, "").trim() }
+            .filter(String::isNotEmpty)
+            .joinToString(" ")
 
         for (start in stamps) {
             lines.add(
@@ -93,6 +114,7 @@ fun parseLrc(source: String, trackLengthMs: Long? = null): List<LyricsLine> {
                     // that repeats with several timestamps would place every word at the wrong
                     // offset.
                     words = if (stamps.size == 1) words else emptyList(),
+                    background = backgroundText,
                 ),
             )
         }

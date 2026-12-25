@@ -11,33 +11,29 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.selects.select
-import java.util.Locale
 import kotlin.math.abs
 
-/** Direct access to the Apple Music TTML catalogue served by lrc.red. */
+/** Apple Music TTML catalogue served by lrc.red. */
 class LrcRedProvider(private val http: Http) : LyricsProvider {
     override val name: String = "lrc.red"
     override val trust: Int = 180
 
     override suspend fun search(query: LyricsQuery): List<LyricsHit> {
         if (query.title.isBlank()) return emptyList()
-        val response = http.getOrNull(
-            queryUrl("lrc.red", "/search.json", listOf("q" to "${query.title} ${query.artist}".trim())),
-        ) ?: return emptyList()
-        val root = response.body.parseJson() as? JsonObject ?: return emptyList()
-        val matches = root.objects("hits").mapNotNull { entry ->
-            val isrc = entry.optString("isrc")?.trim()?.uppercase(Locale.ROOT)
-                ?.takeIf { ISRC.matches(it) } ?: return@mapNotNull null
-            val title = entry.optString("title")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-            val artist = entry.optString("artist")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-            val durationMs = entry.numberSeconds("duration")
-            if (!isSameRecording(query, title, artist, durationMs)) return@mapNotNull null
-            Candidate(isrc, title, artist, entry.optString("album"), durationMs)
-        }
-        val best = matches.minByOrNull { candidate ->
-            query.durationMs?.let { wanted -> candidate.durationMs?.let { abs(wanted - it) } } ?: Long.MAX_VALUE
-        } ?: return emptyList()
-        val sheet = http.getOrNull("https://lrc.red/s/${best.isrc}.ttml") ?: return emptyList()
+        val album = query.album?.takeIf(String::isNotBlank)
+        var matches = find(query, album)
+        if (matches.isEmpty() && album != null) matches = find(query, null)
+        val best = matches
+            .sortedWith(
+                compareByDescending<Candidate> { it.wordTimed }
+                    .thenBy { candidate ->
+                        query.durationMs?.let { wanted -> candidate.durationMs?.let { abs(wanted - it) } }
+                            ?: Long.MAX_VALUE
+                    },
+            )
+            .firstOrNull { it.sheetUrl.startsWith("https://") }
+            ?: return emptyList()
+        val sheet = http.getOrNull(best.sheetUrl) ?: return emptyList()
         val parsed = parseTtml(sheet.body)?.takeUnless { it.isEmpty } ?: return emptyList()
         return listOf(
             LyricsHit(
@@ -55,31 +51,55 @@ class LrcRedProvider(private val http: Http) : LyricsProvider {
         )
     }
 
+    private suspend fun find(query: LyricsQuery, album: String?): List<Candidate> {
+        val params = buildList {
+            add("track" to query.title)
+            add("artist" to query.artist)
+            album?.let { add("album" to it) }
+            query.durationMs?.takeIf { it > 0 }?.let { add("duration" to (it / 1000).toString()) }
+        }
+        val response = http.getOrNull(queryUrl("lrc.red", "/api/v1", params)) ?: return emptyList()
+        val root = response.body.parseJson() as? JsonObject ?: return emptyList()
+        return root.objects("results").mapNotNull { entry ->
+            val title = entry.optString("track_name")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val artist = entry.optString("artist_name")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val durationMs = entry.numberSeconds("duration")
+            val albumName = entry.optString("album_name")?.takeIf(String::isNotBlank)
+            if (album != null && (albumName == null || fold(albumName) != fold(album))) {
+                return@mapNotNull null
+            }
+            val sheetUrl = entry.optString("lyricsUrl")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val candidate = LyricsHit(
+                source = name,
+                trust = trust,
+                title = title,
+                artist = artist,
+                album = albumName,
+                durationMs = durationMs,
+            )
+            if (!matched(query, candidate)) return@mapNotNull null
+            Candidate(
+                title = title,
+                artist = artist,
+                album = albumName,
+                durationMs = durationMs,
+                wordTimed = entry.optString("timing_type") in WORD_TIMINGS,
+                sheetUrl = sheetUrl,
+            )
+        }
+    }
+
     private data class Candidate(
-        val isrc: String,
         val title: String,
         val artist: String,
         val album: String?,
         val durationMs: Long?,
+        val wordTimed: Boolean,
+        val sheetUrl: String,
     )
 
     private companion object {
-        val ISRC = Regex("[A-Z]{2}[A-Z0-9]{3}\\d{7}")
-
-        /** Require a close title and shared credited artist; reject plausible wrong versions. */
-        fun isSameRecording(query: LyricsQuery, title: String, artist: String, durationMs: Long?): Boolean {
-            if (fold(query.title) != fold(title)) return false
-            val wantedArtists = splitArtists(query.artist)
-            val foundArtists = splitArtists(artist)
-            if (wantedArtists.isNotEmpty() && foundArtists.none(wantedArtists::contains)) return false
-            val wantedDuration = query.durationMs ?: return true
-            val foundDuration = durationMs ?: return true
-            return abs(wantedDuration - foundDuration) <= 3_000L
-        }
-
-        fun splitArtists(value: String): Set<String> =
-            value.split(Regex("\\s*(?:,|&|;|/|\\bx\\b|\\bfeat\\.?\\b|\\bft\\.?\\b)\\s*", RegexOption.IGNORE_CASE))
-                .map(::fold).filter(String::isNotBlank).toSet()
+        val WORD_TIMINGS = setOf("word", "syllable")
     }
 }
 

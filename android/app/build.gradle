@@ -374,8 +374,9 @@ android {
         // 1.10.98           Replace the launcher artwork with the flat soundwave icon pack.
         // 1.10.99           Restore a launchable legacy alias for users whose saved Pearl
         //                  selection was retired, and retry slow GitHub APK downloads.
-        versionCode 150
-        versionName "1.10.99"
+        // 1.10.100          Improve lyrics lookup, background-vocal timing and loading state.
+        versionCode 151
+        versionName "1.10.100"
     }
 
     signingConfigs {

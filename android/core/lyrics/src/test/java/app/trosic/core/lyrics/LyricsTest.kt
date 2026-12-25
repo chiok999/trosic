@@ -317,6 +317,18 @@ class LrcTest {
     }
 
     @Test
+    fun `background vocal rows attach to the preceding stamped lyric`() {
+        val lines = parseLrc(
+            "[00:18.20]<00:18.20>Praise <00:18.90>...\n" +
+                "[bg:<00:19.29>(Let <00:19.58>every<00:19.82>...)]",
+        )
+
+        assertEquals(1, lines.size)
+        assertEquals("Praise ...", lines.single().text)
+        assertEquals("(Let every...)", lines.single().background)
+    }
+
+    @Test
     fun `several stamps on one line share the text but not the word timing`() {
         val lines = parseLrc("[00:01.00][00:30.00]<00:01.00>La la la")
         assertEquals(2, lines.size)

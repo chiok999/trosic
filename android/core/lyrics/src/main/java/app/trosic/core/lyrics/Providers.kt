@@ -12,6 +12,7 @@ import app.trosic.core.deezer.parseJson
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -96,7 +97,15 @@ class NeteaseProvider(private val http: Http) : LyricsProvider {
         val shortlist = found.objects().sortedBy { distanceTo(it, query) }.take(CANDIDATES)
         return coroutineScope {
             shortlist.map { song ->
-                async(Dispatchers.IO) { runCatching { sheet(song) }.getOrDefault(emptyList()) }
+                async(Dispatchers.IO) {
+                    try {
+                        sheet(song)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                }
             }.awaitAll().flatten()
         }
     }
@@ -235,7 +244,13 @@ class KugouProvider(private val http: Http) : LyricsProvider {
         return coroutineScope {
             shortlist.map { song ->
                 async(Dispatchers.IO) {
-                    runCatching { hitsFor(song, query.title) }.getOrDefault(emptyList())
+                    try {
+                        hitsFor(song, query.title)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
                 }
             }.awaitAll().flatten()
         }
@@ -273,7 +288,7 @@ class KugouProvider(private val http: Http) : LyricsProvider {
         return hits
     }
 
-    private fun download(candidate: JsonObject): String? {
+    private suspend fun download(candidate: JsonObject): String? {
         val response = http.getOrNull(
             queryUrl(
                 "lyrics.kugou.com",
@@ -458,7 +473,7 @@ class BinimumProvider(private val http: Http) : LyricsProvider {
         )
     }
 
-    private fun find(query: LyricsQuery, album: String?): List<JsonObject> {
+    private suspend fun find(query: LyricsQuery, album: String?): List<JsonObject> {
         val params = buildList {
             add("track" to query.title)
             add("artist" to query.artist)
