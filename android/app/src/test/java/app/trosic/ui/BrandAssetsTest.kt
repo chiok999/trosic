@@ -60,9 +60,9 @@ class BrandAssetsTest {
             File("src/main/res/mipmap-anydpi/ic_launcher_pearl.xml").exists())
 
         val manifest = File("src/main/AndroidManifest.xml").readText()
-        val aliases = Regex("android:name=\"app\\.trosic\\.[A-Za-z]+IconActivity\"")
-            .findAll(manifest).count()
-        assertEquals("nine selectable aliases plus the legacy recovery alias", 10, aliases)
+        val aliasBlocks = Regex("(?s)<activity-alias\\b.*?</activity-alias>")
+            .findAll(manifest).map { it.value }.toList()
+        assertEquals("nine selectable aliases plus the legacy recovery alias", 10, aliasBlocks.size)
         assertFalse("retired Pearl remains in the selectable icon list",
             AppIcon.entries.any { it.title == "Pearl" })
         val legacyPearl = manifest.substringAfter("android:name=\"app.trosic.PearlIconActivity\"")
@@ -81,7 +81,7 @@ class BrandAssetsTest {
             assertTrue("missing launcher alias for $title", manifest.contains("app.trosic.${aliasName}IconActivity"))
         }
         assertEquals("Midnight remains the sole manifest-enabled launcher alias", 1,
-            Regex("android:enabled=\"true\"").findAll(manifest).count())
+            aliasBlocks.count { it.contains("android:enabled=\"true\"") })
         assertTrue(manifest.contains("app.trosic.MidnightIconActivity") &&
             manifest.contains("android:enabled=\"true\""))
     }
