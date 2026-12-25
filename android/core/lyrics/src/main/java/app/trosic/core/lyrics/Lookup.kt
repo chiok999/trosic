@@ -292,7 +292,7 @@ class LyricsLookup(
         val cached = target.read(key)
         val activeNames = wanted.map { it.name }.toSet()
         val priorHit = cached?.hit
-            ?.takeIf { it.source in activeNames }
+            ?.takeIf { cached?.enabled == enabled || it.source in activeNames }
             ?.let { cachedHit ->
                 rank(
                     listOf(cachedHit),

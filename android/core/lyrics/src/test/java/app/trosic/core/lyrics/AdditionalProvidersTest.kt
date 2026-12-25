@@ -74,11 +74,12 @@ class AdditionalProvidersTest {
         val http = FakeHttp()
         http.answer(
             "/api/v1",
-            """{"results":[{"track_name":"Midnight Drive","artist_name":"The Comets","duration":200,"timing_type":"word","lyricsUrl":"https://lrc.red/s/live.ttml"}]}""",
+            """{"results":[{"track_name":"Comet Ride","artist_name":"The Comets","duration":200,"timing_type":"word","lyricsUrl":"https://lrc.red/s/live.ttml"}]}""",
         )
 
         assertTrue(LrcRedProvider(http).search(query).isEmpty())
-        assertEquals(1, http.requests.size)
+        assertEquals(2, http.urlsTo("/api/v1").size)
+        assertTrue(http.urls().none { it.endsWith(".ttml") })
     }
 
     @Test
