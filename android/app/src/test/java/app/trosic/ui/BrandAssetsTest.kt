@@ -34,20 +34,25 @@ class BrandAssetsTest {
             val id = icon.title.lowercase().replace(' ', '_')
             listOf(
                 "app_icon_preview_$id.png",
-                "launcher_${id}_foreground.png",
                 "launcher_${id}_background.png",
             ).forEach { name ->
                 val image = File(drawableDir, name)
                 assertTrue("missing icon artwork: $image", image.isFile)
                 assertNotNull("invalid icon PNG: $image", ImageIO.read(image))
             }
+            assertFalse("duplicate per-theme foreground remains for $id",
+                File(drawableDir, "launcher_${id}_foreground.png").exists())
             assertTrue("missing API 26 adaptive icon resource for ${icon.title}",
                 File("src/main/res/mipmap-anydpi/ic_launcher_$id.xml").isFile)
+            val adaptiveIcon = File("src/main/res/mipmap-anydpi/ic_launcher_$id.xml")
+            assertTrue("adaptive icon doesn't share the soundwave foreground: $adaptiveIcon",
+                adaptiveIcon.readText().contains("@drawable/launcher_soundwave_foreground"))
             val themedIcon = File("src/main/res/mipmap-anydpi-v33/ic_launcher_$id.xml")
             assertTrue("missing themed icon resource for ${icon.title}", themedIcon.isFile)
             assertTrue("themed icon has no monochrome layer: $themedIcon",
                 themedIcon.readText().contains("<monochrome android:drawable=\"@drawable/launcher_monochrome\""))
         }
+        assertNotNull(ImageIO.read(File(drawableDir, "launcher_soundwave_foreground.png")))
         assertNotNull(ImageIO.read(File(drawableDir, "launcher_monochrome.png")))
         assertFalse("retired Pearl preview remains", File(drawableDir, "app_icon_preview_pearl.png").exists())
         assertFalse("retired Pearl layer remains", File(drawableDir, "launcher_pearl_foreground.png").exists())

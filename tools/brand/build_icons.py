@@ -42,8 +42,19 @@ def clean_stale_outputs(icon_ids: set[str]) -> None:
     for path in drawables.glob("*.png"):
         if generated_png.fullmatch(path.name):
             match = re.match(r"(?:launcher_|app_icon_preview_)(.+?)(?:_(?:foreground|background))?\.png$", path.name)
-            if match and match.group(1) not in icon_ids and match.group(1) != "monochrome":
+            if (
+                match
+                and match.group(1) not in icon_ids
+                and match.group(1) != "monochrome"
+                and path.name != "launcher_soundwave_foreground.png"
+            ):
                 path.unlink()
+
+    # Every theme uses the same soundwave silhouette. Keep one shared foreground layer
+    # rather than duplicate PNGs that trigger Android's IconDuplicates lint check.
+    for path in drawables.glob("launcher_*_foreground.png"):
+        if path.name != "launcher_soundwave_foreground.png":
+            path.unlink()
 
     valid_xml = {"ic_launcher.xml", "ic_launcher_round.xml"}
     valid_xml.update(f"ic_launcher_{icon_id}.xml" for icon_id in icon_ids)
@@ -71,13 +82,13 @@ def clean_stale_outputs(icon_ids: set[str]) -> None:
             path.unlink()
 
 
-def adaptive_xml(background: str, foreground: str, monochrome: bool) -> str:
+def adaptive_xml(background: str, monochrome: bool) -> str:
     mono = f'\n    <monochrome android:drawable="@drawable/launcher_monochrome" />' if monochrome else ""
     return (
         '<?xml version="1.0" encoding="utf-8"?>\n'
         '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
         f'    <background android:drawable="@drawable/launcher_{background}_background" />\n'
-        f'    <foreground android:drawable="@drawable/launcher_{foreground}_foreground" />'
+        '    <foreground android:drawable="@drawable/launcher_soundwave_foreground" />'
         f'{mono}\n'
         '</adaptive-icon>\n'
     )
@@ -98,20 +109,20 @@ def main() -> None:
     write_png(monochrome, drawables / "launcher_monochrome.png")
 
     previews: dict[str, Image.Image] = {}
+    shared_foreground = rasterize(SOURCE / VARIANTS[0]["foreground_svg"])
+    write_png(shared_foreground, drawables / "launcher_soundwave_foreground.png")
     for variant in VARIANTS:
         icon_id = variant["id"]
         if not re.fullmatch(r"[a-z][a-z0-9_]*", icon_id):
             raise SystemExit(f"unsafe variant id: {icon_id!r}")
-        foreground = rasterize(SOURCE / variant["foreground_svg"])
         background = rasterize(SOURCE / variant["background_svg"])
         preview = rasterize(SOURCE / variant["preview_squircle_svg"])
-        write_png(foreground, drawables / f"launcher_{icon_id}_foreground.png")
         write_png(background, drawables / f"launcher_{icon_id}_background.png")
         write_png(preview, drawables / f"app_icon_preview_{icon_id}.png")
         previews[icon_id] = preview
         for directory, has_monochrome in ((mipmaps, False), (mipmaps_v33, True)):
             (directory / f"ic_launcher_{icon_id}.xml").write_text(
-                adaptive_xml(icon_id, icon_id, has_monochrome), encoding="utf-8"
+                adaptive_xml(icon_id, has_monochrome), encoding="utf-8"
             )
 
     default = previews["midnight"].resize((512, 512), Image.Resampling.LANCZOS)
@@ -139,7 +150,7 @@ def main() -> None:
     for name in ("ic_launcher.xml", "ic_launcher_round.xml"):
         for directory, has_monochrome in ((mipmaps, False), (mipmaps_v33, True)):
             (directory / name).write_text(
-                adaptive_xml("midnight", "midnight", has_monochrome), encoding="utf-8"
+                adaptive_xml("midnight", has_monochrome), encoding="utf-8"
             )
 
     print(f"Generated {len(VARIANTS)} adaptive icon variants from {SOURCE.relative_to(ROOT)}")
