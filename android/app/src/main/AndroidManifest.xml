@@ -285,6 +285,18 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Component enablement is stored per install and may outlive a removed icon alias.
+             Reconcile it after an update so a retired selection cannot leave the app without a
+             launcher entry. This runs before the user has to open the app. -->
+        <receiver
+            android:name="app.trosic.ui.IconMigrationReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- media3's session service: playback, the notification, Android Auto, Wear and the
              headset buttons. Both filters are needed - the first is what a MediaController binds
              with, the second what a media browser (Auto, Wear) binds with. It has to be exported
