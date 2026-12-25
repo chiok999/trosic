@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="1024" height="1024" role="img" aria-label="Trosic Acid Lime Squircle Preview">
+  <defs>
+    <linearGradient id="sq_09" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#D2F700"/>
+      <stop offset="100%" stop-color="#6EBA00"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="96" height="96" rx="24" ry="24" fill="url(#sq_09)"/>
+  <g fill="#FFFFFF" transform="translate(54,54) scale(1.18) translate(-54,-54)">
+    <rect x="25.2" y="48.0" width="4.4" height="4.4" rx="2.2" ry="2.2"/>
+    <rect x="32.8" y="41.5" width="4.4" height="17.0" rx="2.2" ry="2.2"/>
+    <rect x="40.4" y="35.5" width="4.4" height="25.0" rx="2.2" ry="2.2"/>
+    <rect x="48.0" y="40.5" width="4.4" height="17.0" rx="2.2" ry="2.2"/>
+    <rect x="55.6" y="31.0" width="4.4" height="30.5" rx="2.2" ry="2.2"/>
+    <rect x="63.2" y="31.0" width="4.4" height="31.5" rx="2.2" ry="2.2"/>
+    <rect x="70.8" y="43.0" width="4.4" height="13.5" rx="2.2" ry="2.2"/>
+    <rect x="78.4" y="48.0" width="4.4" height="4.4" rx="2.2" ry="2.2"/>
+    <path d="M 33.5,72.2 Q 54.0,64.8 74.5,72.2" fill="none" stroke="#FFFFFF" stroke-width="4.4" stroke-linecap="round"/>
+  </g>
+</svg>

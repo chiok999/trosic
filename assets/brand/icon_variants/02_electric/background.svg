@@ -1,10 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="432" height="432" role="img" aria-label="Trosic Electric Adaptive Background">
   <defs>
-    <linearGradient id="bg_02-grad" x1="10%" y1="8%" x2="90%" y2="94%">
-      <stop offset="0%" stop-color="#2D2638"/>
-      <stop offset="50%" stop-color="#18151D"/>
-      <stop offset="100%" stop-color="#0D0B10"/>
+    <linearGradient id="bg_02" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#A83BFF"/>
+      <stop offset="100%" stop-color="#5813C9"/>
     </linearGradient>
   </defs>
-  <rect x="0" y="0" width="108" height="108" fill="url(#bg_02-grad)"/>
+  <rect x="0" y="0" width="108" height="108" fill="url(#bg_02)"/>
 </svg>

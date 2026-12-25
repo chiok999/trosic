@@ -371,8 +371,9 @@ android {
         // 1.10.96           Restyle the sleep timer and keep player-sheet outlines attached to
         //                  their animated surfaces.
         // 1.10.97           Match player-sheet backgrounds to the song-reactive Settings surface.
-        versionCode 148
-        versionName "1.10.97"
+        // 1.10.98           Replace the launcher artwork with the flat soundwave icon pack.
+        versionCode 149
+        versionName "1.10.98"
     }
 
     signingConfigs {

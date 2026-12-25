@@ -49,10 +49,10 @@ catalogue.
   complete parity with all historical ReFreezer settings.
 - **App updates:** a separate full-screen page that checks GitHub releases and can download and
   launch Android's installer for an APK. The user still confirms installation in Android.
-- **Brand:** ten supplied 3D adaptive launcher icons (Midnight, Electric, Ocean, Emerald, Gold,
-  Crimson, Sunset, Neon Pink, Acid Lime, and Pearl). Midnight is the fresh-install default; the
-  Appearance → App icons picker switches the active system launcher alias. Android 13+ receives the
-  shared monochrome layer for themed icons.
+- **Brand:** nine supplied flat soundwave adaptive launcher icons (Midnight, Electric, Ocean,
+  Emerald, Gold, Crimson, Sunset, Neon Pink, and Acid Lime). Midnight is the fresh-install default;
+  the Appearance → App icons picker switches the active system launcher alias. Android 13+
+  receives the shared monochrome layer for themed icons.
 
 Availability and content remain subject to what Deezer returns for the account, region, session,
 and track. Empty or unsupported responses are not filled with made-up catalogue data.

@@ -36,7 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.trosic.R
 
-/** The ten supplied adaptive icons. Midnight is the new launcher default. */
+/** The nine supplied soundwave adaptive icons. Midnight is the launcher default. */
 internal enum class AppIcon(
     val title: String,
     private val aliasName: String,
@@ -50,8 +50,7 @@ internal enum class AppIcon(
     CRIMSON("Crimson", "CrimsonIconActivity", R.drawable.app_icon_preview_crimson),
     SUNSET("Sunset", "SunsetIconActivity", R.drawable.app_icon_preview_sunset),
     NEON_PINK("Neon Pink", "NeonPinkIconActivity", R.drawable.app_icon_preview_neon_pink),
-    ACID_LIME("Acid Lime", "AcidLimeIconActivity", R.drawable.app_icon_preview_acid_lime),
-    PEARL("Pearl", "PearlIconActivity", R.drawable.app_icon_preview_pearl);
+    ACID_LIME("Acid Lime", "AcidLimeIconActivity", R.drawable.app_icon_preview_acid_lime);
 
     private fun component(context: Context) =
         ComponentName(context.packageName, "app.trosic.$aliasName")
@@ -59,10 +58,15 @@ internal enum class AppIcon(
     companion object {
         fun current(context: Context): AppIcon {
             val packageManager = context.packageManager
-            return entries.firstOrNull {
+            val selected = entries.firstOrNull {
                 packageManager.getComponentEnabledSetting(it.component(context)) ==
                     PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            } ?: MIDNIGHT
+            }
+            if (selected != null) return selected
+            // Older releases offered a Pearl alias that is no longer part of this pack. If its
+            // removal leaves no enabled known alias, restore Midnight so the launcher stays usable.
+            apply(context, MIDNIGHT)
+            return MIDNIGHT
         }
 
         /** Enable the next alias first so a launcher entry is never left disabled during a switch. */
@@ -98,7 +102,7 @@ internal fun AppIconPickerContent() {
             ) {
                 Text("Choose your Trosic icon", style = TrosicType.settingTitle, color = T.c.t1)
                 Text(
-                    "Swipe through all ten 3D note designs. Tap one to change your launcher icon.",
+                    "Swipe through nine flat soundwave themes. Tap one to change your launcher icon.",
                     style = TrosicType.settingSub,
                     color = T.c.t3,
                 )

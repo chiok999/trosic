@@ -70,11 +70,11 @@ Modifications made by this project
 
   - Rebrand: application name "Trosic", package id `app.trosic`, notification
     channels and log file names.
-  - Updated user-supplied 3D note artwork in ten adaptive launcher variants,
-    the themed monochrome layer, icon-picker previews, in-app mark and banner.
-    Source SVGs live in `assets/brand/icon_variants/`; generated assets live in
-    `assets/icons/`, `android/app/src/main/res/` and `assets/banner.png`, produced
-    by `tools/brand/build_icons.py`.
+  - Replaced the launcher artwork with the supplied flat soundwave pack: nine
+    adaptive icon variants, a themed monochrome layer, icon-picker previews,
+    in-app mark and banner. Source SVGs live in `assets/brand/icon_variants/`;
+    generated assets live in `assets/icons/`, `android/app/src/main/res/` and
+    `assets/banner.png`, produced by `tools/brand/build_icons.py`.
   - Rewritten the playback stack in Kotlin on media3: `android/app/src/main/java/
     app/trosic/playback/`, with Blowfish decryption and byte-range streaming in
     `android/core/crypto/` and `android/core/stream/`.

@@ -10,7 +10,7 @@ import javax.imageio.ImageIO
 
 class BrandAssetsTest {
     @Test
-    fun `home and sign in render the supplied 3D icon and wordmark assets`() {
+    fun `home and sign in render the supplied soundwave icon and wordmark assets`() {
         val components = File("src/main/java/app/trosic/ui/DesignComponents.kt").readText()
         val landing = File("src/main/java/app/trosic/ui/TrosicLandingScreen.kt").readText()
 
@@ -22,10 +22,10 @@ class BrandAssetsTest {
     }
 
     @Test
-    fun `all ten new icons have previews adaptive layers and launcher aliases`() {
+    fun `all nine soundwave icons have previews adaptive layers and launcher aliases`() {
         val expectedTitles = listOf(
             "Midnight", "Electric", "Ocean", "Emerald", "Gold",
-            "Crimson", "Sunset", "Neon Pink", "Acid Lime", "Pearl",
+            "Crimson", "Sunset", "Neon Pink", "Acid Lime",
         )
         assertEquals(expectedTitles, AppIcon.entries.map(AppIcon::title))
 
@@ -34,26 +34,36 @@ class BrandAssetsTest {
             val id = icon.title.lowercase().replace(' ', '_')
             listOf(
                 "app_icon_preview_$id.png",
-                "launcher_${id}_foreground.png",
                 "launcher_${id}_background.png",
             ).forEach { name ->
                 val image = File(drawableDir, name)
                 assertTrue("missing icon artwork: $image", image.isFile)
                 assertNotNull("invalid icon PNG: $image", ImageIO.read(image))
             }
+            assertFalse("duplicate per-theme foreground remains for $id",
+                File(drawableDir, "launcher_${id}_foreground.png").exists())
             assertTrue("missing API 26 adaptive icon resource for ${icon.title}",
                 File("src/main/res/mipmap-anydpi/ic_launcher_$id.xml").isFile)
+            val adaptiveIcon = File("src/main/res/mipmap-anydpi/ic_launcher_$id.xml")
+            assertTrue("adaptive icon doesn't share the soundwave foreground: $adaptiveIcon",
+                adaptiveIcon.readText().contains("@drawable/launcher_soundwave_foreground"))
             val themedIcon = File("src/main/res/mipmap-anydpi-v33/ic_launcher_$id.xml")
             assertTrue("missing themed icon resource for ${icon.title}", themedIcon.isFile)
             assertTrue("themed icon has no monochrome layer: $themedIcon",
                 themedIcon.readText().contains("<monochrome android:drawable=\"@drawable/launcher_monochrome\""))
         }
+        assertNotNull(ImageIO.read(File(drawableDir, "launcher_soundwave_foreground.png")))
         assertNotNull(ImageIO.read(File(drawableDir, "launcher_monochrome.png")))
+        assertFalse("retired Pearl preview remains", File(drawableDir, "app_icon_preview_pearl.png").exists())
+        assertFalse("retired Pearl layer remains", File(drawableDir, "launcher_pearl_foreground.png").exists())
+        assertFalse("retired Pearl adaptive resource remains",
+            File("src/main/res/mipmap-anydpi/ic_launcher_pearl.xml").exists())
 
         val manifest = File("src/main/AndroidManifest.xml").readText()
         val aliases = Regex("android:name=\"app\\.trosic\\.[A-Za-z]+IconActivity\"")
             .findAll(manifest).count()
-        assertEquals("one launcher alias per supplied variant", 10, aliases)
+        assertEquals("one launcher alias per supplied variant", 9, aliases)
+        assertFalse("retired Pearl launcher alias remains", manifest.contains("PearlIconActivity"))
         expectedTitles.forEach { title ->
             val aliasName = title.split(' ').joinToString("") { it.replaceFirstChar(Char::uppercase) }
             assertTrue("missing launcher alias for $title", manifest.contains("app.trosic.${aliasName}IconActivity"))
