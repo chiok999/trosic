@@ -372,8 +372,10 @@ android {
         //                  their animated surfaces.
         // 1.10.97           Match player-sheet backgrounds to the song-reactive Settings surface.
         // 1.10.98           Replace the launcher artwork with the flat soundwave icon pack.
-        versionCode 149
-        versionName "1.10.98"
+        // 1.10.99           Restore a launchable legacy alias for users whose saved Pearl
+        //                  selection was retired, and retry slow GitHub APK downloads.
+        versionCode 150
+        versionName "1.10.99"
     }
 
     signingConfigs {

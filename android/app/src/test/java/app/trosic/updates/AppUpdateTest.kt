@@ -6,6 +6,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
+import java.net.SocketTimeoutException
 
 class AppUpdateTest {
 
@@ -126,6 +128,16 @@ class AppUpdateTest {
         assertFalse(updateCheckIsDue(nowMillis = 1_000L + day - 1L, lastCheckMillis = 1_000L))
         assertTrue(updateCheckIsDue(nowMillis = 1_000L + day, lastCheckMillis = 1_000L))
         assertTrue(updateCheckIsDue(nowMillis = 1L, lastCheckMillis = day))
+    }
+
+    @Test
+    fun `APK download retries transient network failures and server errors only`() {
+        assertTrue(isRetryableApkDownloadError(SocketTimeoutException("read timed out")))
+        assertTrue(isRetryableApkDownloadError(IncompleteApkDownloadException()))
+        assertTrue(isRetryableApkDownloadError(ApkDownloadHttpException(429)))
+        assertTrue(isRetryableApkDownloadError(ApkDownloadHttpException(503)))
+        assertFalse(isRetryableApkDownloadError(ApkDownloadHttpException(404)))
+        assertFalse(isRetryableApkDownloadError(IOException("cache is read-only")))
     }
 
     @Test
