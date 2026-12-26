@@ -208,7 +208,7 @@ class LookupTest {
         val hits = lookup.search(query)
 
         assertTrue(http.requestTo("lyrics-api.binimum.org").url.contains("track=Night%20Drive"))
-        assertEquals(1, http.urlsTo("/s/USUG11904206.ttml").size)
+        assertEquals("Requests: ${http.urls()}", 1, http.urlsTo("/s/USUG11904206.ttml").size)
         assertEquals("USUG11904206", hits.single().isrc)
         assertTrue(hits.single().wordSynced)
     }
