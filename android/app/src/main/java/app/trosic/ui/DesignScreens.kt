@@ -255,6 +255,7 @@ internal fun TrosicDesignApp(
     val lyricsPreferences = remember(
         previewSettings.lyricsEnabled,
         previewSettings.lyricsOnlineLookupEnabled,
+        previewSettings.lyricsPreferWordSynced,
         previewSettings.lyricsEnabledSources,
         previewSettings.lyricsSourceOrder,
     ) {
@@ -263,6 +264,7 @@ internal fun TrosicDesignApp(
             onlineLookupEnabled = previewSettings.lyricsOnlineLookupEnabled,
             enabledSources = previewSettings.lyricsEnabledSources,
             sourceOrder = previewSettings.lyricsSourceOrder,
+            preferWordSynced = previewSettings.lyricsPreferWordSynced,
         )
     }
     var likedIds by remember(store) { mutableStateOf(store.readFavourites()) }

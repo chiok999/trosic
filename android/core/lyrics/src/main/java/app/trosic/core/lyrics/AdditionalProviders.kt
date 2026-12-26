@@ -20,14 +20,12 @@ class BetterLyricsProvider(private val http: Http) : LyricsProvider {
     override val trust: Int = 170
 
     override suspend fun search(query: LyricsQuery): List<LyricsHit> {
-        val params = buildList {
-            add("s" to query.title)
-            add("a" to query.artist)
-            query.durationMs?.takeIf { it > 0 }?.let { add("d" to (it / 1000).toString()) }
-            query.album?.takeIf(String::isNotBlank)?.let { add("al" to it) }
-        }
-        val response = http.getOrNull(queryUrl("lyrics-api.boidu.dev", "/getLyrics", params)) ?: return emptyList()
-        val parsed = parseLyricsContent(lyricContent(response.body) ?: return emptyList()) ?: return emptyList()
+        // This host matches the title literally and answers 401 for "Wonderwall (Remastered)"
+        // while it has "Wonderwall". A remaster is the same recording, so ask once more by the
+        // plain name; a live cut or a remix is not, and [withoutEditionLabel] refuses those.
+        val parsed = fetch(query, query.title)
+            ?: query.title.withoutEditionLabel()?.let { fetch(query, it) }
+            ?: return emptyList()
         val hit = LyricsHit(
             source = name,
             trust = trust,
@@ -40,6 +38,17 @@ class BetterLyricsProvider(private val http: Http) : LyricsProvider {
             attribution = LyricsAttribution("BetterLyrics", "https://lyrics-api.boidu.dev/"),
         )
         return listOfNotNull(hit.takeIf { usable(it, query, preferWordSynced = true) })
+    }
+
+    private suspend fun fetch(query: LyricsQuery, title: String): Pair<List<LyricsLine>, String>? {
+        val params = buildList {
+            add("s" to title)
+            add("a" to query.artist)
+            query.durationMs?.takeIf { it > 0 }?.let { add("d" to (it / 1000).toString()) }
+            query.album?.takeIf(String::isNotBlank)?.let { add("al" to it) }
+        }
+        val response = http.getOrNull(queryUrl("lyrics-api.boidu.dev", "/getLyrics", params)) ?: return null
+        return parseLyricsContent(lyricContent(response.body) ?: return null)
     }
 }
 
@@ -252,10 +261,21 @@ private fun findLyricText(element: JsonElement): String? = when {
     element.isJsonObject -> {
         val obj = element.asJsonObject
         val keys = listOf("ttml", "ttmlContent", "lyrics", "lrc", "content", "text", "plainLyrics", "syncedLyrics", "data", "result")
-        keys.firstNotNullOfOrNull { key -> obj.get(key)?.takeUnless { it.isJsonNull }?.let(::findLyricText) }
+        // An error envelope is not a sheet, whatever text it carries.
+        if (obj.isErrorEnvelope()) null
+        else keys.firstNotNullOfOrNull { key -> obj.get(key)?.takeUnless { it.isJsonNull }?.let(::findLyricText) }
     }
     else -> null
 }
+
+private fun JsonObject.isErrorEnvelope(): Boolean {
+    fun flag(key: String, bad: String) = get(key)?.takeIf { it.isJsonPrimitive }?.asString == bad
+    val error = get("error")?.takeUnless { it.isJsonNull }
+    val failed = error != null && !(error.isJsonPrimitive && error.asString.let { it.isEmpty() || it == "false" })
+    return failed || flag("isError", "true") || flag("ok", "false")
+}
+
+private val ERROR_NOTICE = Regex("(?i)\\b(?:lyrics? (?:not found|unavailable)|error)\\b")
 
 private fun parseLyricsContent(content: String): Pair<List<LyricsLine>, String>? {
     val trimmed = content.trim()
@@ -267,13 +287,17 @@ private fun parseLyricsContent(content: String): Pair<List<LyricsLine>, String>?
             .replace("&apos;", "'", ignoreCase = true)
             .replace("&amp;", "&", ignoreCase = true)
     } else trimmed
-    if (text.isEmpty() || text.contains(Regex("(?i)lyrics? (not found|unavailable)|error"))) return null
+    if (text.isEmpty()) return null
     if (text.contains(Regex("<tt(?:\\s|>)", RegexOption.IGNORE_CASE))) {
         val sheet = parseTtml(text) ?: return null
         return if (sheet.timed) sheet.lines to "" else emptyList<LyricsLine>() to sheet.plain
     }
     val lines = parseLrc(text)
     if (lines.isNotEmpty()) return lines to ""
+    // Only untimed text can be an error message. The old check ran first, on everything, and
+    // matched the letters "error" anywhere - so a real TTML sheet that sings "terror" (Thriller)
+    // was thrown away as a failure.
+    if (ERROR_NOTICE.containsMatchIn(text)) return null
     val plain = text.lineSequence().map(String::trim).filter(String::isNotBlank)
         .filterNot { it.matches(Regex("\\[[A-Za-z]+:.*]")) }
         .joinToString("\n")

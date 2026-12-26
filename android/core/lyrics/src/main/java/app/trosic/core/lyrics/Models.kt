@@ -70,6 +70,12 @@ data class LyricsPreferences(
     val onlineLookupEnabled: Boolean = true,
     val enabledSources: Set<String> = DEFAULT_LYRICS_SOURCE_ORDER.toSet(),
     val sourceOrder: List<String> = DEFAULT_LYRICS_SOURCE_ORDER,
+    /**
+     * On: a word-timed sheet beats a line-timed one from a source higher in [sourceOrder].
+     * Off: the first source in [sourceOrder] that has a timed sheet wins, word-timed or not,
+     * which is the only setting under which a line-only source such as LRCLIB can be put first.
+     */
+    val preferWordSynced: Boolean = true,
 ) {
     /** Drops removed keys and appends providers introduced by a later app version. */
     fun normalized(): LyricsPreferences {

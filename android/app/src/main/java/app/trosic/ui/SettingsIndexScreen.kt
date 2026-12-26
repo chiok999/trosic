@@ -763,6 +763,14 @@ private fun LyricsSettingsContent(
             )
         }
         SettingsCard {
+            SettingsSwitchRow(
+                title = "Prefer word-by-word lyrics",
+                description = "When on, a word-timed sheet wins even from a provider lower in your order. When off, the first provider in your order that has synced lyrics is used.",
+                checked = preview.lyricsPreferWordSynced,
+                onCheckedChange = { onPreview(preview.copy(lyricsPreferWordSynced = it)) },
+            )
+        }
+        SettingsCard {
             SettingsActionRow(
                 title = "Lyrics providers",
                 description = preview.lyricsEnabledSources.sortedBy { preview.lyricsSourceOrder.indexOf(it) }

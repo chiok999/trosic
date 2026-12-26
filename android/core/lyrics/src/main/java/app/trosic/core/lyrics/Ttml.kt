@@ -80,8 +80,13 @@ private fun parseXml(xml: String): Document? = try {
     runCatching {
         factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
     }
-    factory.isExpandEntityReferences = false
-    factory.isXIncludeAware = false
+    // Android's DocumentBuilderFactory throws UnsupportedOperationException from
+    // setXIncludeAware() for *any* argument, `false` included (the JVM only throws for `true`).
+    // Unguarded, that exception reached the catch below and turned every TTML sheet - lrc.red,
+    // Apple Music/Binimum, BetterLyrics, Unison - into "no lyrics" on a phone while every JVM
+    // unit test passed. XInclude is off by default on both platforms, so nothing is lost.
+    runCatching { factory.isExpandEntityReferences = false }
+    runCatching { factory.isXIncludeAware = false }
     // Namespace-unaware on purpose: the attribute then arrives as `ttm:role` and [nameLocal]
     // matches it by the part after the colon, so one parser reads Apple's prefixed sheets and a
     // hand-written one that uses bare attribute names alike.
