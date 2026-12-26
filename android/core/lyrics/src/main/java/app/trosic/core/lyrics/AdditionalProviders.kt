@@ -11,29 +11,34 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.selects.select
+import java.text.Normalizer
+import java.util.Locale
 import kotlin.math.abs
 
-/** Apple Music TTML catalogue served by lrc.red. */
+/**
+ * lrc.red lookup ported from BitChord's LrcRed source and matching fixtures.
+ *
+ * Search through `/search.json`, reject wrong recordings using its title/artist/length rules,
+ * then fetch only the accepted hit's validated `/s/{ISRC}.ttml` document.
+ * https://github.com/TeamBitChord/BitChord/blob/main/shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/lyrics/LrcRed.kt
+ */
 class LrcRedProvider(private val http: Http) : LyricsProvider {
     override val name: String = "lrc.red"
     override val trust: Int = 180
 
     override suspend fun search(query: LyricsQuery): List<LyricsHit> {
         if (query.title.isBlank()) return emptyList()
-        val album = query.album?.takeIf(String::isNotBlank)
-        var matches = find(query, album)
-        if (matches.isEmpty() && album != null) matches = find(query, null)
-        val best = matches
-            .sortedWith(
-                compareByDescending<Candidate> { it.wordTimed }
-                    .thenBy { candidate ->
-                        query.durationMs?.let { wanted -> candidate.durationMs?.let { abs(wanted - it) } }
-                            ?: Long.MAX_VALUE
-                    },
-            )
-            .firstOrNull { it.sheetUrl.startsWith("https://") }
-            ?: return emptyList()
-        val sheet = http.getOrNull(best.sheetUrl) ?: return emptyList()
+        val searchUrl = queryUrl(
+            "lrc.red",
+            "/search.json",
+            listOf("q" to "${query.title} ${query.artist}".trim()),
+        )
+        val response = http.getOrNull(searchUrl) ?: return emptyList()
+        val root = response.body.parseJson() as? JsonObject ?: return emptyList()
+        val candidates = root.objects("hits").mapNotNull(::candidate)
+        val best = bestCandidate(candidates, query) ?: return emptyList()
+        val documentUrl = documentUrl(best.isrc) ?: return emptyList()
+        val sheet = http.getOrNull(documentUrl) ?: return emptyList()
         val parsed = parseTtml(sheet.body)?.takeUnless { it.isEmpty } ?: return emptyList()
         return listOf(
             LyricsHit(
@@ -42,7 +47,7 @@ class LrcRedProvider(private val http: Http) : LyricsProvider {
                 title = best.title,
                 artist = best.artist,
                 album = best.album,
-                durationMs = best.durationMs,
+                durationMs = best.durationSeconds?.let { (it * 1_000).toLong() },
                 lines = if (parsed.timed) parsed.lines else emptyList(),
                 plain = if (parsed.timed) "" else parsed.plain,
                 writers = parsed.writers,
@@ -51,55 +56,88 @@ class LrcRedProvider(private val http: Http) : LyricsProvider {
         )
     }
 
-    private suspend fun find(query: LyricsQuery, album: String?): List<Candidate> {
-        val params = buildList {
-            add("track" to query.title)
-            add("artist" to query.artist)
-            album?.let { add("album" to it) }
-            query.durationMs?.takeIf { it > 0 }?.let { add("duration" to (it / 1000).toString()) }
-        }
-        val response = http.getOrNull(queryUrl("lrc.red", "/api/v1", params)) ?: return emptyList()
-        val root = response.body.parseJson() as? JsonObject ?: return emptyList()
-        return root.objects("results").mapNotNull { entry ->
-            val title = entry.optString("track_name")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-            val artist = entry.optString("artist_name")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-            val durationMs = entry.numberSeconds("duration")
-            val albumName = entry.optString("album_name")?.takeIf(String::isNotBlank)
-            if (album != null && (albumName == null || fold(albumName) != fold(album))) {
-                return@mapNotNull null
-            }
-            val sheetUrl = entry.optString("lyricsUrl")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-            val candidate = LyricsHit(
-                source = name,
-                trust = trust,
-                title = title,
-                artist = artist,
-                album = albumName,
-                durationMs = durationMs,
-            )
-            if (!matched(query, candidate)) return@mapNotNull null
-            Candidate(
-                title = title,
-                artist = artist,
-                album = albumName,
-                durationMs = durationMs,
-                wordTimed = entry.optString("timing_type") in WORD_TIMINGS,
-                sheetUrl = sheetUrl,
-            )
-        }
+    private fun candidate(entry: JsonObject): Candidate? {
+        val isrc = entry.optString("isrc")?.trim()?.uppercase(Locale.ROOT)
+            ?.takeIf(ISRC::matches) ?: return null
+        val title = entry.optString("title")?.takeIf(String::isNotBlank) ?: return null
+        val artist = entry.optString("artist")?.takeIf(String::isNotBlank) ?: return null
+        val duration = entry.get("duration")?.takeIf { it.isJsonPrimitive }
+            ?.asString?.toDoubleOrNull()?.takeIf { it > 0 }
+        val album = entry.optString("album")?.takeIf(String::isNotBlank)
+        return Candidate(isrc, title, artist, album, duration)
     }
 
+    private fun bestCandidate(candidates: List<Candidate>, query: LyricsQuery): Candidate? {
+        val wantedTitle = coreTitle(query.title)
+        val wantedVersion = versionWords(query.title)
+        val wantedArtists = artistNames(query.artist)
+        val wantedDurationSeconds = query.durationMs?.takeIf { it > 0 }?.div(1_000.0)
+
+        fun distance(candidate: Candidate): Double =
+            if (wantedDurationSeconds != null && candidate.durationSeconds != null) {
+                abs(wantedDurationSeconds - candidate.durationSeconds)
+            } else {
+                0.0
+            }
+
+        return candidates.filter { candidate ->
+            coreTitle(candidate.title) == wantedTitle &&
+                versionWords(candidate.title) == wantedVersion &&
+                (wantedArtists.isEmpty() || artistNames(candidate.artist).any { it in wantedArtists }) &&
+                distance(candidate) <= DURATION_TOLERANCE_SECONDS
+        }.minByOrNull(::distance)
+    }
+
+    private fun documentUrl(isrc: String): String? =
+        isrc.takeIf(ISRC::matches)?.let { "https://lrc.red/s/$it.ttml" }
+
     private data class Candidate(
+        val isrc: String,
         val title: String,
         val artist: String,
         val album: String?,
-        val durationMs: Long?,
-        val wordTimed: Boolean,
-        val sheetUrl: String,
+        val durationSeconds: Double?,
     )
 
     private companion object {
-        val WORD_TIMINGS = setOf("word", "syllable")
+        val ISRC = Regex("[A-Z]{2}[A-Z0-9]{3}\\d{7}")
+        val BRACKETED = Regex("\\([^)]*\\)|\\[[^\\]]*\\]")
+        val COMBINING_MARKS = Regex("\\p{Mn}+")
+        val WHITESPACE = Regex("\\s+")
+        val ARTIST_SEPARATORS = Regex(
+            "\\s*(?:,|&|;|/|\\s+and\\s+|\\s+x\\s+|\\s+with\\s+|\\s+feat\\.?\\s+|\\s+ft\\.?\\s+)\\s*",
+            RegexOption.IGNORE_CASE,
+        )
+        val VERSION_WORDS = setOf(
+            "live", "remix", "remixed", "mix", "acoustic", "unplugged", "instrumental",
+            "karaoke", "cappella", "acapella", "demo", "edit", "version", "cover",
+            "sped", "slowed", "reverb", "nightcore", "lofi", "orchestral", "extended",
+        )
+        const val DURATION_TOLERANCE_SECONDS = 3.0
+
+        fun coreTitle(title: String): String {
+            val core = normalize(title.replace(BRACKETED, " ").substringBefore(" - "))
+            return core.ifEmpty { normalize(title) }
+        }
+
+        fun versionWords(title: String): Set<String> {
+            val extras = BRACKETED.findAll(title).joinToString(" ") { it.value } +
+                " " + title.substringAfter(" - ", "")
+            return normalize(extras).split(' ').filterTo(linkedSetOf()) { it in VERSION_WORDS }
+        }
+
+        fun artistNames(value: String): Set<String> = value.split(ARTIST_SEPARATORS)
+            .map(::normalize)
+            .filter(String::isNotEmpty)
+            .toSet()
+
+        fun normalize(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFD)
+            .replace(COMBINING_MARKS, "")
+            .lowercase(Locale.ROOT)
+            .map { if (it.isLetterOrDigit()) it else ' ' }
+            .joinToString("")
+            .replace(WHITESPACE, " ")
+            .trim()
     }
 }
 
@@ -334,7 +372,3 @@ private fun parseLyricsContent(content: String): Pair<List<LyricsLine>, String>?
         .joinToString("\n")
     return if (plain.isNotBlank()) emptyList<LyricsLine>() to plain else null
 }
-
-private fun JsonObject.numberSeconds(key: String): Long? =
-    get(key)?.takeIf { it.isJsonPrimitive }?.asString?.toDoubleOrNull()
-        ?.takeIf { it > 0 }?.let { (it * 1_000).toLong() }

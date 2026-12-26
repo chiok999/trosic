@@ -1,8 +1,5 @@
 package app.trosic.core.lyrics
 
-import app.trosic.core.deezer.Http
-import app.trosic.core.deezer.HttpRequest
-import app.trosic.core.deezer.HttpResponse
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,68 +15,81 @@ class AdditionalProvidersTest {
     )
 
     @Test
-    fun `lrc red uses catalog API and parses a matched Apple TTML word sheet`() = runTest {
+    fun `lrc red follows BitChord search json ISRC and TTML flow`() = runTest {
         val http = FakeHttp()
         http.answer(
-            "/api/v1",
-            """{"results":[{"track_name":"Night Drive","artist_name":"The Comets","album_name":"Late Roads","duration":200,"timing_type":"syllable","lyricsUrl":"https://lrc.red/s/USABC1234567.ttml"}]}""",
+            "/search.json",
+            """{"hits":[
+                {"isrc":"GBUM71100986","title":"Bohemian Rhapsody (Operatic Section / 2011 A Cappella Mix)","artist":"Queen","duration":64.969},
+                {"isrc":"GBUM71029604","title":"Bohemian Rhapsody (Remastered 2011)","artist":"Queen","album":"A Night at the Opera","duration":356.52},
+                {"isrc":"GBCEG0100046","title":"Bohemian Rhapsody (Live)","artist":"Queen","duration":352.04}
+            ],"next":"p24"}""",
         )
         http.answer(
-            "USABC1234567.ttml",
-            """<tt><body><div><p begin="1.0" end="3.0"><span begin="1.0" end="1.5">Night </span><span begin="1.5" end="2.0">drive</span></p></div></body></tt>""",
+            "/s/GBUM71029604.ttml",
+            """<tt><body><div><p begin="1.0" end="3.0"><span begin="1.0" end="1.5">Bohemian </span><span begin="1.5" end="2.0">Rhapsody</span></p></div></body></tt>""",
         )
+        val query = LyricsQuery("Bohemian Rhapsody", "Queen", durationMs = 355_000L)
 
         val hit = LrcRedProvider(http).search(query).single()
-        val search = http.requestTo("/api/v1")
 
         assertEquals("lrc.red", hit.source)
-        assertEquals("Night Drive", hit.title)
+        assertEquals("GBUM71029604", http.urls().last().substringAfter("/s/").substringBefore(".ttml"))
+        assertEquals("Bohemian Rhapsody (Remastered 2011)", hit.title)
         assertTrue(hit.wordSynced)
-        assertTrue(search.url.contains("track=Night%20Drive"))
-        assertTrue(search.url.contains("artist=The%20Comets"))
-        assertTrue(search.url.contains("album=Late%20Roads"))
-        assertTrue(search.url.contains("duration=200"))
-        assertEquals("https://lrc.red/s/USABC1234567.ttml", http.urls().last())
+        assertTrue(http.requestTo("/search.json").url.contains("q=Bohemian%20Rhapsody%20Queen"))
     }
 
     @Test
-    fun `lrc red retries catalog search without album when no album match exists`() = runTest {
-        val requests = mutableListOf<HttpRequest>()
-        val http = object : Http {
-            override fun execute(request: HttpRequest): HttpResponse {
-                requests += request
-                val body = when {
-                    request.url.endsWith("/s/right.ttml") ->
-                        """<tt><body><div><p begin="1.0" end="3.0">Night drive</p></div></body></tt>"""
-                    "album=" in request.url ->
-                        """{"results":[{"track_name":"Night Drive","artist_name":"The Comets","album_name":"Wrong Album","duration":200,"timing_type":"line","lyricsUrl":"https://lrc.red/s/wrong.ttml"}]}"""
-                    else ->
-                        """{"results":[{"track_name":"Night Drive","artist_name":"The Comets","album_name":"Late Roads","duration":200,"timing_type":"line","lyricsUrl":"https://lrc.red/s/right.ttml"}]}"""
-                }
-                return HttpResponse(200, body, emptyMap())
-            }
-        }
-
-        val result = LrcRedProvider(http).search(query)
-
-        val searches = requests.filter { "/api/v1" in it.url }
-        assertEquals(listOf(true, false), searches.map { "album=" in it.url })
-        assertTrue(searches.last().url.contains("duration=200"))
-        assertEquals("Night Drive", result.single().title)
-        assertTrue(requests.any { it.url == "https://lrc.red/s/right.ttml" })
-    }
-
-    @Test
-    fun `lrc red rejects a different recording returned by the catalog`() = runTest {
+    fun `lrc red accepts shared credited artist and soundtrack suffix in the captured search shape`() = runTest {
         val http = FakeHttp()
         http.answer(
-            "/api/v1",
-            """{"results":[{"track_name":"Comet Ride","artist_name":"The Comets","duration":200,"timing_type":"word","lyricsUrl":"https://lrc.red/s/live.ttml"}]}""",
+            "/search.json",
+            """{"hits":[
+                {"isrc":"INS181303031","title":"Tum Hi Ho (From \"Aashiqui 2\")","artist":"Arijit Singh","album":"Aashiqui 2","duration":261.974},
+                {"isrc":"INS181303860","title":"Tum Hi Ho (Remix)","artist":"Arijit Singh","duration":237.338},
+                {"isrc":"GB8KE2422340","title":"Tum Hi Ho","artist":"Imazee","duration":163.699}
+            ],"next":null}""",
+        )
+        http.answer(
+            "/s/INS181303031.ttml",
+            """<tt><body><div><p begin="1.0" end="3.0">Tum Hi Ho</p></div></body></tt>""",
+        )
+        val query = LyricsQuery("Tum Hi Ho", "Mithoon, Arijit Singh", durationMs = 262_000L)
+
+        val hit = LrcRedProvider(http).search(query).single()
+
+        assertEquals("INS181303031", http.urls().last().substringAfter("/s/").substringBefore(".ttml"))
+        assertEquals("Arijit Singh", hit.artist)
+    }
+
+    @Test
+    fun `lrc red rejects wrong artist version and duration before requesting a TTML document`() = runTest {
+        val http = FakeHttp()
+        http.answer(
+            "/search.json",
+            """{"hits":[
+                {"isrc":"GBCEG0100046","title":"Bohemian Rhapsody (Live)","artist":"Queen","duration":352.04},
+                {"isrc":"GB8KE2422340","title":"Bohemian Rhapsody","artist":"Imazee","duration":355.0}
+            ]}""",
+        )
+        val query = LyricsQuery("Bohemian Rhapsody", "Queen", durationMs = 355_000L)
+
+        assertTrue(LrcRedProvider(http).search(query).isEmpty())
+        assertEquals(1, http.urlsTo("/search.json").size)
+        assertTrue(http.urls().none { it.endsWith(".ttml") })
+    }
+
+    @Test
+    fun `lrc red never turns malformed ISRC values into document paths`() = runTest {
+        val http = FakeHttp()
+        http.answer(
+            "/search.json",
+            """{"hits":[{"isrc":"../../search.json","title":"Night Drive","artist":"The Comets","duration":200.0}]}""",
         )
 
         assertTrue(LrcRedProvider(http).search(query).isEmpty())
-        assertEquals(2, http.urlsTo("/api/v1").size)
-        assertTrue(http.urls().none { it.endsWith(".ttml") })
+        assertTrue(http.urls().none { "/s/" in it })
     }
 
     @Test
