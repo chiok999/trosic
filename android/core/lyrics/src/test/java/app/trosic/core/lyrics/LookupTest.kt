@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -192,7 +193,7 @@ class LookupTest {
     }
 
     @Test
-    fun `recording identification is shared and both Apple sources reuse the same TTML document`() = runTest {
+    fun `recording identification is shared and both Apple sources reuse the same TTML document`() = runBlocking {
         val http = FakeHttp().apply {
             answer(
                 "lyrics-api.binimum.org",
