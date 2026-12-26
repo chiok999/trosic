@@ -116,7 +116,7 @@ internal enum class RecentSearchType { QUERY, ARTIST, ALBUM, PLAYLIST }
  */
 internal class TrosicPreviewStore(context: Context) {
     private val preferences = context.getSharedPreferences("trosic.prototype", Context.MODE_PRIVATE)
-    private val replayFile = File(context.filesDir, "trosic-replays.jsonl")
+    private val filesDir = context.filesDir
 
     fun readSettings(): PreviewSettings {
         val json = runCatching { JSONObject(preferences.getString(SETTINGS_KEY, "{}") ?: "{}") }
@@ -443,30 +443,46 @@ internal class TrosicPreviewStore(context: Context) {
     }
 
     /** Replay records are append-only local events; unlike RecentListen, repeated plays remain distinct. */
-    fun readReplayHistory(): List<ReplayListen> = synchronized(REPLAY_LOCK) {
-        runCatching {
-            if (!replayFile.isFile) emptyList()
-            else replayFile.readLines().mapNotNull(::parseReplayLine)
-        }.getOrDefault(emptyList())
+    fun readReplayHistory(scope: String?): List<ReplayListen> {
+        val file = replayFile(scope) ?: return emptyList()
+        return synchronized(REPLAY_LOCK) {
+            runCatching {
+                if (!file.isFile) emptyList()
+                else file.readLines().mapNotNull(::parseReplayLine)
+            }.getOrDefault(emptyList())
+        }
     }
 
-    fun recordReplayListen(listen: ReplayListen) {
-        if (listen.trackId.isBlank() || listen.title.isBlank() || listen.playedAtEpochMs < 0L) return
+    fun recordReplayListen(scope: String?, listen: ReplayListen) {
+        if (scope.isNullOrBlank() || listen.trackId.isBlank() || listen.title.isBlank() ||
+            listen.playedAtEpochMs < 0L
+        ) return
+        val file = replayFile(scope) ?: return
         synchronized(REPLAY_LOCK) {
             runCatching {
-                replayFile.parentFile?.mkdirs()
-                replayFile.appendText("${replayLine(listen)}\n")
+                file.parentFile?.mkdirs()
+                file.appendText("${replayLine(listen)}\n")
             }.getOrDefault(Unit)
         }
     }
 
-    fun clearReplayHistory() {
+    fun clearReplayHistory(scope: String?) {
+        val file = replayFile(scope) ?: return
         synchronized(REPLAY_LOCK) {
             runCatching {
-                replayFile.parentFile?.mkdirs()
-                replayFile.writeText("")
+                file.parentFile?.mkdirs()
+                file.writeText("")
             }.getOrDefault(Unit)
         }
+    }
+
+    private fun replayFile(scope: String?): File? {
+        if (scope.isNullOrBlank()) return null
+        // The old unscoped JSONL file has no trustworthy owner, so it is deliberately never read or migrated.
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(scope.toByteArray(Charsets.UTF_8))
+            .joinToString("") { byte -> "%02x".format(byte) }
+        return File(filesDir, "trosic-replays-$digest.jsonl")
     }
 
     private fun parseReplayLine(line: String): ReplayListen? = runCatching {

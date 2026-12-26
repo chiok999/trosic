@@ -92,12 +92,13 @@ class ReplaysTest {
     }
 
     @Test
-    fun unknownGenreIdsAndMissingMetadataAreNotInvented() {
+    fun unknownGenreIdsRemainVisibleAndMissingMetadataIsNotInvented() {
         val record = listen(today, "one", "Track", artists = emptyList(), albumId = null, albumTitle = null, genreId = 9999)
         val summary = replaySummary(listOf(record), ReplayRange.ALL_TIME, today, utc)
         assertEquals(0, summary.artists)
         assertTrue(summary.topAlbums.isEmpty())
-        assertTrue(summary.topGenres.isEmpty())
+        assertEquals("Genre 9999", summary.topGenres.single().name)
+        assertEquals(1, summary.topGenres.single().plays)
     }
 
     @Test
