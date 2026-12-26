@@ -201,7 +201,7 @@ class LookupTest {
             )
             answer(
                 "/s/USUG11904206.ttml",
-                """<tt><body><div><p begin=\"1.0\" end=\"190.0\"><span begin=\"1.0\" end=\"2.0\">Headlights</span></p><p begin=\"190.0\" end=\"192.0\"><span begin=\"190.0\" end=\"192.0\">again</span></p></div></body></tt>""",
+                """<tt><body><div><p begin="1.0" end="190.0"><span begin="1.0" end="2.0">Headlights</span></p><p begin="190.0" end="192.0"><span begin="190.0" end="192.0">again</span></p></div></body></tt>""",
             )
         }
         val lookup = LyricsLookup(listOf(LrcRedProvider(http), BinimumProvider(http)))
@@ -209,7 +209,7 @@ class LookupTest {
         val hits = lookup.search(query)
 
         assertTrue(http.requestTo("lyrics-api.binimum.org").url.contains("track=Night%20Drive"))
-        assertEquals("Requests: ${http.urls()}", 1, http.urlsTo("/s/USUG11904206.ttml").size)
+        assertEquals(1, http.urlsTo("/s/USUG11904206.ttml").size)
         assertEquals("USUG11904206", hits.single().isrc)
         assertTrue(hits.single().wordSynced)
     }
