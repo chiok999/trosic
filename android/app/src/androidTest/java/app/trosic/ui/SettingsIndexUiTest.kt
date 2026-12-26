@@ -230,7 +230,7 @@ class SettingsIndexUiTest {
         compose.onNodeWithText("Provider priority").fetchSemanticsNode()
         compose.onNodeWithText("1. lrc.red").fetchSemanticsNode()
         compose.onNodeWithText("2. Apple Music via Binimum").fetchSemanticsNode()
-        compose.onNodeWithText("9. Unison").performScrollTo().fetchSemanticsNode()
+        compose.onNodeWithText("5. Unison").performScrollTo().fetchSemanticsNode()
         compose.onNodeWithContentDescription("Back").performScrollTo().performClick()
         compose.onNodeWithText("Enable lyrics").fetchSemanticsNode()
         compose.onNodeWithText("Full-page lyrics appearance").fetchSemanticsNode()
