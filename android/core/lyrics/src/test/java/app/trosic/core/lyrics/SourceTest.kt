@@ -14,6 +14,34 @@ import org.junit.Test
 
 class SourceTest {
     @Test
+    fun `lyrics GETs carry the reference Accept header and Trosic identity`() = runTest {
+        var captured: HttpRequest? = null
+        val http = object : Http {
+            override fun execute(request: HttpRequest): HttpResponse {
+                captured = request
+                return HttpResponse(200, "ok", emptyMap())
+            }
+        }
+
+        assertTrue(http.getOrNull("https://example.test/lyrics") != null)
+        assertEquals("application/json", captured?.headers?.get("Accept"))
+        assertEquals(LYRICS_USER_AGENT, captured?.headers?.get("User-Agent"))
+    }
+
+    @Test
+    fun `provider transport accepts the full 2xx success range and rejects non success status`() = runTest {
+        val partialContent = object : Http {
+            override fun execute(request: HttpRequest) = HttpResponse(206, "partial", emptyMap())
+        }
+        val forbidden = object : Http {
+            override fun execute(request: HttpRequest) = HttpResponse(403, "forbidden", emptyMap())
+        }
+
+        assertTrue(partialContent.getOrNull("https://example.test/lyrics") != null)
+        assertTrue(forbidden.getOrNull("https://example.test/lyrics") == null)
+    }
+
+    @Test
     fun `cancelling a provider request reaches the HTTP cancellation handle`() = runTest {
         val requestStarted = CompletableDeferred<HttpRequest>()
         val block = CountDownLatch(1)
@@ -31,7 +59,7 @@ class SourceTest {
         block.countDown()
 
         assertTrue(request.cancellation?.isCancelled == true)
-        assertEquals(9_000, request.connectTimeoutMs)
-        assertEquals(9_000, request.readTimeoutMs)
+        assertEquals(3_000, request.connectTimeoutMs)
+        assertEquals(6_000, request.readTimeoutMs)
     }
 }

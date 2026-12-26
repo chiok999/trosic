@@ -41,6 +41,7 @@ class CacheTest {
         artist = "The Comets",
         album = "Late Roads",
         durationMs = 200_000L,
+        isrc = "USUG11904206",
         lines = listOf(
             LyricsLine(
                 startMs = 1_000L,
@@ -54,9 +55,7 @@ class CacheTest {
         writers = listOf("Somebody"),
         attribution = LyricsAttribution(
             name = "Unison",
-            url = "https://unison.betterlyrics.org/song/video",
-            contributorName = "Listener",
-            contributorUrl = "https://unison.betterlyrics.org/curator/key",
+            url = "https://unison.boidu.dev",
         ),
     )
 

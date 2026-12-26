@@ -4,7 +4,14 @@ import app.trosic.core.deezer.Http
 import app.trosic.core.deezer.HttpRequest
 import app.trosic.core.deezer.HttpResponse
 import app.trosic.core.deezer.encodeQueryComponent
+import app.trosic.core.deezer.optString
 import java.util.concurrent.CancellationException
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import com.google.gson.JsonObject
 
 /**
  * One source of lyrics.
@@ -35,7 +42,48 @@ interface LyricsProvider {
      */
     val answersByIdOnly: Boolean get() = false
 
+    /** True when a provider can query from a validated ISRC even with no text metadata. */
+    val answersByIsrcOnly: Boolean get() = false
+
     suspend fun search(query: LyricsQuery): List<LyricsHit>
+
+    /** One lookup-scoped context for shared recording identification and document downloads. */
+    suspend fun search(query: LyricsQuery, context: LyricsRequestContext): List<LyricsHit> = search(query)
+}
+
+/** Per-lookup shared work, matching BitChord's recording identification and shared TTML fetches. */
+class LyricsRequestContext internal constructor(
+    private val scope: CoroutineScope,
+    private val http: Http,
+) {
+    private val documents = ConcurrentHashMap<String, Deferred<String?>>()
+
+    @Volatile
+    var binimumMatch: JsonObject? = null
+        private set
+
+    @Volatile
+    var recordingIsrc: String? = null
+        private set
+
+    @Volatile
+    var binimumIdentificationAttempted: Boolean = false
+        private set
+
+    fun rememberKnownIsrc(isrc: String) {
+        recordingIsrc = LrcRedMatcher.canonicalIsrc(isrc)
+    }
+
+    fun rememberBinimum(match: JsonObject?) {
+        binimumIdentificationAttempted = true
+        binimumMatch = match
+        recordingIsrc = match?.optString("isrc")?.let(LrcRedMatcher::canonicalIsrc) ?: recordingIsrc
+    }
+
+    suspend fun document(url: String): String? =
+        documents.computeIfAbsent(url) {
+            scope.async(Dispatchers.IO) { http.getOrNull(url)?.body }
+        }.await()
 }
 
 /**
@@ -50,11 +98,10 @@ const val LYRICS_USER_AGENT = "trosic (https://github.com/chiok999/trosic)"
 /**
  * How long one provider may take.
  *
- * Shorter than a network timeout and deliberately so: a lookup fans out to several providers
- * and the screen wants *something* rather than the best possible answer, so a slow source is
- * dropped and the ranking runs with what arrived. The Dart used 9 s.
+ * BitChord's lyrics transport uses a six-second call budget and a three-second connect budget.
  */
-const val PROVIDER_TIMEOUT_MS = 9_000
+const val PROVIDER_TIMEOUT_MS = 6_000
+const val PROVIDER_CONNECT_TIMEOUT_MS = 3_000
 
 /** `https://host/path?a=1&b=2`, with every component encoded. */
 fun queryUrl(host: String, path: String, params: List<Pair<String, String>>): String {
@@ -81,8 +128,11 @@ suspend fun Http.getOrNull(
             HttpRequest(
                 method = "GET",
                 url = url,
-                headers = mapOf("User-Agent" to LYRICS_USER_AGENT) + extraHeaders,
-                connectTimeoutMs = PROVIDER_TIMEOUT_MS,
+                headers = mapOf(
+                    "User-Agent" to LYRICS_USER_AGENT,
+                    "Accept" to "application/json",
+                ) + extraHeaders,
+                connectTimeoutMs = PROVIDER_CONNECT_TIMEOUT_MS,
                 readTimeoutMs = PROVIDER_TIMEOUT_MS,
             ),
         )
@@ -93,5 +143,5 @@ suspend fun Http.getOrNull(
         // A provider that cannot reach its host is an empty answer, not a failed lookup.
         return null
     }
-    return if (response.status == 200) response else null
+    return if (response.status in 200..299) response else null
 }

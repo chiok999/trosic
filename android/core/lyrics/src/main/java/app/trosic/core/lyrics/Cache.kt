@@ -233,6 +233,7 @@ class LyricsCache(
 internal fun LyricsHit.toJson(): JsonObject = JsonObject().apply {
     addProperty("source", source)
     addProperty("trust", trust)
+    isrc?.let { addProperty("isrc", it) }
     addProperty("title", title)
     addProperty("artist", artist)
     album?.let { addProperty("album", it) }
@@ -287,6 +288,7 @@ internal fun lyricsHitFromJson(json: JsonObject): LyricsHit? {
     return LyricsHit(
         source = source,
         trust = json.number("trust")?.toInt() ?: 0,
+        isrc = json.string("isrc"),
         title = json.string("title") ?: "",
         artist = json.string("artist") ?: "",
         album = json.string("album"),

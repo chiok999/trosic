@@ -20,8 +20,8 @@ data class LyricsWord(
 )
 
 /**
- * One lyric line. [words] is only filled when the provider handed over word timing (KuGou KRC,
- * NetEase YRC, enhanced LRC, Apple TTML).
+ * One lyric line. [words] is filled only when the provider handed over word timing (NetEase YRC,
+ * enhanced LRC, or Apple TTML); the selected KuGou path returns line-synced LRC.
  *
  * [text] comes before [endMs] even though the Dart declares them the other way round, because
  * Dart's parameters are named and Kotlin's are positional: with the optional one second,
@@ -59,6 +59,8 @@ data class LyricsQuery(
      * stable persistent lyrics-cache key.
      */
     val cacheKey: String? = null,
+    /** Recording code supplied by a catalogue when it is known; never inferred from trackId. */
+    val isrc: String? = null,
 )
 
 /** User-controlled lyrics feature and source order. Names are stable persisted provider keys. */
@@ -85,11 +87,11 @@ data class LyricsPreferences(
             "Apple Music",
             "BetterLyrics",
             "LyricsPlus",
-            "Deezer",
-            "LRCLIB",
-            "NetEase",
-            "KuGou",
             "Unison",
+            "KuGou",
+            "LRCLIB",
+            "Deezer",
+            "NetEase",
         )
     }
 }
@@ -117,6 +119,8 @@ data class LyricsHit(
     val instrumental: Boolean = false,
     val writers: List<String> = emptyList(),
     val attribution: LyricsAttribution? = null,
+    /** Recording code returned by a source; cache it for an exact lrc.red document lookup later. */
+    val isrc: String? = null,
 ) {
     val synced: Boolean get() = lines.isNotEmpty()
 

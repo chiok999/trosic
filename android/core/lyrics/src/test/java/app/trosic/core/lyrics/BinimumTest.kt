@@ -42,7 +42,7 @@ class BinimumTest {
 
     private fun result(timing: String, url: String) = """
         {"track_name":"Night Drive","artist_name":"The Comets","album_name":"Late Roads",
-         "duration":200,"timing_type":"$timing","lyricsUrl":"$url"}
+         "duration":200,"isrc":"USUG11904206","timing_type":"$timing","lyricsUrl":"$url"}
     """.trimIndent()
 
     @Test
@@ -57,24 +57,19 @@ class BinimumTest {
     }
 
     @Test
-    fun `a syllable-timed sheet is fetched in preference to a line-timed one`() = runTest {
+    fun `the first strict recording match is fetched without ranking timing_type`() = runTest {
         val http = FakeHttp()
         http.answer(
             "lyrics-api.binimum.org",
-            catalog(
-                result("line", "https://lyrics.example.com/line.ttml"),
-                result("word", "https://lyrics.example.com/word.ttml"),
-            ),
+            catalog(result("line", "https://lyrics.example.com/line.ttml")),
         )
-        http.answer("word.ttml", timedSheet)
         http.answer("line.ttml", untimedSheet)
 
         val hits = BinimumProvider(http).search(query)
 
-        assertEquals(1, http.urlsTo("word.ttml").size)
-        assertTrue(http.urlsTo("line.ttml").isEmpty())
-        assertEquals(1, hits.size)
-        assertEquals("Night drive", hits.single().lines.single().text)
+        assertEquals(1, http.urlsTo("line.ttml").size)
+        assertTrue(hits.single().lines.isEmpty())
+        assertEquals("Night drive", hits.single().plain)
     }
 
     @Test
@@ -96,21 +91,15 @@ class BinimumTest {
     }
 
     @Test
-    fun `the album is dropped when the catalogue finds nothing with it`() = runTest {
+    fun `the identification request uses the supplied album and does not silently retry`() = runTest {
         val http = FakeHttp()
-        // An edition may be named differently in the catalogue, so the album is asked first and
-        // then given up on rather than turning a findable song into no answer.
-        http.answer("album=Late%20Roads", """{"results":[]}""")
-        http.answer("lyrics-api.binimum.org", catalog(result("word", "https://lyrics.example.com/s.ttml")))
-        http.answer("s.ttml", timedSheet)
+        http.answer("lyrics-api.binimum.org", """{"results":[]}""")
 
-        val hits = BinimumProvider(http).search(query)
+        assertTrue(BinimumProvider(http).search(query).isEmpty())
 
         val asked = http.urlsTo("lyrics-api.binimum.org")
-        assertEquals(2, asked.size)
-        assertTrue(asked[0], asked[0].contains("album="))
-        assertTrue(asked[1], !asked[1].contains("album="))
-        assertEquals(1, hits.size)
+        assertEquals(1, asked.size)
+        assertTrue(asked.single().contains("album=Late%20Roads"))
     }
 
     @Test
@@ -157,6 +146,37 @@ class BinimumTest {
         http.answer("lyrics-api.binimum.org", """{"results":[]}""")
 
         assertTrue(BinimumProvider(http).search(query).isEmpty())
+    }
+
+    @Test
+    fun `a known ISRC is the only Binimum identification parameter`() = runTest {
+        val http = FakeHttp().apply {
+            answer("lyrics-api.binimum.org", catalog(result("word", "https://lyrics.example.com/s.ttml")))
+            answer("s.ttml", timedSheet)
+        }
+
+        val hit = BinimumProvider(http).search(query.copy(isrc = "USUG11904206")).single()
+
+        val request = http.requestTo("lyrics-api.binimum.org").url
+        assertTrue(request.contains("isrc=USUG11904206"))
+        assertTrue(!request.contains("track="))
+        assertTrue(!request.contains("artist="))
+        assertTrue(!request.contains("duration="))
+        assertEquals("USUG11904206", hit.isrc)
+    }
+
+    @Test
+    fun `an invalid ISRC is not sent as a recording lookup parameter`() = runTest {
+        val http = FakeHttp().apply {
+            answer("lyrics-api.binimum.org", catalog(result("word", "https://lyrics.example.com/s.ttml")))
+            answer("s.ttml", timedSheet)
+        }
+
+        BinimumProvider(http).search(query.copy(isrc = "../USUG11904206")).single()
+
+        val request = http.requestTo("lyrics-api.binimum.org").url
+        assertTrue(request.contains("track=Night%20Drive"))
+        assertTrue(!request.contains("isrc="))
     }
 
     @Test

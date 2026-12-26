@@ -37,8 +37,8 @@ class LyricsSettingsStoreTest {
         try {
             val store = TrosicPreviewStore(context)
             val expectedOrder = listOf(
-                "lrc.red", "Apple Music", "BetterLyrics", "LyricsPlus", "Deezer",
-                "LRCLIB", "NetEase", "KuGou", "Unison",
+                "lrc.red", "Apple Music", "BetterLyrics", "LyricsPlus", "Unison",
+                "KuGou", "LRCLIB", "Deezer", "NetEase",
             )
             val expectedEnabled = setOf("lrc.red", "Apple Music", "Deezer")
             store.writeSettings(

@@ -36,37 +36,80 @@ class LrcLibProvider(private val http: Http) : LyricsProvider {
     override val trust: Int = 0
 
     override suspend fun search(query: LyricsQuery): List<LyricsHit> {
-        val album = query.album
-        val params = buildList {
-            add("track_name" to query.title)
-            add("artist_name" to query.artist)
-            if (!album.isNullOrBlank()) add("album_name" to album)
-            val seconds = query.durationMs?.let { it / 1000 } ?: 0L
-            if (seconds > 0) add("duration" to seconds.toString())
+        val title = cleanLrcLibQuery(query.title)
+        val artist = cleanLrcLibQuery(query.artist)
+        val seconds = query.durationMs?.takeIf { it > 0 }?.div(1000) ?: 0L
+        val exact = http.getOrNull(
+            queryUrl(
+                "lrclib.net",
+                "/api/get",
+                listOf(
+                    "track_name" to title,
+                    "artist_name" to artist,
+                    "duration" to seconds.toString(),
+                ),
+            ),
+        )?.body?.parseJson() as? JsonObject
+        val exactLyrics = exact?.optString("syncedLyrics")?.takeIf(String::isNotBlank)
+        if (exact != null && exactLyrics != null) {
+            val lines = parseLrc(exactLyrics)
+            if (lines.isNotEmpty()) {
+                return listOf(
+                    LyricsHit(
+                        source = name,
+                        trust = trust,
+                        title = exact.optString("trackName") ?: title,
+                        artist = exact.optString("artistName") ?: artist,
+                        album = exact.optString("albumName") ?: query.album,
+                        durationMs = exact.secondsAsMs("duration") ?: query.durationMs,
+                        lines = lines,
+                    ),
+                )
+            }
         }
-        val response = http.getOrNull(queryUrl("lrclib.net", "/api/search", params)) ?: return emptyList()
 
-        // The answer is a bare array, which is why this one does not use `objects(...)`.
-        val array = response.body.parseJson() as? JsonArray ?: return emptyList()
-
-        return array.mapNotNull { element ->
+        val array = http.getOrNull(
+            queryUrl(
+                "lrclib.net",
+                "/api/search",
+                listOf("track_name" to title, "artist_name" to artist),
+            ),
+        )?.body?.parseJson() as? JsonArray ?: return emptyList()
+        val wantedSeconds = seconds.toDouble()
+        val best = array.mapNotNull { element ->
             val entry = element as? JsonObject ?: return@mapNotNull null
-            val synced = entry.optString("syncedLyrics")
-            val lines = if (!synced.isNullOrBlank()) parseLrc(synced) else emptyList()
+            val synced = entry.optString("syncedLyrics")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val lines = parseLrc(synced).takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val duration = entry.optString("duration")?.toDoubleOrNull() ?: 0.0
+            Triple(entry, lines, kotlin.math.abs(duration - wantedSeconds))
+        }.minByOrNull { it.third } ?: return emptyList()
+        val entry = best.first
+        return listOf(
             LyricsHit(
                 source = name,
                 trust = trust,
-                title = entry.optString("trackName") ?: query.title,
-                artist = entry.optString("artistName") ?: query.artist,
-                album = entry.optString("albumName"),
-                durationMs = entry.secondsAsMs("duration"),
-                lines = lines,
-                plain = entry.optString("plainLyrics") ?: "",
-                instrumental = entry.optBoolean("instrumental") == true,
-            )
-        }
+                title = entry.optString("trackName") ?: title,
+                artist = entry.optString("artistName") ?: artist,
+                album = entry.optString("albumName") ?: query.album,
+                durationMs = entry.secondsAsMs("duration") ?: query.durationMs,
+                lines = best.second,
+            ),
+        )
     }
 }
+
+private val LRCLIB_NOISE = Regex(
+    """\((?:from|feat\.?|official|lyrical|video|audio|remix)[^)]*\)|\[[^]]*]|""" +
+        """\b(?:official (?:video|audio|music video)|lyrical|full song|4k video)\b""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun cleanLrcLibQuery(value: String): String = value
+    .replace(LRCLIB_NOISE, " ")
+    .substringBefore(" | ")
+    .replace(Regex("\\s+"), " ")
+    .trim()
+    .ifBlank { value }
 
 // --------------------------------------------------------------------------- NetEase
 
@@ -95,6 +138,7 @@ class NeteaseProvider(private val http: Http) : LyricsProvider {
 
         // Three sheets is the compromise between coverage and hammering a host that throttles.
         val shortlist = found.objects().sortedBy { distanceTo(it, query) }.take(CANDIDATES)
+            .filter { songMatches(query, it) }
         return coroutineScope {
             shortlist.map { song ->
                 async(Dispatchers.IO) {
@@ -109,6 +153,16 @@ class NeteaseProvider(private val http: Http) : LyricsProvider {
             }.awaitAll().flatten()
         }
     }
+
+    private fun songMatches(query: LyricsQuery, song: JsonObject): Boolean = matched(
+        query,
+        LyricsHit(
+            source = name,
+            title = song.optString("name") ?: "",
+            artist = song.objects("artists").mapNotNull { it.optString("name") }.joinToString(", "),
+            durationMs = song.number("duration"),
+        ),
+    )
 
     /** How far this result's length is from the track's, in milliseconds. */
     private fun distanceTo(song: JsonObject, query: LyricsQuery): Long {
@@ -204,135 +258,130 @@ class NeteaseProvider(private val http: Http) : LyricsProvider {
 // --------------------------------------------------------------------------- KuGou
 
 /**
- * KuGou: word-timed KRC sheets for the Asian catalogue.
- *
- * Three calls per song - search, list the sheets for its hash, download one - and the sheet
- * itself is base64, XOR'd and deflated, which is what [unpackKrc] is for.
+ * KuGou's BitChord LRC flow: search songs for duration-matched hashes, try lyric candidates,
+ * then download and decode the selected base64 LRC. Keyword search is the fallback when hashes miss.
  */
 class KugouProvider(private val http: Http) : LyricsProvider {
     override val name: String = "KuGou"
     override val trust: Int = 0
 
     override suspend fun search(query: LyricsQuery): List<LyricsHit> {
-        val found = http.getOrNull(
+        val keyword = buildString {
+            append(stripParenthetical(query.title))
+            append(" - ")
+            append(stripParenthetical(query.artist))
+            query.album?.takeIf(String::isNotBlank)?.let { append(" ").append(it) }
+        }
+        val seconds = (query.durationMs?.takeIf { it > 0 }?.div(1_000) ?: 0L).toInt()
+        val songHits = http.getOrNull(
             queryUrl(
-                "mobiles.kugou.com",
+                "mobileservice.kugou.com",
                 "/api/v3/search/song",
                 listOf(
-                    "format" to "json",
-                    "keyword" to "${query.artist} ${query.title}",
-                    "page" to "1",
-                    "pagesize" to "20",
-                    "showtype" to "1",
+                    "version" to "9108",
+                    "plat" to "0",
+                    "pagesize" to "8",
+                    "showtype" to "0",
+                    "keyword" to keyword,
                 ),
             ),
-        )?.json()?.optArray("data", "info") ?: return emptyList()
+        )?.body?.parseJson()?.objects("data", "info").orEmpty()
 
-        val wanted = query.durationMs?.let { it / 1000 } ?: 0L
-        val shortlist = found.objects()
-            .sortedWith(
-                Comparator { a, b ->
-                    val left = a.number("duration") ?: 0L
-                    val right = b.number("duration") ?: 0L
-                    // With no length to compare against, the shortest cut is the likeliest.
-                    if (wanted == 0L) left.compareTo(right)
-                    else abs(left - wanted).compareTo(abs(right - wanted))
-                },
-            )
-            .take(SONGS)
+        val orderedHashes = songHits
+            .filter { song ->
+                val duration = song.optString("duration")?.toIntOrNull() ?: -1
+                seconds <= 0 || kotlin.math.abs(duration - seconds) <= DURATION_TOLERANCE_SECONDS
+            }
+            .sortedBy { song ->
+                val duration = song.optString("duration")?.toIntOrNull() ?: -1
+                if (seconds <= 0 || duration <= 0) Int.MAX_VALUE else kotlin.math.abs(duration - seconds)
+            }
+            .mapNotNull { it.optString("hash")?.takeIf(String::isNotBlank) }
 
-        return coroutineScope {
-            shortlist.map { song ->
-                async(Dispatchers.IO) {
-                    try {
-                        hitsFor(song, query.title)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        emptyList()
-                    }
-                }
-            }.awaitAll().flatten()
-        }
-    }
+        var candidate = orderedHashes.firstNotNullOfOrNull { hash -> searchLyrics(hash = hash).firstOrNull() }
+        if (candidate == null) candidate = searchLyrics(keyword = keyword, seconds = seconds).firstOrNull()
+        val selectedCandidate = candidate ?: return emptyList()
+        val lyricId = selectedCandidate.optString("id")?.takeIf(String::isNotBlank) ?: return emptyList()
+        val accessKey = selectedCandidate.optString("accesskey")?.takeIf(String::isNotBlank) ?: return emptyList()
 
-    private suspend fun hitsFor(song: JsonObject, wantedTitle: String): List<LyricsHit> {
-        val hash = song.optString("hash")?.takeIf { it.isNotEmpty() } ?: return emptyList()
-        val millis = song.secondsAsMs("duration") ?: 0L
-
-        val candidates = http.getOrNull(
-            queryUrl(
-                "lyrics.kugou.com",
-                "/search",
-                listOf(
-                    "ver" to "1",
-                    "man" to "yes",
-                    "client" to "mobi",
-                    "hash" to hash,
-                    "duration" to millis.toString(),
-                ),
-            ),
-        )?.json()?.optArray("candidates") ?: return emptyList()
-
-        // krctype 2 is the word-timed sheet, which is the whole reason to ask KuGou.
-        val sheets = candidates.objects()
-            .sortedBy { if (it.optLong("krctype") == 2L) 0 else 1 }
-            .take(SHEETS)
-
-        val hits = mutableListOf<LyricsHit>()
-        for (candidate in sheets) {
-            val krc = download(candidate) ?: continue
-            val hit = hitFrom(song, krc, wantedTitle)
-            if (hit != null) hits.add(hit)
-        }
-        return hits
-    }
-
-    private suspend fun download(candidate: JsonObject): String? {
-        val response = http.getOrNull(
+        val download = http.getOrNull(
             queryUrl(
                 "lyrics.kugou.com",
                 "/download",
                 listOf(
-                    "ver" to "1",
-                    "client" to "pc",
-                    "id" to candidate.optString("id").orEmpty(),
-                    "accesskey" to candidate.optString("accesskey").orEmpty(),
-                    "fmt" to "krc",
+                    "fmt" to "lrc",
                     "charset" to "utf8",
+                    "client" to "pc",
+                    "ver" to "1",
+                    "id" to lyricId,
+                    "accesskey" to accessKey,
                 ),
             ),
-        ) ?: return null
-        val content = response.json()?.optString("content")
-        if (content.isNullOrEmpty()) return null
-        return unpackKrc(content)
-    }
-
-    private fun hitFrom(song: JsonObject, krc: String, wantedTitle: String): LyricsHit? {
-        var lines = parseKrc(krc)
-        val quiet = lines.isNotEmpty() && looksInstrumental(lines)
-        lines = normalizeLines(lines)
-        if (lines.isEmpty() && !quiet) return null
-
-        val album = song.optString("album_name")
-        return LyricsHit(
-            source = name,
-            trust = trust,
-            title = song.optString("songname") ?: wantedTitle,
-            artist = song.optString("singername") ?: "",
-            // An empty album name is no album; the ranking treats one as a miss either way,
-            // but a caption reading "Late Roads" vs "" is the difference a user sees.
-            album = album?.takeIf { it.isNotEmpty() },
-            durationMs = song.secondsAsMs("duration")?.takeIf { it > 0 },
-            lines = if (quiet) emptyList() else lines,
-            plain = "",
-            instrumental = quiet,
+        )?.body?.parseJson() as? JsonObject ?: return emptyList()
+        val encoded = download.optString("content")?.takeIf(String::isNotBlank) ?: return emptyList()
+        val lrc = runCatching { java.util.Base64.getDecoder().decode(encoded).toString(Charsets.UTF_8) }
+            .getOrNull()?.stripKugouCredits()?.takeIf(String::isNotBlank) ?: return emptyList()
+        if (isKugouInstrumentalNotice(lrc)) return emptyList()
+        val lines = parseLrc(lrc)
+        if (lines.isEmpty()) return emptyList()
+        return listOf(
+            LyricsHit(
+                source = name,
+                trust = trust,
+                title = query.title,
+                artist = query.artist,
+                album = query.album,
+                durationMs = query.durationMs,
+                lines = lines,
+            ),
         )
     }
 
+    private suspend fun searchLyrics(hash: String? = null, keyword: String? = null, seconds: Int = 0): List<JsonObject> {
+        val params = buildList {
+            add("ver" to "1")
+            add("man" to "yes")
+            add("client" to "pc")
+            when {
+                hash != null -> add("hash" to hash)
+                keyword != null -> {
+                    add("keyword" to keyword)
+                    if (seconds > 0) add("duration" to (seconds * 1000).toString())
+                }
+                else -> return emptyList()
+            }
+        }
+        val json = http.getOrNull(queryUrl("lyrics.kugou.com", "/search", params))
+            ?.body?.parseJson() as? JsonObject ?: return emptyList()
+        return json.objects("candidates")
+    }
+
+    private fun stripParenthetical(value: String): String =
+        value.replace(Regex("""[(（].*?[)）]"""), "").trim().ifBlank { value }
+
+    private fun String.stripKugouCredits(): String {
+        val lines = lineSequence().filter { KUGOU_STAMPED.matches(it) }.toList()
+        if (lines.isEmpty()) return ""
+        val headLimit = minOf(30, lines.lastIndex)
+        val headCut = (headLimit downTo 0).firstOrNull { KUGOU_CREDIT.matches(lines[it]) }?.let { it + 1 } ?: 0
+        val body = lines.drop(headCut)
+        val tailLimit = minOf(30, body.lastIndex)
+        val tailCut = if (tailLimit < 0) 0 else
+            (0..tailLimit).firstOrNull { KUGOU_CREDIT.matches(body[body.lastIndex - it]) }?.let { it + 1 } ?: 0
+        return body.dropLast(tailCut).joinToString("\n")
+    }
+
+    private fun isKugouInstrumentalNotice(lrc: String): Boolean {
+        val lines = lrc.lineSequence().map { KUGOU_STAMP.replace(it, "").trim() }.filter(String::isNotEmpty).toList()
+        return lines.isNotEmpty() && lines.all { KUGOU_INSTRUMENTAL.containsMatchIn(it) }
+    }
+
     private companion object {
-        const val SONGS = 4
-        const val SHEETS = 2
+        const val DURATION_TOLERANCE_SECONDS = 8
+        val KUGOU_STAMP = Regex("""\[\d{2}:\d{2}\.\d{2,3}]""")
+        val KUGOU_STAMPED = Regex("""\[\d{2}:\d{2}\.\d{2,3}].*""")
+        val KUGOU_CREDIT = Regex(""".+][^\[]+[:：].+""")
+        val KUGOU_INSTRUMENTAL = Regex("""纯音乐.*欣赏""")
     }
 }
 
@@ -427,68 +476,88 @@ private fun JsonObject.secondsAsMs(vararg path: String): Long? =
 class BinimumProvider(private val http: Http) : LyricsProvider {
     override val name: String = "Apple Music"
     override val trust: Int = 180
+    override val answersByIsrcOnly: Boolean = true
 
-    override suspend fun search(query: LyricsQuery): List<LyricsHit> {
-        val album = query.album?.takeIf { it.isNotBlank() }
-        var found = find(query, album)
-        if (found.isEmpty() && album != null) {
-            // An album edition may be named differently in the catalogue; ask again without it.
-            found = find(query, null)
+    override suspend fun search(query: LyricsQuery): List<LyricsHit> = searchWith(query, identify(query), null)
+
+    override suspend fun search(query: LyricsQuery, context: LyricsRequestContext): List<LyricsHit> {
+        val result = if (context.binimumIdentificationAttempted) context.binimumMatch else identify(query)
+        if (!context.binimumIdentificationAttempted) context.rememberBinimum(result)
+        return searchWith(query, result, context::document)
+    }
+
+    internal fun requestContext(scope: kotlinx.coroutines.CoroutineScope) = LyricsRequestContext(scope, http)
+
+    /** Lightweight recording-identification call, intentionally separate from document retrieval. */
+    internal suspend fun identify(query: LyricsQuery): JsonObject? {
+        val knownIsrc = query.isrc?.let(LrcRedMatcher::canonicalIsrc)
+        val providerQuery = query.copy(isrc = knownIsrc)
+        val found = find(providerQuery, providerQuery.album?.takeIf(String::isNotBlank))
+        if (knownIsrc == null) {
+            val candidates = found.map { item -> item to item.asLrcRedCandidate() }
+            val best = LrcRedMatcher.best(candidates.map { it.second }, providerQuery) ?: return null
+            return candidates.firstOrNull { it.second.isrc == best.isrc }?.first
         }
+        return found.firstOrNull { item ->
+            item.optString("isrc")?.let(LrcRedMatcher::canonicalIsrc) == knownIsrc
+        }
+    }
 
-        // Word- and syllable-timed sheets first: they are why this source is trusted. `sortedBy`
-        // is stable, so within each group the catalogue's own order survives - Dart sorted the
-        // same way with an unstable sort, which could pick either of two equal sheets.
-        val best = found
-            .sortedByDescending { match -> match.optString("timing_type") in WORD_TIMINGS }
-            .firstOrNull { match -> !match.optString("lyricsUrl").isNullOrBlank() }
-            ?: return emptyList()
-        val title = best.optString("track_name")?.takeIf(String::isNotBlank) ?: return emptyList()
-        val artist = best.optString("artist_name")?.takeIf(String::isNotBlank) ?: return emptyList()
-        val durationMs = best.secondsAsMs("duration")?.takeIf { it > 0 }
-        if (!strictRecordingMatch(query, title, artist, durationMs)) return emptyList()
-        val sheetUrl = best.optString("lyricsUrl").orEmpty()
-        // Never fetch a sheet over plain http, whatever the catalogue says, and do not go looking
-        // for another one: a sheet served insecurely is not a sheet this app will read.
+    private suspend fun searchWith(
+        query: LyricsQuery,
+        result: JsonObject?,
+        getDocument: (suspend (String) -> String?)?,
+    ): List<LyricsHit> {
+        result ?: return emptyList()
+        val matched = result.asLrcRedCandidate()
+        val title = matched.title?.takeIf(String::isNotBlank) ?: return emptyList()
+        val artist = matched.artist?.takeIf(String::isNotBlank) ?: return emptyList()
+        val sheetUrl = result.optString("lyricsUrl")?.takeIf(String::isNotBlank) ?: return emptyList()
         if (!sheetUrl.startsWith("https://")) return emptyList()
 
-        val response = http.getOrNull(sheetUrl) ?: return emptyList()
-        val sheet = parseTtml(response.body) ?: return emptyList()
+        val body = (if (getDocument != null) getDocument(sheetUrl) else http.getOrNull(sheetUrl)?.body)
+            ?: return emptyList()
+        val sheet = parseTtml(body) ?: return emptyList()
         if (sheet.isEmpty) return emptyList()
 
-        val albumName = best.optString("album_name")
         return listOf(
             LyricsHit(
                 source = name,
                 trust = trust,
                 title = title,
                 artist = artist,
-                album = albumName?.takeIf { it.isNotEmpty() },
-                durationMs = durationMs?.takeIf { it > 0 },
+                album = matched.album?.takeIf(String::isNotEmpty),
+                durationMs = matched.durationSeconds?.takeIf { it > 0 }?.let { (it * 1_000).toLong() },
                 lines = if (sheet.timed) sheet.lines else emptyList(),
                 plain = if (sheet.timed) "" else sheet.plain,
                 writers = sheet.writers,
                 attribution = LyricsAttribution("Apple Music via Binimum", "https://lyrics-api.binimum.org/"),
+                isrc = matched.isrc,
             ),
         )
     }
 
+    private fun JsonObject.asLrcRedCandidate() = LrcRedCandidate(
+        isrc = optString("isrc"),
+        title = optString("track_name"),
+        artist = optString("artist_name"),
+        album = optString("album_name"),
+        durationSeconds = optString("duration")?.toDoubleOrNull(),
+    )
+
     private suspend fun find(query: LyricsQuery, album: String?): List<JsonObject> {
         val params = buildList {
-            add("track" to query.title)
-            add("artist" to query.artist)
-            if (album != null) add("album" to album)
-            val seconds = query.durationMs?.let { it / 1000 } ?: 0L
-            if (seconds > 0) add("duration" to seconds.toString())
+            if (!query.isrc.isNullOrBlank()) {
+                add("isrc" to query.isrc)
+            } else {
+                add("track" to query.title)
+                add("artist" to query.artist)
+                if (album != null) add("album" to album)
+                val seconds = query.durationMs?.let { it / 1000 } ?: 0L
+                if (seconds > 0) add("duration" to seconds.toString())
+            }
         }
-        val response = http.getOrNull(queryUrl("lyrics-api.binimum.org", "/", params))
-            ?: return emptyList()
-        // A 404 is "nothing in the catalogue", which `getOrNull` already turns into null.
+        val response = http.getOrNull(queryUrl("lyrics-api.binimum.org", "/", params)) ?: return emptyList()
         return response.body.parseJson().objects("results")
-    }
-
-    private companion object {
-        /** The `timing_type` values that mean the sheet is timed below the line. */
-        val WORD_TIMINGS = setOf("word", "syllable")
     }
 }

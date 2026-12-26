@@ -48,9 +48,9 @@ import app.trosic.core.deezer.MetadataCache
 import app.trosic.core.deezer.MusicMode
 import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
-import app.trosic.core.deezer.UrlConnectionHttp
 import app.trosic.core.lyrics.LyricsCache
 import app.trosic.core.lyrics.LyricsLookup
+import app.trosic.core.lyrics.OkHttpLyricsHttp
 import app.trosic.playback.PlaybackService
 import app.trosic.ui.FileLyricsCacheStore
 import app.trosic.ui.PlayerActions
@@ -145,7 +145,7 @@ class MainActivity : ComponentActivity() {
 
     private val lyrics: LyricsLookup by lazy {
         LyricsLookup(
-            providers = LyricsLookup.defaultProviders(UrlConnectionHttp(), api),
+            providers = LyricsLookup.defaultProviders(OkHttpLyricsHttp(), api),
             cache = LyricsCache(
                 store = FileLyricsCacheStore(File(filesDir, "lyrics_cache.json")),
                 scope = lyricsScope,
