@@ -95,6 +95,15 @@ class LyricsLookup(
     }
     companion object {
         /**
+         * Bump whenever a release changes what a provider can answer.
+         *
+         * A cached entry records which providers "answered", and a provider that was broken
+         * answered with nothing - so without this, tracks played before the fix would keep their
+         * old sheet for the cache's sixty days and never ask the repaired sources.
+         */
+        const val CACHE_REVISION = 2
+
+        /**
          * The cache key for a query.
          *
          * The track id when there is one, because that is the only identifier that cannot be
@@ -149,13 +158,14 @@ class LyricsLookup(
     ): List<LyricsHit> {
         if (preferences != null && (!preferences.enabled || !preferences.onlineLookupEnabled)) return emptyList()
         val selected = providersToAsk(query, preferences)
+        val wordFirst = preferences?.preferWordSynced ?: preferWordSynced
         val sourceOrder = preferences?.normalized()?.sourceOrder ?: priority
         val asked = ask(selected, query)
         return rank(
             asked.flatMap { it.hits },
             query = query,
             priority = sourceOrder,
-            preferWordSynced = preferWordSynced,
+            preferWordSynced = wordFirst,
         )
     }
 
@@ -299,6 +309,7 @@ class LyricsLookup(
             return LyricsOutcome.Disabled
         }
         val wanted = providersToAsk(query, preferences)
+        val wordFirst = preferences?.preferWordSynced ?: preferWordSynced
         val sourceOrder = preferences?.normalized()?.sourceOrder ?: priority
         if (target == null && preferences != null && !preferences.onlineLookupEnabled) {
             onUpdate(LyricsOutcome.NotFound)
@@ -310,7 +321,7 @@ class LyricsLookup(
                 wanted,
                 query,
                 stopOnWinner = true,
-                preferWordSynced = preferWordSynced,
+                preferWordSynced = wordFirst,
                 priority = sourceOrder,
             ) { answer ->
                 received += answer
@@ -318,14 +329,14 @@ class LyricsLookup(
                     received.flatMap { it.hits },
                     query = query,
                     priority = sourceOrder,
-                    preferWordSynced = preferWordSynced,
+                    preferWordSynced = wordFirst,
                 ).firstOrNull()?.let { onUpdate(LyricsOutcome.Found(it, cached = false)) }
             }
             val hit = rank(
                 answers.flatMap { it.hits },
                 query = query,
                 priority = sourceOrder,
-                preferWordSynced = preferWordSynced,
+                preferWordSynced = wordFirst,
             ).firstOrNull()
             val outcome = hit?.let { LyricsOutcome.Found(it, cached = false) } ?: LyricsOutcome.NotFound
             onUpdate(outcome)
@@ -335,7 +346,10 @@ class LyricsLookup(
         val key = keyFor(query)
         // The stored setting signature makes order changes trigger a fresh ranking as well as
         // source toggles. Names are stable keys and cannot collide with a provider name.
-        val enabled = wanted.map { it.name }.toSet() + "@order:${sourceOrder.joinToString("|")}"
+        // CACHE_REVISION and the word-timing choice are part of it too: an entry written under
+        // other rules - or by a build whose providers were broken - is asked again, not trusted.
+        val enabled = wanted.map { it.name }.toSet() +
+            "@order:${sourceOrder.joinToString("|")}" + "@word:$wordFirst" + "@rev:$CACHE_REVISION"
         val cached = target.read(key)
         val activeNames = wanted.map { it.name }.toSet()
         val priorHit = cached?.hit
@@ -345,7 +359,7 @@ class LyricsLookup(
                     listOf(cachedHit),
                     query = query,
                     priority = sourceOrder,
-                    preferWordSynced = preferWordSynced,
+                    preferWordSynced = wordFirst,
                 ).firstOrNull()
             }
         if (preferences != null && !preferences.onlineLookupEnabled) {
@@ -376,7 +390,7 @@ class LyricsLookup(
             pending,
             queryForProviders,
             stopOnWinner = true,
-            preferWordSynced = preferWordSynced,
+            preferWordSynced = wordFirst,
             priority = sourceOrder,
         ) { answer ->
             received += answer
@@ -384,7 +398,7 @@ class LyricsLookup(
                 listOfNotNull(priorHit) + received.flatMap { it.hits },
                 query = query,
                 priority = sourceOrder,
-                preferWordSynced = preferWordSynced,
+                preferWordSynced = wordFirst,
             ).firstOrNull()
             improved?.let { onUpdate(LyricsOutcome.Found(it, cached = it == priorHit)) }
         }
@@ -392,7 +406,7 @@ class LyricsLookup(
             listOfNotNull(priorHit) + answers.flatMap { it.hits },
             query = query,
             priority = sourceOrder,
-            preferWordSynced = preferWordSynced,
+            preferWordSynced = wordFirst,
         ).firstOrNull()
         val answered = (if (cached?.enabled == enabled && cacheStillApplies) cached.answered else emptySet()) +
             answers.filter { it.replied }.map { it.name }

@@ -13,14 +13,34 @@ package app.trosic.core.lyrics
 /** Everything that is not a letter or a digit. CJK and accented Latin are kept, so a Japanese title still compares equal to itself when the spelling differs by spacing. */
 private val NOT_WORD = Regex("[^0-9A-Za-z\\u00c0-\\uffff]+")
 
+private val LATIN_ACCENTS = Regex("[\\u0300-\\u036f]+")
+
 private val BRACKETED = Regex("[\\(\\[]\\s*[^\\)\\]]*[\\)\\]]")
 
-private val FEATURE_CREDIT_SUFFIX = Regex("\\s+(?:feat\\.?|ft\\.?)\\s+.*$", RegexOption.IGNORE_CASE)
+private val FEATURE_CREDIT_SUFFIX = Regex("\\s+(?:feat\\.?|ft\\.?|featuring)\\s+.*$", RegexOption.IGNORE_CASE)
 private val ARTIST_CHANNEL_SUFFIX = Regex("\\s+-\\s+(?:topic|official artist channel)$", RegexOption.IGNORE_CASE)
 
+/**
+ * Credits and packaging only: who else is on the record and how the release was labelled.
+ *
+ * `(with X)`, `(ft. X)` and `(featuring X)` are credits exactly like `(feat. X)`; Deezer writes
+ * "STAY (with Justin Bieber)" and every Apple-catalogue source files it as "STAY".
+ *
+ * `remix` is deliberately **not** here. A remix is a different recording with different words,
+ * and stripping it made the lookup fetch - and accept - the original song's sheet for it.
+ */
 private val SEARCH_NOISE = Regex(
-    """\((?:from|feat\.?|official|lyrical|video|audio|remix)[^)]*\)|\[[^]]*]|""" +
+    """\((?:from|feat|ft|featuring|with|official|lyrical|video|audio)\b[^)]*\)|""" +
         """\b(?:official (?:video|audio|music video)|lyrical|full song|4k video)\b""",
+    RegexOption.IGNORE_CASE,
+)
+
+private val SQUARE_BRACKETED = Regex("""\[[^]]*]""")
+
+/** Words that name a different recording rather than a different label for the same one. */
+private val VERSION_WORD = Regex(
+    """\b(?:live|remix|remixed|mix|acoustic|unplugged|instrumental|karaoke|cappella|acapella|demo|""" +
+        """edit|version|cover|sped|slowed|reverb|nightcore|lofi|orchestral|extended)\b""",
     RegexOption.IGNORE_CASE,
 )
 
@@ -45,7 +65,13 @@ private val ARTIST_SEPARATORS = Regex("[,&;、/]|feat\\.?|ft\\.?", RegexOption.I
 private val NON_LATIN = Regex("[^A-Za-z]")
 
 /** Lowercase alphanumerics only — the comparison key for titles, artists and whole sheets. */
-fun fold(value: String): String = value.lowercase().replace(NOT_WORD, "")
+fun fold(value: String): String = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFD)
+    // Latin accents only (U+0300-U+036F): "Tití Me Preguntó" is filed that way by LRCLIB and
+    // typed "Titi Me Pregunto" in a file tag, and the two must compare equal. The kana voicing
+    // marks live outside this range on purpose - they change the syllable, not its decoration.
+    .replace(LATIN_ACCENTS, "")
+    .lowercase()
+    .replace(NOT_WORD, "")
 
 /** Removes release labels and trailing featured-artist metadata from a title search. */
 fun String.forLyricsSearch(): String = cleanLyricsSearchText()
@@ -61,8 +87,24 @@ fun String.artistForLyricsSearch(): String = cleanLyricsSearchText()
     .ifBlank { this }
 
 private fun String.cleanLyricsSearchText(): String = replace(SEARCH_NOISE, " ")
+    // `[Official Video]` is packaging, `[Live]` and `[Remix]` are another recording: keep those.
+    .replace(SQUARE_BRACKETED) { if (VERSION_WORD.containsMatchIn(it.value)) it.value else " " }
     .replace(Regex("\\s+"), " ")
     .trim()
+
+/**
+ * The title without an edition label - "Wonderwall (Remastered)" -> "Wonderwall" - or null when
+ * there is nothing to drop or the label names another recording (live, remix, acoustic...).
+ *
+ * For hosts that match titles literally: a remaster is the same recording, so asking again by
+ * its plain name is safe, while doing the same for "(Live)" would fetch the studio words.
+ */
+fun String.withoutEditionLabel(): String? {
+    val base = baseTitle(this).replace(Regex("\\s+"), " ").trim()
+    if (base.isEmpty() || base == trim()) return null
+    val dropped = BRACKETED.findAll(this).joinToString(" ") { it.value } + " " + substringAfter(" - ", "")
+    return base.takeUnless { VERSION_WORD.containsMatchIn(dropped) }
+}
 
 /** Title without parenthesised/bracketed qualifiers and without a ` - ` suffix. */
 fun baseTitle(value: String): String {
