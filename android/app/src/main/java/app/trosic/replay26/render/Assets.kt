@@ -1,5 +1,6 @@
 package app.trosic.replay26.render
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -67,10 +68,11 @@ class Assets(
     }
 
     /** GL upload format: RGBA bytes, rows bottom-up. */
+    @SuppressLint("UseKtx")
     private fun texturePixels(): List<ByteBuffer> {
         val flip = Matrix().apply { preScale(1f, -1f) }
         return catalog.names.map { name ->
-            val flipped = createBitmap(art(name), 0, 0, TEXTURE_SIZE, TEXTURE_SIZE, flip, false)
+            val flipped = Bitmap.createBitmap(art(name), 0, 0, TEXTURE_SIZE, TEXTURE_SIZE, flip, false)
             ByteBuffer.allocateDirect(TEXTURE_SIZE * TEXTURE_SIZE * 4).order(ByteOrder.nativeOrder())
                 .also { flipped.copyPixelsToBuffer(it); it.position(0) }
         }

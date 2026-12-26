@@ -1,5 +1,6 @@
 package app.trosic.replay26.ui
 
+import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -33,6 +34,7 @@ object ShareExport {
 
     val fileName = "${Timeline.SCENES.last().id}.png"
 
+    @SuppressLint("UseKtx")
     suspend fun render(
         context: Context,
         data: ReplayData,
@@ -47,7 +49,7 @@ object ShareExport {
             GLES30.glReadPixels(0, 0, WIDTH, HEIGHT, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixels)
             val upsideDown = createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
             upsideDown.copyPixelsFromBuffer(pixels)
-            createBitmap(upsideDown, 0, 0, WIDTH, HEIGHT, Matrix().apply { preScale(1f, -1f) }, false)
+            Bitmap.createBitmap(upsideDown, 0, 0, WIDTH, HEIGHT, Matrix().apply { preScale(1f, -1f) }, false)
         } finally {
             egl.release()
         }
