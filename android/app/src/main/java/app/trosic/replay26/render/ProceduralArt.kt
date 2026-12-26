@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import java.util.Random
 
 /** Stand-in artwork drawn from the film's palettes when no real image is bundled. */
@@ -21,7 +23,7 @@ internal object ProceduralArt {
     /** The same [index] always produces the same picture. */
     fun draw(index: Int, size: Int): Bitmap {
         val (background, a, b, c) = PALETTES[index.mod(PALETTES.size)]
-        val big = Bitmap.createBitmap(1024, 1024, Bitmap.Config.ARGB_8888)
+        val big = createBitmap(1024, 1024, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(big)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val random = Random(index * 7919L + 26)
@@ -44,6 +46,6 @@ internal object ProceduralArt {
         val x = point()
         val y = point()
         for (ring in 1..3) canvas.drawCircle(x, y, ring * 90f, paint)
-        return Bitmap.createScaledBitmap(big, size, size, true)
+        return big.scale(size, size, true)
     }
 }

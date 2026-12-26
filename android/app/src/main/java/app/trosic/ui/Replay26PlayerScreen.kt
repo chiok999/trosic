@@ -130,7 +130,7 @@ internal fun Replay26PlayerScreen(
                     .clip(RoundedCornerShape(Radius.card))
                     .background(androidx.compose.ui.graphics.Color(0xFF0E0D14)),
             ) {
-                keyArtwork(artwork) {
+                KeyArtwork(artwork) {
                     AndroidView(
                         factory = { FilmView(it, data, clock, artwork) { failed = true } },
                         modifier = Modifier.fillMaxSize(),
@@ -202,7 +202,7 @@ private fun RoundIcon(label: String, glyph: String, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun keyArtwork(artwork: Map<String, android.graphics.Bitmap>, content: @Composable () -> Unit) {
+private fun KeyArtwork(artwork: Map<String, android.graphics.Bitmap>, content: @Composable () -> Unit) {
     // Recreate the GL context once the real cover images have loaded; until then the scene uses
     // deterministic procedural artwork, so the story is still ready offline or on a slow network.
     androidx.compose.runtime.key(artwork) { content() }

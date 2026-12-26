@@ -6,6 +6,9 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Typeface
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
+import androidx.core.graphics.withScale
 import app.trosic.replay26.data.ReplayData
 import app.trosic.replay26.engine.Rgb
 import app.trosic.replay26.engine.SceneContext
@@ -32,7 +35,7 @@ class Assets(
         } catch (_: FileNotFoundException) {
             null
         } ?: ProceduralArt.draw(index, TEXTURE_SIZE)
-        name to Bitmap.createScaledBitmap(raw, TEXTURE_SIZE, TEXTURE_SIZE, true).copy(Bitmap.Config.ARGB_8888, false)
+        name to raw.scale(TEXTURE_SIZE, TEXTURE_SIZE, true).copy(Bitmap.Config.ARGB_8888, false)
     }
 
     val fonts = Fonts(
@@ -51,7 +54,7 @@ class Assets(
 
     /** A saturated, dark-enough bar colour sampled from the cover art. */
     private fun sampleAccent(cover: Bitmap): Rgb {
-        val small = Bitmap.createScaledBitmap(cover, 24, 24, true)
+        val small = cover.scale(24, 24, true)
         val pixels = IntArray(24 * 24).also { small.getPixels(it, 0, 24, 0, 0, 24, 24) }
         fun channels(c: Int) = intArrayOf(c shr 16 and 255, c shr 8 and 255, c and 255)
         val best = channels(pixels.maxBy { c ->
@@ -67,7 +70,7 @@ class Assets(
     private fun texturePixels(): List<ByteBuffer> {
         val flip = Matrix().apply { preScale(1f, -1f) }
         return catalog.names.map { name ->
-            val flipped = Bitmap.createBitmap(art(name), 0, 0, TEXTURE_SIZE, TEXTURE_SIZE, flip, false)
+            val flipped = createBitmap(art(name), 0, 0, TEXTURE_SIZE, TEXTURE_SIZE, flip, false)
             ByteBuffer.allocateDirect(TEXTURE_SIZE * TEXTURE_SIZE * 4).order(ByteOrder.nativeOrder())
                 .also { flipped.copyPixelsToBuffer(it); it.position(0) }
         }
@@ -83,7 +86,7 @@ class Assets(
 
 /** Draws the 2D layer and the 3D scene of one instant. Use on the GL thread only. */
 class FilmPainter(private val assets: Assets, private val renderer: GlRenderer) {
-    private val layer = Bitmap.createBitmap(renderer.width, renderer.height, Bitmap.Config.ARGB_8888)
+    private val layer = createBitmap(renderer.width, renderer.height, Bitmap.Config.ARGB_8888)
     private val canvas = Canvas(layer)
     private val pixels = ByteBuffer.allocateDirect(renderer.width * renderer.height * 4).order(ByteOrder.nativeOrder())
     private val overlay = Overlay(canvas, assets.fonts, assets::art, assets.data.title, assets.data.brand)
@@ -92,10 +95,9 @@ class FilmPainter(private val assets: Assets, private val renderer: GlRenderer) 
     fun paint(t: Double, reducedMotion: Boolean = false) {
         val frame = Timeline.frame(t, contexts.getValue(reducedMotion))
         layer.eraseColor(0)
-        canvas.save()
-        canvas.scale(renderer.width / 1080f, renderer.height / 1920f)
-        frame.overlay(overlay)
-        canvas.restore()
+        canvas.withScale(renderer.width / 1080f, renderer.height / 1920f) {
+            frame.overlay(overlay)
+        }
         pixels.position(0)
         layer.copyPixelsToBuffer(pixels)
         renderer.render(frame.tiles, frame.camera, frame.look, pixels)

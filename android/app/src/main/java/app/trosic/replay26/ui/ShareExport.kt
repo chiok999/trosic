@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import androidx.core.graphics.createBitmap
 import android.net.Uri
 import android.opengl.GLES30
 import androidx.core.content.FileProvider
@@ -44,9 +45,9 @@ object ShareExport {
             FilmPainter(assets, assets.createRenderer(WIDTH, HEIGHT, 2048)).paint(CARD_TIME, reducedMotion)
             val pixels = ByteBuffer.allocateDirect(WIDTH * HEIGHT * 4).order(ByteOrder.nativeOrder())
             GLES30.glReadPixels(0, 0, WIDTH, HEIGHT, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixels)
-            val upsideDown = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+            val upsideDown = createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
             upsideDown.copyPixelsFromBuffer(pixels)
-            Bitmap.createBitmap(upsideDown, 0, 0, WIDTH, HEIGHT, Matrix().apply { preScale(1f, -1f) }, false)
+            createBitmap(upsideDown, 0, 0, WIDTH, HEIGHT, Matrix().apply { preScale(1f, -1f) }, false)
         } finally {
             egl.release()
         }

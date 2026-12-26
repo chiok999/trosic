@@ -29,8 +29,8 @@ fun EndActions(
     data: ReplayData,
     clock: PlayerClock,
     reducedMotion: Boolean,
-    artwork: Map<String, Bitmap> = emptyMap(),
     modifier: Modifier = Modifier,
+    artwork: Map<String, Bitmap> = emptyMap(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

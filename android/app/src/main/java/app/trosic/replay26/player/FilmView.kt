@@ -1,5 +1,6 @@
 package app.trosic.replay26.player
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
@@ -17,6 +18,7 @@ import app.trosic.replay26.render.FilmPainter
 private const val MAX_RENDER_WIDTH = 900
 
 /** TextureView that paints the clock's current instant on its own GL thread. */
+@SuppressLint("ViewConstructor")
 internal class FilmView(
     context: Context,
     private val data: ReplayData,

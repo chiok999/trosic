@@ -3,6 +3,9 @@ package app.trosic.replay26.render
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withScale
+import androidx.core.graphics.withTranslation
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Matrix
@@ -96,10 +99,9 @@ class Overlay(
             paint.setShadowLayer(((sigma - .5) / .57735).toFloat(), 0f, maxOf(2, s.toInt() / 22).toFloat(),
                 Color.argb((255 * clamp(shadow * alpha)).toInt(), 8, 6, 16))
         }
-        canvas.save()
-        canvas.scale(scale.toFloat(), scale.toFloat(), (left + w / 2).toFloat(), (y + cap / 2).toFloat())
-        canvas.drawText(text, left.toFloat(), (y + cap).toFloat(), paint)
-        canvas.restore()
+        canvas.withScale(scale.toFloat(), scale.toFloat(), (left + w / 2).toFloat(), (y + cap / 2).toFloat()) {
+            drawText(text, left.toFloat(), (y + cap).toFloat(), paint)
+        }
         paint.clearShadowLayer()
     }
 
@@ -139,10 +141,9 @@ class Overlay(
                             val bottom = wy + lift + s * 1.02
                             rect(left, top, right, bottom, accent.block.withAlpha(leave), 10.0)
                             // Marker ink only where the block already is, so no letter is ever invisible.
-                            canvas.save()
-                            canvas.clipRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
-                            word2(accent.ink)
-                            canvas.restore()
+                            canvas.withClip(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat()) {
+                                word2(accent.ink)
+                            }
                         }
                     }
                 }
@@ -189,7 +190,7 @@ class Overlay(
         val top = floor(y - (window - cap) / 2)
         val rolling = prog(t, start, duration) < 1
         val save = canvas.saveLayer(0f, top.toFloat(), 1080f, (top + window).toFloat(), null)
-        canvas.clipRect(0f, top.toFloat(), 1080f, (top + window).toFloat())
+        canvas.withClip(0f, top.toFloat(), 1080f, (top + window).toFloat()) {
         for ((i, char) in final.withIndex()) {
             val w = widths[i]
             if (char.isDigit() && t - start < odometerSettleTime(i, final.length, duration)) {
@@ -210,6 +211,7 @@ class Overlay(
             mask.shader = LinearGradient(0f, top.toFloat(), 0f, (top + window).toFloat(),
                 intArrayOf(0, Color.BLACK, Color.BLACK, 0), floatArrayOf(0f, .16f, .84f, 1f), Shader.TileMode.CLAMP)
             canvas.drawRect(0f, top.toFloat(), 1080f, (top + window).toFloat(), mask)
+        }
         }
         canvas.restoreToCount(save)
     }
@@ -270,11 +272,11 @@ class Overlay(
 
     /** Draw [block] scaled about a pivot and then offset. */
     fun layer(scale: Double, offsetX: Double, offsetY: Double, pivotX: Double, pivotY: Double, block: Overlay.() -> Unit) {
-        canvas.save()
-        canvas.translate(offsetX.toFloat(), offsetY.toFloat())
-        canvas.scale(scale.toFloat(), scale.toFloat(), pivotX.toFloat(), pivotY.toFloat())
-        block()
-        canvas.restore()
+        canvas.withTranslation(offsetX.toFloat(), offsetY.toFloat()) {
+            withScale(scale.toFloat(), scale.toFloat(), pivotX.toFloat(), pivotY.toFloat()) {
+                block()
+            }
+        }
     }
 
     fun glow(x: Double, y: Double, radius: Double, colour: Int, strength: Double = 1.0) {
