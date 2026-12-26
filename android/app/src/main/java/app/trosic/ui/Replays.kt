@@ -136,7 +136,9 @@ internal fun replaySummary(
         topGenres = rankReplayItems(
             included,
             key = { it.genreId?.takeIf { id -> id > 0 }?.toString() },
-            name = { it.genreId?.let(deezerGenreLabels::get).orEmpty() },
+            name = { listen ->
+                listen.genreId?.let { id -> deezerGenreLabels[id] ?: "Genre $id" }.orEmpty()
+            },
             detail = { "" },
             artwork = { null },
         ),
@@ -263,7 +265,11 @@ private fun ReplaysContent(
         ReplayListSection("Top songs", summary.topSongs)
         ReplayArtistSection(summary.topArtists)
         ReplayListSection("Top albums", summary.topAlbums)
-        ReplayListSection("Top genres", summary.topGenres, emptyMessage = "No recognized genre labels are saved for these plays yet.")
+        ReplayListSection(
+            "Top genres",
+            summary.topGenres,
+            emptyMessage = "Genre details aren’t available for these plays yet.",
+        )
         Text(
             "Plays use Trosic's existing listen threshold; minutes count that qualifying playback window, not full track runtimes. Earlier recent-list entries are not backdated.",
             style = TrosicType.settingSub,

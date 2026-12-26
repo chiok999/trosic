@@ -268,7 +268,11 @@ internal fun TrosicDesignApp(
     var likedIds by remember(store) { mutableStateOf(store.readFavourites()) }
     var localFavouriteUris by remember(store) { mutableStateOf(store.readLocalFavourites()) }
     var recentHistory by remember(store) { mutableStateOf(store.readHistory()) }
-    var replayHistory by remember(store) { mutableStateOf(store.readReplayHistory()) }
+    val replayScope = if (settings.musicMode.isLocalOnly) "local-device" else presenter.replayHistoryScope
+    var replayHistory by remember(store, replayScope) { mutableStateOf(store.readReplayHistory(replayScope)) }
+    LaunchedEffect(replayScope) {
+        replayHistory = store.readReplayHistory(replayScope)
+    }
     val replayYear = replayYearShown()
     val replayStory = remember(replayHistory, replayYear, settings.musicMode.isLocalOnly) {
         replayYear?.let { year ->
@@ -439,7 +443,7 @@ internal fun TrosicDesignApp(
             recentHistory = emptyList()
             replayHistory = emptyList()
             store.clearHistory()
-            store.clearReplayHistory()
+            store.clearReplayHistory(replayScope)
         }
     }
 
@@ -622,6 +626,7 @@ internal fun TrosicDesignApp(
             .mapNotNull { it.name?.trim()?.takeIf(String::isNotBlank) }
             .ifEmpty { current.subtitle?.trim()?.takeIf(String::isNotBlank)?.let(::listOf).orEmpty() }
         store.recordReplayListen(
+            replayScope,
             ReplayListen(
                 trackId = current.trackId,
                 title = current.title,
@@ -634,7 +639,7 @@ internal fun TrosicDesignApp(
                 playedAtEpochMs = System.currentTimeMillis(),
             ),
         )
-        replayHistory = store.readReplayHistory()
+        replayHistory = store.readReplayHistory(replayScope)
     }
 
     LaunchedEffect(toastSerial) {
@@ -1328,7 +1333,7 @@ internal fun TrosicDesignApp(
                             },
                             replayHistory = replayHistory,
                             onResetReplayData = {
-                                store.clearReplayHistory()
+                                store.clearReplayHistory(replayScope)
                                 replayHistory = emptyList()
                                 toast("Replay data reset")
                             },

@@ -1977,6 +1977,12 @@ class BrowsePresenter(
     val familyEnabled: Boolean get() = api.familyEnabled
     val activeProfileId: String? get() = api.activeProfileId
 
+    /** Stable local-history owner; null until Deezer has confirmed an account id. */
+    val replayHistoryScope: String?
+        get() = api.userId?.takeIf { it.isNotBlank() && it != "0" }?.let { accountId ->
+            "deezer:$accountId:${api.activeProfileId?.takeIf(String::isNotBlank) ?: "owner"}"
+        }
+
     /** The loggable profiles offered by the current account, empty unless it is a family plan. */
     suspend fun familyProfiles(): List<FamilyProfile> = api.familyProfiles()
 
