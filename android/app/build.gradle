@@ -377,8 +377,8 @@ android {
         // 1.10.100          Improve lyrics lookup, background-vocal timing and loading state.
         // 1.10.101          Replace the browse startup progress spinner with the brand mark.
         // 1.10.102          Keep Deezer feed and artist track collections queued for autoplay.
-        versionCode 153
-        versionName "1.10.102"
+        versionCode 154
+        versionName "1.10.103"
     }
 
     signingConfigs {

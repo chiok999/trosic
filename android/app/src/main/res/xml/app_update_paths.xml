@@ -2,6 +2,7 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="app_updates" path="updates/" />
     <cache-path name="replay_share" path="replay-share/" />
+    <cache-path name="replay26_share" path="replay26-share/" />
     <!-- A directory root, not the file itself: FileProvider derives the URI path by stripping
          the root and adding one separator. A root ending in crash.log makes that substring start
          one past the end ("length=37; index=38") and the share row fails. -->
