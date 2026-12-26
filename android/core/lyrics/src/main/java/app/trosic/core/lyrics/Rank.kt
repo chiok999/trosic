@@ -21,7 +21,9 @@ internal fun strictRecordingMatch(
     artist: String,
     durationMs: Long?,
 ): Boolean {
-    if (fold(query.title) != fold(title) || !artistsAlike(query.artist, artist)) return false
+    val wantedTitle = query.title.forLyricsSearch()
+    val wantedArtist = query.artist.artistForLyricsSearch()
+    if (fold(wantedTitle) != fold(title) || !artistsAlike(wantedArtist, artist)) return false
     val wanted = query.durationMs ?: return true
     val found = durationMs ?: return true
     return kotlin.math.abs(wanted - found) <= 3_000L
@@ -29,8 +31,8 @@ internal fun strictRecordingMatch(
 
 /** A hit is only considered when title, artist and (if both known) duration agree. */
 fun matched(query: LyricsQuery, hit: LyricsHit): Boolean {
-    if (!alike(query.title, hit.title)) return false
-    if (!artistsAlike(query.artist, hit.artist)) return false
+    if (!alike(query.title.forLyricsSearch(), hit.title)) return false
+    if (!artistsAlike(query.artist.artistForLyricsSearch(), hit.artist)) return false
 
     val wanted = query.durationMs
     val found = hit.durationMs
@@ -76,8 +78,8 @@ fun score(hit: LyricsHit, query: LyricsQuery, preferWordSynced: Boolean = false)
         }
     }
 
-    if (alike(query.title, hit.title)) total += 40
-    if (artistsAlike(query.artist, hit.artist)) total += 30
+    if (alike(query.title.forLyricsSearch(), hit.title)) total += 40
+    if (artistsAlike(query.artist.artistForLyricsSearch(), hit.artist)) total += 30
     val album = query.album
     if (album != null && hit.album != null && fold(album) == fold(hit.album)) total += 15
 

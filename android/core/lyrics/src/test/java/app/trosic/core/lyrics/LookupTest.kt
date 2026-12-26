@@ -3,11 +3,13 @@ package app.trosic.core.lyrics
 import app.trosic.core.deezer.DeezerApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -74,6 +76,21 @@ class LookupTest {
     )
 
     @Test
+    fun `search strips packaging and featured credits before fanning out`() = runTest {
+        val featuredQuery = LyricsQuery(
+            title = "Night Drive (Official Music Video) feat. Guest",
+            artist = "The Comets - Topic",
+            durationMs = 200_000L,
+        )
+        val provider = Fake("LRCLIB") { listOf(sheet("LRCLIB", "Headlights")) }
+
+        LyricsLookup(listOf(provider)).search(featuredQuery)
+
+        assertEquals("Night Drive", provider.lastQuery?.title)
+        assertEquals("The Comets", provider.lastQuery?.artist)
+    }
+
+    @Test
     fun `every provider is asked and the answers are ranked together`() = runTest {
         val lineTimed = Fake("LineTimed") { listOf(sheet("LineTimed", "Headlights")) }
         val wordTimed = Fake("WordTimed") { listOf(sheet("WordTimed", "Headlights", words = true)) }
@@ -114,7 +131,7 @@ class LookupTest {
         val byId = Fake("Deezer", trust = 100, answersByIdOnly = true)
         val byName = Fake("LRCLIB")
 
-        LyricsLookup(listOf(byName, byId)).search(query.copy(title = "   "))
+        LyricsLookup(listOf(byName, byId)).search(query.copy(title = "   ", trackId = "42"))
 
         assertEquals(1, byId.asked)
         assertEquals(0, byName.asked)
@@ -156,16 +173,69 @@ class LookupTest {
     }
 
     @Test
-    fun `a verified word timed lrc red hit skips the overlapping Binimum request`() = runTest {
-        val appleHit = sheet("lrc.red", "Headlights", words = true)
-        val lrcRed = Fake("lrc.red") { listOf(appleHit) }
-        val binimum = Fake("Apple Music") { listOf(sheet("Apple Music", "Headlights", words = true)) }
+    fun `word timed lrc red result does not skip another enabled provider`() = runTest {
+        val lrcRed = Fake("lrc.red") { listOf(sheet("lrc.red", "Headlights", words = true)) }
+        val binimum = Fake("Apple Music") { listOf(sheet("Apple Music", "Headlights altered", words = true)) }
 
         val result = LyricsLookup(listOf(lrcRed, binimum)).search(query)
 
         assertEquals(1, lrcRed.asked)
-        assertEquals(0, binimum.asked)
-        assertEquals(listOf("lrc.red"), result.map { it.source })
+        assertEquals(1, binimum.asked)
+        assertEquals(listOf("lrc.red", "Apple Music"), result.map { it.source })
+    }
+
+    @Test
+    fun `a failed Binimum identification is not repeated by its provider job`() = runTest {
+        val http = FakeHttp().apply { answer("lyrics-api.binimum.org", """{"results":[]}""") }
+
+        assertTrue(LyricsLookup(listOf(BinimumProvider(http))).search(query).isEmpty())
+        assertEquals(1, http.urlsTo("lyrics-api.binimum.org").size)
+    }
+
+    @Test
+    fun `recording identification is shared and both Apple sources reuse the same TTML document`() = runBlocking {
+        val http = FakeHttp().apply {
+            answer(
+                "lyrics-api.binimum.org",
+                """{"results":[{"track_name":"Night Drive","artist_name":"The Comets","album_name":"Late Roads","duration":200,"isrc":"USUG11904206","lyricsUrl":"https://lrc.red/s/USUG11904206.ttml"}]}""",
+            )
+            answer(
+                "/s/USUG11904206.ttml",
+                """<tt><body><div><p begin="1.0" end="190.0"><span begin="1.0" end="2.0">Headlights</span></p><p begin="190.0" end="192.0"><span begin="190.0" end="192.0">again</span></p></div></body></tt>""",
+            )
+        }
+        val lookup = LyricsLookup(listOf(LrcRedProvider(http), BinimumProvider(http)))
+
+        val hits = lookup.search(query)
+
+        assertTrue(http.requestTo("lyrics-api.binimum.org").url.contains("track=Night%20Drive"))
+        assertEquals(1, http.urlsTo("/s/USUG11904206.ttml").size)
+        assertEquals("USUG11904206", hits.single().isrc)
+        assertTrue(hits.single().wordSynced)
+    }
+
+    @Test
+    fun `a selected word timed answer cancels lower priority provider work`() = runTest {
+        val slowStarted = CompletableDeferred<Unit>()
+        val slowCancelled = CompletableDeferred<Unit>()
+        val preferred = Fake("Preferred") {
+            slowStarted.await()
+            listOf(sheet("Preferred", "Headlights", words = true))
+        }
+        val lower = Fake("Lower") {
+            slowStarted.complete(Unit)
+            try {
+                awaitCancellation()
+            } finally {
+                slowCancelled.complete(Unit)
+            }
+        }
+
+        val outcome = LyricsLookup(listOf(preferred, lower)).lookup(query)
+
+        assertTrue(outcome is LyricsOutcome.Found)
+        assertEquals("Preferred", (outcome as LyricsOutcome.Found).hit.source)
+        slowCancelled.await()
     }
 
     @Test
@@ -199,14 +269,18 @@ class LookupTest {
     fun `default provider inventory follows the Apple-first source priority`() {
         val providers = LyricsLookup.defaultProviders(FakeHttp(), DeezerApi(FakeHttp()))
         val expected = listOf(
-            "lrc.red", "Apple Music", "BetterLyrics", "LyricsPlus", "Deezer",
-            "LRCLIB", "NetEase", "KuGou", "Unison",
+            "lrc.red", "Apple Music", "BetterLyrics", "LyricsPlus", "Unison",
+            "KuGou", "LRCLIB", "Deezer", "NetEase",
         )
         assertEquals(expected, providers.map { it.name })
         assertEquals(expected, LyricsLookup(providers).priority)
         assertEquals(
-            listOf(false, false, false, false, true, false, false, false, false),
+            listOf(false, false, false, false, false, false, false, true, false),
             providers.map { it.answersByIdOnly },
+        )
+        assertEquals(
+            listOf(true, true, false, false, false, false, false, false, false),
+            providers.map { it.answersByIsrcOnly },
         )
     }
     /** A cache document in memory; no file or dispatcher is needed to test the ask set. */
@@ -269,20 +343,30 @@ class LookupTest {
     }
 
     @Test
-    fun `a usable provider result is emitted before slower sources finish`() = runTest {
+    fun `lookup starts providers together but honors source order before selecting`() = runTest {
         val slowAnswer = CompletableDeferred<List<LyricsHit>>()
-        val slow = Fake("Slow") { slowAnswer.await() }
-        val fast = Fake("Fast") { listOf(sheet("Fast", "Headlights", words = true)) }
+        val slowStarted = CompletableDeferred<Unit>()
+        val fastStarted = CompletableDeferred<Unit>()
+        val slow = Fake("Slow") {
+            slowStarted.complete(Unit)
+            slowAnswer.await()
+        }
+        val fast = Fake("Fast") {
+            fastStarted.complete(Unit)
+            listOf(sheet("Fast", "Headlights", words = true))
+        }
         val lookup = LyricsLookup(listOf(slow, fast))
         val firstUpdate = CompletableDeferred<LyricsOutcome>()
         val job = launch { lookup.lookup(query) { update -> firstUpdate.complete(update) } }
 
-        val early = firstUpdate.await()
-        assertTrue(early is LyricsOutcome.Found)
-        assertEquals("Fast", (early as LyricsOutcome.Found).hit.source)
-        assertTrue(job.isActive)
+        slowStarted.await()
+        fastStarted.await()
+        assertTrue(!firstUpdate.isCompleted)
 
         slowAnswer.complete(emptyList())
+        val selected = firstUpdate.await()
+        assertTrue(selected is LyricsOutcome.Found)
+        assertEquals("Fast", (selected as LyricsOutcome.Found).hit.source)
         job.join()
     }
 

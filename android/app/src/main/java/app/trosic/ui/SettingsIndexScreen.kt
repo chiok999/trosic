@@ -787,7 +787,7 @@ private val lyricsProviderDescriptions = mapOf(
     "Deezer" to "Deezer catalogue lyrics",
     "LRCLIB" to "Community LRC and plain lyrics",
     "NetEase" to "NetEase Cloud Music lyrics",
-    "KuGou" to "KuGou lyrics and karaoke timing",
+    "KuGou" to "KuGou line-synced lyrics",
     "Unison" to "Community-contributed lyrics",
 )
 

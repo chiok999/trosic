@@ -2,6 +2,7 @@ package app.trosic.core.lyrics
 
 import app.trosic.core.deezer.Http
 import app.trosic.core.deezer.objects
+import app.trosic.core.deezer.optBoolean
 import app.trosic.core.deezer.optString
 import app.trosic.core.deezer.parseJson
 import com.google.gson.JsonArray
@@ -11,97 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.selects.select
-import kotlin.math.abs
-
-/** Apple Music TTML catalogue served by lrc.red. */
-class LrcRedProvider(private val http: Http) : LyricsProvider {
-    override val name: String = "lrc.red"
-    override val trust: Int = 180
-
-    override suspend fun search(query: LyricsQuery): List<LyricsHit> {
-        if (query.title.isBlank()) return emptyList()
-        val album = query.album?.takeIf(String::isNotBlank)
-        var matches = find(query, album)
-        if (matches.isEmpty() && album != null) matches = find(query, null)
-        val best = matches
-            .sortedWith(
-                compareByDescending<Candidate> { it.wordTimed }
-                    .thenBy { candidate ->
-                        query.durationMs?.let { wanted -> candidate.durationMs?.let { abs(wanted - it) } }
-                            ?: Long.MAX_VALUE
-                    },
-            )
-            .firstOrNull { it.sheetUrl.startsWith("https://") }
-            ?: return emptyList()
-        val sheet = http.getOrNull(best.sheetUrl) ?: return emptyList()
-        val parsed = parseTtml(sheet.body)?.takeUnless { it.isEmpty } ?: return emptyList()
-        return listOf(
-            LyricsHit(
-                source = name,
-                trust = trust,
-                title = best.title,
-                artist = best.artist,
-                album = best.album,
-                durationMs = best.durationMs,
-                lines = if (parsed.timed) parsed.lines else emptyList(),
-                plain = if (parsed.timed) "" else parsed.plain,
-                writers = parsed.writers,
-                attribution = LyricsAttribution("lrc.red", "https://lrc.red"),
-            ),
-        )
-    }
-
-    private suspend fun find(query: LyricsQuery, album: String?): List<Candidate> {
-        val params = buildList {
-            add("track" to query.title)
-            add("artist" to query.artist)
-            album?.let { add("album" to it) }
-            query.durationMs?.takeIf { it > 0 }?.let { add("duration" to (it / 1000).toString()) }
-        }
-        val response = http.getOrNull(queryUrl("lrc.red", "/api/v1", params)) ?: return emptyList()
-        val root = response.body.parseJson() as? JsonObject ?: return emptyList()
-        return root.objects("results").mapNotNull { entry ->
-            val title = entry.optString("track_name")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-            val artist = entry.optString("artist_name")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-            val durationMs = entry.numberSeconds("duration")
-            val albumName = entry.optString("album_name")?.takeIf(String::isNotBlank)
-            if (album != null && (albumName == null || fold(albumName) != fold(album))) {
-                return@mapNotNull null
-            }
-            val sheetUrl = entry.optString("lyricsUrl")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-            val candidate = LyricsHit(
-                source = name,
-                trust = trust,
-                title = title,
-                artist = artist,
-                album = albumName,
-                durationMs = durationMs,
-            )
-            if (!matched(query, candidate)) return@mapNotNull null
-            Candidate(
-                title = title,
-                artist = artist,
-                album = albumName,
-                durationMs = durationMs,
-                wordTimed = entry.optString("timing_type") in WORD_TIMINGS,
-                sheetUrl = sheetUrl,
-            )
-        }
-    }
-
-    private data class Candidate(
-        val title: String,
-        val artist: String,
-        val album: String?,
-        val durationMs: Long?,
-        val wordTimed: Boolean,
-        val sheetUrl: String,
-    )
-
-    private companion object {
-        val WORD_TIMINGS = setOf("word", "syllable")
-    }
-}
+import java.util.concurrent.atomic.AtomicReference
 
 /** Word-timed Apple Music lyrics through BetterLyrics' documented-by-reference public endpoint. */
 class BetterLyricsProvider(private val http: Http) : LyricsProvider {
@@ -116,20 +27,14 @@ class BetterLyricsProvider(private val http: Http) : LyricsProvider {
             query.album?.takeIf(String::isNotBlank)?.let { add("al" to it) }
         }
         val response = http.getOrNull(queryUrl("lyrics-api.boidu.dev", "/getLyrics", params)) ?: return emptyList()
-        val payload = response.body.parseJson() as? JsonObject ?: return emptyList()
-        val title = payload.optString("title")?.takeIf(String::isNotBlank) ?: return emptyList()
-        val artist = payload.optString("artist")?.takeIf(String::isNotBlank) ?: return emptyList()
-        // This response shape does not establish a duration unit, so match on returned title/artist.
-        val durationMs: Long? = null
-        if (!strictRecordingMatch(query, title, artist, durationMs)) return emptyList()
         val parsed = parseLyricsContent(lyricContent(response.body) ?: return emptyList()) ?: return emptyList()
         val hit = LyricsHit(
             source = name,
             trust = trust,
-            title = title,
-            artist = artist,
-            album = payload.optString("album"),
-            durationMs = durationMs,
+            title = query.title,
+            artist = query.artist,
+            album = query.album,
+            durationMs = query.durationMs,
             lines = parsed.first,
             plain = parsed.second,
             attribution = LyricsAttribution("BetterLyrics", "https://lyrics-api.boidu.dev/"),
@@ -149,29 +54,26 @@ class LyricsPlusProvider(private val http: Http) : LyricsProvider {
             add("artist" to query.artist)
             query.durationMs?.takeIf { it > 0 }?.let { add("duration" to (it / 1000).toString()) }
             query.album?.takeIf(String::isNotBlank)?.let { add("album" to it) }
+            query.isrc?.takeIf(String::isNotBlank)?.let { add("isrc" to it) }
         }
-        val hosts = listOf(
-            "lyricsplus.prjktla.my.id",
-            "lyricsplus.atomix.one",
-            "lyricsplus.binimum.org",
-            "lyricsplus.prjktla.workers.dev",
-            "lyricsplus-seven.vercel.app",
-            "lyrics-plus-backend.vercel.app",
-        )
+        val preferredHost = lastGoodHost.get()
+        val hosts = preferredHost?.let { preferred ->
+            listOf(preferred) + MIRRORS.filterNot { it == preferred }
+        } ?: MIRRORS
         val pending = hosts.map { host ->
-            async(Dispatchers.IO) {
+            host to async(Dispatchers.IO) {
                 val url = queryUrl(host, "/v2/lyrics/get", params)
-                http.getOrNull(url)?.body?.let(::parseProviderPayload)
+                http.getOrNull(url)?.body?.let { parseProviderPayload(it, query) }
             }
         }.toMutableList()
         try {
             while (pending.isNotEmpty()) {
-                val found = select<Pair<Int, ParsedProviderPayload?>> {
-                    pending.forEachIndexed { index, deferred ->
-                        deferred.onAwait { index to it }
+                val found = select<Pair<String, ParsedProviderPayload?>> {
+                    pending.forEach { (host, deferred) ->
+                        deferred.onAwait { host to it }
                     }
                 }
-                pending.removeAt(found.first)
+                pending.removeAll { it.first == found.first }
                 val parsed = found.second ?: continue
                 val hit = LyricsHit(
                     source = name,
@@ -184,18 +86,30 @@ class LyricsPlusProvider(private val http: Http) : LyricsProvider {
                     plain = parsed.plain,
                     attribution = LyricsAttribution("LyricsPlus", "https://lyricsplus.prjktla.my.id/"),
                 )
-                if (!strictRecordingMatch(query, hit.title, hit.artist, hit.durationMs)) continue
                 if (!usable(hit, query, preferWordSynced = true)) continue
+                lastGoodHost.set(found.first)
                 return@coroutineScope listOf(hit)
             }
             emptyList()
         } finally {
-            pending.forEach { it.cancel() }
+            pending.forEach { it.second.cancel() }
         }
+    }
+
+    private companion object {
+        val MIRRORS = listOf(
+            "lyricsplus.prjktla.my.id",
+            "lyricsplus.atomix.one",
+            "lyricsplus.binimum.org",
+            "lyricsplus.prjktla.workers.dev",
+            "lyricsplus-seven.vercel.app",
+            "lyrics-plus-backend.vercel.app",
+        )
+        val lastGoodHost = AtomicReference<String?>(null)
     }
 }
 
-/** Community-submitted lyrics from Unison (the host used by Sonora's registered source). */
+/** Community-submitted lyrics, following BitChord's Unison endpoint and format dispatch. */
 class UnisonProvider(private val http: Http) : LyricsProvider {
     override val name: String = "Unison"
     override val trust: Int = 125
@@ -204,39 +118,40 @@ class UnisonProvider(private val http: Http) : LyricsProvider {
         val params = buildList {
             add("song" to query.title)
             add("artist" to query.artist)
+            query.album?.takeIf(String::isNotBlank)?.let { add("album" to it) }
             query.durationMs?.takeIf { it > 0 }?.let { add("duration" to (it / 1000).toString()) }
         }
-        val response = http.getOrNull(queryUrl("unison.betterlyrics.org", "/lyrics", params)) ?: return emptyList()
-        val data = response.body.parseJson()?.let { (it as? JsonObject)?.get("data") as? JsonObject } ?: return emptyList()
-        val title = data.optString("song")?.takeIf(String::isNotBlank) ?: return emptyList()
-        val artist = data.optString("artist")?.takeIf(String::isNotBlank) ?: return emptyList()
-        // Keep the source's duration unset unless its response documents the unit.
-        val durationMs: Long? = null
-        if (!strictRecordingMatch(query, title, artist, durationMs)) return emptyList()
+        val response = http.getOrNull(queryUrl("unison.boidu.dev", "/lyrics", params)) ?: return emptyList()
+        val root = response.body.parseJson() as? JsonObject ?: return emptyList()
+        if (root.optBoolean("success") != true) return emptyList()
+        val data = root.get("data") as? JsonObject ?: return emptyList()
         val text = data.optString("lyrics")?.takeIf(String::isNotBlank) ?: return emptyList()
-        val parsed = parseLyricsContent(text) ?: return emptyList()
+        val format = data.optString("format")
+        val syncType = data.optString("syncType")
+
+        val (lines, plain) = when {
+            format.equals("ttml", ignoreCase = true) -> {
+                val sheet = parseTtml(text) ?: return emptyList()
+                if (sheet.timed) sheet.lines to "" else emptyList<LyricsLine>() to sheet.plain
+            }
+            syncType.equals("plain", ignoreCase = true) -> emptyList<LyricsLine>() to text
+            else -> {
+                val parsed = parseLrc(text)
+                if (parsed.isEmpty()) return emptyList()
+                parsed to ""
+            }
+        }
         return listOf(
             LyricsHit(
                 source = name,
                 trust = trust,
-                title = title,
-                artist = artist,
-                album = data.optString("album") ?: query.album,
-                durationMs = durationMs,
-                lines = parsed.first,
-                plain = parsed.second,
-                attribution = run {
-                    val submitter = data.get("submitter") as? JsonObject
-                    val submitterId = submitter?.optString("keyId")?.takeIf(String::isNotBlank)
-                    LyricsAttribution(
-                        name = "Unison",
-                        url = data.optString("videoId")?.takeIf(String::isNotBlank)
-                            ?.let { "https://unison.betterlyrics.org/song/$it" }
-                            ?: "https://unison.betterlyrics.org",
-                        contributorName = submitter?.optString("displayName")?.takeIf(String::isNotBlank),
-                        contributorUrl = submitterId?.let { "https://unison.betterlyrics.org/curator/$it" },
-                    )
-                },
+                title = query.title,
+                artist = query.artist,
+                album = query.album,
+                durationMs = query.durationMs,
+                lines = lines,
+                plain = plain,
+                attribution = LyricsAttribution("Unison", "https://unison.boidu.dev"),
             ),
         )
     }
@@ -252,14 +167,12 @@ private data class ParsedProviderPayload(
 )
 
 /** Reads LyricsPlus v2's timed JSON lines before falling back to text/TTML/LRC envelopes. */
-private fun parseProviderPayload(raw: String): ParsedProviderPayload? {
+private fun parseProviderPayload(raw: String, query: LyricsQuery): ParsedProviderPayload? {
     val root = raw.parseJson() as? JsonObject ?: return null
-    val title = root.optString("title")?.takeIf(String::isNotBlank) ?: return null
-    val artist = root.optString("artist")?.takeIf(String::isNotBlank) ?: return null
-    val album = root.optString("album")
-    // The API's duration unit is not guaranteed by this payload shape; omit it rather than
-    // manufacture a duration match from an ambiguous numeric field.
-    val durationMs = null
+    val title = query.title
+    val artist = query.artist
+    val album = query.album
+    val durationMs = query.durationMs
     val lyricRows = root.get("lyrics") as? JsonArray
     if (lyricRows != null) {
         val lines = lyricRows.mapNotNull { item ->
@@ -273,14 +186,15 @@ private fun parseProviderPayload(raw: String): ParsedProviderPayload? {
                 val end = syllable.number("duration")?.let { time + it }
                 LyricsWord(time, end, text)
             }
+            val words = mergeSyllables(syllables)
             val text = row.optString("text")?.takeIf(String::isNotBlank)
-                ?: syllables.joinToString("") { it.text }.trim()
+                ?: words.joinToString(" ") { it.text }
             if (text.isBlank()) return@mapNotNull null
             LyricsLine(
                 startMs = start,
                 text = text,
                 endMs = duration?.takeIf { it > 0 }?.let { start + it },
-                words = syllables,
+                words = words,
             )
         }.sortedBy { it.startMs }
         if (lines.isNotEmpty()) return ParsedProviderPayload(title, artist, album, durationMs, normalizeLines(lines), "")
@@ -288,6 +202,37 @@ private fun parseProviderPayload(raw: String): ParsedProviderPayload? {
     val content = lyricContent(raw) ?: return null
     val parsed = parseLyricsContent(content) ?: return null
     return ParsedProviderPayload(title, artist, album, durationMs, parsed.first, parsed.second)
+}
+
+private fun mergeSyllables(syllables: List<LyricsWord>): List<LyricsWord> {
+    val words = mutableListOf<LyricsWord>()
+    val text = StringBuilder()
+    var start = 0L
+    var end = 0L
+
+    fun flush() {
+        if (text.isNotEmpty()) words += LyricsWord(start, end, text.toString())
+        text.setLength(0)
+    }
+
+    syllables.forEach { syllable ->
+        val raw = syllable.text
+        val content = raw.trim()
+        if (content.isEmpty()) {
+            flush()
+            return@forEach
+        }
+        if (text.isNotEmpty() && raw.first().isWhitespace()) flush()
+        if (text.isEmpty()) {
+            start = syllable.startMs
+            end = syllable.startMs
+        }
+        text.append(content)
+        end = maxOf(end, syllable.endMs ?: syllable.startMs)
+        if (raw.last().isWhitespace()) flush()
+    }
+    flush()
+    return words
 }
 
 private fun JsonObject.number(key: String): Long? =
@@ -334,7 +279,3 @@ private fun parseLyricsContent(content: String): Pair<List<LyricsLine>, String>?
         .joinToString("\n")
     return if (plain.isNotBlank()) emptyList<LyricsLine>() to plain else null
 }
-
-private fun JsonObject.numberSeconds(key: String): Long? =
-    get(key)?.takeIf { it.isJsonPrimitive }?.asString?.toDoubleOrNull()
-        ?.takeIf { it > 0 }?.let { (it * 1_000).toLong() }

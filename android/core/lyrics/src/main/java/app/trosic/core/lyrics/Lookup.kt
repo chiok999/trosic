@@ -17,16 +17,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The lookup: ask every enabled provider at once, drop the sheets that belong to another
- * recording, and rank what is left.
+ * The lookup: start the enabled providers together, then resolve their answers in configured
+ * source order, reject wrong recordings, and cancel lower-priority work once the reference's
+ * selection rule has a winner. `search` remains a diagnostic path that gathers and ranks all
+ * replies.
  *
- * Follows Sonora's `state/src/lyrics.rs` + `logic/src/lyrics.rs` (GPL-3.0-or-later), as the Dart
- * `lib/lyrics/service.dart` did. The three rules that matter:
+ * Follows BitChord's `LyricsRepository` fan-out, ISRC identification, and ordered selection,
+ * together with the separately selected Sonora eligibility/ranking rules. Providers share one
+ * request context for recording identity and overlapping TTML downloads.
  *
- *  * a provider that fails, times out or answers nonsense is an empty answer, never a failed
- *    lookup - one host being down must not blank the lyrics screen;
- *  * the whole fan-out is bounded, so one slow source cannot hold the screen hostage;
- *  * the ranking, not the provider order, picks the winner.
+ * A provider that fails, times out or answers nonsense is an empty answer. A slow lower-priority
+ * source does not hold a higher-priority winner hostage, and a source failure does not fail the
+ * entire lyrics lookup.
  *
  * Pass a [LyricsCache] and [lookup] becomes the whole pipeline the screen needs: cache, then
  * fan-out, then rank, then store what won. Without one, [search] is the same thing minus the
@@ -121,12 +123,12 @@ class LyricsLookup(
                 BinimumProvider(http),
                 BetterLyricsProvider(http),
                 LyricsPlusProvider(http),
-                // Preserve the existing Trosic providers after the Apple timing sources.
-                DeezerProvider(api),
-                LrcLibProvider(http),
-                NeteaseProvider(http),
-                KugouProvider(http),
                 UnisonProvider(http),
+                KugouProvider(http),
+                LrcLibProvider(http),
+                // Trosic-only catalogue/provider integrations follow the matched BitChord set.
+                DeezerProvider(api),
+                NeteaseProvider(http),
             )
     }
 
@@ -174,7 +176,11 @@ class LyricsLookup(
         }
         // Without a title there is nothing to search for; only the providers that work by id
         // can still answer.
-        return candidates.filter { query.title.isNotBlank() || it.answersByIdOnly }
+        return candidates.filter {
+            query.title.isNotBlank() ||
+                (it.answersByIdOnly && !query.trackId.isNullOrBlank()) ||
+                (it.answersByIsrcOnly && !query.isrc.isNullOrBlank())
+        }
     }
 
     /** One provider's reply. [replied] is false for a failure or a timeout, so it can be retried. */
@@ -187,14 +193,45 @@ class LyricsLookup(
     private suspend fun ask(
         asked: List<LyricsProvider>,
         query: LyricsQuery,
+        stopOnWinner: Boolean = false,
+        preferWordSynced: Boolean = this@LyricsLookup.preferWordSynced,
+        priority: List<String> = this@LyricsLookup.priority,
         onAnswer: suspend (ProviderAnswer) -> Unit = {},
     ): List<ProviderAnswer> = coroutineScope {
+        val knownIsrc = query.isrc?.let(LrcRedMatcher::canonicalIsrc)
+        val providerSearchQuery = query.copy(
+            title = query.title.forLyricsSearch(),
+            artist = query.artist.artistForLyricsSearch(),
+            isrc = knownIsrc,
+        )
+        val binimum = asked.firstOrNull { it is BinimumProvider } as? BinimumProvider
+        val context = binimum?.requestContext(this)
+        val providerQuery = if (context != null) {
+            if (knownIsrc != null) {
+                context.rememberKnownIsrc(knownIsrc)
+            } else {
+                val identified = withTimeoutOrNull(2_500L) {
+                    try {
+                        binimum?.identify(providerSearchQuery)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                context.rememberBinimum(identified)
+            }
+            providerSearchQuery.copy(isrc = knownIsrc ?: context.recordingIsrc)
+        } else providerSearchQuery
+
         suspend fun askProviders(providers: List<LyricsProvider>): List<ProviderAnswer> = coroutineScope {
             val pending = providers.map { provider ->
                 provider to async(Dispatchers.IO) {
                     withTimeoutOrNull(timeoutMs) {
                         try {
-                            ProviderAnswer(provider.name, provider.search(query), replied = true)
+                            val hits = if (context == null) provider.search(providerQuery)
+                                else provider.search(providerQuery, context)
+                            ProviderAnswer(provider.name, hits, replied = true)
                         } catch (cancelled: CancellationException) {
                             // Do not turn a timeout or caller cancellation into a successful empty reply.
                             throw cancelled
@@ -205,36 +242,40 @@ class LyricsLookup(
                 }
             }.toMutableList()
             val answers = mutableListOf<ProviderAnswer>()
-            while (pending.isNotEmpty()) {
-                val (index, answer) = select<Pair<Int, ProviderAnswer>> {
-                    pending.forEachIndexed { index, (_, job) ->
-                        job.onAwait { index to it }
+            if (stopOnWinner) {
+                try {
+                    for ((_, job) in pending) {
+                        val answer = job.await()
+                        answers += answer
+                        onAnswer(answer)
+                        val winner = rank(
+                            answers.flatMap { it.hits },
+                            query = providerSearchQuery,
+                            priority = priority,
+                            preferWordSynced = preferWordSynced,
+                        ).firstOrNull()
+                        if (winner?.wordSynced == true || (!preferWordSynced && winner?.synced == true)) break
                     }
+                    answers
+                } finally {
+                    pending.forEach { it.second.cancel() }
                 }
-                pending.removeAt(index)
-                answers += answer
-                onAnswer(answer)
+            } else {
+                while (pending.isNotEmpty()) {
+                    val (index, answer) = select<Pair<Int, ProviderAnswer>> {
+                        pending.forEachIndexed { index, (_, job) ->
+                            job.onAwait { index to it }
+                        }
+                    }
+                    pending.removeAt(index)
+                    answers += answer
+                    onAnswer(answer)
+                }
+                answers
             }
-            answers
         }
 
-        val binimum = asked.firstOrNull { it.name == "Apple Music" }
-        val parallel = askProviders(asked.filterNot { it.name == "Apple Music" })
-        val hasUsableWordTimedAppleSheet = parallel.asSequence()
-            .filter { it.name == "lrc.red" }
-            .flatMap { it.hits.asSequence() }
-            .any { it.wordSynced && usable(it, query, preferWordSynced = true) }
-        if (binimum == null) return@coroutineScope parallel
-        if (hasUsableWordTimedAppleSheet) {
-            // lrc.red and Binimum overlap on Apple Music. A verified word-timed lrc.red hit is
-            // already the higher-ranked form, so count the duplicate source as intentionally
-            // satisfied without making its redundant request.
-            val skipped = ProviderAnswer(binimum.name, emptyList(), replied = true)
-            onAnswer(skipped)
-            parallel + skipped
-        } else {
-            parallel + askProviders(listOf(binimum))
-        }
+        askProviders(asked)
     }
 
     /** The winning sheet, or null when nobody had one. */
@@ -265,7 +306,13 @@ class LyricsLookup(
         }
         if (target == null) {
             val received = mutableListOf<ProviderAnswer>()
-            val answers = ask(wanted, query) { answer ->
+            val answers = ask(
+                wanted,
+                query,
+                stopOnWinner = true,
+                preferWordSynced = preferWordSynced,
+                priority = sourceOrder,
+            ) { answer ->
                 received += answer
                 rank(
                     received.flatMap { it.hits },
@@ -323,8 +370,15 @@ class LyricsLookup(
         } else {
             wanted
         }
+        val queryForProviders = query.copy(isrc = query.isrc?.takeIf(String::isNotBlank) ?: cached?.hit?.isrc)
         val received = mutableListOf<ProviderAnswer>()
-        val answers = ask(pending, query) { answer ->
+        val answers = ask(
+            pending,
+            queryForProviders,
+            stopOnWinner = true,
+            preferWordSynced = preferWordSynced,
+            priority = sourceOrder,
+        ) { answer ->
             received += answer
             val improved = rank(
                 listOfNotNull(priorHit) + received.flatMap { it.hits },

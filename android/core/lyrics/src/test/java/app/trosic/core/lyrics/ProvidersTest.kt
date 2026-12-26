@@ -4,7 +4,6 @@ import app.trosic.core.deezer.DeezerApi
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,45 +27,29 @@ class ProvidersTest {
     // --------------------------------------------------------------------------- LRCLIB
 
     @Test
-    fun `lrclib is asked for the title, artist, album and length`() = runTest {
-        val http = FakeHttp()
-        http.answer("lrclib.net", "[]")
+    fun `lrclib tries exact get first with title artist and duration`() = runTest {
+        val http = FakeHttp().apply { answer("/api/get", "{}") }
 
         LrcLibProvider(http).search(query)
 
-        val request = http.requestTo("lrclib.net")
-        assertTrue(request.url, request.url.startsWith("https://lrclib.net/api/search?"))
-        assertTrue(request.url, request.url.contains("track_name=Night%20Drive"))
-        assertTrue(request.url, request.url.contains("artist_name=The%20Comets"))
-        assertTrue(request.url, request.url.contains("album_name=Late%20Roads"))
-        assertTrue(request.url, request.url.contains("duration=200"))
+        val request = http.requestTo("/api/get")
+        assertTrue(request.url.startsWith("https://lrclib.net/api/get?"))
+        assertTrue(request.url.contains("track_name=Night%20Drive"))
+        assertTrue(request.url.contains("artist_name=The%20Comets"))
+        assertTrue(request.url.contains("duration=200"))
+        assertFalse(request.url.contains("album_name"))
         assertEquals(LYRICS_USER_AGENT, request.headers["User-Agent"])
+        assertEquals(listOf(request.url, "https://lrclib.net/api/search?track_name=Night%20Drive&artist_name=The%20Comets"), http.urls())
     }
 
     @Test
-    fun `lrclib is not told about an album or a length it cannot use`() = runTest {
-        val http = FakeHttp()
-        http.answer("lrclib.net", "[]")
-
-        LrcLibProvider(http).search(query.copy(album = "  ", durationMs = null))
-
-        val url = http.requestTo("lrclib.net").url
-        assertFalse(url, url.contains("album_name"))
-        assertFalse(url, url.contains("duration="))
-    }
-
-    @Test
-    fun `an lrclib synced sheet becomes lines and its plain sheet stays plain`() = runTest {
-        val http = FakeHttp()
-        http.answer(
-            "lrclib.net",
-            """
-            [{"trackName":"Night Drive","artistName":"The Comets","albumName":"Late Roads",
-              "duration":200,
-              "syncedLyrics":"[00:01.00]Headlights\n[00:04.50]Empty road",
-              "plainLyrics":"Headlights\nEmpty road","instrumental":false}]
-            """.trimIndent(),
-        )
+    fun `lrclib exact synced lyrics return without fuzzy fallback`() = runTest {
+        val http = FakeHttp().apply {
+            answer(
+                "/api/get",
+                """{"trackName":"Night Drive","artistName":"The Comets","albumName":"Late Roads","duration":200,"syncedLyrics":"[00:01.00]Headlights\n[00:04.50]Empty road"}""",
+            )
+        }
 
         val hit = LrcLibProvider(http).search(query).single()
 
@@ -76,32 +59,55 @@ class ProvidersTest {
         assertEquals("Late Roads", hit.album)
         assertEquals(200_000L, hit.durationMs)
         assertEquals(2, hit.lines.size)
-        assertEquals(1000L, hit.lines[0].startMs)
-        assertEquals("Headlights", hit.lines[0].text)
-        assertEquals("Headlights\nEmpty road", hit.plain)
-        assertFalse(hit.instrumental)
+        assertEquals(1_000L, hit.lines.first().startMs)
+        assertEquals(1, http.urls().size)
     }
 
     @Test
-    fun `an lrclib length with a fraction is rounded, not dropped`() = runTest {
-        val http = FakeHttp()
-        http.answer("lrclib.net", """[{"trackName":"Night Drive","duration":193.5}]""")
+    fun `lrclib falls back to the closest search result that has synced lyrics`() = runTest {
+        val http = FakeHttp().apply {
+            answer("/api/get", "{}")
+            answer(
+                "/api/search",
+                """[{"trackName":"Night Drive","artistName":"The Comets","duration":230,"syncedLyrics":"[00:01.00]Wrong cut"},{"trackName":"Night Drive","artistName":"The Comets","duration":201,"syncedLyrics":"[00:02.00]Right cut"},{"trackName":"Night Drive","duration":200,"plainLyrics":"plain only"}]""",
+            )
+        }
+
+        val hit = LrcLibProvider(http).search(query).single()
+
+        assertEquals("Right cut", hit.lines.single().text)
+        assertTrue(http.urls().first().contains("/api/get?"))
+        assertTrue(http.urls().last().contains("/api/search?"))
+        assertFalse(http.urls().last().contains("duration="))
+    }
+
+    @Test
+    fun `lrclib strips title and artist noise before querying`() = runTest {
+        val http = FakeHttp().apply {
+            answer("/api/get", "{}")
+            answer("/api/search", "[]")
+        }
+
+        LrcLibProvider(http).search(
+            query.copy(title = "Night Drive (Official Video)", artist = "The Comets (Official Audio)"),
+        )
+
+        assertTrue(http.urls().first().contains("track_name=Night%20Drive"))
+        assertTrue(http.urls().first().contains("artist_name=The%20Comets"))
+    }
+
+    @Test
+    fun `an lrclib exact duration with a fraction is converted to milliseconds`() = runTest {
+        val http = FakeHttp().apply {
+            answer("/api/get", """{"trackName":"Night Drive","duration":193.5,"syncedLyrics":"[00:01.00]Line"}""")
+        }
 
         assertEquals(193_500L, LrcLibProvider(http).search(query).single().durationMs)
     }
 
     @Test
-    fun `a host that says no is an empty answer, not a failure`() = runTest {
-        val http = FakeHttp()
-        http.fail("lrclib.net", 429)
-
-        assertTrue(LrcLibProvider(http).search(query).isEmpty())
-    }
-
-    @Test
-    fun `an lrclib answer that is not a list is an empty answer`() = runTest {
-        val http = FakeHttp()
-        http.answer("lrclib.net", """{"error":"rate limited"}""")
+    fun `an lrclib host failure is an empty answer`() = runTest {
+        val http = FakeHttp().apply { fail("/api/get", 429) }
 
         assertTrue(LrcLibProvider(http).search(query).isEmpty())
     }
@@ -139,11 +145,24 @@ class ProvidersTest {
     }
 
     @Test
+    fun `netease does not fetch lyrics for a wrong title or artist candidate`() = runTest {
+        val http = FakeHttp().apply {
+            answer(
+                "/api/search/get",
+                """{"result":{"songs":[{"id":8,"name":"Different Song","duration":200000,"artists":[{"name":"Another Artist"}] }]}}""",
+            )
+        }
+
+        assertTrue(NeteaseProvider(http).search(query).isEmpty())
+        assertTrue(http.urlsTo("/api/song/lyric/v1").isEmpty())
+    }
+
+    @Test
     fun `netease prefers the word-timed sheet over the plain one`() = runTest {
         val http = FakeHttp()
         http.answer(
             "/api/search/get",
-            """{"result":{"songs":[{"id":9,"name":"Night Drive","duration":200000}]}}""",
+            """{"result":{"songs":[{"id":9,"name":"Night Drive","duration":200000,"artists":[{"name":"The Comets"}]}]}}""",
         )
         http.answer(
             "/api/song/lyric/v1",
@@ -181,7 +200,7 @@ class ProvidersTest {
         val http = FakeHttp()
         http.answer(
             "/api/search/get",
-            """{"result":{"songs":[{"id":9,"name":"Night Drive","duration":200000}]}}""",
+            """{"result":{"songs":[{"id":9,"name":"Night Drive","duration":200000,"artists":[{"name":"The Comets"}]}]}}""",
         )
         http.answer(
             "/api/song/lyric/v1",
@@ -200,7 +219,7 @@ class ProvidersTest {
         val http = FakeHttp()
         http.answer(
             "/api/search/get",
-            """{"result":{"songs":[{"id":9,"name":"Night Drive","duration":200000}]}}""",
+            """{"result":{"songs":[{"id":9,"name":"Night Drive","duration":200000,"artists":[{"name":"The Comets"}]}]}}""",
         )
         http.answer("/api/song/lyric/v1", """{"lrc":{"lyric":""}}""")
 
@@ -209,103 +228,84 @@ class ProvidersTest {
 
     // --------------------------------------------------------------------------- KuGou
 
-    /**
-     * A KuGou search answer for songs of the given lengths in seconds.
-     *
-     * Built by concatenation rather than as one raw string: Kotlin's raw strings cannot nest, so
-     * a `"""` inside a `"""` ends the outer one.
-     */
-    private fun kugouSearch(vararg seconds: Long, album: String = "Late Roads"): String {
-        val songs = seconds.mapIndexed { index, length ->
-            "{\"hash\":\"hash$index\",\"songname\":\"Night Drive\",\"singername\":\"The Comets\"," +
-                "\"album_name\":\"$album\",\"duration\":$length}"
-        }.joinToString(",")
-        return "{\"data\":{\"info\":[$songs]}}"
+    private fun kugouSongSearch(vararg songs: Pair<String, Int>): String {
+        val entries = songs.joinToString(",") { (hash, duration) ->
+            """{"hash":"$hash","duration":$duration}"""
+        }
+        return """{"data":{"info":[$entries]}}"""
     }
 
+    private fun kugouCandidates(vararg candidates: Pair<String, String>): String {
+        val entries = candidates.joinToString(",") { (id, key) ->
+            """{"id":"$id","accesskey":"$key"}"""
+        }
+        return """{"candidates":[$entries]}"""
+    }
+
+    private fun kugouDownload(lrc: String) =
+        """{"content":"${java.util.Base64.getEncoder().encodeToString(lrc.toByteArray())}"}"""
+
     @Test
-    fun `kugou unpacks a word-timed sheet out of the download`() = runTest {
-        val http = FakeHttp()
-        http.answer("/api/v3/search/song", kugouSearch(200))
-        http.answer("lyrics.kugou.com/search", """{"candidates":[{"id":7,"accesskey":"key","krctype":2}]}""")
-        http.answer(
-            "lyrics.kugou.com/download",
-            "{\"content\":\"" + packKrc("[1000,2000]<0,600,0>Head<600,700,0>lights") + "\"}",
-        )
+    fun `kugou follows song search lyric candidate and base64 LRC download`() = runTest {
+        val http = FakeHttp().apply {
+            answer("mobileservice.kugou.com", kugouSongSearch("fingerprint" to 200))
+            answer("lyrics.kugou.com/search", kugouCandidates("7" to "key"))
+            answer("lyrics.kugou.com/download", kugouDownload("[00:01.00]Headlights\n[03:10.00]Empty road"))
+        }
 
         val hit = KugouProvider(http).search(query).single()
 
         assertEquals("KuGou", hit.source)
         assertEquals("Night Drive", hit.title)
         assertEquals("The Comets", hit.artist)
-        assertEquals("Late Roads", hit.album)
-        assertEquals(200_000L, hit.durationMs)
-        assertTrue(hit.wordSynced)
-        assertEquals("Headlights", hit.lines[0].text)
-        assertEquals(1000L, hit.lines[0].words[0].startMs)
-        assertEquals("Head", hit.lines[0].words[0].text)
-        assertEquals("lights", hit.lines[0].words[1].text)
+        assertEquals(2, hit.lines.size)
+        assertFalse(hit.wordSynced)
+        assertTrue(http.urls()[0].contains("/api/v3/search/song?"))
+        assertTrue(http.urls()[0].contains("keyword=Night%20Drive%20-%20The%20Comets%20Late%20Roads"))
+        assertTrue(http.urls()[1].contains("/search?ver=1&man=yes&client=pc&hash=fingerprint"))
+        assertTrue(http.urls()[2].contains("/download?fmt=lrc&charset=utf8&client=pc&ver=1&id=7&accesskey=key"))
     }
 
     @Test
-    fun `kugou asks for the word-timed sheet first and stops at two`() = runTest {
-        val http = FakeHttp()
-        http.answer("/api/v3/search/song", kugouSearch(200))
-        http.answer(
-            "lyrics.kugou.com/search",
-            """{"candidates":[{"id":1,"accesskey":"a","krctype":1},
-                              {"id":2,"accesskey":"b","krctype":2},
-                              {"id":3,"accesskey":"c","krctype":2},
-                              {"id":4,"accesskey":"d","krctype":1}]}""",
-        )
-        http.answer(
-            "lyrics.kugou.com/download",
-            "{\"content\":\"" + packKrc("[1000,500]<0,500,0>Word") + "\"}",
-        )
-
-        KugouProvider(http).search(query)
-
-        // krctype 2 is the word-timed sheet, and two downloads per song is the limit. The two
-        // are fetched one after the other, so the order here is ours to assert.
-        val ids = http.urlsTo("lyrics.kugou.com/download").map { it.substringAfter("id=").substringBefore('&') }
-        assertEquals(listOf("2", "3"), ids)
-    }
-
-    @Test
-    fun `an unreadable kugou sheet is skipped, not fatal`() = runTest {
-        val http = FakeHttp()
-        http.answer("/api/v3/search/song", kugouSearch(200))
-        http.answer("lyrics.kugou.com/search", """{"candidates":[{"id":7,"accesskey":"key","krctype":2}]}""")
-        http.answer("lyrics.kugou.com/download", """{"content":"not base64 at all!!"}""")
+    fun `kugou checks hashes in duration order and then tries keyword fallback`() = runTest {
+        val http = FakeHttp().apply {
+            answer("mobileservice.kugou.com", kugouSongSearch("nearest" to 200, "within" to 195, "too-far" to 210))
+            answer("lyrics.kugou.com/search", """{"candidates":[]}""")
+        }
 
         assertTrue(KugouProvider(http).search(query).isEmpty())
+
+        val searches = http.urlsTo("lyrics.kugou.com/search")
+        assertEquals(3, searches.size)
+        assertTrue(searches[0].contains("hash=nearest"))
+        assertTrue(searches[1].contains("hash=within"))
+        assertTrue(searches[2].contains("keyword=Night%20Drive%20-%20The%20Comets%20Late%20Roads"))
+        assertTrue(searches[2].contains("duration=200000"))
     }
 
     @Test
-    fun `kugou only asks about the songs whose length is closest`() = runTest {
-        val http = FakeHttp()
-        http.answer("/api/v3/search/song", kugouSearch(200, 210, 190, 195, 900))
-        http.answer("lyrics.kugou.com/search", """{"candidates":[]}""")
+    fun `kugou falls back to keyword lyric search when song search has no usable hash`() = runTest {
+        val http = FakeHttp().apply {
+            answer("mobileservice.kugou.com", """{"data":{"info":[]}}""")
+            answer("lyrics.kugou.com/search", kugouCandidates("9" to "fallback-key"))
+            answer("lyrics.kugou.com/download", kugouDownload("[00:01.00]Fallback line"))
+        }
 
-        KugouProvider(http).search(query)
+        val hit = KugouProvider(http).search(query).single()
 
-        val asked = http.urlsTo("lyrics.kugou.com/search")
-            .map { it.substringAfter("duration=").toLong() }.toSet()
-        // Four songs is the limit, and the 900 s cut is the one left out.
-        assertEquals(setOf(200_000L, 210_000L, 190_000L, 195_000L), asked)
+        assertTrue(http.urls()[1].contains("keyword=Night%20Drive%20-%20The%20Comets%20Late%20Roads"))
+        assertEquals("Fallback line", hit.lines.single().text)
     }
 
     @Test
-    fun `an empty album name is not reported as an album`() = runTest {
-        val http = FakeHttp()
-        http.answer("/api/v3/search/song", kugouSearch(200, album = ""))
-        http.answer("lyrics.kugou.com/search", """{"candidates":[{"id":7,"accesskey":"k","krctype":2}]}""")
-        http.answer(
-            "lyrics.kugou.com/download",
-            "{\"content\":\"" + packKrc("[1000,500]<0,500,0>Word") + "\"}",
-        )
+    fun `an unreadable kugou base64 download is an empty answer`() = runTest {
+        val http = FakeHttp().apply {
+            answer("mobileservice.kugou.com", kugouSongSearch("fingerprint" to 200))
+            answer("lyrics.kugou.com/search", kugouCandidates("7" to "key"))
+            answer("lyrics.kugou.com/download", """{"content":"not base64!!"}""")
+        }
 
-        assertNull(KugouProvider(http).search(query).single().album)
+        assertTrue(KugouProvider(http).search(query).isEmpty())
     }
 
     // --------------------------------------------------------------------------- Deezer
