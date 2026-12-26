@@ -378,8 +378,9 @@ android {
         // 1.10.101          Replace the browse startup progress spinner with the brand mark.
         // 1.10.102          Keep Deezer feed and artist track collections queued for autoplay.
         // 1.10.105          Rebuild lyrics lookup against the selected provider references.
-        versionCode 156
-        versionName "1.10.105"
+        // 1.10.106          Restore Android TTML parsing and improve lyrics matching and selection.
+        versionCode 157
+        versionName "1.10.106"
     }
 
     signingConfigs {
