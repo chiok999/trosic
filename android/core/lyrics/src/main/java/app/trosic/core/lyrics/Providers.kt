@@ -36,8 +36,8 @@ class LrcLibProvider(private val http: Http) : LyricsProvider {
     override val trust: Int = 0
 
     override suspend fun search(query: LyricsQuery): List<LyricsHit> {
-        val title = cleanLrcLibQuery(query.title)
-        val artist = cleanLrcLibQuery(query.artist)
+        val title = query.title.forLyricsSearch()
+        val artist = query.artist.artistForLyricsSearch()
         val seconds = query.durationMs?.takeIf { it > 0 }?.div(1000) ?: 0L
         val exact = http.getOrNull(
             queryUrl(
@@ -97,19 +97,6 @@ class LrcLibProvider(private val http: Http) : LyricsProvider {
         )
     }
 }
-
-private val LRCLIB_NOISE = Regex(
-    """\((?:from|feat\.?|official|lyrical|video|audio|remix)[^)]*\)|\[[^]]*]|""" +
-        """\b(?:official (?:video|audio|music video)|lyrical|full song|4k video)\b""",
-    RegexOption.IGNORE_CASE,
-)
-
-private fun cleanLrcLibQuery(value: String): String = value
-    .replace(LRCLIB_NOISE, " ")
-    .substringBefore(" | ")
-    .replace(Regex("\\s+"), " ")
-    .trim()
-    .ifBlank { value }
 
 // --------------------------------------------------------------------------- NetEase
 
