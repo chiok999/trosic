@@ -38,10 +38,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.viewinterop.AndroidView
@@ -130,7 +127,7 @@ internal fun Replay26PlayerScreen(
                 Modifier
                     .then(if (fitsHeight) Modifier.fillMaxHeight() else Modifier.fillMaxWidth())
                     .aspectRatio(9f / 16f)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(Radius.card))
                     .background(androidx.compose.ui.graphics.Color(0xFF0E0D14)),
             ) {
                 keyArtwork(artwork) {
@@ -168,12 +165,12 @@ internal fun Replay26PlayerScreen(
                     GearButton({ settingsOpen = true }, Modifier.padding(start = 8.dp))
                     RoundIcon("Close Replay", "×", Modifier.padding(start = 8.dp), onClose)
                 }
-                SceneProgress(clock, Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 18.dp).padding(top = 62.dp))
+                SceneProgress(clock, Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 18.dp).padding(top = Spacing.hero + Spacing.step6))
                 if (failed) {
                     BasicText(
                         "This device can't draw the 3D Replay (OpenGL ES 3.0 is required).",
                         Modifier.align(Alignment.Center).padding(28.dp),
-                        style = TextStyle(color = androidx.compose.ui.graphics.Color.White, fontSize = 16.sp),
+                        style = TrosicType.settingSub.copy(color = androidx.compose.ui.graphics.Color.White),
                     )
                 }
                 if (clock.ended) {
@@ -182,7 +179,7 @@ internal fun Replay26PlayerScreen(
                         clock = clock,
                         reducedMotion = reducedMotion,
                         artwork = artwork,
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp),
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = Spacing.step22),
                     )
                 }
             }
@@ -200,7 +197,7 @@ private fun RoundIcon(label: String, glyph: String, modifier: Modifier = Modifie
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(glyph, style = TextStyle(color = androidx.compose.ui.graphics.Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold))
+        BasicText(glyph, style = TrosicType.pageTitle.copy(color = androidx.compose.ui.graphics.Color.White))
     }
 }
 
