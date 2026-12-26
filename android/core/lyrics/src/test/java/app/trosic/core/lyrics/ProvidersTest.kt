@@ -162,7 +162,7 @@ class ProvidersTest {
         val http = FakeHttp()
         http.answer(
             "/api/search/get",
-            """{"result":{"songs":[{"id":9,"name":"Night Drive","duration":200000}]}}""",
+            """{"result":{"songs":[{"id":9,"name":"Night Drive","duration":200000,"artists":[{"name":"The Comets"}]}]}}""",
         )
         http.answer(
             "/api/song/lyric/v1",
@@ -200,7 +200,7 @@ class ProvidersTest {
         val http = FakeHttp()
         http.answer(
             "/api/search/get",
-            """{"result":{"songs":[{"id":9,"name":"Night Drive","duration":200000}]}}""",
+            """{"result":{"songs":[{"id":9,"name":"Night Drive","duration":200000,"artists":[{"name":"The Comets"}]}]}}""",
         )
         http.answer(
             "/api/song/lyric/v1",
@@ -219,7 +219,7 @@ class ProvidersTest {
         val http = FakeHttp()
         http.answer(
             "/api/search/get",
-            """{"result":{"songs":[{"id":9,"name":"Night Drive","duration":200000}]}}""",
+            """{"result":{"songs":[{"id":9,"name":"Night Drive","duration":200000,"artists":[{"name":"The Comets"}]}]}}""",
         )
         http.answer("/api/song/lyric/v1", """{"lrc":{"lyric":""}}""")
 

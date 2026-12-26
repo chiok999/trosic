@@ -130,7 +130,7 @@ class LookupTest {
         val byId = Fake("Deezer", trust = 100, answersByIdOnly = true)
         val byName = Fake("LRCLIB")
 
-        LyricsLookup(listOf(byName, byId)).search(query.copy(title = "   "))
+        LyricsLookup(listOf(byName, byId)).search(query.copy(title = "   ", trackId = "42"))
 
         assertEquals(1, byId.asked)
         assertEquals(0, byName.asked)

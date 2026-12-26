@@ -85,7 +85,7 @@ class AdditionalProvidersTest {
         val http = FakeHttp().apply {
             answer(
                 "unison.boidu.dev",
-                """{"success":true,"data":{"song":"Night Drive","artist":"The Comets","format":"lrc","syncType":"plain","lyrics":"First line\\nSecond line"}}""",
+                """{"success":true,"data":{"song":"Night Drive","artist":"The Comets","format":"lrc","syncType":"plain","lyrics":"First line\nSecond line"}}""",
             )
         }
 

@@ -15,6 +15,9 @@ private val NOT_WORD = Regex("[^0-9A-Za-z\\u00c0-\\uffff]+")
 
 private val BRACKETED = Regex("[\\(\\[]\\s*[^\\)\\]]*[\\)\\]]")
 
+private val FEATURE_CREDIT_SUFFIX = Regex("\\s+(?:feat\\.?|ft\\.?)\\s+.*$", RegexOption.IGNORE_CASE)
+private val ARTIST_CHANNEL_SUFFIX = Regex("\\s+-\\s+(?:topic|official artist channel)$", RegexOption.IGNORE_CASE)
+
 private val SEARCH_NOISE = Regex(
     """\((?:from|feat\.?|official|lyrical|video|audio|remix)[^)]*\)|\[[^]]*]|""" +
         """\b(?:official (?:video|audio|music video)|lyrical|full song|4k video)\b""",
@@ -44,12 +47,18 @@ private val NON_LATIN = Regex("[^A-Za-z]")
 /** Lowercase alphanumerics only — the comparison key for titles, artists and whole sheets. */
 fun fold(value: String): String = value.lowercase().replace(NOT_WORD, "")
 
-/** Removes the title noise LRCLIB's request path does not match. */
-fun String.forLyricsSearch(): String = cleanLyricsSearchText().substringBefore(" | ")
+/** Removes release labels and trailing featured-artist metadata from a title search. */
+fun String.forLyricsSearch(): String = cleanLyricsSearchText()
+    .substringBefore(" | ")
+    .replace(FEATURE_CREDIT_SUFFIX, "")
+    .trim()
     .ifBlank { this }
 
-/** Removes bracketed release/video noise without dropping credited co-artists. */
-fun String.artistForLyricsSearch(): String = cleanLyricsSearchText().ifBlank { this }
+/** Removes bracketed release/video noise and channel labels without dropping co-artists. */
+fun String.artistForLyricsSearch(): String = cleanLyricsSearchText()
+    .replace(ARTIST_CHANNEL_SUFFIX, "")
+    .trim()
+    .ifBlank { this }
 
 private fun String.cleanLyricsSearchText(): String = replace(SEARCH_NOISE, " ")
     .replace(Regex("\\s+"), " ")
