@@ -9,13 +9,25 @@ import app.trosic.replay26.data.Month
 import app.trosic.replay26.data.ReplayData
 import app.trosic.replay26.data.Song
 import app.trosic.replay26.data.Totals
+import app.trosic.replay26.render.EglSession
 import app.trosic.replay26.ui.ShareExport
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class ReplayExportTest {
+    @Test
+    fun offscreenSurfaceCannotSilentlyUseTheOnePixelDefault() {
+        try {
+            EglSession(null)
+            fail("A pbuffer must require explicit output dimensions")
+        } catch (_: IllegalArgumentException) {
+            // The old implicit 1x1 pbuffer caused the blank export.
+        }
+    }
+
     @Test
     fun shareExportHasFullResolutionAndVisiblePixels() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

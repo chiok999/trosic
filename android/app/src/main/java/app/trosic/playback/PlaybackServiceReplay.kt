@@ -34,7 +34,7 @@ internal class PlaybackServiceReplay(
         tickJob = scope.launch(Dispatchers.Main.immediate) {
             while (isActive) {
                 delay(5_000L)
-                persistIfAny(recorder.tick(SystemClock.elapsedRealtime(), player.isPlaying, enabled()))
+                persistIfAny(recorder.tick(SystemClock.elapsedRealtime(), player.isPlaying, enabled(), System.currentTimeMillis()))
             }
         }
     }
@@ -42,7 +42,9 @@ internal class PlaybackServiceReplay(
     fun destroy(player: Player?) {
         tickJob?.cancel()
         tickJob = null
-        persistIfAny(recorder.finish(SystemClock.elapsedRealtime(), player?.isPlaying == true, enabled()))
+        persistIfAny(
+            recorder.finish(SystemClock.elapsedRealtime(), player?.isPlaying == true, enabled(), System.currentTimeMillis()),
+        )
         player?.removeListener(listener)
     }
 
@@ -53,7 +55,7 @@ internal class PlaybackServiceReplay(
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            persistIfAny(recorder.tick(SystemClock.elapsedRealtime(), isPlaying, enabled()))
+            persistIfAny(recorder.tick(SystemClock.elapsedRealtime(), isPlaying, enabled(), System.currentTimeMillis()))
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -65,18 +67,28 @@ internal class PlaybackServiceReplay(
                     val updated = metadata.copy(durationMs = duration ?: metadata.durationMs)
                     currentMetadata = updated
                     if (recorder.hasActiveSession()) recorder.updateMetadata(metadata.trackId, updated)
-                    else recorder.start(updated, SystemClock.elapsedRealtime(), System.currentTimeMillis(), player?.isPlaying == true)
+                    else recorder.start(
+                        updated,
+                        SystemClock.elapsedRealtime(),
+                        System.currentTimeMillis(),
+                        player?.isPlaying == true,
+                        enabled(),
+                    )
                 }
             }
             if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) {
                 val player = this@PlaybackServiceReplay.player
-                persistIfAny(recorder.finish(SystemClock.elapsedRealtime(), player?.isPlaying == true, enabled()))
+                persistIfAny(
+                    recorder.finish(SystemClock.elapsedRealtime(), player?.isPlaying == true, enabled(), System.currentTimeMillis()),
+                )
             }
         }
 
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
             val player = this@PlaybackServiceReplay.player
-            persistIfAny(recorder.finish(SystemClock.elapsedRealtime(), player?.isPlaying == true, enabled()))
+            persistIfAny(
+                recorder.finish(SystemClock.elapsedRealtime(), player?.isPlaying == true, enabled(), System.currentTimeMillis()),
+            )
         }
     }
 
@@ -84,7 +96,9 @@ internal class PlaybackServiceReplay(
 
     private fun onTransition(player: Player, mediaItem: MediaItem?) {
         this.player = player
-        persistIfAny(recorder.finish(SystemClock.elapsedRealtime(), player.isPlaying, enabled()))
+        persistIfAny(
+            recorder.finish(SystemClock.elapsedRealtime(), player.isPlaying, enabled(), System.currentTimeMillis()),
+        )
         currentMetadata = null
         if (mediaItem == null) return
         val metadata = mediaItem.mediaMetadata
@@ -104,7 +118,7 @@ internal class PlaybackServiceReplay(
             durationMs = duration,
         )
         currentMetadata = seed
-        recorder.start(seed, SystemClock.elapsedRealtime(), System.currentTimeMillis(), player.isPlaying)
+        recorder.start(seed, SystemClock.elapsedRealtime(), System.currentTimeMillis(), player.isPlaying, enabled())
         if (!isLocal && trackId.toLongOrNull() != null) {
             scope.launch {
                 val track = try { resolveTrack(trackId) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
