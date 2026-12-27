@@ -13,6 +13,7 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.text.TextPaint
 import android.text.TextUtils
 import app.trosic.R
 import app.trosic.ui.amll.model.PaletteColors
@@ -222,8 +223,10 @@ private fun layoutStory(
 }
 
 /** [text] cut with an ellipsis to fit [width] under [paint], as a plain String for drawText. */
-private fun ellipsised(text: String, paint: Paint, width: Float): String =
-    TextUtils.ellipsize(text, paint, width, TextUtils.TruncateAt.END).toString()
+private fun ellipsised(text: String, paint: Paint, width: Float): String {
+    val textPaint = TextPaint(paint)
+    return TextUtils.ellipsize(text, textPaint, width, TextUtils.TruncateAt.END).toString()
+}
 
 /** The white soundwave glyph, tinted [BRAND_WHITE] so it reads on any backdrop. */
 private fun drawGlyph(canvas: Canvas, glyph: Bitmap?, leftX: Float, baseline: Float, boxH: Float) {
