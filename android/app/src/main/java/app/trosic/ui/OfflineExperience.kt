@@ -326,7 +326,7 @@ private fun OfflineHomePage(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (replayYear != null) ReplayYearButton(replayYear, onOpenReplay)
+                        ReplayYearButton(replayYear, onOpenReplay)
                     }
                 }
             }

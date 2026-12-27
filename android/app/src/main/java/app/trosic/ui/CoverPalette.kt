@@ -2,6 +2,7 @@ package app.trosic.ui
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
+import androidx.core.graphics.scale
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -112,11 +113,10 @@ internal suspend fun loadPalette(
             // and recycle only this temporary scaled copy, never the Coil-owned source bitmap.
             val scale = minOf(1f, PALETTE_SAMPLE_PX.toFloat() / maxOf(bitmap.width, bitmap.height))
             val sampled = if (scale < 1f) {
-                Bitmap.createScaledBitmap(
-                    bitmap,
+                bitmap.scale(
                     (bitmap.width * scale).roundToInt().coerceAtLeast(1),
                     (bitmap.height * scale).roundToInt().coerceAtLeast(1),
-                    true,
+                    filter = true,
                 )
             } else bitmap
             try {

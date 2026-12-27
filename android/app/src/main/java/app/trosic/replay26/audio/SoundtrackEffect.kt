@@ -84,7 +84,13 @@ private suspend fun preparedPlayer(path: String, attributes: AudioAttributes): M
     suspendCancellableCoroutine { continuation ->
         val media = MediaPlayer()
         val prepared = AtomicBoolean(false)
-        continuation.invokeOnCancellation { runCatching { media.release() } }
+        continuation.invokeOnCancellation {
+            try {
+                media.release()
+            } catch (releaseError: Throwable) {
+                Log.w("Replay26", "Could not release a cancelled soundtrack", releaseError)
+            }
+        }
         media.setAudioAttributes(attributes)
         media.setOnPreparedListener { ready ->
             prepared.set(true)
