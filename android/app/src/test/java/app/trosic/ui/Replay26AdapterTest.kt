@@ -44,8 +44,12 @@ class Replay26AdapterTest {
         assertEquals(12, data.months.size)
         assertEquals(24, data.hours.size)
         assertEquals(3, data.totals.artists)
+        assertEquals(60, data.dailyMinutes[LocalDate.of(2026, 1, 5).dayOfYear - 1])
+        assertEquals(0, data.dailyMinutes[LocalDate.of(2026, 1, 8).dayOfYear - 1])
+        assertEquals(0, data.dailyMinutes.last()) // the future December 31 record is excluded
         assertEquals(280, data.monthlyMinutes[0])
         assertEquals(10, data.monthlyMinutes[1])
+        assertEquals(10, data.monthlyMinutes[2])
         assertEquals(100, data.genres.sumOf { it.percent })
         assertTrue(data.months.drop(3).all { it.song == "Nothing played" })
     }
