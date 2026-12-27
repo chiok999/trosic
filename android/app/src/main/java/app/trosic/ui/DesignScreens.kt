@@ -1865,9 +1865,10 @@ internal fun TrosicDesignApp(
                 if (!settingsPage && !amllLyricsOpen) TrosicToast(toastText, safeBottom, toastText.isNotBlank())
             }
         }
-        if (replayStoryOpen && replayStory != null && !offlineMode && !signedOut && !settings.musicMode.isLocalOnly) {
+        val replayStoryForScreen = replayStory
+        if (replayStoryOpen && replayStoryForScreen != null && !offlineMode && !signedOut && !settings.musicMode.isLocalOnly) {
             ReplayYearStoryScreen(
-                story = replayStory,
+                story = replayStoryForScreen,
                 onClose = ::closeReplayYearStory,
                 hapticsEnabled = previewSettings.haptics,
             )

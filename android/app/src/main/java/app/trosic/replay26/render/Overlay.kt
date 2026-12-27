@@ -17,6 +17,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.text.TextPaint
 import android.text.TextUtils
 import app.trosic.replay26.engine.clamp
 import app.trosic.replay26.engine.easeBack
@@ -84,7 +85,7 @@ class Overlay(
 
     private fun fitLine(text: String, size: Double, face: Face, maxWidth: Double): String {
         setFont(size, face)
-        return TextUtils.ellipsize(text, paint, maxWidth.toFloat(), TextUtils.TruncateAt.END).toString()
+        return TextUtils.ellipsize(text, TextPaint(paint), maxWidth.toFloat(), TextUtils.TruncateAt.END).toString()
     }
 
     fun text(

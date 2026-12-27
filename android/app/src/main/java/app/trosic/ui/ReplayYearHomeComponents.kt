@@ -122,7 +122,7 @@ internal fun ReplayYearButton(year: Int, onClick: () -> Unit) {
         TrosicIcon(
             "play",
             modifier = Modifier.graphicsLayer {
-                val pulse = if (reduceMotion) 0f else sin(loopTime / 2400f * 2f * Math.PI).toFloat() * 0.1f
+                val pulse = if (reduceMotion) 0f else sin(clock.value / 2400f * 2f * Math.PI).toFloat() * 0.1f
                 scaleX = 1f + pulse
                 scaleY = 1f + pulse
             },

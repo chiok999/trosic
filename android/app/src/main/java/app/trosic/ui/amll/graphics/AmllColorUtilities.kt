@@ -5,9 +5,12 @@ import androidx.core.graphics.scale
 import android.graphics.Color
 import app.trosic.ui.amll.model.PaletteColors
 import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.cbrt
+import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**

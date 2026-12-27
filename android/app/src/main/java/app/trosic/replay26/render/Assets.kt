@@ -36,7 +36,7 @@ class Assets(
             files.open("replay26/tex/$name.png").use { BitmapFactory.decodeStream(it) }
         } catch (_: FileNotFoundException) {
             null
-        } ?: if (name == "mystery_sleeve") ProceduralArt.drawMystery(TEXTURE_SIZE) else ProceduralArt.draw(index, TEXTURE_SIZE)
+        } ?: if (name == "mystery_sleeve") ProceduralArt.drawMystery(textureSize) else ProceduralArt.draw(index, textureSize)
         name to raw.scale(textureSize, textureSize, true).copy(Bitmap.Config.ARGB_8888, false)
     }
 
