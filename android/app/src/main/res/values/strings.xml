@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="replay_pause">Pause Replay</string>
     <string name="replay_resume">Resume Replay</string>
     <string name="replay_restart">Replay</string>
@@ -16,7 +16,7 @@
     <string name="replay_preparing">Preparing your Replay…</string>
     <string name="replay_paused">Paused</string>
     <string name="replay_paused_resume">Paused · tap resume</string>
-    <string name="replay_render_fallback">Replay %1$d · %2$d minutes of music · %3$s · %4$s\n\nThis device cannot draw the 3D Replay, so here is the static summary instead.</string>
+    <string tools:ignore="PluralsCandidate" name="replay_render_fallback">Replay %1$d · %2$d minutes of music · %3$s · %4$s\n\nThis device cannot draw the 3D Replay, so here is the static summary instead.</string>
     <string name="replay_scene_error">Could not share this scene</string>
     <string name="replay_saved">Saved</string>
     <string name="replay_share_card_error">Could not share the card</string>
@@ -30,7 +30,7 @@
     <string name="replay_year_square_title">Replay-%1$d-square.png</string>
     <string name="replay_document_no_picker">No document picker is available.</string>
     <string name="replay_progress_description">Replay progress, scene %1$d of %2$d: %3$s</string>
-    <string name="replay_progress_state">%1$d percent</string>
+    <string tools:ignore="PluralsCandidate" name="replay_progress_state">%1$d percent</string>
     <string name="replay_jump_current">Jump to current scene</string>
     <string name="replay_jump_scene">Jump to scene %1$d: %2$s</string>
     <string name="replay_playing">Playing</string>
@@ -38,16 +38,16 @@
     <string name="replay_scene_title">Trosic Replay %1$d. %2$s. %3$s</string>
     <string name="replay_narration_days">You listened on %1$s this year.</string>
     <string name="replay_narration_duration">You listened for %1$s.</string>
-    <string name="replay_narration_biggest_day">Your busiest day was %1$s, with %2$d minutes.</string>
+    <string tools:ignore="PluralsCandidate" name="replay_narration_biggest_day">Your busiest day was %1$s, with %2$d minutes.</string>
     <string name="replay_narration_peak_hour">Your peak listening hour was %1$s. %2$s</string>
     <string name="replay_narration_genres">Your leading genres were %1$s.</string>
     <string name="replay_narration_artists">Your top artists include %1$s.</string>
-    <string name="replay_narration_top_artist">Your top artist was %1$s, with %2$d minutes.</string>
-    <string name="replay_narration_top_song">Your most played song was %1$s by %2$s, played %3$d %4$s.</string>
+    <string tools:ignore="PluralsCandidate" name="replay_narration_top_artist">Your top artist was %1$s, with %2$d minutes.</string>
+    <string tools:ignore="PluralsCandidate" name="replay_narration_top_song">Your most played song was %1$s by %2$s, played %3$d %4$s.</string>
     <string name="replay_narration_top_songs">Your top songs were %1$s.</string>
     <string name="replay_narration_months">Month by month: %1$s.</string>
-    <string name="replay_narration_library">Your library includes %1$d songs, %2$d albums, and %3$d artists.</string>
-    <string name="replay_narration_summary">Your Replay summary: %1$d minutes of music across %2$s.</string>
+    <string tools:ignore="PluralsCandidate" name="replay_narration_library">Your library includes %1$d songs, %2$d albums, and %3$d artists.</string>
+    <string tools:ignore="PluralsCandidate" name="replay_narration_summary">Your Replay summary: %1$d minutes of music across %2$s.</string>
 
     <string name="replay_copy_day">day</string>
     <string name="replay_copy_days">days</string>
@@ -112,15 +112,15 @@
     <string name="replay_copy_top_album">Top album</string>
     <string name="replay_copy_duration_day">%1$s day of music</string>
     <string name="replay_copy_duration_days">%1$s days of music</string>
-    <string name="replay_copy_duration_hour">%1$d hour of music</string>
-    <string name="replay_copy_duration_hours">%1$d hours of music</string>
-    <string name="replay_copy_duration_minute">%1$d minute of music</string>
-    <string name="replay_copy_duration_minutes">%1$d minutes of music</string>
+    <string tools:ignore="PluralsCandidate" name="replay_copy_duration_hour">%1$d hour of music</string>
+    <string tools:ignore="PluralsCandidate" name="replay_copy_duration_hours">%1$d hours of music</string>
+    <string tools:ignore="PluralsCandidate" name="replay_copy_duration_minute">%1$d minute of music</string>
+    <string tools:ignore="PluralsCandidate" name="replay_copy_duration_minutes">%1$d minutes of music</string>
     <string name="replay_copy_short_days">%1$s d</string>
     <string name="replay_copy_short_hours">%1$d h</string>
     <string name="replay_copy_short_minutes">%1$d min</string>
-    <string name="replay_copy_active_day">%1$d listening day</string>
-    <string name="replay_copy_active_days">%1$d listening days</string>
+    <string tools:ignore="PluralsCandidate" name="replay_copy_active_day">%1$d listening day</string>
+    <string tools:ignore="PluralsCandidate" name="replay_copy_active_days">%1$d listening days</string>
     <string name="replay_copy_person_early">You are an Early Riser.</string>
     <string name="replay_copy_person_clock">You listen around the clock.</string>
     <string name="replay_copy_person_golden">You love the Golden Hour.</string>
@@ -176,7 +176,7 @@
     <string name="replay_reset_message">This removes Replay records saved on this device. It does not clear your recently played list.</string>
     <string name="replay_cancel">Cancel</string>
     <string name="replay_open_accessibility">Open Replay %1$d</string>
-    <string name="replay_play_count_accessibility">%1$d plays</string>
+    <string tools:ignore="PluralsCandidate" name="replay_play_count_accessibility">%1$d plays</string>
     <string name="replay_top_artist_accessibility">Top artist %1$s</string>
     <string name="replay_artist_cover_accessibility">Track cover for %1$s, representing artist %2$s</string>
     <string name="replay_artist_monogram_accessibility">Monogram avatar for artist %1$s</string>
@@ -213,5 +213,5 @@
     <string name="replay_copy_listener_night">Night Owl</string>
     <string name="replay_copy_listener_daytime">Daytime Drifter</string>
     <string name="replay_copy_artist_number_one">#1 ARTIST</string>
-    <string name="replay_copy_minutes_together">%1$d minutes together</string>
+    <string tools:ignore="PluralsCandidate" name="replay_copy_minutes_together">%1$d minutes together</string>
 </resources>
