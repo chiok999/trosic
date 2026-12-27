@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.trosic.R
 import app.trosic.ui.Radius
+import app.trosic.ui.Spacing
 import app.trosic.ui.T
 import app.trosic.ui.TrosicType
 import kotlinx.coroutines.CancellationException
@@ -313,7 +314,7 @@ private fun LogoSwitch(checked: Boolean) {
         Modifier.width(48.dp).height(28.dp)
             .clip(RoundedCornerShape(50))
             .background(if (checked) T.c.brandFill else Color.White.copy(alpha = 0.18f))
-            .padding(3.dp),
+            .padding(Spacing.step3),
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(

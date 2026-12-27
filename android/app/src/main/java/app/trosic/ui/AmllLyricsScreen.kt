@@ -427,7 +427,7 @@ internal fun AmllLyricsScreen(
                 onCancel = { lyricPicker.cancel() },
                 onShare = { lyricPicker.share() },
                 modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(horizontal = 20.dp).padding(bottom = 96.dp),
+                    .padding(horizontal = 20.dp).padding(bottom = Spacing.hero + Spacing.xl40), // clears the tab bar (96dp)
             )
         }
     }
