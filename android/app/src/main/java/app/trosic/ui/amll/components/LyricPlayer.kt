@@ -72,6 +72,10 @@ fun LyricPlayer(
     modifier: Modifier = Modifier,
     onCreditClick: (() -> Unit)? = null,
     lyricColor: Color = Color.White,
+    picking: Boolean = false,
+    picks: Set<Int> = emptySet(),
+    onLineTap: ((Int) -> Unit)? = null,
+    onLineLongPress: ((Int) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val horizontalPadding = 20.dp // exact AMLL --lyric-line-padding-x: 20px on narrow screens
@@ -161,8 +165,8 @@ fun LyricPlayer(
                 )
                 drawRect(brush = fadeBrush, blendMode = BlendMode.DstIn)
             }
-            .pointerInput(Unit) {
-                detectTapGestures(onTap = { onBackgroundTap() })
+            .pointerInput(picking) {
+                detectTapGestures(onTap = { if (!picking) onBackgroundTap() })
             }
             .pointerInput(groups) {
                 detectVerticalDragGestures(
@@ -395,6 +399,10 @@ fun LyricPlayer(
                 horizontalPadding = horizontalPadding,
                 settings = settings,
                 lyricColor = lyricColor,
+                picking = picking,
+                picked = picking && index in picks,
+                onPickTap = onLineTap?.let { handler -> { handler(index) } },
+                onPickLongPress = onLineLongPress?.let { handler -> { handler(index) } },
                 onClick = {
                     isScrollSuspended = false
                     manualScrollOffset = 0f

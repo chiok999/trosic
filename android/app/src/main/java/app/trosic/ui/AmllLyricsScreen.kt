@@ -65,6 +65,12 @@ import app.trosic.ui.amll.graphics.AmllBackgroundView
 import app.trosic.ui.amll.graphics.AmllColorUtilities
 import app.trosic.ui.amll.model.PaletteColors
 import app.trosic.ui.amll.model.PaletteLibrary
+import androidx.compose.ui.res.stringResource
+import app.trosic.R
+import app.trosic.ui.lyricsshare.LyricsPickBar
+import app.trosic.ui.lyricsshare.LyricsShareRequest
+import app.trosic.ui.lyricsshare.LyricsShareSheet
+import app.trosic.ui.lyricsshare.rememberLyricsPicker
 
 /** New dedicated AMLL-based lyrics destination, replacing the previous generic lyrics page. */
 @Composable
@@ -144,6 +150,16 @@ internal fun AmllLyricsScreen(
         AmllColorUtilities.adjustPalette(basePalette, lyricSettings.paletteBrightness, lyricSettings.paletteSaturation)
     }
     val stageInk = Color(AmllColorUtilities.lyricInkColor(paletteColors, lyricSettings.rendererMode))
+    var shareRequest by remember { mutableStateOf<LyricsShareRequest?>(null) }
+    val lyricPicker = rememberLyricsPicker(
+        groups = groups,
+        title = snapshot.nowPlaying.title,
+        artist = snapshot.nowPlaying.subtitle.orEmpty(),
+        artworkUrl = coverUrl,
+        palette = paletteColors,
+        onCard = { shareRequest = it },
+    )
+    BackHandler(enabled = lyricPicker.picking) { lyricPicker.cancel() }
     val compositionKey = "${snapshot.nowPlaying.trackId}:${selectedPalette?.id ?: PaletteLibrary.ALBUM_ID}"
     val renderSettings = if (preview.reduceMotion) {
         lyricSettings.copy(flowSpeed = 0f, enableSpring = false, enableBlur = false, enableScale = false)
@@ -288,6 +304,30 @@ internal fun AmllLyricsScreen(
                             )
                         }
                     }
+                    if (groups.isNotEmpty() && currentHit?.instrumental != true) {
+                        Spacer(Modifier.width(10.dp))
+                        IconButton(
+                            onClick = {
+                                if (lyricPicker.picking) lyricPicker.cancel() else lyricPicker.beginPicking()
+                            },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Box(
+                                Modifier.size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.15f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (lyricPicker.picking) IconClose else IconShare,
+                                    contentDescription = stringResource(R.string.lyrics_share_title),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -303,6 +343,10 @@ internal fun AmllLyricsScreen(
                         else -> LyricPlayer(
                             groups = groups,
                             creditLine = settingsCredit,
+                            picking = lyricPicker.picking,
+                            picks = lyricPicker.picks,
+                            onLineTap = { lyricPicker.toggle(it) },
+                            onLineLongPress = { lyricPicker.pick(it) },
                             currentTimeMs = stagePositionMs,
                             isPlaying = snapshot.playing,
                             settings = renderSettings,
@@ -374,6 +418,22 @@ internal fun AmllLyricsScreen(
                 }
             }
         }
+    }
+
+    if (lyricPicker.picking) {
+        Box(Modifier.fillMaxSize()) {
+            LyricsPickBar(
+                shareEnabled = lyricPicker.picks.isNotEmpty(),
+                onCancel = { lyricPicker.cancel() },
+                onShare = { lyricPicker.share() },
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(horizontal = 20.dp).padding(bottom = 96.dp),
+            )
+        }
+    }
+
+    shareRequest?.let { request ->
+        LyricsShareSheet(request = request, onDismiss = { shareRequest = null })
     }
 
     if (showSettings) {

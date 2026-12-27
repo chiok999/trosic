@@ -286,6 +286,17 @@ val IconSettings: ImageVector by lazy {
     }
 }
 
+/** Share out of a box: the header glyph that opens lyric picking. */
+val IconShare: ImageVector by lazy {
+    vector("Share") {
+        path(stroke = black, strokeLineWidth = 2f) {
+            moveTo(12f, 3.5f); lineTo(12f, 14f)
+            moveTo(7.5f, 7.5f); lineTo(12f, 3f); lineTo(16.5f, 7.5f)
+            moveTo(6f, 11f); lineTo(6f, 20f); lineTo(18f, 20f); lineTo(18f, 11f)
+        }
+    }
+}
+
 /**
  * Two lines of text under a bar: the material "lyrics" shape.
  *

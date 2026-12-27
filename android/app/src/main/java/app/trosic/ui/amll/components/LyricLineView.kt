@@ -10,7 +10,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -72,6 +74,10 @@ fun LyricGroupView(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     lyricColor: Color = Color.White,
+    picking: Boolean = false,
+    picked: Boolean = false,
+    onPickTap: (() -> Unit)? = null,
+    onPickLongPress: (() -> Unit)? = null,
 ) {
     val isDuet = group.mainLine.isDuet
     val shouldBgFirst = !settings.alwaysPostpositionBg && group.isBgFirst
@@ -130,16 +136,33 @@ fun LyricGroupView(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding * 0.5f)
+            .then(
+                if (picked) Modifier.background(Color.White.copy(alpha = 0.13f), RoundedCornerShape(10.dp))
+                else Modifier,
+            )
             .clip(RoundedCornerShape(10.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = Color.White.copy(alpha = 0.25f)),
-                onClick = onClick,
+            .then(
+                if (onPickLongPress != null) {
+                    // Pick mode attached: a tap toggles the line while picking, a
+                    // long-press starts picking (or toggles) from the player.
+                    Modifier.combinedClickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(color = Color.White.copy(alpha = 0.25f)),
+                        onClick = { if (picking) onPickTap?.invoke() else onClick() },
+                        onLongClick = onPickLongPress,
+                    )
+                } else {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(color = Color.White.copy(alpha = 0.25f)),
+                        onClick = onClick,
+                    )
+                },
             )
             .padding(horizontal = horizontalPadding * 0.5f, vertical = 10.dp)
             .padding(start = duetPadStart, end = duetPadEnd)
             .graphicsLayer {
-                alpha = animatedOpacity * compatAlphaFactor
+                alpha = animatedOpacity * compatAlphaFactor * if (picking && !picked) 0.55f else 1f
                 scaleX = animatedScale
                 scaleY = animatedScale
                 transformOrigin = pivot
