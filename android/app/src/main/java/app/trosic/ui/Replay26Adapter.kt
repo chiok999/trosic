@@ -93,8 +93,7 @@ internal fun replay26Data(story: ReplayYearStory): ReplayData {
     }
     val firstDate = story.records.minOfOrNull { it.playedAtEpochMs }?.takeIf { it >= 0L }
         ?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
-    val albumArtworkUrls = (story.summary.topSongs.mapNotNull { it.artworkUrl } + story.summary.topAlbums.mapNotNull { it.artworkUrl })
-        .distinct().take(12)
+    val albumArtworkUrls = replayAlbumArtworkUrls(story)
 
     return ReplayData(
         brand = "Trosic",
@@ -121,22 +120,39 @@ internal fun replay26Data(story: ReplayYearStory): ReplayData {
     )
 }
 
-/** Fetch the real Deezer/local artwork used by the 3D texture array; absent art gets a deterministic stand-in. */
-internal suspend fun loadReplay26Artwork(context: Context, data: ReplayData): Map<String, Bitmap> = withContext(Dispatchers.IO) {
-    val urls = buildMap {
-        data.artists.forEach { artist -> artist.artworkUrl?.takeIf(String::isNotBlank)?.let { put("artist_${artist.key}", it) } }
-        data.songs.forEach { song -> song.artworkUrl?.takeIf(String::isNotBlank)?.let { put("cover_${song.coverKey}", it) } }
-        data.months.forEachIndexed { index, month ->
-            month.artworkUrl?.takeIf(String::isNotBlank)?.let { put("album_${index.toString().padStart(2, '0')}", it) }
-        }
-        val albumUrls = data.albumArtworkUrls.filterNotNull().filter(String::isNotBlank)
-        if (albumUrls.isNotEmpty()) {
-            for (index in 0 until 12) {
-                val key = "album_${index.toString().padStart(2, '0')}"
-                if (!containsKey(key)) put(key, albumUrls[index % albumUrls.size])
-            }
+/** Pick the most-played real covers first, then any album/month covers available in the year. */
+internal fun replayAlbumArtworkUrls(story: ReplayYearStory): List<String> {
+    val trackCovers = story.records
+        .groupBy { it.trackId.ifBlank { it.title.trim().lowercase(Locale.ROOT) } }
+        .values
+        .sortedWith(compareByDescending<List<ReplayListen>> { it.size }
+            .thenBy { it.firstOrNull()?.title.orEmpty().lowercase(Locale.ROOT) })
+        .mapNotNull { plays -> plays.firstNotNullOfOrNull { it.artworkUrl?.takeIf(String::isNotBlank) } }
+    val albumCovers = story.summary.topAlbums.mapNotNull { it.artworkUrl?.takeIf(String::isNotBlank) }
+    val monthCovers = story.monthTops.mapNotNull { it.item.artworkUrl?.takeIf(String::isNotBlank) }
+    return (trackCovers + albumCovers + monthCovers).distinct().take(12)
+}
+
+/** Build stable texture-name-to-URL mappings; month art wins in its own month, real covers fill gaps. */
+internal fun replay26ArtworkSources(data: ReplayData): Map<String, String> = buildMap {
+    data.artists.forEach { artist -> artist.artworkUrl?.takeIf(String::isNotBlank)?.let { put("artist_${artist.key}", it) } }
+    data.songs.forEach { song -> song.artworkUrl?.takeIf(String::isNotBlank)?.let { put("cover_${song.coverKey}", it) } }
+    data.months.forEachIndexed { index, month ->
+        month.artworkUrl?.takeIf(String::isNotBlank)?.let { put("album_${index.toString().padStart(2, '0')}", it) }
+    }
+    val albumUrls = (data.albumArtworkUrls + data.months.mapNotNull { it.artworkUrl })
+        .filterNotNull().filter(String::isNotBlank).distinct()
+    if (albumUrls.isNotEmpty()) {
+        for (index in 0 until 12) {
+            val key = "album_${index.toString().padStart(2, '0')}"
+            if (!containsKey(key)) put(key, albumUrls[index % albumUrls.size])
         }
     }
+}
+
+/** Fetch the real Deezer/local artwork used by the 3D texture array; absent art gets a deterministic stand-in. */
+internal suspend fun loadReplay26Artwork(context: Context, data: ReplayData): Map<String, Bitmap> = withContext(Dispatchers.IO) {
+    val urls = replay26ArtworkSources(data)
     val loader = SingletonImageLoader.get(context.applicationContext)
     coroutineScope {
         urls.map { (name, url) ->

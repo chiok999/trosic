@@ -8,14 +8,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReplayYearModelTest {
-    private fun record(id: String, day: String, artist: String, album: String, genre: Int?) = ReplayListen(
+    private fun record(id: String, day: String, artist: String, album: String, genre: Int?, artworkUrl: String? = null) = ReplayListen(
         trackId = id,
         title = "Track $id",
         artistNames = listOf(artist),
         albumId = album,
         albumTitle = album,
         genreId = genre,
-        artworkUrl = null,
+        artworkUrl = artworkUrl,
         durationSeconds = 600,
         playedAtEpochMs = LocalDate.parse(day).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(),
     )
@@ -51,6 +51,24 @@ class ReplayYearModelTest {
         assertTrue(story.summary.topGenres.isNotEmpty())
         assertTrue(story.summary.topArtists.size >= 3)
         assertTrue(story.monthTops.size >= 2)
+    }
+
+    @Test
+    fun `month top uses later available cover art when its first play has none`() {
+        val coverUrl = "https://art.example/month-top.jpg"
+        val history = (0 until 30).map { index ->
+            record(
+                id = "song-a",
+                day = "2026-01-${(index % 7 + 1).toString().padStart(2, '0')}",
+                artist = "Artist",
+                album = "Album",
+                genre = 132,
+                artworkUrl = coverUrl.takeIf { index == 1 },
+            )
+        }
+        val story = requireNotNull(replayYearStory(history, 2026, LocalDate.of(2026, 12, 17), ZoneOffset.UTC))
+
+        assertEquals(coverUrl, story.monthTops.single().item.artworkUrl)
     }
 
     @Test
