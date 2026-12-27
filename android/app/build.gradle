@@ -382,8 +382,9 @@ android {
         // 1.10.107          Repair Replay26 playback history, accessibility, artwork, performance,
         //                  and cover-derived gradient contrast.
         // 1.10.108          Guard Replay26 share and save exports against undersized EGL surfaces.
-        versionCode 159
-        versionName "1.10.108"
+        // 1.10.109          Reduce first-scene year-wall instances for smoother Replay playback.
+        versionCode 160
+        versionName "1.10.109"
     }
 
     signingConfigs {
