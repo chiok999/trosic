@@ -9,6 +9,7 @@ import app.trosic.replay26.data.Month
 import app.trosic.replay26.data.ReplayData
 import app.trosic.replay26.data.Song
 import app.trosic.replay26.data.Totals
+import app.trosic.replay26.ui.ShareExport
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

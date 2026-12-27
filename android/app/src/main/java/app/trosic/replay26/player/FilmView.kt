@@ -115,7 +115,11 @@ internal class FilmView(
             reducedWake?.let(handler::removeCallbacks)
             reducedWake = null
             painter = null
-            runCatching { egl?.release() }
+            try {
+                egl?.release()
+            } catch (releaseError: Throwable) {
+                Log.w("Replay26", "Could not release the failed renderer", releaseError)
+            }
             egl = null
             post(onFailure)
         }
@@ -174,7 +178,11 @@ internal class FilmView(
                     reducedWake?.let(handler::removeCallbacks)
                     reducedWake = null
                     painter = null
-                    runCatching { egl?.release() }
+                    try {
+                        egl?.release()
+                    } catch (releaseError: Throwable) {
+                        Log.w("Replay26", "Could not release renderer during shutdown", releaseError)
+                    }
                     egl = null
                     surface.release()
                 }
