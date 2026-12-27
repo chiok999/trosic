@@ -14,8 +14,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import app.trosic.replay26.player.PlayerClock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Keeps the backing beat in step with the film. */
 @Composable
@@ -29,19 +34,27 @@ internal fun SoundtrackEffect(clock: PlayerClock) {
     }
     val focus = remember {
         AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attributes)
-            .setOnAudioFocusChangeListener { if (it < 0) clock.interrupted = true }.build()
+            .setWillPauseWhenDucked(false)
+            .setOnAudioFocusChangeListener { change ->
+                when (change) {
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> player?.setVolume(.24f, .24f)
+                    AudioManager.AUDIOFOCUS_GAIN -> {
+                        player?.setVolume(1f, 1f)
+                        clock.interrupted = false
+                    }
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS -> clock.interrupted = true
+                }
+            }.build()
     }
 
     LaunchedEffect(Unit) {
         try {
             val file = withContext(Dispatchers.Default) { Soundtrack.file(context.cacheDir) }
-            player = MediaPlayer().apply {
-                setAudioAttributes(attributes)
-                setDataSource(file.path)
-                prepare()
-            }
-        } catch (e: Exception) {
-            Log.w("Replay26", "Playing without sound", e)
+            player = withContext(Dispatchers.IO) { preparedPlayer(file.path, attributes) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("Replay26", "Playing without sound", error)
         }
     }
     DisposableEffect(Unit) {
@@ -53,11 +66,46 @@ internal fun SoundtrackEffect(clock: PlayerClock) {
     LaunchedEffect(player, clock.running, clock.seeks) {
         val media = player ?: return@LaunchedEffect
         if (clock.running) {
-            audio.requestAudioFocus(focus)
+            if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                clock.interrupted = true
+                return@LaunchedEffect
+            }
+            media.setVolume(1f, 1f)
             media.seekTo((clock.position * 1000).toLong(), MediaPlayer.SEEK_CLOSEST)
             media.start()
-        } else if (media.isPlaying) {
-            media.pause()
+        } else {
+            if (media.isPlaying) media.pause()
+            audio.abandonAudioFocusRequest(focus)
         }
     }
 }
+
+private suspend fun preparedPlayer(path: String, attributes: AudioAttributes): MediaPlayer =
+    suspendCancellableCoroutine { continuation ->
+        val media = MediaPlayer()
+        val prepared = AtomicBoolean(false)
+        continuation.invokeOnCancellation { runCatching { media.release() } }
+        media.setAudioAttributes(attributes)
+        media.setOnPreparedListener { ready ->
+            prepared.set(true)
+            if (continuation.isActive) continuation.resume(ready) else ready.release()
+        }
+        media.setOnErrorListener { failed, what, extra ->
+            if (prepared.compareAndSet(false, true)) {
+                if (continuation.isActive) {
+                    continuation.resumeWithException(IllegalStateException("MediaPlayer prepare failed: $what/$extra"))
+                }
+                failed.release()
+            } else {
+                Log.w("Replay26", "Soundtrack playback failed: $what/$extra")
+            }
+            true
+        }
+        try {
+            media.setDataSource(path)
+            media.prepareAsync()
+        } catch (error: Exception) {
+            media.release()
+            if (continuation.isActive) continuation.resumeWithException(error)
+        }
+    }

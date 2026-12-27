@@ -17,7 +17,7 @@ fun scene11Library(t: Double, ctx: SceneContext): Frame {
     val cam = front(32.0, yaw = sin((t - 60) * .5) * .08 * ctx.motion)
     return Frame(tiles, cam, look) {
         brand(PAPER)
-        headline(listOf("Your library got", "seriously big."), t, 60.35, PAPER, 112.0, 195.0, 540.0, Anchor.M,
+        headline(listOf("Your year", "in music."), t, 60.35, PAPER, 112.0, 195.0, 540.0, Anchor.M,
             out = 63.75)
         stats.forEachIndexed { i, stat ->
             val y = 590.0 + i * 350

@@ -5,14 +5,6 @@ import app.trosic.replay26.render.*
 import java.time.YearMonth
 import java.util.Locale
 import kotlin.math.pow
-import kotlin.math.sin
-
-private fun dayHeight(month: Int, day: Int): Double {
-    val n = month * 31 + day
-    val season = .5 + .5 * sin(n / 365.0 * TAU * 2.2 + .8)
-    val weekend = if (n % 7 >= 5) .55 else 0.0
-    return .2 + 2.3 * (.45 * rnd(n, 4).pow(1.5) + .35 * season) + weekend * rnd(n, 5)
-}
 
 fun scene03Calendar(t: Double, ctx: SceneContext): Frame {
     val data = ctx.data
@@ -23,13 +15,17 @@ fun scene03Calendar(t: Double, ctx: SceneContext): Frame {
     val focus = easeInOut(prog(t, 15.3, 1.3))
     val px = peakMonth - 5.5
     val pz = (peakDay - 15) * .66
+    val maxDailyMinutes = data.dailyMinutes.maxOrNull()?.coerceAtLeast(1) ?: 1
     for (month in 0 until 12) {
         for (day in 0 until YearMonth.of(data.year, month + 1).lengthOfMonth()) {
             val p = prog(t, 12.3 + month * .07 + day * .022, .7)
             if (p <= 0) continue
             val isPeak = month == peakMonth && day == peakDay
-            var h = dayHeight(month, day)
-            var colour = heat((h - .2) / 2.6)
+            val ordinal = java.time.LocalDate.of(data.year, month + 1, day + 1).dayOfYear - 1
+            val minutes = data.dailyMinutes.getOrElse(ordinal) { 0 }
+            val activity = (minutes.toDouble() / maxDailyMinutes).coerceIn(0.0, 1.0)
+            var h = if (minutes == 0) .06 else .10 + 2.6 * activity.pow(.72)
+            var colour = heat(activity)
             var glow = 0.0
             if (isPeak) {
                 h += 7.4 * spring(prog(t, 14.3, 1.1))
@@ -64,7 +60,9 @@ fun scene03Calendar(t: Double, ctx: SceneContext): Frame {
             }
         } else {
             headline(listOf(data.biggestDay.label), t, 15.6, PAPER, 210.0, 205.0, shadow = .7, out = 18.45)
-            val (gx, gy) = cam.project(v(px, (7.4 + dayHeight(peakMonth, peakDay)) * (1 - exit), pz))
+            val peakOrdinal = java.time.LocalDate.of(data.year, data.biggestDay.month, data.biggestDay.day).dayOfYear - 1
+            val peakHeight = .10 + 2.6 * (data.dailyMinutes.getOrElse(peakOrdinal) { 0 }.toDouble() / maxDailyMinutes).coerceIn(0.0, 1.0).pow(.72)
+            val (gx, gy) = cam.project(v(px, (7.4 + peakHeight) * (1 - exit), pz))
             glow(gx, gy, 110.0, argb("#ffe14d"), .45 * smooth(prog(t, 16.0, .5)) * (1 - exit))
             val out = 1 - smooth(prog(t, 18.35, .25))
             if (t > 16.1 && out > 0) {
@@ -73,7 +71,7 @@ fun scene03Calendar(t: Double, ctx: SceneContext): Frame {
                 if (out > .9) {
                     odometer(540.0, 1430.0, data.biggestDayMinutes, 130.0, t, 16.2, 1.0, argb("#ffe14d"))
                     val times = data.biggestDayMinutes.toDouble() / maxOf(1, data.dailyAverage)
-                    rise(540.0, 1590.0, "minutes • %.1f× your daily average".format(Locale.US, times), 33.0, t, 16.7,
+                    rise(540.0, 1590.0, "minutes • %.1f× your daily average".format(Locale.getDefault(), times), 33.0, t, 16.7,
                         PAPER, anchor = Anchor.M, maxWidth = 780.0)
                 }
             }

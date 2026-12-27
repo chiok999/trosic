@@ -379,8 +379,10 @@ android {
         // 1.10.102          Keep Deezer feed and artist track collections queued for autoplay.
         // 1.10.105          Rebuild lyrics lookup against the selected provider references.
         // 1.10.106          Restore Android TTML parsing and improve lyrics matching and selection.
-        versionCode 157
-        versionName "1.10.106"
+        // 1.10.107          Repair Replay26 playback history, accessibility, artwork, performance,
+        //                  and cover-derived gradient contrast.
+        versionCode 158
+        versionName "1.10.107"
     }
 
     signingConfigs {

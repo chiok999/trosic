@@ -1,6 +1,7 @@
 package app.trosic.replay26.player
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
@@ -14,8 +15,10 @@ import app.trosic.replay26.data.ReplayData
 import app.trosic.replay26.render.Assets
 import app.trosic.replay26.render.EglSession
 import app.trosic.replay26.render.FilmPainter
+import app.trosic.replay26.scenes.Timeline
 
-private const val MAX_RENDER_WIDTH = 900
+private const val LOW_RAM_RENDER_WIDTH = 900
+private const val CAPABLE_RENDER_WIDTH = 1080
 
 /** TextureView that paints the clock's current instant on its own GL thread. */
 @SuppressLint("ViewConstructor")
@@ -30,15 +33,21 @@ internal class FilmView(
     @Volatile var reducedMotion = false
     private var loop: RenderLoop? = null
 
+    fun requestFrame() = loop?.requestFrame()
+
     init {
         surfaceTextureListener = this
     }
 
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
-        val w = width.coerceIn(2, MAX_RENDER_WIDTH)
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val lowRam = activityManager.isLowRamDevice
+        val renderCap = if (lowRam) LOW_RAM_RENDER_WIDTH else CAPABLE_RENDER_WIDTH
+        val w = width.coerceIn(2, renderCap)
         val h = (w * 16 / 9).coerceAtLeast(2)
         texture.setDefaultBufferSize(w, h)
-        loop = RenderLoop(Surface(texture), w, h).also { it.start() }
+        val textureSize = if (lowRam) 256 else Assets.HIGH_TEXTURE_SIZE
+        loop = RenderLoop(Surface(texture), w, h, textureSize).also { it.start() }
     }
 
     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
@@ -55,7 +64,7 @@ internal class FilmView(
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
 
     private inner class RenderLoop(
-        private val surface: Surface, private val width: Int, private val height: Int,
+        private val surface: Surface, private val width: Int, private val height: Int, private val textureSize: Int,
     ) : Choreographer.FrameCallback {
         private val thread = HandlerThread("replay26-gl")
         private lateinit var handler: Handler
@@ -63,48 +72,117 @@ internal class FilmView(
         private var painter: FilmPainter? = null
         private var drawnAt = -1.0
         private var drawnReduced = false
+        private var drawnSceneIndex = -1
+        private var failed = false
+        private var framePosted = false
+        private var reducedWake: Runnable? = null
+
+        fun requestFrame() {
+            if (!::handler.isInitialized) return
+            handler.post {
+                reducedWake?.let(handler::removeCallbacks)
+                reducedWake = null
+                if (!framePosted) {
+                    framePosted = true
+                    Choreographer.getInstance().postFrameCallback(this)
+                }
+            }
+        }
+
+        private fun postNextFrame() {
+            if (!framePosted) {
+                framePosted = true
+                Choreographer.getInstance().postFrameCallback(this)
+            }
+        }
+
+        private fun scheduleReducedWake(sceneIndex: Int, position: Double) {
+            reducedWake?.let(handler::removeCallbacks)
+            val nextStart = Timeline.SCENES.getOrNull(sceneIndex + 1)?.start ?: Timeline.DURATION
+            val delayMs = ((nextStart - position) * 1_000.0).toLong().coerceAtLeast(1L)
+            reducedWake = Runnable {
+                reducedWake = null
+                if (clock.running) postNextFrame()
+            }.also { handler.postDelayed(it, delayMs) }
+        }
+
+        private fun fail(error: Throwable) {
+            if (failed) return
+            failed = true
+            Log.e("Replay26", "Renderer failed; switching to the static Replay summary", error)
+            Choreographer.getInstance().removeFrameCallback(this)
+            framePosted = false
+            reducedWake?.let(handler::removeCallbacks)
+            reducedWake = null
+            painter = null
+            runCatching { egl?.release() }
+            egl = null
+            post(onFailure)
+        }
 
         fun start() {
             thread.start()
             handler = Handler(thread.looper)
             handler.post {
                 try {
-                    val assets = Assets(context.applicationContext, data, artwork)
+                    val assets = Assets(context.applicationContext, data, artwork, textureSize)
                     egl = EglSession(surface)
-                    painter = FilmPainter(assets, assets.createRenderer(width, height, 1024))
-                    Choreographer.getInstance().postFrameCallback(this)
-                } catch (e: Exception) {
-                    Log.e("Replay26", "Cannot start the renderer", e)
-                    post(onFailure)
+                    painter = FilmPainter(assets, assets.createRenderer(width, height, if (textureSize <= 256) 768 else 1024))
+                    postNextFrame()
+                } catch (error: Throwable) {
+                    fail(error)
                 }
             }
         }
 
         override fun doFrame(frameTimeNanos: Long) {
-            val painter = painter ?: return
-            val t = clock.position
-            val reduced = reducedMotion
-            if (t != drawnAt || reduced != drawnReduced) {
-                painter.paint(t, reduced)
-                egl?.swap()
-                if (drawnAt < 0) post { clock.ready = true }
-                drawnAt = t
-                drawnReduced = reduced
+            framePosted = false
+            try {
+                val activePainter = painter ?: return
+                val t = clock.position
+                val reduced = reducedMotion
+                val sceneIndex = Timeline.indexAt(t)
+                val fading = reduced && sceneIndex > 0 && t - Timeline.SCENES[sceneIndex].start <= .22
+                val changed = if (reduced) {
+                    sceneIndex != drawnSceneIndex || (fading && t != drawnAt) || reduced != drawnReduced
+                } else t != drawnAt || reduced != drawnReduced
+                if (changed) {
+                    activePainter.paint(t, reduced)
+                    check(egl?.swap() == true) { "eglSwapBuffers failed" }
+                    if (drawnAt < 0) post { clock.ready = true }
+                    drawnAt = t
+                    drawnReduced = reduced
+                    drawnSceneIndex = sceneIndex
+                }
+                if (clock.running) {
+                    if (reduced && !fading) scheduleReducedWake(sceneIndex, t) else postNextFrame()
+                } else {
+                    reducedWake?.let(handler::removeCallbacks)
+                    reducedWake = null
+                }
+            } catch (error: Throwable) {
+                fail(error)
             }
-            Choreographer.getInstance().postFrameCallback(this)
         }
 
         fun shutdown() {
             clock.ready = false
-            handler.post {
-                Choreographer.getInstance().removeFrameCallback(this)
-                painter = null
-                egl?.release()
-                egl = null
+            if (::handler.isInitialized) {
+                handler.post {
+                    Choreographer.getInstance().removeFrameCallback(this)
+                    framePosted = false
+                    reducedWake?.let(handler::removeCallbacks)
+                    reducedWake = null
+                    painter = null
+                    runCatching { egl?.release() }
+                    egl = null
+                    surface.release()
+                }
+                thread.quitSafely()
+            } else {
+                thread.quitSafely()
                 surface.release()
             }
-            thread.quitSafely()
-            thread.join(2000)
         }
     }
 }

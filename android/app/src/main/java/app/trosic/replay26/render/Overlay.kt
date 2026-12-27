@@ -17,6 +17,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.text.TextUtils
 import app.trosic.replay26.engine.clamp
 import app.trosic.replay26.engine.easeBack
 import app.trosic.replay26.engine.easeOut
@@ -78,7 +79,12 @@ class Overlay(
 
     fun fit(text: String, size: Double, face: Face, maxWidth: Double?): Double {
         val w = widthOf(text, size, face)
-        return if (maxWidth == null || w <= maxWidth) size else floor(size * maxWidth / w)
+        return if (maxWidth == null || w <= maxWidth) size else maxOf(24.0, floor(size * maxWidth / w))
+    }
+
+    private fun fitLine(text: String, size: Double, face: Face, maxWidth: Double): String {
+        setFont(size, face)
+        return TextUtils.ellipsize(text, paint, maxWidth.toFloat(), TextUtils.TruncateAt.END).toString()
     }
 
     fun text(
@@ -88,8 +94,9 @@ class Overlay(
     ) {
         if (alpha <= .004 || scale <= .02 || text.isEmpty()) return
         val s = fit(text, floor(size), face, maxWidth)
+        val displayText = if (maxWidth == null) text else fitLine(text, s, face, maxWidth)
         val cap = capHeight(s, face)
-        val w = paint.measureText(text).toDouble()
+        val w = widthOf(displayText, s, face)
         val left = x - when (anchor) { Anchor.L -> 0.0; Anchor.M -> w / 2; Anchor.R -> w }
         paint.shader = null
         paint.style = Paint.Style.FILL
@@ -100,7 +107,7 @@ class Overlay(
                 Color.argb((255 * clamp(shadow * alpha)).toInt(), 8, 6, 16))
         }
         canvas.withScale(scale.toFloat(), scale.toFloat(), (left + w / 2).toFloat(), (y + cap / 2).toFloat()) {
-            drawText(text, left.toFloat(), (y + cap).toFloat(), paint)
+            drawText(displayText, left.toFloat(), (y + cap).toFloat(), paint)
         }
         paint.clearShadowLayer()
     }
@@ -111,13 +118,14 @@ class Overlay(
         x: Double = 64.0, anchor: Anchor = Anchor.L, accent: Accent? = null, shadow: Double = 0.0,
         maxWidth: Double = 920.0, out: Double? = null,
     ) {
-        val s = lines.minOf { fit(it.uppercase(Locale.US), size, Face.DISPLAY, maxWidth) }
+        val s = lines.minOf { fit(it.uppercase(Locale.getDefault()), size, Face.DISPLAY, maxWidth) }
+        val fittedLines = lines.map { fitLine(it.uppercase(Locale.getDefault()), s, Face.DISPLAY, maxWidth) }
         val space = widthOf(" ", s, Face.DISPLAY) * 1.1
-        val marked = accent?.words?.uppercase(Locale.US)?.split(" ").orEmpty()
+        val marked = accent?.words?.uppercase(Locale.getDefault())?.split(" ").orEmpty()
         val leave = if (out != null) 1 - easeOut(prog(t, out, .18)) else 1.0
         var index = 0
-        lines.forEachIndexed { row, line ->
-            val words = line.uppercase(Locale.US).split(" ")
+        fittedLines.forEachIndexed { row, line ->
+            val words = line.split(" ")
             val widths = words.map { widthOf(it, s, Face.DISPLAY) }
             val total = widths.sum() + space * (words.size - 1)
             var wx = x - when (anchor) { Anchor.L -> 0.0; Anchor.M -> total / 2; Anchor.R -> total }
@@ -181,7 +189,7 @@ class Overlay(
         fill: Int = PAPER, anchor: Anchor = Anchor.M, alpha: Double = 1.0,
     ) {
         if (t < start || alpha <= .004) return
-        val final = String.format(Locale.US, "%,d", value)
+        val final = String.format(Locale.getDefault(), "%,d", value)
         val digitW = (0..9).maxOf { widthOf(it.toString(), size, Face.DISPLAY) }
         val widths = final.map { if (it.isDigit()) digitW else widthOf(it.toString(), size, Face.DISPLAY) }
         var cx = x - when (anchor) { Anchor.L -> 0.0; Anchor.M -> widths.sum() / 2; Anchor.R -> widths.sum() }
@@ -250,8 +258,8 @@ class Overlay(
     /** Brand mark: feature title left, Trosic right. */
     fun brand(ink: Int = PAPER) {
         dot(76.0, 102.0, 11.0, ink)
-        text(100.0, 90.0, title.uppercase(Locale.US), 27.0, ink, Face.BLACK)
-        text(1016.0, 90.0, brandName.uppercase(Locale.US), 27.0, ink, Face.BLACK, Anchor.R)
+        text(100.0, 90.0, title.uppercase(Locale.getDefault()), 27.0, ink, Face.BLACK)
+        text(1016.0, 90.0, brandName.uppercase(Locale.getDefault()), 27.0, ink, Face.BLACK, Anchor.R)
     }
 
     /** Draw a picture into a box with rounded corners. */

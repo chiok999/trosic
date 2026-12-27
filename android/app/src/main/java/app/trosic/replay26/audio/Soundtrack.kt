@@ -1,5 +1,6 @@
 package app.trosic.replay26.audio
 
+import app.trosic.replay26.ReplayCues
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -18,8 +19,8 @@ import kotlin.math.tanh
 internal object Soundtrack {
     private const val RATE = 44100
     private const val LENGTH = 72.0
-    private const val BEAT = 6.5 / 12            // one month card per beat
-    private val OFFSET = 53.75 % BEAT
+    private val BEAT = BeatGrid.BEAT_SECONDS
+    private val OFFSET = BeatGrid.OFFSET_SECONDS
 
     private fun samples(seconds: Double, fn: (Double) -> Double) =
         DoubleArray((seconds * RATE).toInt()) { fn(it.toDouble() / RATE) }
@@ -82,7 +83,7 @@ internal object Soundtrack {
         for (cut in doubleArrayOf(6.0, 12.35, 18.8, 25.75, 31.95, 41.75, 48.65, 53.75, 60.25, 64.0)) {
             mix.add(cut - .3, whoosh(rng), .5)
         }
-        for (hit in doubleArrayOf(.05, 14.3, 23.55, 38.0, 44.25, 65.0)) {
+        for (hit in doubleArrayOf(.05, 14.3, 23.55, 38.0, ReplayCues.SONG_REVEAL, 65.0)) {
             mix.add(hit, kick(), .9)
             mix.add(hit, noise(rng, 1.3, 3.2), .14)
         }
@@ -109,7 +110,7 @@ internal object Soundtrack {
 
     /** Synthesises the beat once and caches it as a mono 16-bit WAV. */
     fun file(cacheDir: File): File {
-        val target = File(cacheDir, "replay26/soundtrack.wav")
+        val target = File(cacheDir, "replay26/soundtrack-v2.wav")
         if (target.exists()) return target
         target.parentFile?.mkdirs()
         val mix = build()

@@ -27,6 +27,7 @@ class Assets(
     context: Context,
     val data: ReplayData,
     artwork: Map<String, Bitmap> = emptyMap(),
+    private val textureSize: Int = HIGH_TEXTURE_SIZE,
 ) {
     private val files = context.applicationContext.assets
     private val catalog = TextureCatalog(data)
@@ -35,8 +36,8 @@ class Assets(
             files.open("replay26/tex/$name.png").use { BitmapFactory.decodeStream(it) }
         } catch (_: FileNotFoundException) {
             null
-        } ?: ProceduralArt.draw(index, TEXTURE_SIZE)
-        name to raw.scale(TEXTURE_SIZE, TEXTURE_SIZE, true).copy(Bitmap.Config.ARGB_8888, false)
+        } ?: if (name == "mystery_sleeve") ProceduralArt.drawMystery(TEXTURE_SIZE) else ProceduralArt.draw(index, TEXTURE_SIZE)
+        name to raw.scale(textureSize, textureSize, true).copy(Bitmap.Config.ARGB_8888, false)
     }
 
     val fonts = Fonts(
@@ -72,17 +73,17 @@ class Assets(
     private fun texturePixels(): List<ByteBuffer> {
         val flip = Matrix().apply { preScale(1f, -1f) }
         return catalog.names.map { name ->
-            val flipped = Bitmap.createBitmap(art(name), 0, 0, TEXTURE_SIZE, TEXTURE_SIZE, flip, false)
-            ByteBuffer.allocateDirect(TEXTURE_SIZE * TEXTURE_SIZE * 4).order(ByteOrder.nativeOrder())
+            val flipped = Bitmap.createBitmap(art(name), 0, 0, textureSize, textureSize, flip, false)
+            ByteBuffer.allocateDirect(textureSize * textureSize * 4).order(ByteOrder.nativeOrder())
                 .also { flipped.copyPixelsToBuffer(it); it.position(0) }
         }
     }
 
     fun createRenderer(width: Int, height: Int, shadowSize: Int) =
-        GlRenderer(width, height, shadowSize, TEXTURE_SIZE, texturePixels())
+        GlRenderer(width, height, shadowSize, textureSize, texturePixels())
 
-    private companion object {
-        const val TEXTURE_SIZE = 512
+    companion object {
+        const val HIGH_TEXTURE_SIZE = 512
     }
 }
 

@@ -15,9 +15,16 @@ import app.trosic.replay26.data.ReplayData
 import app.trosic.replay26.data.Song
 import app.trosic.replay26.data.Totals
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Month as CalendarMonth
 import java.util.Locale
+import java.time.Instant
+import java.time.ZoneId
+import kotlin.math.roundToInt
 
 private val replayPalette = listOf("#ff5a5f", "#08a69d", "#2f5bff", "#f5c400", "#09a85b")
 
@@ -51,18 +58,19 @@ internal fun replay26Data(story: ReplayYearStory): ReplayData {
         }
     }
 
-    val genreTotal = story.summary.topGenres.sumOf { it.plays }.coerceAtLeast(1)
+    val genreTotal = story.records.count { it.genreId != null && it.genreId > 0 }.coerceAtLeast(1)
     val genres = story.summary.topGenres.take(5).mapIndexed { index, item ->
-        Genre(item.name, (item.plays * 100.0 / genreTotal).toInt(), replayPalette[index % replayPalette.size])
+        Genre(item.name, (item.plays * 100.0 / genreTotal).roundToInt(), replayPalette[index % replayPalette.size])
     }
     val monthTops = story.monthTops.associateBy { it.month }
     val months = (1..12).map { month ->
         val top = monthTops[month]?.item
         Month(
-            abbr = CalendarMonth.of(month).getDisplayName(java.time.format.TextStyle.SHORT, Locale.US).uppercase(Locale.US),
-            full = CalendarMonth.of(month).getDisplayName(java.time.format.TextStyle.FULL, Locale.US),
-            song = top?.name ?: "No repeat data",
+            abbr = CalendarMonth.of(month).getDisplayName(java.time.format.TextStyle.SHORT, Locale.getDefault()).uppercase(Locale.getDefault()),
+            full = CalendarMonth.of(month).getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault()),
+            song = top?.name ?: "Nothing played",
             colour = replayPalette[(month - 1) % replayPalette.size],
+            artworkUrl = top?.artworkUrl,
         )
     }
 
@@ -70,6 +78,23 @@ internal fun replay26Data(story: ReplayYearStory): ReplayData {
     val artistMinutes = if (topArtist == null) 0 else story.records
         .filter { record -> record.artistNames.any { it.equals(topArtist.name, ignoreCase = true) } }
         .sumOf { it.durationSeconds.coerceAtLeast(0).toLong() } / 60L
+
+    val zone = ZoneId.systemDefault()
+    val dailyMinutes = MutableList(java.time.Year.of(story.year).length()) { 0 }
+    story.dayMinutes.forEach { (date, minutes) ->
+        if (date.year == story.year) dailyMinutes[date.dayOfYear - 1] = minutes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+    val monthlyMinutes = MutableList(12) { 0L }
+    story.records.forEach { listen ->
+        if (listen.playedAtEpochMs >= 0L) {
+            val date = Instant.ofEpochMilli(listen.playedAtEpochMs).atZone(zone).toLocalDate()
+            if (date.year == story.year) monthlyMinutes[date.monthValue - 1] += listen.durationSeconds.coerceAtLeast(0)
+        }
+    }
+    val firstDate = story.records.minOfOrNull { it.playedAtEpochMs }?.takeIf { it >= 0L }
+        ?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+    val albumArtworkUrls = (story.summary.topSongs.mapNotNull { it.artworkUrl } + story.summary.topAlbums.mapNotNull { it.artworkUrl })
+        .distinct().take(12)
 
     return ReplayData(
         brand = "Trosic",
@@ -88,7 +113,11 @@ internal fun replay26Data(story: ReplayYearStory): ReplayData {
         topArtistMinutes = artistMinutes.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
         listenerType = story.listeningPersonality ?: "Music listener",
         topAlbum = story.summary.topAlbums.firstOrNull()?.name ?: "Album data unavailable",
-        callToAction = "Keep listening with Trosic",
+        dailyMinutes = dailyMinutes,
+        monthlyMinutes = monthlyMinutes.map { (it / 60L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() },
+        albumArtworkUrls = albumArtworkUrls,
+        activeDays = story.dayMinutes.size,
+        dataStartLabel = firstDate?.let { "${it.month.name.lowercase().replaceFirstChar(Char::titlecase)} ${it.dayOfMonth}" },
     )
 }
 
@@ -97,17 +126,35 @@ internal suspend fun loadReplay26Artwork(context: Context, data: ReplayData): Ma
     val urls = buildMap {
         data.artists.forEach { artist -> artist.artworkUrl?.takeIf(String::isNotBlank)?.let { put("artist_${artist.key}", it) } }
         data.songs.forEach { song -> song.artworkUrl?.takeIf(String::isNotBlank)?.let { put("cover_${song.coverKey}", it) } }
+        data.months.forEachIndexed { index, month ->
+            month.artworkUrl?.takeIf(String::isNotBlank)?.let { put("album_${index.toString().padStart(2, '0')}", it) }
+        }
+        val albumUrls = data.albumArtworkUrls.filterNotNull().filter(String::isNotBlank)
+        if (albumUrls.isNotEmpty()) {
+            for (index in 0 until 12) {
+                val key = "album_${index.toString().padStart(2, '0')}"
+                if (!containsKey(key)) put(key, albumUrls[index % albumUrls.size])
+            }
+        }
     }
     val loader = SingletonImageLoader.get(context.applicationContext)
-    urls.mapNotNull { (name, url) ->
-        try {
-            val request = ImageRequest.Builder(context.applicationContext).data(url).size(512, 512).allowHardware(false).build()
-            val image = (loader.execute(request) as? SuccessResult)?.image ?: return@mapNotNull null
-            name to image.toBitmap()
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
-        }
-    }.toMap()
+    coroutineScope {
+        urls.map { (name, url) ->
+            async {
+                val bitmap = try {
+                    withTimeoutOrNull(5_000) {
+                        val request = ImageRequest.Builder(context.applicationContext).data(url)
+                            .size(512, 512).allowHardware(false).build()
+                        val image = (loader.execute(request) as? SuccessResult)?.image ?: return@withTimeoutOrNull null
+                        image.toBitmap()
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                bitmap?.let { name to it }
+            }
+        }.awaitAll().filterNotNull().toMap()
+    }
 }

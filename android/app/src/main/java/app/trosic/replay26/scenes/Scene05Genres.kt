@@ -45,10 +45,13 @@ fun scene05Genres(t: Double, ctx: SceneContext): Frame {
 
     return Frame(tiles, front(24.0), look) {
         brand(INK)
-        headline(listOf("Turns out you", "have a type."), t, 25.95, INK, 122.0, 195.0,
-            accent = Accent("type", INK, PAPER), out = 31.45)
+        headline(
+            if (ctx.data.genres.isEmpty()) listOf("Genre details", "aren't available.") else listOf("Turns out you", "have a type."),
+            t, 25.95, INK, 122.0, 195.0,
+            accent = if (ctx.data.genres.isEmpty()) null else Accent("type", INK, PAPER), out = 31.45,
+        )
         if (ctx.data.genres.isEmpty()) {
-            rise(540.0, 1120.0, "Not enough genre data yet", 54.0, t, 27.3, INK,
+            rise(540.0, 1120.0, "More history may fill this in", 54.0, t, 27.3, INK,
                 anchor = Anchor.M, maxWidth = 820.0)
         }
         for (l in labels) {
@@ -56,7 +59,7 @@ fun scene05Genres(t: Double, ctx: SceneContext): Frame {
             val ink = if (luminance(l.colour) > .55) INK else PAPER
             val value = (l.percent * easeOut(prog(t, l.start + .2, .9))).roundToInt()
             text(l.x, l.y - l.radius * .34, "$value%", l.radius * .55, ink, Face.DISPLAY, Anchor.M, alpha, shadow = .3)
-            text(l.x, l.y + l.radius * .24, l.name.uppercase(Locale.US), l.radius * .15, ink, Face.BLACK, Anchor.M,
+            text(l.x, l.y + l.radius * .24, l.name.uppercase(Locale.getDefault()), maxOf(36.0, l.radius * .15), ink, Face.BLACK, Anchor.M,
                 alpha, maxWidth = l.radius * 1.65, shadow = .3)
         }
     }

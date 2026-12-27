@@ -69,6 +69,12 @@ internal data class ReplayListen(
     val artworkUrl: String?,
     val durationSeconds: Int,
     val playedAtEpochMs: Long,
+    /** Stable per-play session key; null means a legacy/unmigrated entry. */
+    val sessionId: String? = null,
+    /** 1 = historical UI record, 2 = measured playback-session duration. */
+    val schemaVersion: Int = 1,
+    /** Owning replay file for service-side recording; not serialized into the event. */
+    val replayScope: String? = null,
 )
 
 /**
@@ -116,6 +122,14 @@ internal enum class RecentSearchType { QUERY, ARTIST, ALBUM, PLAYLIST }
  * Account credentials and stream-quality settings stay in the app's `settings.json`, which this
  * does not touch.
  */
+private data class ReplayHistoryCacheEntry(
+    val lastModified: Long,
+    val length: Long,
+    val records: List<ReplayListen>,
+) {
+    fun matches(file: File): Boolean = file.isFile && length == file.length() && lastModified == file.lastModified()
+}
+
 internal class TrosicPreviewStore(context: Context) {
     private val preferences = context.getSharedPreferences("trosic.prototype", Context.MODE_PRIVATE)
     private val filesDir = context.filesDir
@@ -450,9 +464,14 @@ internal class TrosicPreviewStore(context: Context) {
     fun readReplayHistory(scope: String?): List<ReplayListen> {
         val file = replayFile(scope) ?: return emptyList()
         return synchronized(REPLAY_LOCK) {
+            val cached = REPLAY_CACHE[file.path]
+            if (!file.isFile) {
+                REPLAY_CACHE.remove(file.path)
+                return@synchronized emptyList()
+            }
+            if (cached != null && cached.matches(file)) return@synchronized cached.records
             runCatching {
-                if (!file.isFile) emptyList()
-                else file.readLines().mapNotNull(::parseReplayLine)
+                file.readLines().mapNotNull(::parseReplayLine).also { cacheReplayHistory(file, it) }
             }.getOrDefault(emptyList())
         }
     }
@@ -465,7 +484,23 @@ internal class TrosicPreviewStore(context: Context) {
         synchronized(REPLAY_LOCK) {
             runCatching {
                 file.parentFile?.mkdirs()
-                file.appendText("${replayLine(listen)}\n")
+                val cached = REPLAY_CACHE[file.path]?.takeIf { it.matches(file) }
+                val existing = cached?.records
+                    ?: if (file.isFile) file.readLines().mapNotNull(::parseReplayLine) else emptyList()
+                val updated = (if (listen.sessionId == null) existing + listen
+                    else existing.filterNot { it.sessionId == listen.sessionId } + listen).takeLast(MAX_REPLAY_RECORDS)
+                val content = updated.joinToString(separator = "\n", postfix = "\n", transform = ::replayLine)
+                val temporary = File(file.path + ".tmp")
+                temporary.writeText(content)
+                try {
+                    // rename(2) atomically replaces an existing file on the same filesystem; never
+                    // delete the last good history before the replacement is ready.
+                    android.system.Os.rename(temporary.absolutePath, file.absolutePath)
+                } catch (error: Exception) {
+                    temporary.delete()
+                    throw error
+                }
+                cacheReplayHistory(file, updated)
             }.getOrDefault(Unit)
         }
     }
@@ -476,8 +511,13 @@ internal class TrosicPreviewStore(context: Context) {
             runCatching {
                 file.parentFile?.mkdirs()
                 file.writeText("")
+                cacheReplayHistory(file, emptyList())
             }.getOrDefault(Unit)
         }
+    }
+
+    private fun cacheReplayHistory(file: File, records: List<ReplayListen>) {
+        REPLAY_CACHE[file.path] = ReplayHistoryCacheEntry(file.lastModified(), file.length(), records)
     }
 
     private fun replayFile(scope: String?): File? {
@@ -512,6 +552,8 @@ internal class TrosicPreviewStore(context: Context) {
             artworkUrl = item.optString("artwork").takeIf(String::isNotBlank),
             durationSeconds = item.optInt("duration").coerceAtLeast(0),
             playedAtEpochMs = playedAt,
+            sessionId = item.optString("sessionId").takeIf(String::isNotBlank),
+            schemaVersion = item.optInt("v", 1).coerceIn(1, 2),
         )
     }.getOrNull()
 
@@ -525,10 +567,14 @@ internal class TrosicPreviewStore(context: Context) {
         .put("artwork", item.artworkUrl)
         .put("duration", item.durationSeconds.coerceAtLeast(0))
         .put("playedAt", item.playedAtEpochMs)
+        .put("v", item.schemaVersion.coerceIn(1, 2))
+        .put("sessionId", item.sessionId)
         .toString()
 
     private companion object {
         val REPLAY_LOCK = Any()
+        val REPLAY_CACHE = mutableMapOf<String, ReplayHistoryCacheEntry>()
+        const val MAX_REPLAY_RECORDS = 100_000
         const val SETTINGS_KEY = "trosic.settings.v3"
         const val FAVOURITES_KEY = "trosic.favourites.v3"
         const val LOCAL_FAVOURITES_KEY = "trosic.local-favourites.v1"

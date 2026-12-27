@@ -7,23 +7,6 @@ import java.time.ZoneId
 import java.time.Month
 import java.util.Locale
 
-internal enum class ReplayYearSlide {
-    OPENER,
-    MINUTES,
-    BUSIEST_DAY,
-    LISTENING_HOURS,
-    TOP_GENRE,
-    TOP_ARTIST,
-    TOP_ARTISTS,
-    SONG_OF_YEAR,
-    TOP_SONGS,
-    TOP_ALBUMS,
-    MONTHS,
-    DISCOVERY,
-    SUMMARY;
-
-}
-
 internal data class ReplayMonthTop(
     val month: Int,
     val item: ReplayRankedItem,
@@ -42,15 +25,17 @@ internal data class ReplayYearStory(
     val listeningPersonality: String?,
     val monthTops: List<ReplayMonthTop>,
     val albums: Int,
-    val slides: List<ReplayYearSlide>,
 )
 
 internal fun formatReplayHour(hour: Int): String =
     java.time.LocalTime.of(hour.coerceIn(0, 23), 0)
         .format(java.time.format.DateTimeFormatter.ofPattern("h a", Locale.getDefault()))
 
-internal fun replayYearShown(today: LocalDate = LocalDate.now()): Int? =
-    today.year.takeIf { today.month == Month.DECEMBER }
+internal fun replayYearShown(today: LocalDate = LocalDate.now()): Int? = when (today.month) {
+    Month.DECEMBER -> today.year
+    Month.JANUARY -> today.year - 1
+    else -> null
+}
 
 internal fun replayYearStory(
     records: List<ReplayListen>,
@@ -63,7 +48,12 @@ internal fun replayYearStory(
         val date = Instant.ofEpochMilli(record.playedAtEpochMs).atZone(zone).toLocalDate()
         date.year == year && date <= today
     }
-    if (included.isEmpty()) return null
+    val activeDays = included.asSequence()
+        .map { Instant.ofEpochMilli(it.playedAtEpochMs).atZone(zone).toLocalDate() }
+        .distinct()
+        .count()
+    // Avoid presenting a statistically confident annual personality from a handful of plays.
+    if (included.size < 30 || activeDays < 7) return null
 
     val summary = replaySummary(included, ReplayRange.ALL_TIME, today, zone)
     val dayGroups = included.groupBy { Instant.ofEpochMilli(it.playedAtEpochMs).atZone(zone).toLocalDate() }
@@ -83,21 +73,6 @@ internal fun replayYearStory(
         .toSortedMap()
         .mapNotNull { (month, plays) -> rankedSongs(plays).firstOrNull()?.let { ReplayMonthTop(month.monthValue, it) } }
     val albumCount = included.mapNotNull { it.albumId?.takeIf(String::isNotBlank) ?: it.albumTitle?.takeIf(String::isNotBlank) }.distinct().size
-    val slides = buildList {
-        add(ReplayYearSlide.OPENER)
-        add(ReplayYearSlide.MINUTES)
-        if (busiestDay != null) add(ReplayYearSlide.BUSIEST_DAY)
-        if (peakHour != null && listeningPersonality != null) add(ReplayYearSlide.LISTENING_HOURS)
-        if (summary.topGenres.isNotEmpty()) add(ReplayYearSlide.TOP_GENRE)
-        if (summary.topArtists.isNotEmpty()) add(ReplayYearSlide.TOP_ARTIST)
-        if (summary.topArtists.size >= 3) add(ReplayYearSlide.TOP_ARTISTS)
-        if (summary.topSongs.isNotEmpty()) add(ReplayYearSlide.SONG_OF_YEAR)
-        if (summary.topSongs.size >= 3) add(ReplayYearSlide.TOP_SONGS)
-        if (summary.topAlbums.isNotEmpty()) add(ReplayYearSlide.TOP_ALBUMS)
-        if (monthTops.size >= 2) add(ReplayYearSlide.MONTHS)
-        add(ReplayYearSlide.DISCOVERY)
-        add(ReplayYearSlide.SUMMARY)
-    }
     return ReplayYearStory(
         year = year,
         records = included,
@@ -111,7 +86,6 @@ internal fun replayYearStory(
         listeningPersonality = listeningPersonality,
         monthTops = monthTops,
         albums = albumCount,
-        slides = slides,
     )
 }
 
