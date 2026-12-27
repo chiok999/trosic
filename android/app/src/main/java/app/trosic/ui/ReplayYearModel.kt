@@ -97,7 +97,7 @@ private fun rankedSongs(records: List<ReplayListen>): List<ReplayRankedItem> = r
             name = first.title,
             detail = first.artistNames.joinToString(", "),
             plays = matches.size,
-            artworkUrl = first.artworkUrl,
+            artworkUrl = matches.firstNotNullOfOrNull { it.artworkUrl?.takeIf(String::isNotBlank) },
         )
     }
     .sortedWith(compareByDescending<ReplayRankedItem> { it.plays }.thenBy { it.name.lowercase(Locale.ROOT) })

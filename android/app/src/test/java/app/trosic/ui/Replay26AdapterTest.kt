@@ -10,14 +10,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class Replay26AdapterTest {
-    private fun record(id: String, day: String, artist: String, album: String, genre: Int?) = ReplayListen(
+    private fun record(id: String, day: String, artist: String, album: String, genre: Int?, artworkUrl: String? = null) = ReplayListen(
         trackId = id,
         title = "Track $id",
         artistNames = listOf(artist),
         albumId = album,
         albumTitle = album,
         genreId = genre,
-        artworkUrl = null,
+        artworkUrl = artworkUrl,
         durationSeconds = 600,
         playedAtEpochMs = LocalDate.parse(day).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(),
     )
@@ -52,6 +52,58 @@ class Replay26AdapterTest {
         assertEquals(10, data.monthlyMinutes[2])
         assertEquals(100, data.genres.sumOf { it.percent })
         assertTrue(data.months.drop(3).all { it.song == "Nothing played" })
+    }
+
+    @Test
+    fun `uses the next available real cover when the five most played songs have no art`() {
+        val topSongs = listOf("a", "b", "c", "d", "e")
+        val coverUrl = "https://art.example/less-played-track.jpg"
+        val history = (0 until 5).flatMap { round ->
+            (topSongs + "z").mapIndexed { index, id ->
+                val date = LocalDate.of(2026, 1, 1).plusDays(((round + index) % 7).toLong()).toString()
+                record(
+                    id = id,
+                    day = date,
+                    artist = "Artist",
+                    album = if (id == "z") "" else "Shared album",
+                    genre = 132,
+                    artworkUrl = coverUrl.takeIf { id == "z" && round == 0 },
+                )
+            }
+        }
+        val story = requireNotNull(replayYearStory(history, 2026, LocalDate.of(2026, 12, 17), ZoneOffset.UTC))
+        val data = replay26Data(story)
+
+        assertTrue(data.songs.take(5).all { it.artworkUrl == null })
+        assertEquals(listOf(coverUrl), data.albumArtworkUrls)
+        val sources = replay26ArtworkSources(data)
+        for (index in 0 until 12) {
+            assertEquals(coverUrl, sources["album_${index.toString().padStart(2, '0')}"])
+        }
+    }
+
+    @Test
+    fun `month-specific art keeps its slot while real covers fill the other album slots`() {
+        val history = listOf(
+            record("song-a", "2026-01-05", "Artist A", "Album A", 132),
+            record("song-a", "2026-01-05", "Artist A", "Album A", 132),
+            record("song-b", "2026-02-06", "Artist B", "Album B", 152),
+            record("song-c", "2026-03-07", "Artist C", "Album C", 132),
+        ) + (0 until 26).map { index ->
+            record("extra-$index", "2026-01-${(index % 7 + 1).toString().padStart(2, '0')}", "Artist A", "Album A", 132)
+        }
+        val story = requireNotNull(replayYearStory(history, 2026, LocalDate.of(2026, 12, 17), ZoneOffset.UTC))
+        val data = replay26Data(story).copy(
+            albumArtworkUrls = listOf("https://art.example/fallback.jpg"),
+            months = replay26Data(story).months.mapIndexed { index, month ->
+                if (index == 2) month.copy(artworkUrl = "https://art.example/march.jpg") else month
+            },
+        )
+        val sources = replay26ArtworkSources(data)
+
+        assertEquals("https://art.example/march.jpg", sources["album_02"])
+        assertEquals("https://art.example/fallback.jpg", sources["album_00"])
+        assertEquals("https://art.example/march.jpg", sources["album_11"])
     }
 
     @Test
