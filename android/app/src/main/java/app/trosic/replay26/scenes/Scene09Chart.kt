@@ -1,5 +1,7 @@
 package app.trosic.replay26.scenes
 
+import app.trosic.replay26.ReplayCues
+
 import app.trosic.replay26.engine.*
 import app.trosic.replay26.render.*
 import app.trosic.replay26.data.Song
@@ -40,8 +42,8 @@ fun scene09Chart(t: Double, ctx: SceneContext): Frame {
     val look = backdrop(rgb("#f4efe1"), ambient = .74, vignette = .12, shadowExtent = 12.0, shadowStrength = .5)
     return Frame(tiles, cam, look) {
         brand(INK)
-        headline(listOf("The songs you", "kept closest."), t, 48.75, INK, 116.0, 195.0,
-            accent = Accent("closest", argb("#b00038"), PAPER), out = 53.35)
+        headline(listOf(ctx.data.text["top_songs_1"], ctx.data.text["top_songs_2"]), t, ReplayCues.TOP_FIVE_HEADLINE, INK, 116.0, 195.0,
+            accent = Accent(ctx.data.text["closest"], argb("#b00038"), PAPER), out = ReplayCues.TOP_FIVE_HEADLINE_OUT)
         for (r in rows) {
             val a = smooth(prog(t, r.start + .3, .25))
             if (a <= .5) continue

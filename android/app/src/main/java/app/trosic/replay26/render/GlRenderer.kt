@@ -227,7 +227,14 @@ class GlRenderer(val width: Int, val height: Int, private val shadowSize: Int, t
      * Draws one frame into [targetFbo] (0 = the window).
      * [layer] is the premultiplied RGBA 2D overlay, width x height, rows top-down.
      */
-    fun render(tiles: List<Tile>, camera: Camera, look: Look, layer: ByteBuffer, targetFbo: Int = 0) {
+    fun render(
+        tiles: List<Tile>,
+        camera: Camera,
+        look: Look,
+        layer: ByteBuffer,
+        uploadOverlay: Boolean = true,
+        targetFbo: Int = 0,
+    ) {
         val counts = batch(tiles)
         val direction = normalize(look.light)
         val tg = camera.target
@@ -314,8 +321,10 @@ class GlRenderer(val width: Int, val height: Int, private val shadowSize: Int, t
         drawScreen(post)
 
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, overlayTex)
-        layer.position(0)
-        GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, width, height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, layer)
+        if (uploadOverlay) {
+            layer.position(0)
+            GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, width, height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, layer)
+        }
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)   // premultiplied
         GLES30.glUseProgram(overlay)

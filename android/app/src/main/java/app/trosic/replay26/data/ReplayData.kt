@@ -9,7 +9,13 @@ import kotlin.math.roundToInt
 data class Genre(val name: String, val percent: Int, val colour: String)
 
 /** [key] picks the artwork `artist_<key>`. */
-data class Artist(val key: String, val name: String, val colour: String, val artworkUrl: String? = null)
+data class Artist(
+    val key: String,
+    val name: String,
+    val colour: String,
+    val artworkUrl: String? = null,
+    val isPlaceholder: Boolean = false,
+)
 
 /** [coverKey] picks the artwork `cover_<key>`. */
 data class Song(val title: String, val artist: String, val plays: Int, val coverKey: String, val artworkUrl: String? = null)
@@ -55,6 +61,8 @@ data class ReplayData(
     val activeDays: Int = 0,
     /** First included day, for truthful coverage copy. */
     val dataStartLabel: String? = null,
+    /** Resource-backed user-facing copy for the device locale. */
+    val text: ReplayText = ReplayText.ENGLISH,
 ) {
     init {
         require(year in 1000..9999) { "year must have four digits" }
@@ -81,25 +89,33 @@ data class ReplayData(
         }
 
     val peakHourLabel get() = hourLabel(peakHour)
+    val listenerTypeLabel: String get() = when (listenerType) {
+        "Early Riser" -> text["listener_early"]
+        "Around the Clock" -> text["listener_clock"]
+        "Golden Hour" -> text["listener_golden"]
+        "Night Owl" -> text["listener_night"]
+        "Daytime Drifter" -> text["listener_daytime"]
+        else -> text["music_listener"]
+    }
     val listenerTypeSentence: String get() = when (listenerType) {
-        "Early Riser" -> "You are an Early Riser."
-        "Around the Clock" -> "You listen around the clock."
-        "Golden Hour" -> "You love the Golden Hour."
-        "Night Owl" -> "You are a Night Owl."
-        "Daytime Drifter" -> "You are a Daytime Drifter."
-        else -> "You are a music listener."
+        "Early Riser" -> text["person_early"]
+        "Around the Clock" -> text["person_clock"]
+        "Golden Hour" -> text["person_golden"]
+        "Night Owl" -> text["person_night"]
+        "Daytime Drifter" -> text["person_daytime"]
+        else -> text["person_default"]
     }
     val listenDurationLabel: String get() = when {
-        minutes >= 1440 -> "$daysNonStopLabel ${if (daysNonStopLabel == "1") "day" else "days"} of music"
-        minutes >= 60 -> "${minutes / 60} ${if (minutes / 60 == 1) "hour" else "hours"} of music"
-        else -> "$minutes ${if (minutes == 1) "minute" else "minutes"} of music"
+        minutes >= 1440 -> String.format(Locale.getDefault(), text[if (daysNonStopLabel == "1") "duration_day" else "duration_days"], daysNonStopLabel)
+        minutes >= 60 -> String.format(Locale.getDefault(), text[if (minutes / 60 == 1) "duration_hour" else "duration_hours"], minutes / 60)
+        else -> String.format(Locale.getDefault(), text[if (minutes == 1) "duration_minute" else "duration_minutes"], minutes)
     }
     val listenDurationShortLabel: String get() = when {
-        minutes >= 1440 -> "$daysNonStopLabel d"
-        minutes >= 60 -> "${minutes / 60} h"
-        else -> "$minutes min"
+        minutes >= 1440 -> String.format(Locale.getDefault(), text["short_days"], daysNonStopLabel)
+        minutes >= 60 -> String.format(Locale.getDefault(), text["short_hours"], minutes / 60)
+        else -> String.format(Locale.getDefault(), text["short_minutes"], minutes)
     }
-    val activeDaysLabel: String get() = "$activeDays ${if (activeDays == 1) "day" else "days"}"
+    val activeDaysLabel: String get() = String.format(Locale.getDefault(), text[if (activeDays == 1) "active_day" else "active_days"], activeDays)
 }
 
 fun hourLabel(hour: Int) = java.time.LocalTime.of(hour.coerceIn(0, 23), 0)

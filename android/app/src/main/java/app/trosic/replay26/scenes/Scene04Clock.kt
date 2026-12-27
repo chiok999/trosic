@@ -1,5 +1,7 @@
 package app.trosic.replay26.scenes
 
+import app.trosic.replay26.ReplayCues
+
 import app.trosic.replay26.engine.*
 import app.trosic.replay26.render.*
 import app.trosic.replay26.data.hourLabel
@@ -69,9 +71,9 @@ fun scene04Clock(t: Double, ctx: SceneContext): Frame {
     return Frame(tiles, cam, look) {
         brand(ink)
         if (t < 23.75) {
-            headline(listOf("Follow the sun", "around your day."), t, 19.0, ink, 112.0, 195.0, out = 23.6)
+            headline(listOf(ctx.data.text["sun_1"], ctx.data.text["sun_2"]), t, ReplayCues.PEAK_HOUR_HEADLINE, ink, 112.0, 195.0, out = 23.6)
         } else {
-            headline(listOf(data.listenerTypeSentence), t, 23.8, PAPER, 112.0, 195.0,
+            headline(listOf(data.listenerTypeSentence), t, ReplayCues.PEAK_HOUR_REVEAL, PAPER, 112.0, 195.0,
                 accent = Accent(data.listenerType, argb("#ffe14d"), INK), out = 25.45)
         }
         val (cx, cy) = cam.project(v(0.0, .4, 0.0))
@@ -79,9 +81,10 @@ fun scene04Clock(t: Double, ctx: SceneContext): Frame {
         val scale = 1 + if (t >= 23.55) .18 * exp(-(t - 23.55) * 7) else 0.0
         text(cx, cy - 75, hourLabel(hour), 140.0, if (t < 23.55) ink else argb("#ffe14d"), Face.DISPLAY, Anchor.M,
             smooth(prog(t, 19.3, .3)) * shown, scale)
-        text(cx, cy + 75, if (t >= 23.55) "PEAK HOUR" else "THROUGH YOUR DAY", 26.0, ink, Face.BLACK, Anchor.M,
+        text(cx, cy + 75, if (t >= 23.55) ctx.data.text["peak_hour"] else ctx.data.text["through_day"], 26.0, ink, Face.BLACK, Anchor.M,
             smooth(prog(t, 19.5, .3)) * shown)
-        for ((label, h) in listOf("MIDNIGHT" to 0, "6 AM" to 6, "NOON" to 12, "6 PM" to 18)) {
+        for ((label, h) in listOf(ctx.data.text["midnight"] to 0, ctx.data.text["six_am"] to 6,
+            ctx.data.text["noon"] to 12, ctx.data.text["six_pm"] to 18)) {
             val la = h / 24.0 * TAU
             val (x, y) = cam.project(v(sin(la) * 2.45, 0.0, -cos(la) * 2.45))
             text(x, y - 10, label, 21.0, ink, Face.BOLD, Anchor.M, .75 * smooth(prog(t, 19.4, .4)) * shown)

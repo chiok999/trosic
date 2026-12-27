@@ -97,6 +97,22 @@ class ReplayHistoryStoreTest {
     }
 
     @Test
+    fun localDeviceHistoryDoesNotLeakIntoDeezerAccountHistory() {
+        val store = TrosicPreviewStore(context)
+        val local = ReplayListen(
+            trackId = "content://media/external/audio/media/7", title = "Local song",
+            artistNames = listOf("Local artist"), albumId = null, albumTitle = null, genreId = null,
+            artworkUrl = null, durationSeconds = 120, playedAtEpochMs = 1_750_000_000_000L,
+        )
+        val account = "deezer:account-a:owner"
+        store.recordReplayListen("local-device", local)
+        store.recordReplayListen(account, local.copy(trackId = "42"))
+
+        assertEquals(listOf(local.trackId), store.readReplayHistory("local-device").map { it.trackId })
+        assertEquals(listOf("42"), store.readReplayHistory(account).map { it.trackId })
+    }
+
+    @Test
     fun unscopedLegacyHistoryIsNotAssignedToAnyAccount() {
         val legacy = File(context.filesDir, "trosic-replays.jsonl")
         val oldRecord = "{\"trackId\":\"legacy\",\"title\":\"Old play\",\"playedAt\":1}\n"

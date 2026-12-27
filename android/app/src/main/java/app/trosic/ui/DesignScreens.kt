@@ -1866,7 +1866,7 @@ internal fun TrosicDesignApp(
             }
         }
         val replayStoryForScreen = replayStory
-        if (replayStoryOpen && replayStoryForScreen != null && !offlineMode && !signedOut && !settings.musicMode.isLocalOnly) {
+        if (replayStoryOpen && replayStoryForScreen != null) {
             ReplayYearStoryScreen(
                 story = replayStoryForScreen,
                 onClose = ::closeReplayYearStory,

@@ -39,8 +39,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import app.trosic.R
 import app.trosic.replay26.player.PlayerClock
-import app.trosic.replay26.scenes.Timeline
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -51,37 +52,46 @@ private val Ink = Color(0xFF0E0D14)
 @Composable
 fun SceneProgress(clock: PlayerClock, modifier: Modifier = Modifier) {
     val selected = clock.sceneIndex
-    val actions = Timeline.SCENES.mapIndexed { index, scene ->
-        CustomAccessibilityAction("Jump to scene ${index + 1}: ${scene.title}") {
+    val actions = ArrayList<CustomAccessibilityAction>(clock.scenes.size)
+    for ((index, scene) in clock.scenes.withIndex()) {
+        val sceneTitle = clock.text.sceneTitle(scene.id)
+        val actionLabel = stringResource(R.string.replay_jump_scene, index + 1, sceneTitle)
+        actions += CustomAccessibilityAction(actionLabel) {
             clock.jumpTo(index)
             true
         }
     }
+    val progressDescription = stringResource(
+        R.string.replay_progress_description, selected + 1, clock.scenes.size,
+        clock.text.sceneTitle(clock.scenes[selected].id),
+    )
+    val progressState = stringResource(R.string.replay_progress_state, (clock.progressOf(selected) * 100).toInt())
+    val jumpCurrentLabel = stringResource(R.string.replay_jump_current)
     Box(
         modifier.fillMaxWidth().height(48.dp)
             .pointerInput(clock) {
                 detectTapGestures { point ->
-                    val index = (point.x / size.width * Timeline.SCENES.size).toInt()
-                        .coerceIn(Timeline.SCENES.indices)
+                    val index = (point.x / size.width * clock.scenes.size).toInt()
+                        .coerceIn(clock.scenes.indices)
                     clock.jumpTo(index)
                 }
             }
             .semantics {
                 role = Role.Button
-                contentDescription = "Replay progress, scene ${selected + 1} of ${Timeline.SCENES.size}: ${Timeline.SCENES[selected].title}"
-                stateDescription = "${(clock.progressOf(selected) * 100).toInt()} percent"
-                onClick(label = "Jump to current scene") { clock.jumpTo(selected); true }
+                contentDescription = progressDescription
+                stateDescription = progressState
+                onClick(label = jumpCurrentLabel) { clock.jumpTo(selected); true }
                 customActions = actions
             },
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val count = Timeline.SCENES.size
+            val count = clock.scenes.size
             val gap = 3.dp.toPx()
             val width = (size.width - gap * (count - 1)) / count
             val bar = 3.dp.toPx()
             val radius = CornerRadius(bar / 2)
             val y = (size.height - bar) / 2
-            Timeline.SCENES.indices.forEach { index ->
+            clock.scenes.indices.forEach { index ->
                 val x = index * (width + gap)
                 drawRoundRect(Color.White.copy(alpha = .28f), Offset(x, y), Size(width, bar), radius)
                 drawRoundRect(Color.White, Offset(x, y), Size(width * clock.progressOf(index), bar), radius)
@@ -92,11 +102,12 @@ fun SceneProgress(clock: PlayerClock, modifier: Modifier = Modifier) {
 
 @Composable
 fun GearButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val settingsLabel = stringResource(R.string.replay_settings)
     Canvas(
         modifier
             .size(48.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Settings" },
+            .semantics { contentDescription = settingsLabel },
     ) {
         val radius = 7.dp.toPx()
         val stroke = 2.5.dp.toPx()
@@ -126,13 +137,14 @@ fun PillButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier
 
 @Composable
 private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val statusLabel = stringResource(if (checked) R.string.replay_on else R.string.replay_off)
     Row(
         Modifier.fillMaxWidth().height(56.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BasicText(label, Modifier.weight(1f), style = TextStyle(color = Paper, fontSize = 17.sp))
         BasicText(
-            if (checked) "On" else "Off",
+            statusLabel,
             style = TextStyle(color = if (checked) Color(0xFFFFE14D) else Color(0xFFB9B7C4), fontSize = 17.sp,
                 fontWeight = FontWeight.Bold),
         )
@@ -141,6 +153,11 @@ private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit)
 
 @Composable
 fun SettingsPanel(settings: Settings, onClose: () -> Unit) {
+    val settingsLabel = stringResource(R.string.replay_settings)
+    val reduceMotionLabel = stringResource(R.string.replay_reduce_motion)
+    val hapticsLabel = stringResource(R.string.replay_haptics)
+    val soundLabel = stringResource(R.string.replay_sound)
+    val doneLabel = stringResource(R.string.replay_done)
     Box(
         // A plain gesture, not clickable(): that would merge the whole panel into one button for TalkBack.
         Modifier.fillMaxSize().background(Color(0xB3000000)).pointerInput(Unit) { detectTapGestures { onClose() } },
@@ -156,11 +173,11 @@ fun SettingsPanel(settings: Settings, onClose: () -> Unit) {
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            BasicText("Settings", style = TextStyle(color = Paper, fontSize = 22.sp, fontWeight = FontWeight.Bold))
-            Toggle("Reduce motion", settings.reduceMotion) { settings.reduceMotion = it }
-            Toggle("Haptics", settings.haptics) { settings.haptics = it }
-            Toggle("Sound", settings.sound) { settings.sound = it }
-            PillButton("Done", onClose, Modifier.align(Alignment.End))
+            BasicText(settingsLabel, style = TextStyle(color = Paper, fontSize = 22.sp, fontWeight = FontWeight.Bold))
+            Toggle(reduceMotionLabel, settings.reduceMotion) { settings.reduceMotion = it }
+            Toggle(hapticsLabel, settings.haptics) { settings.haptics = it }
+            Toggle(soundLabel, settings.sound) { settings.sound = it }
+            PillButton(doneLabel, onClose, Modifier.align(Alignment.End))
         }
     }
 }

@@ -49,7 +49,7 @@ internal fun SoundtrackEffect(clock: PlayerClock) {
 
     LaunchedEffect(Unit) {
         try {
-            val file = withContext(Dispatchers.Default) { Soundtrack.file(context.cacheDir) }
+            val file = withContext(Dispatchers.Default) { Soundtrack.file(context) }
             player = withContext(Dispatchers.IO) { preparedPlayer(file.path, attributes) }
         } catch (cancelled: CancellationException) {
             throw cancelled

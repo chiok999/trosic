@@ -20,24 +20,25 @@ private fun Overlay.summaryCard(t: Double, data: ReplayData) {
 
     fun row(n: Double) = 64.55 + n * .14
 
-    rise(140.0, 185.0, "My ${data.year}", 150.0, t, row(0.0), INK, Face.DISPLAY)
-    rise(143.0, 362.0, "in sound", 66.0, t, row(1.0), red, Face.BLACK)
+    rise(140.0, 185.0, "${data.text["my_year"]} ${data.year}", 150.0, t, row(0.0), INK, Face.DISPLAY)
+    rise(143.0, 362.0, data.text["in_sound"], 66.0, t, row(1.0), red, Face.BLACK)
     val p = easeBack(prog(t, row(1.0), .5))
-    if (p > 0 && data.artists.firstOrNull()?.name != "Not enough history") {
+    if (p > 0 && data.artists.firstOrNull()?.isPlaceholder != true) {
         val s = 250 * p
         image("artist_${data.artists[0].key}", 815 - s / 2, 312 - s / 2, 815 + s / 2, 312 + s / 2, 36.0)
     }
     rect(140.0, 468.0, 940.0, 472.0, INK)
-    rise(143.0, 500.0, "Minutes listened", 27.0, t, row(2.0), grey)
-    rise(540.0, 438.0, "LISTENING HISTORY SINCE ${data.dataStartLabel ?: data.year}", 22.0, t, row(1.5), grey, Face.BLACK, anchor = Anchor.M)
+    rise(143.0, 500.0, data.text["minutes_listened"], 27.0, t, row(2.0), grey)
+    rise(540.0, 438.0, String.format(java.util.Locale.getDefault(), data.text["history_since"], data.dataStartLabel ?: data.year),
+        22.0, t, row(1.5), grey, Face.BLACK, anchor = Anchor.M)
     odometer(140.0, 548.0, data.minutes, 140.0, t, row(2.0), 1.2, INK, Anchor.L)
     pill(810.0, 612.0, data.listenDurationShortLabel, 27.0, t, row(4.0), INK, PAPER, Face.BLACK)
     rect(140.0, 725.0, 940.0, 729.0, INK)
-    val realArtists = data.artists.filter { it.name != "Not enough history" }
+    val realArtists = data.artists.filterNot { it.isPlaceholder }
     val columns = listOf(
-        Triple("Top artists", realArtists.map { it.name.removePrefix("The ") },
+        Triple(data.text["top_artists"], realArtists.map { it.name },
             realArtists.map { "artist_${it.key}" }),
-        Triple("Top songs", data.songs.map { it.title }, data.songs.map { "cover_${it.coverKey}" }))
+        Triple(data.text["top_songs"], data.songs.map { it.title }, data.songs.map { "cover_${it.coverKey}" }))
     columns.forEachIndexed { col, (head, names, keys) ->
         val x = 143.0 + col * 420
         rise(x, 757.0, head, 27.0, t, row(3.0), grey)
@@ -52,8 +53,9 @@ private fun Overlay.summaryCard(t: Double, data: ReplayData) {
         }
     }
     rect(140.0, 1177.0, 940.0, 1181.0, INK)
-    val facts = listOf("Top genre" to (data.genres.firstOrNull()?.name ?: "Genre data unavailable"), "Biggest day" to data.biggestDay.label,
-        "Peak hour" to data.peakHourLabel, "Top album" to data.topAlbum)
+    val facts = listOf(data.text["top_genre"] to (data.genres.firstOrNull()?.name ?: data.text["genre_unavailable"]),
+        data.text["biggest_day"] to data.biggestDay.label,
+        data.text["peak_hour_label"] to data.peakHourLabel, data.text["top_album"] to data.topAlbum)
     facts.forEachIndexed { i, (head, value) ->
         val x = 143.0 + (i % 2) * 420
         val y = 1210.0 + (i / 2) * 105
@@ -69,9 +71,10 @@ private fun Overlay.summaryCard(t: Double, data: ReplayData) {
         val h = targetHeight * easeOut(prog(t, row(9.0) + i * .035, .4))
         val x = 156 + i * 64.5
         rect(x, 1520 - h, x + 28, 1520.0, if (isPeak) red else grey, 4.0)
-        text(x + 14, 1526.0, java.time.Month.of(i + 1).name.take(1), 16.0, grey, Face.BOLD, Anchor.M)
+        text(x + 14, 1526.0, java.time.Month.of(i + 1)
+            .getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault()), 16.0, grey, Face.BOLD, Anchor.M)
     }
-    rise(143.0, 1548.0, data.listenerType, 30.0, t, row(11.0), INK, Face.BLACK)
+    rise(143.0, 1548.0, data.listenerTypeLabel, 30.0, t, row(11.0), INK, Face.BLACK)
     rise(937.0, 1548.0, "${data.brand} ${data.title}", 27.0, t, row(11.0), grey, anchor = Anchor.R)
 }
 

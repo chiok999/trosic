@@ -96,7 +96,8 @@ jobs:
             # full CI cycle spent guessing.
             python3 tools/show_test_failures.py build android > /tmp/kotlin-failures.txt 2>&1
             cat /tmp/kotlin-failures.txt
-            echo "::error title=kotlin tests::$( (grep -E 'FAILED|e: ' /tmp/kotlin-test.log | head -n 20; cat /tmp/kotlin-failures.txt) | tr '\n' '|' | cut -c1-20000)"
+            diagnostics=$(grep -E -i -C 1 'aapt|resource compilation|values\.xml|error:|what went wrong|caused by:' /tmp/kotlin-test.log | tail -n 60 || true)
+            echo "::error title=kotlin tests::$( (grep -E 'FAILED|e: ' /tmp/kotlin-test.log | head -n 20; printf '%s\n' "$diagnostics"; cat /tmp/kotlin-failures.txt) | tr '\n' '|' | cut -c1-20000)"
             exit $rc
           fi
           # "The task succeeded" also happens when zero tests run, which would make this step
@@ -155,7 +156,13 @@ jobs:
           failed = [item for item in issues if item.get("severity") in {"Error", "Warning"}]
           for item in failed:
               message = (item.get("message") or "").splitlines()[0][:220]
-              print(f"::error title=lint {item.get('id')}::{message}")
+              location = item.find("location")
+              source = location.get("file", "") if location is not None else ""
+              source_line = location.find("line") if location is not None else None
+              if source_line is not None:
+                  source += f":{source_line.get('begin', '')}"
+              detail = f"{source}: {message}" if source else message
+              print(f"::error title=lint {item.get('id')}::{detail}")
           if failed:
               sys.exit(1)
           PY_LINT

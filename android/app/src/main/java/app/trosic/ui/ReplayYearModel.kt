@@ -48,12 +48,9 @@ internal fun replayYearStory(
         val date = Instant.ofEpochMilli(record.playedAtEpochMs).atZone(zone).toLocalDate()
         date.year == year && date <= today
     }
-    val activeDays = included.asSequence()
-        .map { Instant.ofEpochMilli(it.playedAtEpochMs).atZone(zone).toLocalDate() }
-        .distinct()
-        .count()
-    // Avoid presenting a statistically confident annual personality from a handful of plays.
-    if (included.size < 30 || activeDays < 7) return null
+    // Keep Replay available as soon as this year's history has one qualifying listen. An
+    // arbitrary play-count/day threshold made the feature impossible to preview and verify on-device.
+    if (included.isEmpty()) return null
 
     val summary = replaySummary(included, ReplayRange.ALL_TIME, today, zone)
     val dayGroups = included.groupBy { Instant.ofEpochMilli(it.playedAtEpochMs).atZone(zone).toLocalDate() }

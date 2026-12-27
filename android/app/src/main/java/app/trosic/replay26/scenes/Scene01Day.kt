@@ -73,15 +73,15 @@ fun scene01Day(t: Double, ctx: SceneContext): Frame {
     return Frame(tiles, cam, look) {
         brand(INK)
         val intro = when {
-            ctx.data.activeDays >= java.time.Year.of(ctx.data.year).length() -> listOf("Every single day", "you pressed play.")
-            ctx.data.activeDays >= 250 -> listOf("Music found you", "most days.")
-            else -> listOf("You made room", "for music.")
+            ctx.data.activeDays >= java.time.Year.of(ctx.data.year).length() -> listOf(ctx.data.text["daily_full_1"], ctx.data.text["daily_full_2"])
+            ctx.data.activeDays >= 250 -> listOf(ctx.data.text["daily_often_1"], ctx.data.text["daily_often_2"])
+            else -> listOf(ctx.data.text["daily_some_1"], ctx.data.text["daily_some_2"])
         }
-        val accentWord = if (ctx.data.activeDays >= java.time.Year.of(ctx.data.year).length()) "day" else if (ctx.data.activeDays >= 250) "days" else "music"
+        val accentWord = if (ctx.data.activeDays >= java.time.Year.of(ctx.data.year).length()) ctx.data.text["day"] else if (ctx.data.activeDays >= 250) ctx.data.text["days"] else ctx.data.text["music"]
         headline(intro, t, -1.2, INK, 112.0, 195.0,
             accent = Accent(accentWord, argb("#ff3d2e"), PAPER), out = 5.55)
         val day = (ctx.data.activeDays * clamp(t / 3.4)).toInt().coerceIn(1, ctx.data.activeDays.coerceAtLeast(1))
         rect(300.0, 1560.0, 780.0, 1690.0, INK, 65.0)
-        text(540.0, 1596.0, "$day ${if (day == 1) "LISTENING DAY" else "LISTENING DAYS"}", 48.0, PAPER, Face.DISPLAY, Anchor.M)
+        text(540.0, 1596.0, "$day ${ctx.data.text[if (day == 1) "listening_day" else "listening_days"]}", 48.0, PAPER, Face.DISPLAY, Anchor.M)
     }
 }

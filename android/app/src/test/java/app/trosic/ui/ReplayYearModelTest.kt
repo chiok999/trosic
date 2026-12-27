@@ -72,16 +72,20 @@ class ReplayYearModelTest {
     }
 
     @Test
-    fun `year story requires enough listening spread across the year`() {
-        val sparse = (0 until 29).map { index ->
-            record("song-$index", "2026-01-${(index % 6 + 1).toString().padStart(2, '0')}", "Artist", "Album", 132)
-        }
-        assertNull(replayYearStory(sparse, 2026, LocalDate.of(2026, 12, 17), ZoneOffset.UTC))
+    fun `one listen on one day is enough to open Replay`() {
+        val oneListen = record("song-a", "2026-01-05", "Artist", "Album", 132)
+        val story = replayYearStory(listOf(oneListen), 2026, LocalDate.of(2026, 12, 17), ZoneOffset.UTC)
+
+        requireNotNull(story)
+        assertEquals(1, story.records.size)
+        assertEquals(1, story.summary.plays)
+        assertEquals(1, story.dayMinutes.size)
     }
 
     @Test
-    fun `year story is absent when no qualifying records exist`() {
+    fun `year story is absent when no current-year plays exist`() {
         val future = record("future", "2027-01-01", "Artist", "Album", 132)
+        assertNull(replayYearStory(emptyList(), 2026, LocalDate.of(2026, 12, 17), ZoneOffset.UTC))
         assertNull(replayYearStory(listOf(future), 2026, LocalDate.of(2026, 12, 17), ZoneOffset.UTC))
     }
 }

@@ -36,6 +36,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import app.trosic.R
+import app.trosic.replay26.data.ReplayText
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -44,11 +48,11 @@ import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
 import java.util.Locale
 
-internal enum class ReplayRange(val label: String) {
-    THIS_WEEK("This week"),
-    THIS_MONTH("This month"),
-    THIS_YEAR("This year"),
-    ALL_TIME("All time"),
+internal enum class ReplayRange(val labelRes: Int) {
+    THIS_WEEK(R.string.replay_range_week),
+    THIS_MONTH(R.string.replay_range_month),
+    THIS_YEAR(R.string.replay_range_year),
+    ALL_TIME(R.string.replay_range_all),
 }
 
 internal data class ReplayRankedItem(
@@ -71,35 +75,14 @@ internal data class ReplaySummary(
     val topGenres: List<ReplayRankedItem>,
 )
 
-/** Deezer genre IDs are saved with the album; labels are display metadata, never replay data. */
-private val deezerGenreLabels = mapOf(
-    116 to "Rap / Hip Hop",
-    122 to "Reggaeton",
-    152 to "Rock",
-    113 to "Dance",
-    165 to "R&B",
-    85 to "Alternative",
-    186 to "Christian",
-    106 to "Electro",
-    466 to "Folk",
-    144 to "Reggae",
-    129 to "Jazz",
-    84 to "Country",
-    67 to "Salsa",
-    65 to "Traditional Mexicano",
-    98 to "Classical",
-    173 to "Films / Games",
-    464 to "Metal",
-    169 to "Soul & Funk",
-    132 to "Pop",
-)
-
+/** Deezer genre IDs are saved with the album; localized names are display metadata. */
 internal fun replaySummary(
     records: List<ReplayListen>,
     range: ReplayRange,
     today: LocalDate = LocalDate.now(),
     zone: ZoneId = ZoneId.systemDefault(),
     weekStartsOn: DayOfWeek = WeekFields.of(Locale.getDefault()).firstDayOfWeek,
+    text: ReplayText = ReplayText.ENGLISH,
 ): ReplaySummary {
     val start = when (range) {
         ReplayRange.THIS_WEEK -> today.with(TemporalAdjusters.previousOrSame(weekStartsOn))
@@ -125,7 +108,7 @@ internal fun replaySummary(
             detail = { it.artistNames.joinToString(", ") },
             artwork = { it.artworkUrl },
         ),
-        topArtists = rankArtistItems(included),
+        topArtists = rankArtistItems(included, text),
         topAlbums = rankReplayItems(
             included,
             key = { it.albumId?.takeIf(String::isNotBlank) ?: it.albumTitle?.takeIf(String::isNotBlank) },
@@ -137,7 +120,7 @@ internal fun replaySummary(
             included,
             key = { it.genreId?.takeIf { id -> id > 0 }?.toString() },
             name = { listen ->
-                listen.genreId?.let { id -> deezerGenreLabels[id] ?: "Genre $id" }.orEmpty()
+                listen.genreId?.let(text::genreLabel).orEmpty()
             },
             detail = { "" },
             artwork = { null },
@@ -153,7 +136,7 @@ internal fun replayArtistMonogram(name: String): String = name.trim()
     .map { String(Character.toChars(it)).uppercase(Locale.ROOT) }
     .joinToString("")
 
-private fun rankArtistItems(records: List<ReplayListen>): List<ReplayRankedItem> {
+private fun rankArtistItems(records: List<ReplayListen>, text: ReplayText): List<ReplayRankedItem> {
     val artistRecords = records.flatMap { record ->
         record.artistNames.mapNotNull { rawName ->
             val name = rawName.trim().takeIf(String::isNotBlank) ?: return@mapNotNull null
@@ -175,8 +158,8 @@ private fun rankArtistItems(records: List<ReplayListen>): List<ReplayRankedItem>
                 plays = matches.size,
                 artworkUrl = representative?.key,
                 artworkDescription = coverSource?.let {
-                    "Track cover for ${it.title}, representing artist $name"
-                } ?: "Monogram avatar for artist $name",
+                    text.format("artist_cover_accessibility", it.title, name)
+                } ?: text.format("artist_monogram_accessibility", name),
             )
         }
         .sortedWith(compareByDescending<ReplayRankedItem> { it.plays }.thenBy { it.name.lowercase(Locale.ROOT) })
@@ -211,7 +194,9 @@ internal fun TrosicReplaySettingsPage(
     onReset: () -> Unit,
 ) {
     var range by remember { mutableStateOf(ReplayRange.THIS_WEEK) }
-    TrosicSettingsPage(title = "Replay · ${range.label}", onBack = onBack) {
+    val rangeLabel = stringResource(range.labelRes)
+    val title = stringResource(R.string.replay_settings_title, rangeLabel)
+    TrosicSettingsPage(title = title, onBack = onBack) {
         ReplaysContent(history = history, range = range, onRange = { range = it }, onReset = onReset)
     }
 }
@@ -223,8 +208,11 @@ private fun ReplaysContent(
     onRange: (ReplayRange) -> Unit,
     onReset: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val text = remember(context) { ReplayText.from(context) }
     var confirmReset by remember { mutableStateOf(false) }
-    val summary = remember(history, range) { replaySummary(history, range) }
+    val summary = remember(history, range, text) { replaySummary(history, range, text = text) }
+    val resetDataLabel = stringResource(R.string.replay_reset_data)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -233,7 +221,7 @@ private fun ReplaysContent(
             ReplayRange.entries.forEach { choice ->
                 val selected = choice == range
                 Text(
-                    choice.label,
+                    stringResource(choice.labelRes),
                     style = TrosicType.settingSub,
                     color = if (selected) T.c.onBrand else T.c.t2,
                     modifier = Modifier
@@ -246,32 +234,32 @@ private fun ReplaysContent(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            ReplayMetric("Minutes listened", summary.minutesListened.toString(), Modifier.weight(1f))
-            ReplayMetric("Plays", summary.plays.toString(), Modifier.weight(1f))
+            ReplayMetric(stringResource(R.string.replay_copy_minutes_listened), summary.minutesListened.toString(), Modifier.weight(1f))
+            ReplayMetric(stringResource(R.string.replay_metric_plays), summary.plays.toString(), Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            ReplayMetric("Songs", summary.songs.toString(), Modifier.weight(1f))
-            ReplayMetric("Artists", summary.artists.toString(), Modifier.weight(1f))
+            ReplayMetric(stringResource(R.string.replay_metric_songs), summary.songs.toString(), Modifier.weight(1f))
+            ReplayMetric(stringResource(R.string.replay_metric_artists), summary.artists.toString(), Modifier.weight(1f))
         }
         if (summary.plays == 0) {
             Text(
-                if (history.isEmpty()) "Your Replay will appear here after you listen to music."
-                else "No listening saved for ${range.label.lowercase()} yet.",
+                if (history.isEmpty()) stringResource(R.string.replay_empty_history)
+                else stringResource(R.string.replay_empty_range, stringResource(range.labelRes).lowercase()),
                 style = TrosicType.settingSub,
                 color = T.c.t3,
                 modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.md),
             )
         }
-        ReplayListSection("Top songs", summary.topSongs)
+        ReplayListSection(stringResource(R.string.replay_section_top_songs), summary.topSongs, stringResource(R.string.replay_empty_plays))
         ReplayArtistSection(summary.topArtists)
-        ReplayListSection("Top albums", summary.topAlbums)
+        ReplayListSection(stringResource(R.string.replay_section_top_albums), summary.topAlbums, stringResource(R.string.replay_empty_plays))
         ReplayListSection(
-            "Top genres",
+            stringResource(R.string.replay_section_top_genres),
             summary.topGenres,
-            emptyMessage = "Genre details aren’t available for these plays yet.",
+            emptyMessage = stringResource(R.string.replay_empty_genres),
         )
         Text(
-            "A play is saved after its qualifying listen threshold. Minutes count measured time while playback is active; older records may reflect the earlier capped rule.",
+            stringResource(R.string.replay_history_note),
             style = TrosicType.settingSub,
             color = T.c.t3,
         )
@@ -280,29 +268,29 @@ private fun ReplaysContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Counted on this device", style = TrosicType.settingSub, color = T.c.t3)
+            Text(stringResource(R.string.replay_counted_device), style = TrosicType.settingSub, color = T.c.t3)
             Text(
-                "Reset Replay data",
+                stringResource(R.string.replay_reset_data),
                 style = TrosicType.settingSub,
                 color = T.c.danger,
                 modifier = Modifier
                     .clip(RoundedCornerShape(Radius.control))
                     .clickable(role = Role.Button) { confirmReset = true }
                     .padding(horizontal = Spacing.sm, vertical = Spacing.md)
-                    .semantics { contentDescription = "Reset Replay data" },
+                    .semantics { contentDescription = resetDataLabel },
             )
         }
     }
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
-            title = { Text("Reset Replay data?") },
-            text = { Text("This removes Replay records saved on this device. It does not clear your recently played list.") },
+            title = { Text(stringResource(R.string.replay_reset_title)) },
+            text = { Text(stringResource(R.string.replay_reset_message)) },
             confirmButton = {
-                TextButton(onClick = { confirmReset = false; onReset() }) { Text("Reset") }
+                TextButton(onClick = { confirmReset = false; onReset() }) { Text(stringResource(R.string.replay_reset_confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmReset = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.replay_cancel)) }
             },
         )
     }
@@ -327,7 +315,7 @@ private fun ReplayMetric(label: String, value: String, modifier: Modifier = Modi
 private fun ReplayListSection(
     title: String,
     items: List<ReplayRankedItem>,
-    emptyMessage: String = "No saved plays in this range yet.",
+    emptyMessage: String,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Text(title, style = TrosicType.sectionTitle, color = T.c.t1)
@@ -335,6 +323,7 @@ private fun ReplayListSection(
             Text(emptyMessage, style = TrosicType.settingSub, color = T.c.t3)
         } else {
             items.forEachIndexed { index, item ->
+                val playCountDescription = stringResource(R.string.replay_play_count_accessibility, item.plays)
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
@@ -356,7 +345,7 @@ private fun ReplayListSection(
                         Text(item.name, style = TrosicType.rowTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (item.detail.isNotBlank()) Text(item.detail, style = TrosicType.rowSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text("${item.plays}", style = TrosicType.rowSub, color = T.c.t2, modifier = Modifier.semantics { contentDescription = "${item.plays} plays" })
+                    Text("${item.plays}", style = TrosicType.rowSub, color = T.c.t2, modifier = Modifier.semantics { contentDescription = playCountDescription })
                 }
                 if (index != items.lastIndex) Spacer(Modifier.fillMaxWidth().height(1.dp).background(T.c.line))
             }
@@ -367,24 +356,27 @@ private fun ReplayListSection(
 @Composable
 private fun ReplayArtistSection(items: List<ReplayRankedItem>) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        Text("Top artists", style = TrosicType.sectionTitle, color = T.c.t1)
+        Text(stringResource(R.string.replay_copy_top_artists), style = TrosicType.sectionTitle, color = T.c.t1)
         if (items.isEmpty()) {
-            Text("No saved plays in this range yet.", style = TrosicType.settingSub, color = T.c.t3)
+            Text(stringResource(R.string.replay_empty_plays), style = TrosicType.settingSub, color = T.c.t3)
         } else {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
                 items.forEach { item ->
+                    val artistDescription = stringResource(R.string.replay_top_artist_accessibility, item.name)
+                    val monogramDescription = item.artworkDescription
+                        ?: stringResource(R.string.replay_artist_monogram_accessibility, item.name)
                     Column(
-                        Modifier.widthIn(max = 84.dp).semantics { contentDescription = "Top artist ${item.name}" },
+                        Modifier.widthIn(max = 84.dp).semantics { contentDescription = artistDescription },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                     ) {
                         val art = designArt(item.name)
                         Box(
                             Modifier.size(64.dp).clip(CircleShape).background(art.color)
-                                .semantics { contentDescription = item.artworkDescription ?: "Monogram avatar for artist ${item.name}" },
+                                .semantics { contentDescription = monogramDescription },
                             contentAlignment = Alignment.Center,
                         ) {
                             DesignCoverImage(item.artworkUrl, Modifier.fillMaxSize(), fallback = {

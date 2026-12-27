@@ -98,7 +98,7 @@ internal class FilmView(
 
         private fun scheduleReducedWake(sceneIndex: Int, position: Double) {
             reducedWake?.let(handler::removeCallbacks)
-            val nextStart = Timeline.SCENES.getOrNull(sceneIndex + 1)?.start ?: Timeline.DURATION
+            val nextStart = clock.scenes.getOrNull(sceneIndex + 1)?.start ?: Timeline.DURATION
             val delayMs = ((nextStart - position) * 1_000.0).toLong().coerceAtLeast(1L)
             reducedWake = Runnable {
                 reducedWake = null
@@ -145,8 +145,8 @@ internal class FilmView(
                 val activePainter = painter ?: return
                 val t = clock.position
                 val reduced = reducedMotion
-                val sceneIndex = Timeline.indexAt(t)
-                val fading = reduced && sceneIndex > 0 && t - Timeline.SCENES[sceneIndex].start <= .22
+                val sceneIndex = Timeline.indexAt(t, clock.scenes)
+                val fading = reduced && sceneIndex > 0 && t - clock.scenes[sceneIndex].start <= .22
                 val changed = if (reduced) {
                     sceneIndex != drawnSceneIndex || (fading && t != drawnAt) || reduced != drawnReduced
                 } else t != drawnAt || reduced != drawnReduced

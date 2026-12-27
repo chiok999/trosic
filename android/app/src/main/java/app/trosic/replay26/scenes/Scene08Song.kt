@@ -64,13 +64,13 @@ fun scene08Song(t: Double, ctx: SceneContext): Frame {
     return Frame(tiles, cam, look) {
         brand(ink)
         if (t < REVEAL) {
-            headline(listOf("And the song", "you wore out?"), t, 41.9, PAPER, 124.0, 195.0, out = 43.75)
+            headline(listOf(ctx.data.text["song_intro_1"], ctx.data.text["song_intro_2"]), t, ReplayCues.SONG_TEASE, PAPER, 124.0, 195.0, out = ReplayCues.SONG_TEASE_OUT)
         } else {
-            headline(listOf("You wore out", "this one."), t, ReplayCues.SONG_HEADLINE, INK, 124.0, 195.0, out = 48.25)
-            pop(540.0, 1270.0, song.title.uppercase(Locale.getDefault()), 196.0, t, 44.3, PAPER, shadow = .5, out = 48.2)
-            rise(540.0, 1500.0, song.artist, 50.0, t, 44.55, INK, anchor = Anchor.M, out = 48.2)
+            headline(listOf(ctx.data.text["song_reveal_1"], ctx.data.text["song_reveal_2"]), t, ReplayCues.SONG_HEADLINE, INK, 124.0, 195.0, out = ReplayCues.SONG_HEADLINE_OUT)
+            pop(540.0, 1270.0, song.title.uppercase(Locale.getDefault()), 196.0, t, 44.3, PAPER, shadow = .5, out = ReplayCues.SONG_ARTIST_OUT)
+            rise(540.0, 1500.0, song.artist, 50.0, t, ReplayCues.SONG_ARTIST, INK, anchor = Anchor.M, out = ReplayCues.SONG_ARTIST_OUT)
             val plays = (song.plays * easeOut(prog(t, 44.8, 1.4))).toInt()
-            pill(540.0, 1630.0, "$plays ${if (plays == 1) "PLAY" else "PLAYS"}", 40.0, t, 44.8, INK, PAPER, Face.BLACK,
+            pill(540.0, 1630.0, "$plays ${ctx.data.text[if (plays == 1) "play" else "plays"]}", 40.0, t, ReplayCues.SONG_COUNT, INK, PAPER, Face.BLACK,
                 alpha = 1 - smooth(prog(t, 48.2, .2)))
         }
     }

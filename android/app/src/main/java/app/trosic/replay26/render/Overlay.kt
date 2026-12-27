@@ -27,6 +27,7 @@ import app.trosic.replay26.engine.odometerSettleTime
 import app.trosic.replay26.engine.prog
 import app.trosic.replay26.engine.spring
 import java.util.Locale
+import java.util.IdentityHashMap
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -60,7 +61,11 @@ class Overlay(
     private val title: String, private val brandName: String,
 ) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val ellipsizePaint = TextPaint(paint)
     private val bounds = Rect()
+    private val reusableRect = RectF()
+    private val reusableMatrix = Matrix()
+    private val imageShaders = IdentityHashMap<Bitmap, BitmapShader>()
 
     private fun setFont(size: Double, face: Face) {
         paint.typeface = fonts[face]
@@ -85,7 +90,8 @@ class Overlay(
 
     private fun fitLine(text: String, size: Double, face: Face, maxWidth: Double): String {
         setFont(size, face)
-        return TextUtils.ellipsize(text, TextPaint(paint), maxWidth.toFloat(), TextUtils.TruncateAt.END).toString()
+        ellipsizePaint.set(paint)
+        return TextUtils.ellipsize(text, ellipsizePaint, maxWidth.toFloat(), TextUtils.TruncateAt.END).toString()
     }
 
     fun text(
@@ -228,7 +234,7 @@ class Overlay(
     fun rect(x0: Double, y0: Double, x1: Double, y1: Double, fill: Int, radius: Double = 0.0, outline: Int = 0, width: Double = 0.0) {
         if (x1 - x0 < 1 || y1 - y0 < 1 || fill ushr 24 == 0) return
         val r = minOf(radius, (x1 - x0) / 2, (y1 - y0) / 2).toFloat()
-        val box = RectF(x0.toFloat(), y0.toFloat(), x1.toFloat(), y1.toFloat())
+        val box = reusableRect.apply { set(x0.toFloat(), y0.toFloat(), x1.toFloat(), y1.toFloat()) }
         paint.shader = null
         paint.style = Paint.Style.FILL
         paint.color = fill
@@ -267,11 +273,12 @@ class Overlay(
     fun image(name: String, x0: Double, y0: Double, x1: Double, y1: Double, radius: Double = 0.0, alpha: Double = 1.0) {
         if (x1 - x0 < 2 || y1 - y0 < 2 || alpha <= .004) return
         val bitmap = art(name)
-        val shader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-        shader.setLocalMatrix(Matrix().apply {
-            setScale(((x1 - x0) / bitmap.width).toFloat(), ((y1 - y0) / bitmap.height).toFloat())
-            postTranslate(x0.toFloat(), y0.toFloat())
-        })
+        val shader = imageShaders[bitmap] ?: BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            .also { imageShaders[bitmap] = it }
+        reusableMatrix.reset()
+        reusableMatrix.setScale(((x1 - x0) / bitmap.width).toFloat(), ((y1 - y0) / bitmap.height).toFloat())
+        reusableMatrix.postTranslate(x0.toFloat(), y0.toFloat())
+        shader.setLocalMatrix(reusableMatrix)
         paint.style = Paint.Style.FILL
         paint.color = Color.argb((255 * clamp(alpha)).toInt(), 255, 255, 255)
         paint.shader = shader
