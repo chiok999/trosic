@@ -6,12 +6,15 @@ import android.opengl.EGLSurface
 import android.view.Surface
 
 /** A minimal OpenGL ES 3.0 context bound to a window surface, or to a pbuffer when [window] is null. */
-internal class EglSession(window: Surface?, width: Int = 1, height: Int = 1) {
+internal class EglSession(window: Surface?, width: Int = 0, height: Int = 0) {
     private val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
     private val surface: EGLSurface
     private val context: android.opengl.EGLContext
 
     init {
+        if (window == null) require(width > 0 && height > 0) {
+            "Off-screen EGL surfaces require explicit positive width and height"
+        }
         val version = IntArray(2)
         check(EGL14.eglInitialize(display, version, 0, version, 1)) { "eglInitialize failed" }
         val attributes = intArrayOf(
