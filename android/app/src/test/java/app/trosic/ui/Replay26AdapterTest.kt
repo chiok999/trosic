@@ -103,7 +103,7 @@ class Replay26AdapterTest {
 
         assertEquals("https://art.example/march.jpg", sources["album_02"])
         assertEquals("https://art.example/fallback.jpg", sources["album_00"])
-        assertEquals("https://art.example/fallback.jpg", sources["album_11"])
+        assertEquals("https://art.example/march.jpg", sources["album_11"])
     }
 
     @Test
