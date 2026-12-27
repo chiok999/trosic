@@ -287,7 +287,7 @@ private fun ReplaysContent(
             title = { Text(stringResource(R.string.replay_reset_title)) },
             text = { Text(stringResource(R.string.replay_reset_message)) },
             confirmButton = {
-                TextButton(onClick = { confirmReset = false; onReset() }) { Text(stringResource(R.string.replay_reset_data)) }
+                TextButton(onClick = { confirmReset = false; onReset() }) { Text(stringResource(R.string.replay_reset_confirm)) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.replay_cancel)) }

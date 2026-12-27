@@ -171,6 +171,7 @@
     <string name="replay_history_note">A play is saved after its qualifying listen threshold. Minutes count measured time while playback is active; older records may reflect the earlier capped rule.</string>
     <string name="replay_counted_device">Counted on this device</string>
     <string name="replay_reset_data">Reset Replay data</string>
+    <string name="replay_reset_confirm">Reset</string>
     <string name="replay_reset_title">Reset Replay data?</string>
     <string name="replay_reset_message">This removes Replay records saved on this device. It does not clear your recently played list.</string>
     <string name="replay_cancel">Cancel</string>
