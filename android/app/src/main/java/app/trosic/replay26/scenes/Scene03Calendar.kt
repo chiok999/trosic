@@ -1,5 +1,7 @@
 package app.trosic.replay26.scenes
 
+import app.trosic.replay26.ReplayCues
+
 import app.trosic.replay26.engine.*
 import app.trosic.replay26.render.*
 import java.time.YearMonth
@@ -51,7 +53,7 @@ fun scene03Calendar(t: Double, ctx: SceneContext): Frame {
     return Frame(tiles, cam, look) {
         brand(PAPER)
         if (t < 15.55) {
-            headline(listOf("And one day got", "completely out of hand."), t, 12.75, PAPER, 100.0, 195.0,
+            headline(listOf(ctx.data.text["biggest_1"], ctx.data.text["biggest_2"]), t, ReplayCues.BIGGEST_DAY_HEADLINE, PAPER, 100.0, 195.0,
                 shadow = .7, out = 15.4)
             val fade = smooth(prog(t, 13.2, .4)) * (1 - focus)
             for (month in 0 until 12) {
@@ -59,7 +61,7 @@ fun scene03Calendar(t: Double, ctx: SceneContext): Frame {
                 text(x, y + 8, data.months[month].abbr.take(1), 30.0, PAPER, Face.BLACK, Anchor.M, fade)
             }
         } else {
-            headline(listOf(data.biggestDay.label), t, 15.6, PAPER, 210.0, 205.0, shadow = .7, out = 18.45)
+            headline(listOf(data.biggestDay.label), t, ReplayCues.BIGGEST_DAY_DATE, PAPER, 210.0, 205.0, shadow = .7, out = ReplayCues.BIGGEST_DAY_HEADLINE_OUT)
             val peakOrdinal = java.time.LocalDate.of(data.year, data.biggestDay.month, data.biggestDay.day).dayOfYear - 1
             val peakHeight = .10 + 2.6 * (data.dailyMinutes.getOrElse(peakOrdinal) { 0 }.toDouble() / maxDailyMinutes).coerceIn(0.0, 1.0).pow(.72)
             val (gx, gy) = cam.project(v(px, (7.4 + peakHeight) * (1 - exit), pz))
@@ -69,9 +71,9 @@ fun scene03Calendar(t: Double, ctx: SceneContext): Frame {
                 val alpha = 225.0 / 255 * out * smooth(prog(t, 16.1, .3))
                 rect(110.0, 1390.0, 970.0, 1660.0, argb("#080a2c", alpha), 48.0)
                 if (out > .9) {
-                    odometer(540.0, 1430.0, data.biggestDayMinutes, 130.0, t, 16.2, 1.0, argb("#ffe14d"))
+                    odometer(540.0, 1430.0, data.biggestDayMinutes, 130.0, t, ReplayCues.BIGGEST_DAY_COUNTER, 1.0, argb("#ffe14d"))
                     val times = data.biggestDayMinutes.toDouble() / maxOf(1, data.dailyAverage)
-                    rise(540.0, 1590.0, "minutes • %.1f× your daily average".format(Locale.getDefault(), times), 33.0, t, 16.7,
+                    rise(540.0, 1590.0, ctx.data.text["day_average"].format(Locale.getDefault(), times), 33.0, t, ReplayCues.BIGGEST_DAY_AVERAGE,
                         PAPER, anchor = Anchor.M, maxWidth = 780.0)
                 }
             }

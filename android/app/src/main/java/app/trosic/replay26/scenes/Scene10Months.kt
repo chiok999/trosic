@@ -40,10 +40,10 @@ fun scene10Months(t: Double, ctx: SceneContext): Frame {
     }
 
     val look = backdrop(softenedBg, ambient = .72, vignette = .22, shadowExtent = 10.0, shadowStrength = .45)
-    val song = month.song.ifBlank { "Nothing played" }
+    val song = month.song.ifBlank { ctx.data.text["nothing_played"] }
     return Frame(tiles, front(34.0), look) {
         brand(ink)
-        text(540.0, 178.0, "YOUR YEAR, MONTH BY MONTH", 32.0, ink, Face.BLACK, Anchor.M)
+        text(540.0, 178.0, ctx.data.text["year_month"], 32.0, ink, Face.BLACK, Anchor.M)
         text(540.0, 246.0, month.full.uppercase(Locale.getDefault()), 108.0, ink, Face.DISPLAY, Anchor.M, maxWidth = 850.0)
         rect(115.0, 1450.0, 965.0, 1595.0, INK, 58.0)
         text(540.0, 1492.0, song, 45.0, PAPER, Face.BLACK, Anchor.M, maxWidth = 790.0)

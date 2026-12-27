@@ -5,20 +5,35 @@ This document describes the current Android Replay path. The older Python-render
 ## Current architecture
 
 - `ui/ReplayYearModel.kt` builds the annual summary from locally stored playback sessions. `ui/Replay26Adapter.kt` adapts it into `replay26/data/ReplayData.kt` and fetches a capped set of cover images concurrently.
-- `replay26/scenes/Timeline.kt` drives the 12-scene, deterministic OpenGL film. `Replay26PlayerScreen.kt` hosts playback controls and accessibility narration; `ShareExport.kt` renders the 1080 × 1920 summary PNG off-screen.
-- `playback/PlaybackServiceReplay.kt` listens to Media3 transitions and playback state. `ReplayRecorder.kt` measures active playback intervals, qualifies a session once, and emits version-2 snapshots. `TrosicPreviewStore.kt` upserts checkpoints by session ID in a profile-scoped JSONL history file.
+- `replay26/scenes/Timeline.kt` drives the deterministic OpenGL film. The genre chapter is removed when there is no genre data. `Replay26PlayerScreen.kt` hosts playback controls and accessibility narration; `ShareExport.kt` renders portrait, square-summary, and selected-scene PNGs.
+- `playback/PlaybackServiceReplay.kt` listens to Media3 transitions and playback state. `ReplayRecorder.kt` measures active playback intervals, qualifies a session once, and emits version-2 snapshots. `TrosicPreviewStore.kt` upserts checkpoints by session ID in a profile-scoped JSONL history file. Deezer history is scoped to account/profile; local playback uses the separate `local-device` scope.
+- The annual Replay needs at least one current-year record. The former 30-record / 7-day gate is removed. The pill is still seasonal: December shows the current year and January the preceding year.
 - Turning off “Save listening history” prevents new Replay records and does not delete existing records. Existing unscoped history remains intentionally unmigrated because it has no reliable owner.
+- User-facing Replay copy is loaded from Android string resources and passed into the film model. Only the default English resource set is supplied in this checkout; no additional translated locale files were present to target.
+- `ReplayCues.kt` is the shared timing sheet for scene cuts, wipes, haptics, and the bundled-soundtrack generator. The generator reads cue constants from that file.
 
-## Source-level safeguards added
+## Source review checklist
 
-- Replay scenes use real daily and monthly totals and real album/artist/song artwork where available; the top-song cover remains hidden until its reveal cue.
-- Annual Replay is withheld until there are at least 30 records across at least 7 listening days. January keeps the preceding year's Replay available.
-- Reduced-motion mode presents settled scene poses with short fades instead of camera movement, particle bursts, and wipes. Haptics remain governed by their separate setting.
-- Playback recording accumulates only while Media3 reports active playback, supports pause/resume and repeat sessions, stores checkpoints, and resolves available track and album metadata asynchronously.
-- Export pixel, store-upsert, recorder, model, adapter, and song-reveal tests are present in source.
+“Source confirmed” describes implementation/tests in the repository. It does not mean the app was run on a device.
+
+| Item | Current source status |
+|---|---|
+| One-play eligibility and season | **Implemented.** One valid listen can create the story; December/January window remains. Unit test covers one listen on one day. |
+| Qualifying play recording | **Implemented.** Only active playback time accrues; a play qualifies after half the track or 30 seconds, whichever is less (unknown duration: 30 seconds). |
+| History save, scope, and upsert | **Implemented and instrumented-test source exists.** Disabled history does not add records; Deezer and `local-device` histories are separate; version-2 checkpoints upsert by session ID. |
+| Local-only Replay presentation | **Fixed.** Opening the annual story is no longer blocked by local-only, offline, or signed-out flags; the local-device history scope is preserved. |
+| Data and scene choreography | **Implemented.** Real recorded totals and available cover art feed the film. The empty-genre chapter and its haptic/wipe cues are omitted when genres are absent. A unit test checks the reduced timeline, haptics, and active wipe cues. |
+| Copy and accessibility | **Implemented at source level.** Film, settings, range-page, error, and accessibility copy uses resources, including the Replay home-pill label; scene names are localized through the same resource set. Additional locale translations still need translation files. |
+| Reduced motion and haptics | **Implemented at source level.** Reduced motion uses settled poses/fades and disables punch/wipes; haptics have their own setting and follow the cue sheet. Device behavior is not verified. |
+| Export | **Implemented.** Portrait summary, 1080 × 1080 square summary (share and save), and the selected film scene (share) are supported. Instrumentation-test source checks dimensions and visible pixels. |
+| Render hot path | **Improved in source.** Text paint, image shader, matrix, and rectangle objects are reused. A content fingerprint skips the GPU text-layer upload when the pixels did not change. Remaining animation allocations and frame-time impact still need profiling. |
+| Soundtrack | **Runtime synthesis removed.** A 72-second PCM WAV is bundled in assets; `Soundtrack.kt` copies it to cache. `tools/generate_replay26_soundtrack.py` can regenerate it from the Kotlin cue sheet (requires NumPy). |
+| Match-cut/cue consistency | **Improved and source-tested.** Scene transitions use named cue constants; a test checks wipe times against cut scenes. No visual/audio timing was profiled on hardware. |
 
 ## Verification still required
 
-No device or emulator run has verified screen-off playback, pause/resume, repeat-one, audio focus/ducking, TalkBack, large-font behavior, reduced motion, or real Deezer metadata/artwork. The current workspace has no Java runtime (`java` is not installed and `JAVA_HOME` is unset), so Gradle tests, lint, and APK builds could not be run here. Do not treat source edits as device or build verification.
+No Android unit/instrumentation tests, lint, or APK build could be run here: `./gradlew :app:testDebugUnitTest` stops because this workspace has no Java runtime (`java` is unavailable and `JAVA_HOME` is unset). No phone or emulator run was performed. In particular, screen-off playback, pause/resume, repeat-one, audio focus/ducking, TalkBack, large-font behavior, reduced motion, real Deezer metadata/artwork, portrait/square export quality, and low-end frame time/memory still need device verification.
 
-Before release, run the Android unit and instrumentation suites, lint and debug/release builds in a Java-equipped environment; exercise the cases above on a phone and profile frame time and memory on lower-end hardware. Known audit items still open include full string-resource localization, a dynamic timeline that omits an empty genre scene, square export and scene-specific sharing, cached text-layer uploads/per-frame allocation work, replacing the runtime soundtrack synthesis with an encoded asset, and the broader match-cut/cue-sheet animation polish. The recent lower-MSAA, 9-tap shadow, low-RAM texture, and idle-render changes are source-level mitigations, not profiled results.
+The repository contains source for Replay unit tests and instrumentation tests, including `ReplayHistoryStoreTest.kt` and `ReplayExportTest.kt`. The export instrumentation tests now cover portrait, square, and selected-scene images; the store test covers session upsert and local/account separation. These are not reported as passing because they could not be run here.
+
+Before release, run the Android unit and instrumentation suites, lint, and debug/release builds in a Java-equipped environment; exercise the cases above on a phone and profile frame time and memory on lower-end hardware. Source inspection cannot establish which Replay implementation was in a previously installed release.

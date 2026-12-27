@@ -1,5 +1,7 @@
 package app.trosic.replay26.scenes
 
+import app.trosic.replay26.ReplayCues
+
 import app.trosic.replay26.engine.*
 import app.trosic.replay26.audio.BeatGrid
 import app.trosic.replay26.render.*
@@ -42,16 +44,16 @@ fun scene02Minutes(t: Double, ctx: SceneContext): Frame {
     return Frame(tiles, cam, look) {
         brand(INK)
         if (t < 10.2) {
-            headline(listOf("One minute", "led to another."), t, 6.25, INK, 118.0, 195.0, out = 10.02)
+            headline(listOf(ctx.data.text["minutes_1"], ctx.data.text["minutes_2"]), t, ReplayCues.MINUTES_HEADLINE, INK, 118.0, 195.0, out = ReplayCues.MINUTES_HEADLINE_OUT)
         } else {
-            headline(listOf("That's", ctx.data.listenDurationLabel + "."), t, 10.2, INK, 118.0,
+            headline(listOf(ctx.data.text["thats"], ctx.data.listenDurationLabel + "."), t, ReplayCues.MINUTES_DURATION_LINE, INK, 118.0,
                 195.0, accent = Accent(ctx.data.listenDurationLabel.substringBefore(' '), INK, PAPER), out = 12.05)
         }
         if (t >= 8.2) {
             val y = mix(2000.0, 1420.0, easeBack(prog(t, 8.2, .5)))
             rect(100.0, y - 45, 980.0, y + 285, INK, 56.0)
-            odometer(540.0, y + 2, ctx.data.minutes, 172.0, t, 8.3, 1.7, PAPER)
-            text(540.0, y + 205, "MINUTES OF MUSIC", 34.0, argb("#ffc61a"), Face.BLACK, Anchor.M)
+            odometer(540.0, y + 2, ctx.data.minutes, 172.0, t, ReplayCues.MINUTES_COUNTER, 1.7, PAPER)
+            text(540.0, y + 205, ctx.data.text["minutes_of_music"], 34.0, argb("#ffc61a"), Face.BLACK, Anchor.M)
         }
     }
 }

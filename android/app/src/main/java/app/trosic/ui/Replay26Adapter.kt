@@ -12,6 +12,7 @@ import app.trosic.replay26.data.BiggestDay
 import app.trosic.replay26.data.Genre
 import app.trosic.replay26.data.Month
 import app.trosic.replay26.data.ReplayData
+import app.trosic.replay26.data.ReplayText
 import app.trosic.replay26.data.Song
 import app.trosic.replay26.data.Totals
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +30,7 @@ import kotlin.math.roundToInt
 private val replayPalette = listOf("#ff5a5f", "#08a69d", "#2f5bff", "#f5c400", "#09a85b")
 
 /** Map Trosic's locally recorded history into the complete, fixed-timeline Replay26 film. */
-internal fun replay26Data(story: ReplayYearStory): ReplayData {
+internal fun replay26Data(story: ReplayYearStory, text: ReplayText = ReplayText.ENGLISH): ReplayData {
     val rankedArtists = story.summary.topArtists.take(5)
     val artists = buildList {
         rankedArtists.forEachIndexed { index, item ->
@@ -37,24 +38,24 @@ internal fun replay26Data(story: ReplayYearStory): ReplayData {
         }
         while (size < 5) {
             val index = size
-            add(Artist("missing$index", "Not enough history", replayPalette[index % replayPalette.size]))
+            add(Artist("missing$index", text["artist_placeholder"], replayPalette[index % replayPalette.size], isPlaceholder = true))
         }
     }
 
     val rankedSongs = story.summary.topSongs.take(5)
     val songs = if (rankedSongs.isNotEmpty()) {
         rankedSongs.mapIndexed { index, item ->
-            Song(item.name, item.detail.ifBlank { "Unknown artist" }, item.plays.coerceAtLeast(1), "song$index", item.artworkUrl)
+            Song(item.name, item.detail.ifBlank { text["unknown_artist"] }, item.plays.coerceAtLeast(1), "song$index", item.artworkUrl)
         }
     } else {
         val groups = story.records.groupBy { it.trackId.ifBlank { it.title.trim().lowercase(Locale.ROOT) } }
             .values.sortedWith(compareByDescending<List<ReplayListen>> { it.size }.thenBy { it.firstOrNull()?.title.orEmpty() })
         groups.take(5).mapIndexed { index, listens ->
             val first = listens.first()
-            Song(first.title.ifBlank { "Unknown track" }, first.artistNames.joinToString(", ").ifBlank { "Unknown artist" },
+            Song(first.title.ifBlank { text["unknown_track"] }, first.artistNames.joinToString(", ").ifBlank { text["unknown_artist"] },
                 listens.size, "song$index", listens.firstNotNullOfOrNull { it.artworkUrl })
         }.ifEmpty {
-            listOf(Song("Your Replay", "Trosic", 1, "song0"))
+            listOf(Song(text["your_replay"], "Trosic", 1, "song0"))
         }
     }
 
@@ -68,7 +69,7 @@ internal fun replay26Data(story: ReplayYearStory): ReplayData {
         Month(
             abbr = CalendarMonth.of(month).getDisplayName(java.time.format.TextStyle.SHORT, Locale.getDefault()).uppercase(Locale.getDefault()),
             full = CalendarMonth.of(month).getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault()),
-            song = top?.name ?: "Nothing played",
+            song = top?.name ?: text["nothing_played"],
             colour = replayPalette[(month - 1) % replayPalette.size],
             artworkUrl = top?.artworkUrl,
         )
@@ -97,7 +98,7 @@ internal fun replay26Data(story: ReplayYearStory): ReplayData {
 
     return ReplayData(
         brand = "Trosic",
-        title = "Replay ${story.year % 100}",
+        title = text.format("title_year", story.year % 100),
         year = story.year,
         minutes = story.summary.minutesListened.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
         biggestDay = story.busiestDay?.let { BiggestDay(it.monthValue, it.dayOfMonth) } ?: BiggestDay(1, 1),
@@ -110,13 +111,14 @@ internal fun replay26Data(story: ReplayYearStory): ReplayData {
         months = months,
         totals = Totals(story.summary.songs, story.albums, story.summary.artists),
         topArtistMinutes = artistMinutes.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
-        listenerType = story.listeningPersonality ?: "Music listener",
-        topAlbum = story.summary.topAlbums.firstOrNull()?.name ?: "Album data unavailable",
+        listenerType = story.listeningPersonality ?: text["music_listener"],
+        topAlbum = story.summary.topAlbums.firstOrNull()?.name ?: text["album_unavailable"],
         dailyMinutes = dailyMinutes,
         monthlyMinutes = monthlyMinutes.map { (it / 60L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() },
         albumArtworkUrls = albumArtworkUrls,
         activeDays = story.dayMinutes.size,
-        dataStartLabel = firstDate?.let { "${it.month.name.lowercase().replaceFirstChar(Char::titlecase)} ${it.dayOfMonth}" },
+        dataStartLabel = firstDate?.format(java.time.format.DateTimeFormatter.ofPattern("MMMM d", Locale.getDefault())),
+        text = text,
     )
 }
 

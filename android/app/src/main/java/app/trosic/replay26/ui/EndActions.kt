@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +24,7 @@ import app.trosic.replay26.player.PlayerClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import android.widget.Toast
+import app.trosic.R
 
 /** Replay, Share and Save, shown once the film has ended. */
 @Composable
@@ -55,27 +58,48 @@ fun EndActions(
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { target ->
-        if (target != null) run("Couldn't save the card") {
+        if (target != null) run(context.getString(R.string.replay_save_card_error)) {
             val app = context.applicationContext
             ShareExport.save(app, ShareExport.render(app, data, reducedMotion, artwork), target)
-            toast("Saved")
+            toast(context.getString(R.string.replay_saved))
+        }
+    }
+    val squarePicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { target ->
+        if (target != null) run(context.getString(R.string.replay_save_square_error)) {
+            val app = context.applicationContext
+            ShareExport.save(app, ShareExport.renderSquareSummary(app, data, artwork), target)
+            toast(context.getString(R.string.replay_saved))
         }
     }
 
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        PillButton("Replay", clock::replay)
-        PillButton("Share", enabled = !busy, onClick = {
-            run("Couldn't share the card") {
+    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        PillButton(context.getString(R.string.replay_restart), clock::replay)
+        PillButton(context.getString(R.string.replay_share), enabled = !busy, onClick = {
+            run(context.getString(R.string.replay_share_card_error)) {
                 val file = ShareExport.render(context.applicationContext, data, reducedMotion, artwork)
-                ShareExport.share(context, file, "${data.brand} ${data.title}")
+                ShareExport.share(context, file, context.getString(R.string.replay_share_summary_title, data.brand, data.title))
             }
         })
-        PillButton("Save", enabled = !busy, onClick = {
+        PillButton(context.getString(R.string.replay_square), enabled = !busy, onClick = {
+            run(context.getString(R.string.replay_share_square_error)) {
+                val file = ShareExport.renderSquareSummary(context.applicationContext, data, artwork)
+                ShareExport.share(context, file, context.getString(R.string.replay_share_square_title, data.brand, data.title))
+            }
+        })
+        PillButton(context.getString(R.string.replay_save), enabled = !busy, onClick = {
             try {
                 picker.launch(ShareExport.fileName)
             } catch (e: ActivityNotFoundException) {
                 Log.e("Replay26", "No document picker", e)
-                toast("Couldn't save the card")
+                toast(context.getString(R.string.replay_save_card_error))
+            }
+        })
+        PillButton(context.getString(R.string.replay_save_square), enabled = !busy, onClick = {
+            try {
+                squarePicker.launch(context.getString(R.string.replay_year_square_title, data.year))
+            } catch (e: ActivityNotFoundException) {
+                Log.e("Replay26", "No document picker", e)
+                toast(context.getString(R.string.replay_save_square_error))
             }
         })
     }

@@ -6,10 +6,16 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.trosic.replay26.scenes.Scene
 import app.trosic.replay26.scenes.Timeline
+import app.trosic.replay26.data.ReplayText
 
 /** The one master clock. Changed on the main thread only; the render thread just reads [position]. */
-class PlayerClock(initial: Double = 0.0) {
+class PlayerClock(
+    initial: Double = 0.0,
+    val scenes: List<Scene> = Timeline.SCENES,
+    val text: ReplayText = ReplayText.ENGLISH,
+) {
     var position by mutableDoubleStateOf(initial.coerceIn(0.0, Timeline.DURATION))
         private set
     /** Finger held down. */
@@ -29,14 +35,14 @@ class PlayerClock(initial: Double = 0.0) {
     // Derived, so that the screen only recomposes when these change and not on every frame.
     val ended by derivedStateOf { position >= Timeline.DURATION }
     val running get() = !ended && !held && !covered && !interrupted && visible && ready
-    val sceneIndex by derivedStateOf { Timeline.indexAt(position) }
-    val tLocal get() = position - Timeline.SCENES[sceneIndex].start
+    val sceneIndex by derivedStateOf { Timeline.indexAt(position, scenes) }
+    val tLocal get() = position - scenes[sceneIndex].start
     val sceneProgress get() = progressOf(sceneIndex)
 
     /** Fill of one progress segment, 0..1. */
     fun progressOf(index: Int): Float {
-        val start = Timeline.SCENES[index].start
-        return ((position - start) / (Timeline.end(index) - start)).coerceIn(0.0, 1.0).toFloat()
+        val start = scenes[index].start
+        return ((position - start) / (Timeline.end(index, scenes) - start)).coerceIn(0.0, 1.0).toFloat()
     }
 
     fun seekTo(seconds: Double) {
@@ -45,12 +51,12 @@ class PlayerClock(initial: Double = 0.0) {
         seeks++
     }
 
-    fun jumpTo(index: Int) = seekTo(Timeline.SCENES[index.coerceIn(Timeline.SCENES.indices)].start)
+    fun jumpTo(index: Int) = seekTo(scenes[index.coerceIn(scenes.indices)].start)
 
     /** Tap on the right: the next scene, or the end state after the last one. */
     fun next() {
         if (ended) return
-        if (sceneIndex < Timeline.SCENES.lastIndex) jumpTo(sceneIndex + 1) else seekTo(Timeline.DURATION)
+        if (sceneIndex < scenes.lastIndex) jumpTo(sceneIndex + 1) else seekTo(Timeline.DURATION)
     }
 
     /** Tap on the left: restart the scene, or go back one if it has only just started. */

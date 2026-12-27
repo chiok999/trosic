@@ -27,6 +27,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -59,6 +60,11 @@ import app.trosic.replay26.ui.GearButton
 import app.trosic.replay26.ui.SceneProgress
 import app.trosic.replay26.ui.Settings
 import app.trosic.replay26.ui.SettingsPanel
+import app.trosic.replay26.ui.ShareExport
+import app.trosic.R
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import android.widget.Toast
 
 @Composable
 internal fun Replay26PlayerScreen(
@@ -69,7 +75,12 @@ internal fun Replay26PlayerScreen(
     val context = LocalContext.current
     val view = LocalView.current
     val settings = remember { Settings(context.applicationContext) }
-    val clock = rememberSaveable(saver = Saver({ it.position }, { PlayerClock(it) })) { PlayerClock() }
+    val scope = rememberCoroutineScope()
+    var sharingScene by remember { mutableStateOf(false) }
+    val scenes = remember(data) { Timeline.scenes(data) }
+    val clock = rememberSaveable(data, saver = Saver({ it.position }, { PlayerClock(it, scenes, data.text) })) {
+        PlayerClock(scenes = scenes, text = data.text)
+    }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var muted by rememberSaveable { mutableStateOf(false) }
@@ -134,12 +145,17 @@ internal fun Replay26PlayerScreen(
     Box(
         Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).statusBarsPadding().navigationBarsPadding()
             .semantics {
-                contentDescription = "Trosic Replay ${data.year}. ${Timeline.SCENES[clock.sceneIndex].title}. ${sceneNarration(data, clock.sceneIndex)}"
-                stateDescription = when {
-                    clock.ended -> "Finished"
-                    clock.held || clock.interrupted -> "Paused"
-                    else -> "Playing"
-                }
+                contentDescription = context.getString(
+                    R.string.replay_scene_title,
+                    data.year % 100,
+                    clock.text.sceneTitle(clock.scenes[clock.sceneIndex].id),
+                    sceneNarration(data, clock.scenes[clock.sceneIndex].id, context),
+                )
+                stateDescription = context.getString(when {
+                    clock.ended -> R.string.replay_finished
+                    clock.held || clock.interrupted -> R.string.replay_paused
+                    else -> R.string.replay_playing
+                })
                 liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
             },
         contentAlignment = Alignment.Center,
@@ -152,20 +168,44 @@ internal fun Replay26PlayerScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (clock.ended) {
-                    RoundIcon("Replay", "↻", onClick = clock::replay)
+                    RoundIcon(context.getString(R.string.replay_restart), "↻", onClick = clock::replay)
                 } else {
-                    RoundIcon(if (clock.running) "Pause Replay" else "Resume Replay", if (clock.running) "Ⅱ" else "▶") {
+                    RoundIcon(context.getString(if (clock.running) R.string.replay_pause else R.string.replay_resume), if (clock.running) "Ⅱ" else "▶") {
                         val wasRunning = clock.running
                         if (clock.interrupted) clock.interrupted = false
                         clock.held = wasRunning
                     }
                 }
                 val soundEnabled = !muted && settings.sound
-                RoundIcon(if (soundEnabled) "Mute sound" else "Unmute sound", if (soundEnabled) "♫" else "♪", Modifier.padding(start = 6.dp)) {
+                RoundIcon(context.getString(if (soundEnabled) R.string.replay_mute else R.string.replay_unmute), if (soundEnabled) "♫" else "♪", Modifier.padding(start = 6.dp)) {
                     if (settings.sound) muted = !muted else settings.sound = true
                 }
                 GearButton({ settingsOpen = true }, Modifier.padding(start = 6.dp))
-                RoundIcon("Close Replay", "×", Modifier.padding(start = 6.dp), onClose)
+                RoundIcon(context.getString(R.string.replay_share_scene), if (sharingScene) "…" else "↑", Modifier.padding(start = 6.dp)) {
+                    if (!sharingScene) {
+                        sharingScene = true
+                        val sceneNumber = clock.sceneIndex + 1
+                        val sceneTime = clock.position
+                        scope.launch {
+                            try {
+                                val file = ShareExport.renderScene(
+                                    context.applicationContext, data, sceneTime, reducedMotion, artwork, sceneNumber,
+                                )
+                                ShareExport.share(
+                                    context, file,
+                                    context.getString(R.string.replay_share_scene_title, data.brand, data.title, sceneNumber),
+                                )
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                Toast.makeText(context, R.string.replay_scene_error, Toast.LENGTH_SHORT).show()
+                            } finally {
+                                sharingScene = false
+                            }
+                        }
+                    }
+                }
+                RoundIcon(context.getString(R.string.replay_close), "×", Modifier.padding(start = 6.dp), onClose)
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             val fitsHeight = maxWidth / maxHeight > 9f / 16f
@@ -187,7 +227,7 @@ internal fun Replay26PlayerScreen(
                     )
                 } else {
                     BasicText(
-                        "Preparing your Replay…",
+                        context.getString(R.string.replay_preparing),
                         Modifier.align(Alignment.Center).padding(24.dp),
                         style = TrosicType.settingSub.copy(color = androidx.compose.ui.graphics.Color.White),
                     )
@@ -210,7 +250,7 @@ internal fun Replay26PlayerScreen(
                 )
                 if (clock.held || clock.interrupted) {
                     BasicText(
-                        if (clock.interrupted) "Paused · tap resume" else "Paused",
+                        context.getString(if (clock.interrupted) R.string.replay_paused_resume else R.string.replay_paused),
                         Modifier.align(Alignment.Center).clip(RoundedCornerShape(Radius.full))
                             .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .62f)).padding(horizontal = 24.dp, vertical = 14.dp),
                         style = TrosicType.pageTitle.copy(color = androidx.compose.ui.graphics.Color.White),
@@ -218,7 +258,13 @@ internal fun Replay26PlayerScreen(
                 }
                 if (failed) {
                     BasicText(
-                        "Replay ${data.year} · ${data.minutes} minutes of music · ${data.artists.firstOrNull()?.name.orEmpty()} · ${data.songs.firstOrNull()?.title.orEmpty()}\n\nThis device can't draw the 3D Replay, so here's the static summary instead.",
+                        context.getString(
+                            R.string.replay_render_fallback,
+                            data.year % 100,
+                            data.minutes,
+                            data.artists.firstOrNull()?.takeUnless { it.isPlaceholder }?.name.orEmpty(),
+                            data.songs.firstOrNull()?.title.orEmpty(),
+                        ),
                         Modifier.align(Alignment.Center).padding(28.dp),
                         style = TrosicType.settingSub.copy(color = androidx.compose.ui.graphics.Color.White),
                     )
@@ -239,19 +285,34 @@ internal fun Replay26PlayerScreen(
     }
 }
 
-private fun sceneNarration(data: app.trosic.replay26.data.ReplayData, scene: Int): String = when (scene) {
-    0 -> "You listened on ${data.activeDaysLabel} this year."
-    1 -> "You listened for ${data.listenDurationLabel}."
-    2 -> "Your busiest day was ${data.biggestDay.label}, with ${data.biggestDayMinutes} minutes."
-    3 -> "Your peak listening hour was ${data.peakHourLabel}. ${data.listenerTypeSentence}"
-    4 -> data.genres.take(3).joinToString(prefix = "Your leading genres were ") { "${it.name}, ${it.percent} percent" }
-    5 -> "Your top artists include ${data.artists.filterNot { it.name == "Not enough history" }.joinToString { it.name }}."
-    6 -> "Your top artist was ${data.artists.firstOrNull()?.name.orEmpty()}, with ${data.topArtistMinutes} minutes."
-    7 -> data.songs.firstOrNull()?.let { "Your most played song was ${it.title} by ${it.artist}, played ${it.plays} ${if (it.plays == 1) "time" else "times"}." }.orEmpty()
-    8 -> "Your top songs were ${data.songs.joinToString { it.title }}."
-    9 -> "Month by month: ${data.months.joinToString { "${it.full}, ${it.song}" }}."
-    10 -> "Your library includes ${data.totals.songs} songs, ${data.totals.albums} albums, and ${data.totals.artists} artists."
-    else -> "Your Replay summary: ${data.minutes} minutes of music across ${data.activeDaysLabel}."
+private fun sceneNarration(data: app.trosic.replay26.data.ReplayData, sceneId: String, context: android.content.Context): String = when (sceneId) {
+    "01_every_single_day" -> context.getString(R.string.replay_narration_days, data.activeDaysLabel)
+    "02_minutes" -> context.getString(R.string.replay_narration_duration, data.listenDurationLabel)
+    "03_biggest_day" -> context.getString(R.string.replay_narration_biggest_day, data.biggestDay.label, data.biggestDayMinutes)
+    "04_peak_hour" -> context.getString(R.string.replay_narration_peak_hour, data.peakHourLabel, data.listenerTypeSentence)
+    "05_genres" -> context.getString(
+        R.string.replay_narration_genres,
+        data.genres.take(3).joinToString { "${it.name}, ${it.percent}%" },
+    )
+    "06_artist_countdown" -> context.getString(
+        R.string.replay_narration_artists,
+        data.artists.filterNot { it.isPlaceholder }.joinToString { it.name },
+    )
+    "07_top_artist" -> context.getString(
+        R.string.replay_narration_top_artist,
+        data.artists.firstOrNull()?.takeUnless { it.isPlaceholder }?.name.orEmpty(),
+        data.topArtistMinutes,
+    )
+    "08_top_song" -> data.songs.firstOrNull()?.let {
+        context.getString(R.string.replay_narration_top_song, it.title, it.artist, it.plays,
+            data.text[if (it.plays == 1) "play" else "plays"].lowercase())
+    }.orEmpty()
+    "09_top_five_songs" -> context.getString(R.string.replay_narration_top_songs, data.songs.joinToString { it.title })
+    "10_month_by_month" -> context.getString(R.string.replay_narration_months,
+        data.months.joinToString { "${it.full}, ${it.song}" })
+    "11_your_library" -> context.getString(R.string.replay_narration_library,
+        data.totals.songs, data.totals.albums, data.totals.artists)
+    else -> context.getString(R.string.replay_narration_summary, data.minutes, data.activeDaysLabel)
 }
 
 @Composable

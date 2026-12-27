@@ -17,7 +17,7 @@ internal fun artistTimes(count: Int): DoubleArray {
  */
 internal class ArtistShot(t: Double, ctx: SceneContext) {
     /** Only actual ranked artists appear; no filler countdown slots. */
-    val order = ctx.data.artists.filterNot { it.name == "Not enough history" }.reversed()
+    val order = ctx.data.artists.filterNot { it.isPlaceholder }.reversed()
         .ifEmpty { listOf(ctx.data.artists.first()) }
     val times = artistTimes(order.size)
     /** Index into [order] of the artist currently on screen. */

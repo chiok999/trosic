@@ -2,6 +2,8 @@ package app.trosic.ui
 
 import app.trosic.replay26.engine.SceneContext
 import app.trosic.replay26.scenes.Timeline
+import app.trosic.replay26.ReplayCues
+import app.trosic.replay26.player.hapticCues
 import java.time.LocalDate
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
@@ -39,6 +41,7 @@ class Replay26AdapterTest {
         assertEquals(300, data.minutes)
         assertEquals("Track song-a", data.songs.first().title)
         assertEquals(2, data.genres.size)
+        assertTrue(Timeline.wipeCues(data).any { it.cut == ReplayCues.GENRES })
         assertEquals(5, data.artists.size) // the 3 actual artists plus explicit “not enough history” slots
         assertEquals(2, data.artists.count { it.name == "Not enough history" })
         assertEquals(12, data.months.size)
@@ -104,6 +107,29 @@ class Replay26AdapterTest {
         assertEquals("https://art.example/march.jpg", sources["album_02"])
         assertEquals("https://art.example/fallback.jpg", sources["album_00"])
         assertEquals("https://art.example/march.jpg", sources["album_11"])
+    }
+
+    @Test
+    fun `genre chapter and its cues are omitted when no genre data exists`() {
+        val history = listOf(record("song-a", "2026-01-05", "Artist A", "Album A", null))
+        val story = requireNotNull(replayYearStory(history, 2026, LocalDate.of(2026, 12, 17), ZoneOffset.UTC))
+        val data = replay26Data(story)
+        val scenes = Timeline.scenes(data)
+
+        assertEquals(11, scenes.size)
+        assertTrue(scenes.none { it.id == "05_genres" })
+        assertEquals("04_peak_hour", scenes[3].id)
+        assertTrue(hapticCues(data).none { it.time in 25.75..31.95 })
+        assertFalse(Timeline.wipeCues(data).any { it.cut == app.trosic.replay26.ReplayCues.GENRES })
+        assertTrue(Timeline.frame(26.0, SceneContext(data)).tiles.isNotEmpty())
+    }
+
+    @Test
+    fun `wipe cue sheet matches every animated cut except the two punch-only cuts`() {
+        val cutStarts = Timeline.SCENES.drop(1).filter { it.cut }.map { it.start }
+            .filterNot { it == app.trosic.replay26.ReplayCues.MINUTES || it == app.trosic.replay26.ReplayCues.LIBRARY }
+
+        assertEquals(cutStarts, Timeline.WIPES.map { it.cut })
     }
 
     @Test

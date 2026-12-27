@@ -1,5 +1,7 @@
 package app.trosic.replay26.scenes
 
+import app.trosic.replay26.ReplayCues
+
 import app.trosic.replay26.engine.*
 import app.trosic.replay26.render.*
 import java.util.Locale
@@ -10,15 +12,15 @@ import kotlin.math.sin
 /** Layout centre (px), radius (px) and arrival time, largest genre first. */
 private class Bubble(val x: Double, val y: Double, val radius: Double, val start: Double)
 
-private val BUBBLES = listOf(Bubble(540.0, 735.0, 275.0, 28.7), Bubble(300.0, 1180.0, 222.0, 28.0),
-    Bubble(795.0, 1155.0, 196.0, 27.3), Bubble(370.0, 1550.0, 160.0, 26.65), Bubble(735.0, 1500.0, 140.0, 26.15))
+private val BUBBLES = listOf(Bubble(540.0, 735.0, 275.0, ReplayCues.GENRE_BUBBLE_FIFTH), Bubble(300.0, 1180.0, 222.0, ReplayCues.GENRE_BUBBLE_FOURTH),
+    Bubble(795.0, 1155.0, 196.0, ReplayCues.GENRE_BUBBLE_THIRD), Bubble(370.0, 1550.0, 160.0, ReplayCues.GENRE_BUBBLE_SECOND), Bubble(735.0, 1500.0, 140.0, ReplayCues.GENRE_BUBBLE_FIRST))
 
 private class Label(val name: String, val percent: Int, val colour: Rgb, val x: Double, val y: Double,
                     val radius: Double, val start: Double)
 
 fun scene05Genres(t: Double, ctx: SceneContext): Frame {
     val tiles = ArrayList<Tile>()
-    val burst = easeIn(prog(t, 31.45, .55))
+    val burst = easeIn(prog(t, ReplayCues.GENRE_BURST, .55))
     val labels = ArrayList<Label>()
     ctx.data.genres.zip(BUBBLES).forEachIndexed { i, (genre, b) ->
         val p = prog(t, b.start, .9)
@@ -46,12 +48,13 @@ fun scene05Genres(t: Double, ctx: SceneContext): Frame {
     return Frame(tiles, front(24.0), look) {
         brand(INK)
         headline(
-            if (ctx.data.genres.isEmpty()) listOf("Genre details", "aren't available.") else listOf("Turns out you", "have a type."),
+            if (ctx.data.genres.isEmpty()) listOf(ctx.data.text["genre_details"], ctx.data.text["genre_unavailable_title"]) else
+                listOf(ctx.data.text["genres_1"], ctx.data.text["genres_2"]),
             t, 25.95, INK, 122.0, 195.0,
-            accent = if (ctx.data.genres.isEmpty()) null else Accent("type", INK, PAPER), out = 31.45,
+            accent = if (ctx.data.genres.isEmpty()) null else Accent(ctx.data.text["genres_accent"], INK, PAPER), out = ReplayCues.GENRE_BURST,
         )
         if (ctx.data.genres.isEmpty()) {
-            rise(540.0, 1120.0, "More history may fill this in", 54.0, t, 27.3, INK,
+            rise(540.0, 1120.0, ctx.data.text["more_history"], 54.0, t, ReplayCues.GENRE_MORE_HISTORY, INK,
                 anchor = Anchor.M, maxWidth = 820.0)
         }
         for (l in labels) {
