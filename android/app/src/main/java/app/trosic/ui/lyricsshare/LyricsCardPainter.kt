@@ -137,9 +137,9 @@ private fun layoutCard(
     val textX = (CARD_MARGIN + FOOTER_THUMB) * s + 34f * s
     val room = CARD_W * s - CARD_MARGIN * s - textX
     val title = textPaint(type.manrope700, 50f * s, Color.WHITE)
-    canvas.drawText(TextUtils.ellipsize(request.title, title, room, TextUtils.TruncateAt.END), textX, thumbY + 74f * s, title)
+    canvas.drawText(ellipsised(request.title, title, room), textX, thumbY + 74f * s, title)
     val artist = textPaint(type.manrope500, 42f * s, 0x99FFFFFF.toInt())
-    canvas.drawText(TextUtils.ellipsize(request.artist, artist, room, TextUtils.TruncateAt.END), textX, thumbY + 132f * s, artist)
+    canvas.drawText(ellipsised(request.artist, artist, room), textX, thumbY + 132f * s, artist)
 
     // ── The passage ─────────────────────────────────────────────────────────
     return CardLayout(bitmap.width, bitmap.height, bitmap, place(plan, CARD_MARGIN * s))
@@ -205,9 +205,9 @@ private fun layoutStory(
     val creditLines = if (showLogo) 3 else 2
     val lineH = 44f * s
     var baseline = thumbY + (STORY_THUMB * s - lineH * creditLines) / 2f + lineH - 10f * s
-    canvas.drawText(TextUtils.ellipsize(request.title, title, room, TextUtils.TruncateAt.END), textX, baseline, title)
+    canvas.drawText(ellipsised(request.title, title, room), textX, baseline, title)
     baseline += lineH
-    canvas.drawText(TextUtils.ellipsize(request.artist, artist, room, TextUtils.TruncateAt.END), textX, baseline, artist)
+    canvas.drawText(ellipsised(request.artist, artist, room), textX, baseline, artist)
     if (showLogo) {
         baseline += lineH
         val brand = textPaint(type.manrope700, 30f * s, 0x99FFFFFF.toInt())
@@ -220,6 +220,10 @@ private fun layoutStory(
     plan.top = top + STORY_PAD * s
     return CardLayout(bitmap.width, bitmap.height, bitmap, place(plan, x))
 }
+
+/** [text] cut with an ellipsis to fit [width] under [paint], as a plain String for drawText. */
+private fun ellipsised(text: String, paint: Paint, width: Float): String =
+    TextUtils.ellipsize(text, paint, width, TextUtils.TruncateAt.END).toString()
 
 /** The white soundwave glyph, tinted [BRAND_WHITE] so it reads on any backdrop. */
 private fun drawGlyph(canvas: Canvas, glyph: Bitmap?, leftX: Float, baseline: Float, boxH: Float) {
