@@ -70,6 +70,10 @@ internal class FilmView(
     }
 
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
+        // A second Available without Destroyed would orphan the first loop (its
+        // thread, EGL context and surface). Shut it down before replacing it.
+        loop?.shutdown()
+        loop = null
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val lowRam = activityManager.isLowRamDevice
         val w = renderWidthFor(width, lowRam)

@@ -1,10 +1,11 @@
 package app.trosic.replay26.scenes
 
+import app.trosic.replay26.ReplayCues
 import app.trosic.replay26.engine.*
 import app.trosic.replay26.render.*
 import java.util.Locale
 
-internal const val MONTHS_START = 53.75
+internal const val MONTHS_START = ReplayCues.MONTHS
 internal const val MONTH_LEN = 6.5 / 12
 
 /** A readable 12-cover wall lights up in calendar order instead of rushing through a tunnel. */

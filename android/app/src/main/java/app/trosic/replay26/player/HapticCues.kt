@@ -29,8 +29,8 @@ fun hapticCues(data: ReplayData): List<Cue> {
     add(Haptic.TAP, ReplayCues.ARTIST_CARD_TAP, ReplayCues.SONG_COUNT_TAP,
         ReplayCues.SUMMARY_BUTTON_TAP, ReplayCues.SUMMARY_DETAIL_TAP)
     // Headline slams, the record-day spring, the winner pop and the month hits.
-    add(Haptic.SLAM, ReplayCues.MINUTES_HEADLINE, 10.2, ReplayCues.BIGGEST_DAY_HEADLINE,
-        ReplayCues.BIGGEST_DAY_REVEAL, 15.6, ReplayCues.PEAK_HOUR_HEADLINE, 23.8,
+    add(Haptic.SLAM, ReplayCues.MINUTES_HEADLINE, ReplayCues.MINUTES_DURATION_LINE, ReplayCues.BIGGEST_DAY_HEADLINE,
+        ReplayCues.BIGGEST_DAY_REVEAL, ReplayCues.BIGGEST_DAY_DATE, ReplayCues.PEAK_HOUR_HEADLINE, ReplayCues.PEAK_HOUR_SETTLE,
         ReplayCues.ARTIST_HEADLINE, ReplayCues.WINNER_REVEAL, ReplayCues.SONG_TEASE,
         ReplayCues.SONG_HEADLINE, ReplayCues.TOP_FIVE_HEADLINE, ReplayCues.LIBRARY_HEADLINE)
     if (data.genres.isNotEmpty()) add(Haptic.SLAM, ReplayCues.GENRE_HEADLINE)

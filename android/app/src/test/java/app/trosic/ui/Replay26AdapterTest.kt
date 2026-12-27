@@ -1,5 +1,6 @@
 package app.trosic.ui
 
+import app.trosic.replay26.engine.Mesh
 import app.trosic.replay26.engine.SceneContext
 import app.trosic.replay26.scenes.Timeline
 import app.trosic.replay26.ReplayCues
@@ -130,6 +131,20 @@ class Replay26AdapterTest {
         assertTrue(hapticCues(data).none { cue -> genreCueTimes.any { it == cue.time } })
         assertFalse(Timeline.wipeCues(data).any { it.cut == app.trosic.replay26.ReplayCues.GENRES })
         assertTrue(Timeline.frame(26.0, SceneContext(data)).tiles.isNotEmpty())
+    }
+
+    @Test
+    fun `peak hour holds its pose instead of exiting to a blank screen when genres are omitted`() {
+        val history = listOf(record("song-a", "2026-01-05", "Artist A", "Album A", null))
+        val story = requireNotNull(replayYearStory(history, 2026, LocalDate.of(2026, 12, 17), ZoneOffset.UTC))
+        val data = replay26Data(story)
+        assertTrue(data.genres.isEmpty())
+
+        // 28s is inside the omitted genre chapter's window (25.75-31.95), where the
+        // peak-hour scene is still on screen. Its bars must still be standing (the
+        // peak hour's bar is over 3 units tall when held), not exited to floor slivers.
+        val frame = Timeline.frame(28.0, SceneContext(data))
+        assertTrue(frame.tiles.any { it.mesh != Mesh.FLOOR && it.s.y > .5 })
     }
 
     @Test

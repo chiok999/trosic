@@ -29,7 +29,10 @@ fun scene04Clock(t: Double, ctx: SceneContext): Frame {
     val hourF = clamp((t - 19.55) / 3.9) * 24
     val settled = easeInOut(prog(t, 23.45, .4))
     val hour = if (t >= 23.55) data.peakHour else minOf(23, hourF.toInt())
-    val exit = easeIn(prog(t, 25.3, .45))
+    // With no genre chapter the next scene is not at 25.75s but at 31.95s; exiting
+    // on the usual cue would leave ~6s of empty sky. Hold the settled pose instead.
+    val holdPose = ctx.data.genres.isEmpty()
+    val exit = if (holdPose) 0.0 else easeIn(prog(t, 25.3, .45))
     val busiest = data.hours.max()
     for (i in 0 until 24) {
         val a = i / 24.0 * TAU
@@ -74,10 +77,10 @@ fun scene04Clock(t: Double, ctx: SceneContext): Frame {
             headline(listOf(ctx.data.text["sun_1"], ctx.data.text["sun_2"]), t, ReplayCues.PEAK_HOUR_HEADLINE, ink, 112.0, 195.0, out = 23.6)
         } else {
             headline(listOf(data.listenerTypeSentence), t, ReplayCues.PEAK_HOUR_REVEAL, PAPER, 112.0, 195.0,
-                accent = Accent(data.listenerType, argb("#ffe14d"), INK), out = 25.45)
+                accent = Accent(data.listenerType, argb("#ffe14d"), INK), out = if (holdPose) null else 25.45)
         }
         val (cx, cy) = cam.project(v(0.0, .4, 0.0))
-        val shown = 1 - smooth(prog(t, 25.3, .25))
+        val shown = if (holdPose) 1.0 else 1 - smooth(prog(t, 25.3, .25))
         val scale = 1 + if (t >= 23.55) .18 * exp(-(t - 23.55) * 7) else 0.0
         text(cx, cy - 75, hourLabel(hour), 140.0, if (t < 23.55) ink else argb("#ffe14d"), Face.DISPLAY, Anchor.M,
             smooth(prog(t, 19.3, .3)) * shown, scale)
