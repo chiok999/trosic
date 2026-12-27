@@ -211,7 +211,7 @@ internal fun Replay26PlayerScreen(
                 if (clock.held || clock.interrupted) {
                     BasicText(
                         if (clock.interrupted) "Paused · tap resume" else "Paused",
-                        Modifier.align(Alignment.Center).clip(RoundedCornerShape(28.dp))
+                        Modifier.align(Alignment.Center).clip(RoundedCornerShape(Radius.full))
                             .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .62f)).padding(horizontal = 24.dp, vertical = 14.dp),
                         style = TrosicType.pageTitle.copy(color = androidx.compose.ui.graphics.Color.White),
                     )
