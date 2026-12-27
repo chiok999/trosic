@@ -45,7 +45,7 @@ data class ReplayText(private val values: Map<String, String> = english) {
             "listener_early" to "Early Riser", "listener_clock" to "Around the Clock", "listener_golden" to "Golden Hour",
             "listener_night" to "Night Owl", "listener_daytime" to "Daytime Drifter",
             "artist_number_one" to "#1 ARTIST", "minutes_together" to "%1$,d minutes together",
-            "music" to "music", "genre_details" to "Genre details", "genre_unavailable_title" to "aren't available.",
+            "music" to "music", "genre_details" to "Genre details", "genre_unavailable_title" to "aren’t available.",
             "more_history" to "More history may fill this in", "artist_placeholder" to "Not enough history",
             "unknown_artist" to "Unknown artist", "unknown_track" to "Unknown track", "album_unavailable" to "Album data unavailable",
             "my_year" to "My",

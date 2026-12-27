@@ -130,7 +130,7 @@
 
     <string name="replay_copy_music">music</string>
     <string name="replay_copy_genre_details">Genre details</string>
-    <string name="replay_copy_genre_unavailable_title">aren&apos;t available.</string>
+    <string name="replay_copy_genre_unavailable_title">aren’t available.</string>
     <string name="replay_copy_more_history">More history may fill this in</string>
     <string name="replay_copy_artist_placeholder">Not enough history</string>
     <string name="replay_copy_unknown_artist">Unknown artist</string>
