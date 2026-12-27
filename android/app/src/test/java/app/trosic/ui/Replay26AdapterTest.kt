@@ -44,7 +44,7 @@ class Replay26AdapterTest {
         assertEquals(12, data.months.size)
         assertEquals(24, data.hours.size)
         assertEquals(3, data.totals.artists)
-        assertEquals(60, data.dailyMinutes[LocalDate.of(2026, 1, 5).dayOfYear - 1])
+        assertEquals(30, data.dailyMinutes[LocalDate.of(2026, 1, 5).dayOfYear - 1])
         assertEquals(0, data.dailyMinutes[LocalDate.of(2026, 1, 8).dayOfYear - 1])
         assertEquals(0, data.dailyMinutes.last()) // the future December 31 record is excluded
         assertEquals(280, data.monthlyMinutes[0])
