@@ -213,5 +213,5 @@
     <string name="replay_copy_listener_night">Night Owl</string>
     <string name="replay_copy_listener_daytime">Daytime Drifter</string>
     <string name="replay_copy_artist_number_one">#1 ARTIST</string>
-    <string name="replay_copy_minutes_together">%1$,d minutes together</string>
+    <string name="replay_copy_minutes_together">%1$d minutes together</string>
 </resources>
