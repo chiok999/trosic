@@ -6,9 +6,9 @@ import app.trosic.R
 /** All user-facing copy used by the Replay film, loaded from Android string resources. */
 data class ReplayText(private val values: Map<String, String> = english) {
     operator fun get(key: String): String = values[key] ?: english[key] ?: key
-    fun sceneTitle(sceneId: String): String = this["scene_$sceneId"]
+    fun sceneTitle(sceneId: String): String = this["scene_\$sceneId"]
     fun format(key: String, vararg args: Any): String = String.format(java.util.Locale.getDefault(), this[key], *args)
-    fun genreLabel(id: Int): String = values["genre_$id"] ?: english["genre_$id"]
+    fun genreLabel(id: Int): String = values["genre_\$id"] ?: english["genre_\$id"]
         ?: format("genre_id", id)
 
     companion object {
@@ -19,7 +19,7 @@ data class ReplayText(private val values: Map<String, String> = english) {
             "daily_some_1" to "You made room", "daily_some_2" to "for music.",
             "minutes_1" to "One minute", "minutes_2" to "led to another.", "thats" to "That’s",
             "minutes_of_music" to "MINUTES OF MUSIC", "biggest_1" to "And one day got",
-            "biggest_2" to "completely out of hand.", "day_average" to "minutes • %1$s× your daily average",
+            "biggest_2" to "completely out of hand.", "day_average" to "minutes • %1\$s× your daily average",
             "sun_1" to "Follow the sun", "sun_2" to "around your day.", "peak_hour" to "PEAK HOUR",
             "through_day" to "THROUGH YOUR DAY", "midnight" to "MIDNIGHT", "six_am" to "6 AM",
             "noon" to "NOON", "six_pm" to "6 PM", "genres_1" to "Turns out you", "genres_2" to "have a type.",
@@ -31,20 +31,20 @@ data class ReplayText(private val values: Map<String, String> = english) {
             "top_songs_2" to "kept closest.", "closest" to "closest", "year_month" to "YOUR YEAR, MONTH BY MONTH",
             "nothing_played" to "Nothing played", "different_songs" to "DIFFERENT SONGS", "albums" to "ALBUMS",
             "artists" to "ARTISTS", "your_year" to "Your year", "in_music" to "in music.", "in_sound" to "in sound",
-            "minutes_listened" to "Minutes listened", "history_since" to "LISTENING HISTORY SINCE %1$s",
+            "minutes_listened" to "Minutes listened", "history_since" to "LISTENING HISTORY SINCE %1\$s",
             "top_artists" to "Top artists", "top_songs" to "Top songs", "top_genre" to "Top genre",
             "genre_unavailable" to "Genre data unavailable", "biggest_day" to "Biggest day", "peak_hour_label" to "Peak hour",
-            "top_album" to "Top album", "duration_day" to "%1$s day of music", "duration_days" to "%1$s days of music",
-            "duration_hour" to "%1$d hour of music", "duration_hours" to "%1$d hours of music",
-            "duration_minute" to "%1$d minute of music", "duration_minutes" to "%1$d minutes of music",
-            "short_days" to "%1$s d", "short_hours" to "%1$d h", "short_minutes" to "%1$d min",
-            "active_day" to "%1$d listening day", "active_days" to "%1$d listening days",
+            "top_album" to "Top album", "duration_day" to "%1\$s day of music", "duration_days" to "%1\$s days of music",
+            "duration_hour" to "%1\$d hour of music", "duration_hours" to "%1\$d hours of music",
+            "duration_minute" to "%1\$d minute of music", "duration_minutes" to "%1\$d minutes of music",
+            "short_days" to "%1\$s d", "short_hours" to "%1\$d h", "short_minutes" to "%1\$d min",
+            "active_day" to "%1\$d listening day", "active_days" to "%1\$d listening days",
             "person_early" to "You are an Early Riser.", "person_clock" to "You listen around the clock.",
             "person_golden" to "You love the Golden Hour.", "person_night" to "You are a Night Owl.",
             "person_daytime" to "You are a Daytime Drifter.", "person_default" to "You are a music listener.",
             "listener_early" to "Early Riser", "listener_clock" to "Around the Clock", "listener_golden" to "Golden Hour",
             "listener_night" to "Night Owl", "listener_daytime" to "Daytime Drifter",
-            "artist_number_one" to "#1 ARTIST", "minutes_together" to "%1$,d minutes together",
+            "artist_number_one" to "#1 ARTIST", "minutes_together" to "%1\$d minutes together",
             "music" to "music", "genre_details" to "Genre details", "genre_unavailable_title" to "aren’t available.",
             "more_history" to "More history may fill this in", "artist_placeholder" to "Not enough history",
             "unknown_artist" to "Unknown artist", "unknown_track" to "Unknown track", "album_unavailable" to "Album data unavailable",
@@ -55,13 +55,13 @@ data class ReplayText(private val values: Map<String, String> = english) {
             "scene_07_top_artist" to "Your top artist", "scene_08_top_song" to "Your top song",
             "scene_09_top_five_songs" to "Your top five songs", "scene_10_month_by_month" to "Month by month",
             "scene_11_your_library" to "Your library", "scene_12_summary" to "Your summary",
-            "square_title" to "TROSIC  ·  REPLAY %1$d", "square_minutes" to "MINUTES LISTENED",
+            "square_title" to "TROSIC  ·  REPLAY %1\$d", "square_minutes" to "MINUTES LISTENED",
             "square_artist" to "TOP ARTIST", "square_song" to "YOUR MOST-PLAYED SONG",
             "square_active_days" to "LISTENING DAYS", "square_songs" to "SONGS", "square_artists" to "ARTISTS",
-            "title_year" to "Replay %1$d", "music_listener" to "Music listener",
-            "artist_cover_accessibility" to "Track cover for %1$s, representing artist %2$s",
-            "artist_monogram_accessibility" to "Monogram avatar for artist %1$s",
-            "genre_id" to "Genre %1$d",
+            "title_year" to "Replay %1\$d", "music_listener" to "Music listener",
+            "artist_cover_accessibility" to "Track cover for %1\$s, representing artist %2\$s",
+            "artist_monogram_accessibility" to "Monogram avatar for artist %1\$s",
+            "genre_id" to "Genre %1\$d",
             "genre_116" to "Rap / Hip Hop",
             "genre_122" to "Reggaeton",
             "genre_152" to "Rock",
