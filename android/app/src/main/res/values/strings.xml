@@ -227,5 +227,5 @@
     <string name="lyrics_share_cancel">Cancel</string>
     <string name="lyrics_share_chooser">Share your lyrics</string>
     <string name="lyrics_share_your_card">Your lyrics card</string>
-    <string name="lyrics_share_couldnt_draw">Couldn't draw that picture. Try picking fewer lines.</string>
+    <string name="lyrics_share_couldnt_draw">Couldn\'t draw that picture. Try picking fewer lines.</string>
 </resources>
