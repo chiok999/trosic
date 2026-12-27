@@ -25,7 +25,7 @@ internal class ReplayRecorder(
     private data class Session(
         var metadata: ReplayTrackMetadata,
         val id: String,
-        val startedAtEpochMs: Long,
+        var startedAtEpochMs: Long?,
         var accumulatedMs: Long = 0L,
         var activeSinceElapsedMs: Long? = null,
         var lastCheckpointAtElapsedMs: Long = 0L,
@@ -35,12 +35,18 @@ internal class ReplayRecorder(
 
     fun hasActiveSession(): Boolean = session != null
 
-    fun start(metadata: ReplayTrackMetadata, elapsedMs: Long, epochMs: Long, isPlaying: Boolean) {
+    fun start(
+        metadata: ReplayTrackMetadata,
+        elapsedMs: Long,
+        epochMs: Long,
+        isPlaying: Boolean,
+        enabled: Boolean = true,
+    ) {
         session = Session(
             metadata = metadata,
             id = UUID.randomUUID().toString(),
-            startedAtEpochMs = epochMs,
-            activeSinceElapsedMs = elapsedMs.takeIf { isPlaying },
+            startedAtEpochMs = epochMs.takeIf { isPlaying && enabled },
+            activeSinceElapsedMs = elapsedMs.takeIf { isPlaying && enabled },
             lastCheckpointAtElapsedMs = elapsedMs,
         )
     }
@@ -51,27 +57,46 @@ internal class ReplayRecorder(
     }
 
     /** Returns an upsert snapshot at most once per checkpoint interval after qualification. */
-    fun tick(elapsedMs: Long, isPlaying: Boolean, enabled: Boolean): ReplayListen? {
+    fun tick(
+        elapsedMs: Long,
+        isPlaying: Boolean,
+        enabled: Boolean,
+        epochMs: Long = System.currentTimeMillis(),
+    ): ReplayListen? {
         val active = session ?: return null
-        accumulate(active, elapsedMs, isPlaying)
-        if (!enabled || active.accumulatedMs < qualificationMs(active.metadata.durationMs)) return null
+        if (!enabled) {
+            // Do not accrue listening while history is disabled. Clear the open interval so
+            // re-enabling history cannot count the disabled portion of the same playback session.
+            active.activeSinceElapsedMs = null
+            return null
+        }
+        accumulate(active, elapsedMs, epochMs, isPlaying)
+        if (active.accumulatedMs < qualificationMs(active.metadata.durationMs)) return null
         if (elapsedMs - active.lastCheckpointAtElapsedMs < checkpointIntervalMs) return null
         active.lastCheckpointAtElapsedMs = elapsedMs
         return snapshot(active)
     }
 
     /** Finalizes a session on transition, stop, or service destruction. */
-    fun finish(elapsedMs: Long, isPlaying: Boolean, enabled: Boolean): ReplayListen? {
+    fun finish(
+        elapsedMs: Long,
+        isPlaying: Boolean,
+        enabled: Boolean,
+        epochMs: Long = System.currentTimeMillis(),
+    ): ReplayListen? {
         val active = session ?: return null
-        accumulate(active, elapsedMs, isPlaying)
+        if (enabled) accumulate(active, elapsedMs, epochMs, isPlaying) else active.activeSinceElapsedMs = null
         session = null
         if (!enabled || active.accumulatedMs < qualificationMs(active.metadata.durationMs)) return null
         return snapshot(active)
     }
 
-    private fun accumulate(active: Session, elapsedMs: Long, isPlaying: Boolean) {
+    private fun accumulate(active: Session, elapsedMs: Long, epochMs: Long, isPlaying: Boolean) {
         val previous = active.activeSinceElapsedMs
         if (previous != null && elapsedMs > previous) active.accumulatedMs += elapsedMs - previous
+        if (isPlaying && previous == null && active.startedAtEpochMs == null) {
+            active.startedAtEpochMs = epochMs
+        }
         active.activeSinceElapsedMs = elapsedMs.takeIf { isPlaying }
     }
 
@@ -87,7 +112,7 @@ internal class ReplayRecorder(
         genreId = active.metadata.genreId,
         artworkUrl = active.metadata.artworkUrl,
         durationSeconds = (active.accumulatedMs / 1_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-        playedAtEpochMs = active.startedAtEpochMs,
+        playedAtEpochMs = checkNotNull(active.startedAtEpochMs) { "Qualified Replay session has no playback start time" },
         sessionId = active.id,
         schemaVersion = 2,
         replayScope = active.metadata.scope,
