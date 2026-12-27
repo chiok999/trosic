@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import app.trosic.R
 import app.trosic.replay26.data.ReplayText
 import java.time.DayOfWeek
@@ -192,9 +193,10 @@ internal fun TrosicReplaySettingsPage(
     history: List<ReplayListen>,
     onReset: () -> Unit,
 ) {
-    val context = LocalContext.current
     var range by remember { mutableStateOf(ReplayRange.THIS_WEEK) }
-    TrosicSettingsPage(title = context.getString(R.string.replay_settings_title, context.getString(range.labelRes)), onBack = onBack) {
+    val rangeLabel = stringResource(range.labelRes)
+    val title = stringResource(R.string.replay_settings_title, rangeLabel)
+    TrosicSettingsPage(title = title, onBack = onBack) {
         ReplaysContent(history = history, range = range, onRange = { range = it }, onReset = onReset)
     }
 }
@@ -210,6 +212,7 @@ private fun ReplaysContent(
     val text = remember(context) { ReplayText.from(context) }
     var confirmReset by remember { mutableStateOf(false) }
     val summary = remember(history, range, text) { replaySummary(history, range, text = text) }
+    val resetDataLabel = stringResource(R.string.replay_reset_data)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -218,7 +221,7 @@ private fun ReplaysContent(
             ReplayRange.entries.forEach { choice ->
                 val selected = choice == range
                 Text(
-                    context.getString(choice.labelRes),
+                    stringResource(choice.labelRes),
                     style = TrosicType.settingSub,
                     color = if (selected) T.c.onBrand else T.c.t2,
                     modifier = Modifier
@@ -231,32 +234,32 @@ private fun ReplaysContent(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            ReplayMetric(context.getString(R.string.replay_copy_minutes_listened), summary.minutesListened.toString(), Modifier.weight(1f))
-            ReplayMetric(context.getString(R.string.replay_metric_plays), summary.plays.toString(), Modifier.weight(1f))
+            ReplayMetric(stringResource(R.string.replay_copy_minutes_listened), summary.minutesListened.toString(), Modifier.weight(1f))
+            ReplayMetric(stringResource(R.string.replay_metric_plays), summary.plays.toString(), Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            ReplayMetric(context.getString(R.string.replay_metric_songs), summary.songs.toString(), Modifier.weight(1f))
-            ReplayMetric(context.getString(R.string.replay_metric_artists), summary.artists.toString(), Modifier.weight(1f))
+            ReplayMetric(stringResource(R.string.replay_metric_songs), summary.songs.toString(), Modifier.weight(1f))
+            ReplayMetric(stringResource(R.string.replay_metric_artists), summary.artists.toString(), Modifier.weight(1f))
         }
         if (summary.plays == 0) {
             Text(
-                if (history.isEmpty()) context.getString(R.string.replay_empty_history)
-                else context.getString(R.string.replay_empty_range, context.getString(range.labelRes).lowercase()),
+                if (history.isEmpty()) stringResource(R.string.replay_empty_history)
+                else stringResource(R.string.replay_empty_range, stringResource(range.labelRes).lowercase()),
                 style = TrosicType.settingSub,
                 color = T.c.t3,
                 modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.md),
             )
         }
-        ReplayListSection(context.getString(R.string.replay_section_top_songs), summary.topSongs, context.getString(R.string.replay_empty_plays))
+        ReplayListSection(stringResource(R.string.replay_section_top_songs), summary.topSongs, stringResource(R.string.replay_empty_plays))
         ReplayArtistSection(summary.topArtists)
-        ReplayListSection(context.getString(R.string.replay_section_top_albums), summary.topAlbums, context.getString(R.string.replay_empty_plays))
+        ReplayListSection(stringResource(R.string.replay_section_top_albums), summary.topAlbums, stringResource(R.string.replay_empty_plays))
         ReplayListSection(
-            context.getString(R.string.replay_section_top_genres),
+            stringResource(R.string.replay_section_top_genres),
             summary.topGenres,
-            emptyMessage = context.getString(R.string.replay_empty_genres),
+            emptyMessage = stringResource(R.string.replay_empty_genres),
         )
         Text(
-            context.getString(R.string.replay_history_note),
+            stringResource(R.string.replay_history_note),
             style = TrosicType.settingSub,
             color = T.c.t3,
         )
@@ -265,29 +268,29 @@ private fun ReplaysContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(context.getString(R.string.replay_counted_device), style = TrosicType.settingSub, color = T.c.t3)
+            Text(stringResource(R.string.replay_counted_device), style = TrosicType.settingSub, color = T.c.t3)
             Text(
-                context.getString(R.string.replay_reset_data),
+                stringResource(R.string.replay_reset_data),
                 style = TrosicType.settingSub,
                 color = T.c.danger,
                 modifier = Modifier
                     .clip(RoundedCornerShape(Radius.control))
                     .clickable(role = Role.Button) { confirmReset = true }
                     .padding(horizontal = Spacing.sm, vertical = Spacing.md)
-                    .semantics { contentDescription = context.getString(R.string.replay_reset_data) },
+                    .semantics { contentDescription = resetDataLabel },
             )
         }
     }
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
-            title = { Text(context.getString(R.string.replay_reset_title)) },
-            text = { Text(context.getString(R.string.replay_reset_message)) },
+            title = { Text(stringResource(R.string.replay_reset_title)) },
+            text = { Text(stringResource(R.string.replay_reset_message)) },
             confirmButton = {
-                TextButton(onClick = { confirmReset = false; onReset() }) { Text(context.getString(R.string.replay_reset_data)) }
+                TextButton(onClick = { confirmReset = false; onReset() }) { Text(stringResource(R.string.replay_reset_data)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmReset = false }) { Text(context.getString(R.string.replay_cancel)) }
+                TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.replay_cancel)) }
             },
         )
     }
@@ -314,13 +317,13 @@ private fun ReplayListSection(
     items: List<ReplayRankedItem>,
     emptyMessage: String,
 ) {
-    val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Text(title, style = TrosicType.sectionTitle, color = T.c.t1)
         if (items.isEmpty()) {
             Text(emptyMessage, style = TrosicType.settingSub, color = T.c.t3)
         } else {
             items.forEachIndexed { index, item ->
+                val playCountDescription = stringResource(R.string.replay_play_count_accessibility, item.plays)
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
@@ -342,7 +345,7 @@ private fun ReplayListSection(
                         Text(item.name, style = TrosicType.rowTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (item.detail.isNotBlank()) Text(item.detail, style = TrosicType.rowSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text("${item.plays}", style = TrosicType.rowSub, color = T.c.t2, modifier = Modifier.semantics { contentDescription = context.getString(R.string.replay_play_count_accessibility, item.plays) })
+                    Text("${item.plays}", style = TrosicType.rowSub, color = T.c.t2, modifier = Modifier.semantics { contentDescription = playCountDescription })
                 }
                 if (index != items.lastIndex) Spacer(Modifier.fillMaxWidth().height(1.dp).background(T.c.line))
             }
@@ -352,26 +355,28 @@ private fun ReplayListSection(
 
 @Composable
 private fun ReplayArtistSection(items: List<ReplayRankedItem>) {
-    val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        Text(context.getString(R.string.replay_copy_top_artists), style = TrosicType.sectionTitle, color = T.c.t1)
+        Text(stringResource(R.string.replay_copy_top_artists), style = TrosicType.sectionTitle, color = T.c.t1)
         if (items.isEmpty()) {
-            Text(context.getString(R.string.replay_empty_plays), style = TrosicType.settingSub, color = T.c.t3)
+            Text(stringResource(R.string.replay_empty_plays), style = TrosicType.settingSub, color = T.c.t3)
         } else {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
                 items.forEach { item ->
+                    val artistDescription = stringResource(R.string.replay_top_artist_accessibility, item.name)
+                    val monogramDescription = item.artworkDescription
+                        ?: stringResource(R.string.replay_artist_monogram_accessibility, item.name)
                     Column(
-                        Modifier.widthIn(max = 84.dp).semantics { contentDescription = context.getString(R.string.replay_top_artist_accessibility, item.name) },
+                        Modifier.widthIn(max = 84.dp).semantics { contentDescription = artistDescription },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                     ) {
                         val art = designArt(item.name)
                         Box(
                             Modifier.size(64.dp).clip(CircleShape).background(art.color)
-                                .semantics { contentDescription = item.artworkDescription ?: context.getString(R.string.replay_artist_monogram_accessibility, item.name) },
+                                .semantics { contentDescription = monogramDescription },
                             contentAlignment = Alignment.Center,
                         ) {
                             DesignCoverImage(item.artworkUrl, Modifier.fillMaxSize(), fallback = {

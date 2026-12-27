@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.trosic.replay26.data.ReplayData
 import app.trosic.replay26.player.PlayerClock
@@ -38,6 +39,19 @@ fun EndActions(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
+    val saveCardError = stringResource(R.string.replay_save_card_error)
+    val saveSquareError = stringResource(R.string.replay_save_square_error)
+    val shareCardError = stringResource(R.string.replay_share_card_error)
+    val shareSquareError = stringResource(R.string.replay_share_square_error)
+    val savedMessage = stringResource(R.string.replay_saved)
+    val restartLabel = stringResource(R.string.replay_restart)
+    val shareLabel = stringResource(R.string.replay_share)
+    val squareLabel = stringResource(R.string.replay_square)
+    val saveLabel = stringResource(R.string.replay_save)
+    val saveSquareLabel = stringResource(R.string.replay_save_square)
+    val shareSummaryTitle = stringResource(R.string.replay_share_summary_title, data.brand, data.title)
+    val shareSquareTitle = stringResource(R.string.replay_share_square_title, data.brand, data.title)
+    val saveSquareTitle = stringResource(R.string.replay_year_square_title, data.year)
 
     fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 
@@ -58,48 +72,48 @@ fun EndActions(
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { target ->
-        if (target != null) run(context.getString(R.string.replay_save_card_error)) {
+        if (target != null) run(saveCardError) {
             val app = context.applicationContext
             ShareExport.save(app, ShareExport.render(app, data, reducedMotion, artwork), target)
-            toast(context.getString(R.string.replay_saved))
+            toast(savedMessage)
         }
     }
     val squarePicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { target ->
-        if (target != null) run(context.getString(R.string.replay_save_square_error)) {
+        if (target != null) run(saveSquareError) {
             val app = context.applicationContext
             ShareExport.save(app, ShareExport.renderSquareSummary(app, data, artwork), target)
-            toast(context.getString(R.string.replay_saved))
+            toast(savedMessage)
         }
     }
 
     Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        PillButton(context.getString(R.string.replay_restart), clock::replay)
-        PillButton(context.getString(R.string.replay_share), enabled = !busy, onClick = {
-            run(context.getString(R.string.replay_share_card_error)) {
+        PillButton(restartLabel, clock::replay)
+        PillButton(shareLabel, enabled = !busy, onClick = {
+            run(shareCardError) {
                 val file = ShareExport.render(context.applicationContext, data, reducedMotion, artwork)
-                ShareExport.share(context, file, context.getString(R.string.replay_share_summary_title, data.brand, data.title))
+                ShareExport.share(context, file, shareSummaryTitle)
             }
         })
-        PillButton(context.getString(R.string.replay_square), enabled = !busy, onClick = {
-            run(context.getString(R.string.replay_share_square_error)) {
+        PillButton(squareLabel, enabled = !busy, onClick = {
+            run(shareSquareError) {
                 val file = ShareExport.renderSquareSummary(context.applicationContext, data, artwork)
-                ShareExport.share(context, file, context.getString(R.string.replay_share_square_title, data.brand, data.title))
+                ShareExport.share(context, file, shareSquareTitle)
             }
         })
-        PillButton(context.getString(R.string.replay_save), enabled = !busy, onClick = {
+        PillButton(saveLabel, enabled = !busy, onClick = {
             try {
                 picker.launch(ShareExport.fileName)
             } catch (e: ActivityNotFoundException) {
                 Log.e("Replay26", "No document picker", e)
-                toast(context.getString(R.string.replay_save_card_error))
+                toast(saveCardError)
             }
         })
-        PillButton(context.getString(R.string.replay_save_square), enabled = !busy, onClick = {
+        PillButton(saveSquareLabel, enabled = !busy, onClick = {
             try {
-                squarePicker.launch(context.getString(R.string.replay_year_square_title, data.year))
+                squarePicker.launch(saveSquareTitle)
             } catch (e: ActivityNotFoundException) {
                 Log.e("Replay26", "No document picker", e)
-                toast(context.getString(R.string.replay_save_square_error))
+                toast(saveSquareError)
             }
         })
     }

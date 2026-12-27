@@ -36,7 +36,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import app.trosic.R
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -56,7 +56,7 @@ private val WelcomePalettes = listOf(
 
 @Composable
 internal fun ReplayYearButton(year: Int, onClick: () -> Unit) {
-    val context = LocalContext.current
+    val accessibilityLabel = stringResource(R.string.replay_open_accessibility, year)
     val reduceMotion = LocalReduceMotion.current
     val transition = rememberInfiniteTransition(label = "replay-year-roll")
     val clock = transition.animateFloat(
@@ -92,7 +92,7 @@ internal fun ReplayYearButton(year: Int, onClick: () -> Unit) {
                 scaleY = scale
             }
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = context.getString(R.string.replay_open_accessibility, year) }
+            .semantics { contentDescription = accessibilityLabel }
             .padding(start = 12.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
