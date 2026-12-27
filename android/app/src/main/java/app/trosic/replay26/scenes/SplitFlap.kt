@@ -6,19 +6,24 @@ import kotlin.math.exp
 import kotlin.math.sin
 
 /** Countdown #5 -> #1: the moment each portrait arrives. */
-internal val ARTIST_TIMES = doubleArrayOf(32.0, 33.9, 35.25, 36.6, 38.0)
+internal fun artistTimes(count: Int): DoubleArray {
+    val slots = count.coerceIn(1, 5)
+    return DoubleArray(slots) { index -> if (slots == 1) 32.0 else 32.0 + 6.0 * index / (slots - 1) }
+}
 
 /**
  * The shot shared by scenes 6 and 7: a portrait of 8 x 8 tiles that flip to the next artist,
  * on a background washing to that artist's colour.
  */
 internal class ArtistShot(t: Double, ctx: SceneContext) {
-    /** #5 first. */
-    val order = ctx.data.artists.reversed()
+    /** Only actual ranked artists appear; no filler countdown slots. */
+    val order = ctx.data.artists.filterNot { it.name == "Not enough history" }.reversed()
+        .ifEmpty { listOf(ctx.data.artists.first()) }
+    val times = artistTimes(order.size)
     /** Index into [order] of the artist currently on screen. */
-    val index = ARTIST_TIMES.indices.filter { it == 0 || t >= ARTIST_TIMES[it] - .05 }.max()
+    val index = times.indices.filter { it == 0 || t >= times[it] - .05 }.max()
     val artist = order[index]
-    val start = ARTIST_TIMES[index]
+    val start = times[index]
 
     private val background = blend(rgb(order[maxOf(0, index - 1)].colour), rgb(artist.colour),
         prog(t, start - .15, .3))
@@ -43,14 +48,14 @@ internal class ArtistShot(t: Double, ctx: SceneContext) {
             var angle = 0.0
             var lift = 0.0
             for (k in 1 until order.size) {
-                val p = easeInOut(prog(t, ARTIST_TIMES[k] - .22 + delay, .36))
+                val p = easeInOut(prog(t, times[k] - .22 + delay, .36))
                 if (p > 0) {
                     if (p > .5) { shown = k; angle = p * PI - PI } else { shown = k - 1; angle = p * PI }
                     lift = sin(p * PI) * 1.3
                     if (p >= 1) { angle = 0.0; lift = 0.0 }
                 }
             }
-            val intro = prog(t, ARTIST_TIMES[0] - .15 + delay, .6)
+            val intro = prog(t, times[0] - .15 + delay, .6)
             if (intro <= 0) continue
             val kIn = easeBack(intro)
             var x = c.x + (col - (grid - 1) / 2.0) * cell

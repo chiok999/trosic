@@ -71,7 +71,7 @@ fun scene04Clock(t: Double, ctx: SceneContext): Frame {
         if (t < 23.75) {
             headline(listOf("Follow the sun", "around your day."), t, 19.0, ink, 112.0, 195.0, out = 23.6)
         } else {
-            headline(listOf("You are a", "${data.listenerType}."), t, 23.8, PAPER, 138.0, 195.0,
+            headline(listOf(data.listenerTypeSentence), t, 23.8, PAPER, 112.0, 195.0,
                 accent = Accent(data.listenerType, argb("#ffe14d"), INK), out = 25.45)
         }
         val (cx, cy) = cam.project(v(0.0, .4, 0.0))
@@ -79,7 +79,7 @@ fun scene04Clock(t: Double, ctx: SceneContext): Frame {
         val scale = 1 + if (t >= 23.55) .18 * exp(-(t - 23.55) * 7) else 0.0
         text(cx, cy - 75, hourLabel(hour), 140.0, if (t < 23.55) ink else argb("#ffe14d"), Face.DISPLAY, Anchor.M,
             smooth(prog(t, 19.3, .3)) * shown, scale)
-        text(cx, cy + 75, if (t >= 23.55) "PEAK HOUR" else "NOW PLAYING", 26.0, ink, Face.BLACK, Anchor.M,
+        text(cx, cy + 75, if (t >= 23.55) "PEAK HOUR" else "THROUGH YOUR DAY", 26.0, ink, Face.BLACK, Anchor.M,
             smooth(prog(t, 19.5, .3)) * shown)
         for ((label, h) in listOf("MIDNIGHT" to 0, "6 AM" to 6, "NOON" to 12, "6 PM" to 18)) {
             val la = h / 24.0 * TAU

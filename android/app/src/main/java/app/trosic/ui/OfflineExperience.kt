@@ -77,10 +77,6 @@ internal fun BoxScope.OfflineExperienceScreen(
     replayOpen: Boolean,
     onOpenReplay: () -> Unit,
     onCloseReplay: () -> Unit,
-    onShareReplayCard: (ReplayYearStory, ReplayYearSlide, (Boolean) -> Unit) -> Unit,
-    onPlayReplayRecord: (ReplayListen?) -> Unit,
-    onPauseReplayRecord: () -> Unit = {},
-    onResumeReplayRecord: () -> Unit = {},
     onTabSelect: (Int) -> Unit,
     onOpenLocalMusic: () -> Unit,
     onOpenLocalPlaylists: () -> Unit,
@@ -278,10 +274,6 @@ internal fun BoxScope.OfflineExperienceScreen(
             ReplayYearStoryScreen(
                 story = activeReplayStory,
                 onClose = onCloseReplay,
-                onShare = onShareReplayCard,
-                onPlayRecord = onPlayReplayRecord,
-                onPauseRecord = onPauseReplayRecord,
-                onResumeRecord = onResumeReplayRecord,
                 hapticsEnabled = hapticsEnabled,
             )
         }
@@ -334,7 +326,7 @@ private fun OfflineHomePage(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (replayYear != null) ReplayYearButton(replayYear, onOpenReplay)
+                        ReplayYearButton(replayYear, onOpenReplay)
                     }
                 }
             }

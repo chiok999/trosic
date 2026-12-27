@@ -47,13 +47,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.zIndex
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,19 +65,12 @@ import app.trosic.ui.amll.graphics.AmllBackgroundView
 import app.trosic.ui.amll.graphics.AmllColorUtilities
 import app.trosic.ui.amll.model.PaletteColors
 import app.trosic.ui.amll.model.PaletteLibrary
-import coil3.SingletonImageLoader
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
-import coil3.request.allowHardware
-import coil3.toBitmap
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /** New dedicated AMLL-based lyrics destination, replacing the previous generic lyrics page. */
 @Composable
 internal fun AmllLyricsScreen(
     snapshot: PlayerSnapshot,
+    coverUrl: String? = snapshot.nowPlaying.coverUrl,
     actions: PlayerActions?,
     lookup: LyricsLookup?,
     preferences: LyricsPreferences,
@@ -134,7 +127,7 @@ internal fun AmllLyricsScreen(
     val brandColor = T.c.brand
     val surfaceColor = T.c.s2
     val mutedColor = T.c.t3
-    val washColor = T.c.brandWash
+    val washColor = T.c.brandWash.compositeOver(T.c.bg)
     val fallbackPalette = remember(brandColor, surfaceColor, mutedColor, washColor) {
         PaletteColors(brandColor.toArgb(), surfaceColor.toArgb(), mutedColor.toArgb(), washColor.toArgb())
     }
@@ -142,7 +135,7 @@ internal fun AmllLyricsScreen(
     val selectedPalette = PaletteLibrary.resolve(lyricSettings.selectedPalettePresetId, lyricSettings.customPalettes)
     val usesAlbumPalette = selectedPalette?.id == PaletteLibrary.ALBUM_ID || selectedPalette == null
     val albumPalette = rememberAmllPalette(
-        coverUrl = snapshot.nowPlaying.coverUrl,
+        coverUrl = coverUrl,
         enabled = usesAlbumPalette,
         fallback = fallbackPalette,
     )
@@ -235,7 +228,7 @@ internal fun AmllLyricsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         DesignCoverImage(
-                            snapshot.nowPlaying.coverUrl,
+                            coverUrl,
                             Modifier.size(50.dp).shadow(12.dp, RoundedCornerShape(Radius.album))
                                 .clip(RoundedCornerShape(Radius.album)),
                             fallback = {
@@ -395,37 +388,20 @@ internal fun AmllLyricsScreen(
 
 @Composable
 private fun rememberAmllPalette(coverUrl: String?, enabled: Boolean, fallback: PaletteColors): PaletteColors {
-    val context = LocalContext.current
-    var palette by remember(coverUrl, enabled, fallback) { mutableStateOf(fallback) }
-    LaunchedEffect(coverUrl, enabled, fallback) {
-        palette = fallback
-        val url = coverUrl?.takeIf { enabled && it.startsWith("https://") } ?: return@LaunchedEffect
-        val extracted = withContext(Dispatchers.IO) {
-            try {
-                val request = ImageRequest.Builder(context)
-                    .data(url)
-                    .size(48, 48)
-                    .allowHardware(false)
-                    .build()
-                val result = SingletonImageLoader.get(context).execute(request) as? SuccessResult
-                    ?: return@withContext null
-                val bitmap = result.image.toBitmap()
-                try {
-                    withContext(Dispatchers.Default) {
-                        AmllColorUtilities.extractDominantPalette(bitmap, fallback)
-                    }
-                } finally {
-                    bitmap.recycle()
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-        }
-        if (extracted != null) palette = extracted
+    // Both player and lyrics consume the same bounded cache and the same sampled swatches. The
+    // shared loader also accepts local artwork URIs and keeps Coil-owned bitmaps untouched.
+    val entry = rememberCoverPalette(coverUrl.takeIf { enabled })
+    val swatches = entry?.artworkColors.orEmpty()
+    if (swatches.size < 4) return fallback
+    return remember(entry) {
+        // Preserve AMLL's established diagonal corner placement while sharing the same four stops.
+        PaletteColors(
+            c0 = Color(swatches[2].r, swatches[2].g, swatches[2].b).toArgb(),
+            c1 = Color(swatches[0].r, swatches[0].g, swatches[0].b).toArgb(),
+            c2 = Color(swatches[3].r, swatches[3].g, swatches[3].b).toArgb(),
+            c3 = Color(swatches[1].r, swatches[1].g, swatches[1].b).toArgb(),
+        )
     }
-    return palette
 }
 
 @Composable

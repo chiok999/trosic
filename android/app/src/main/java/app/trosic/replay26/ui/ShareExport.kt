@@ -42,11 +42,13 @@ object ShareExport {
         artwork: Map<String, Bitmap> = emptyMap(),
     ): File = withContext(dispatcher) {
         val assets = Assets(context, data, artwork)
-        val egl = EglSession(null)
+        val egl = EglSession(null, WIDTH, HEIGHT)
         val bitmap = try {
             FilmPainter(assets, assets.createRenderer(WIDTH, HEIGHT, 2048)).paint(CARD_TIME, reducedMotion)
             val pixels = ByteBuffer.allocateDirect(WIDTH * HEIGHT * 4).order(ByteOrder.nativeOrder())
             GLES30.glReadPixels(0, 0, WIDTH, HEIGHT, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixels)
+            val glError = GLES30.glGetError()
+            check(glError == GLES30.GL_NO_ERROR) { "Replay export glReadPixels failed: 0x${glError.toString(16)}" }
             val upsideDown = createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
             upsideDown.copyPixelsFromBuffer(pixels)
             Bitmap.createBitmap(upsideDown, 0, 0, WIDTH, HEIGHT, Matrix().apply { preScale(1f, -1f) }, false)

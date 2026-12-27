@@ -19,7 +19,7 @@ private const val MAX_INSTANCES = 4096
 
 /**
  * Instanced 3D renderer: rounded box, sphere, vinyl record and shadow-catching floor,
- * 4x MSAA, soft shadows, rim light, depth fog, beat punch and RGB split.
+ * Up to 2x MSAA, soft shadows, rim light, depth fog, beat punch and RGB split.
  * Must be created and used on a thread with a current OpenGL ES 3.0 context.
  *
  * @param textures RGBA pixels, [textureSize] square, rows bottom-up, in TextureCatalog order.
@@ -122,7 +122,7 @@ class GlRenderer(val width: Int, val height: Int, private val shadowSize: Int, t
 
         val max = IntArray(1)
         GLES30.glGetIntegerv(GLES30.GL_MAX_SAMPLES, max, 0)
-        val samples = minOf(4, max[0])
+        val samples = minOf(2, max[0])
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, msaaFbo)
         for ((format, attachment) in listOf(GLES30.GL_RGBA8 to GLES30.GL_COLOR_ATTACHMENT0,
             GLES30.GL_DEPTH_COMPONENT24 to GLES30.GL_DEPTH_ATTACHMENT)) {

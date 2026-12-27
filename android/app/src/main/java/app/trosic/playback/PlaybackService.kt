@@ -30,6 +30,8 @@ import androidx.media3.session.SessionError
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import app.trosic.ui.ACTION_SAVE_TRACK_OFFLINE
+import app.trosic.ui.ReplayListen
+import app.trosic.ui.TrosicPreviewStore
 import app.trosic.ui.KEY_OFFLINE_ARTIST
 import app.trosic.ui.KEY_OFFLINE_MESSAGE
 import app.trosic.ui.KEY_OFFLINE_TITLE
@@ -59,6 +61,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -116,6 +119,22 @@ class PlaybackService : MediaLibraryService() {
     /** The write in flight, so ten track skips in a row cost one trip to flash storage. */
     private var saveJob: Job? = null
     private var voiceSearchJob: Job? = null
+    private val replayStore by lazy(LazyThreadSafetyMode.NONE) { TrosicPreviewStore(applicationContext) }
+    private val replayRecorder = ReplayRecorder()
+    private val replayPersistenceScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, error ->
+            android.util.Log.e("TrosicPlayback", "Could not persist Replay history", error)
+        },
+    )
+    private val replayWriteQueue = Channel<ReplayListen>(Channel.UNLIMITED)
+    private val replayWriter = replayPersistenceScope.launch {
+        for (listen in replayWriteQueue) {
+            val scope = listen.replayScope ?: continue
+            runCatching { replayStore.recordReplayListen(scope, listen) }
+                .onFailure { android.util.Log.e("TrosicPlayback", "Could not persist a Replay session", it) }
+        }
+    }
+    private var replayTracking: PlaybackServiceReplay? = null
 
     /**
      * Saves the queue the way the Dart does, into the file the Dart reads.
@@ -173,6 +192,30 @@ class PlaybackService : MediaLibraryService() {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (!isPlaying) saveQueue()
         }
+    }
+
+    private fun recordReplayCheckpoint(listen: ReplayListen) {
+        if (listen.replayScope == null) return
+        replayWriteQueue.trySend(listen)
+    }
+
+    private fun replayHistoryEnabled(): Boolean =
+        runCatching { replayStore.readSettings().saveHistory }.getOrDefault(false)
+
+    private fun replayScopeForPlayback(): String? {
+        val id = api.userId?.takeIf { it.isNotBlank() && it != "0" } ?: return null
+        val profile = api.activeProfileId?.takeIf(String::isNotBlank) ?: "owner"
+        return "deezer:$id:$profile"
+    }
+
+    private suspend fun resolveReplayTrack(trackId: String): app.trosic.core.deezer.Track? {
+        if (!signedIn()) return null
+        val track = api.track(trackId)
+        val album = track.album ?: return track
+        if (album.genreId != null) return track
+        val albumId = album.id?.takeIf(String::isNotBlank) ?: return track
+        val genre = runCatching { api.album(albumId).genreId }.getOrNull()
+        return if (genre != null) track.copy(album = album.copy(genreId = genre)) else track
     }
 
     /**
@@ -609,6 +652,16 @@ class PlaybackService : MediaLibraryService() {
         }.onFailure {
             android.util.Log.e("TrosicPlayback", "media session could not be built", it)
         }.getOrNull()
+        session?.player?.let { player ->
+            replayTracking = PlaybackServiceReplay(
+                scope = libraryScope,
+                recorder = replayRecorder,
+                enabled = ::replayHistoryEnabled,
+                resolveTrack = ::resolveReplayTrack,
+                onRecord = ::recordReplayCheckpoint,
+                accountScope = ::replayScopeForPlayback,
+            ).also { it.attach(player) }
+        }
     }
 
     /**
@@ -1117,6 +1170,10 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        // A final session checkpoint is durable even if the UI is gone or the service is removed.
+        replayTracking?.destroy(session?.player)
+        replayTracking = null
+        replayWriteQueue.close()
         // Written here rather than left to the debounce: this is the last moment the queue
         // exists, and the file is the only copy of it that outlives the process.
         saveJob?.cancel()

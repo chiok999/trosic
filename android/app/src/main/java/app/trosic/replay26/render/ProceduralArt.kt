@@ -11,6 +11,26 @@ import java.util.Random
 
 /** Stand-in artwork drawn from the film's palettes when no real image is bundled. */
 internal object ProceduralArt {
+    fun drawMystery(size: Int): Bitmap {
+        val bitmap = createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.rgb(35, 26, 82))
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(255, 225, 77)
+            style = Paint.Style.STROKE
+            strokeWidth = size * .025f
+        }
+        val inset = size * .08f
+        canvas.drawRoundRect(inset, inset, size - inset, size - inset, size * .08f, size * .08f, paint)
+        paint.style = Paint.Style.FILL
+        paint.typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = size * .58f
+        val baseline = size * .70f - (paint.descent() + paint.ascent()) / 2f
+        canvas.drawText("?", size / 2f, baseline, paint)
+        return bitmap
+    }
+
     private val PALETTES = listOf(
         "#1b1464 #ff5a5f #ffd166 #fff4e0", "#06373a #08a69d #f5c400 #f2eddf",
         "#2a0a3d #d6336c #ff922b #ffe8cc", "#0b132b #2439ed #5bc0be #efb5c8",

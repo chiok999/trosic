@@ -71,9 +71,9 @@ float shadow() {
     if (p.z > 1.0 || any(lessThan(p.xy, vec2(0.0))) || any(greaterThan(p.xy, vec2(1.0)))) return 1.0;
     vec2 texel = 1.0 / vec2(textureSize(shadow_map, 0));
     float sum = 0.0;
-    for (int x = -2; x <= 2; x++) for (int y = -2; y <= 2; y++)
+    for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++)
         sum += texture(shadow_map, vec3(p.xy + vec2(float(x), float(y)) * texel * 1.3, p.z - .0009));
-    return sum / 25.0;
+    return sum / 9.0;
 }
 
 void main() {

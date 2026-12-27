@@ -1,7 +1,11 @@
 package app.trosic.ui
 
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -38,7 +42,7 @@ internal data class Rgb(val r: Int, val g: Int, val b: Int) {
      */
     fun contrastWithWhite(): Double = (1.0 + 0.05) / (luminance() + 0.05)
 
-    /** HSL-style saturation, 0..1. How far the colour is from grey, used to reject muddy pixels. */
+    /** Legacy HSL-style saturation, 0..1. Swatch selection uses perceptual OkLab chroma instead. */
     fun saturation(): Double {
         val max = maxOf(r, g, b).toDouble()
         val min = minOf(r, g, b).toDouble()
@@ -84,8 +88,10 @@ internal data class Rgb(val r: Int, val g: Int, val b: Int) {
 internal data class PaletteEntry(
     val background: Rgb,
     val accent: Rgb,
-    /** Four artwork-derived tones for the immersive lyrics backdrop. */
+    /** Contrast-toned stops for the player, ordered from light to dark. */
     val gradientColors: List<Rgb> = listOf(accent),
+    /** Un-toned artwork swatches for AMLL, ordered from light to dark. */
+    val artworkColors: List<Rgb> = gradientColors,
 )
 
 /**
@@ -96,78 +102,200 @@ internal data class PaletteEntry(
  */
 internal val PaletteFallback = Rgb(0x7C, 0x3A, 0xED)
 
+/** A representative colour selected from artwork and the fraction of opaque pixels it covers. */
+internal data class ArtworkSwatch(val color: Rgb, val share: Double)
+
 /**
- * Picks the colour a cover "is".
+ * Picks representative artwork swatches with population-aware, perceptual scoring.
  *
- * Real covers are photographs: thousands of distinct colours, most of them a large area of
- * low-saturation background. Taking the single most common pixel would return grey nearly every
- * time. So colours are quantised into 16×16×16 buckets, buckets covering at least 1% of the opaque
- * pixels are considered, and the one with the most saturated colour wins - population breaks ties
- * so a small vivid logo does not beat a large coloured field. If nothing is saturated enough to
- * qualify, the most common bucket is used, because a genuinely monochrome cover should give a
- * monochrome palette rather than an arbitrary one.
- *
- * Fully transparent pixels are ignored. An image with no opaque pixel at all falls back.
+ * The RGB444 buckets keep work bounded. Each bucket is represented by its real sample pixel
+ * nearest its mean (rather than by a synthetic average), then ranked using OkLab lightness/chroma
+ * and population. A 2% floor suppresses resampling noise; a vivid colour may enter at 0.5% but still
+ * has to earn its place through a square-root population score. Near-black and near-white pixels
+ * are not considered vivid merely because HSV saturation is unstable at the extremes.
  */
-internal fun pickDominant(pixels: IntArray): Rgb = dominantOrNull(pixels) ?: PaletteFallback
+internal fun extractArtworkSwatches(pixels: IntArray, count: Int = 4): List<ArtworkSwatch> {
+    if (count <= 0 || pixels.isEmpty()) return emptyList()
 
-internal fun dominantOrNull(pixels: IntArray): Rgb? {
-    if (pixels.isEmpty()) return null
-
-    val counts = IntArray(BUCKETS)
+    val bucketCounts = IntArray(BUCKETS)
     val sumR = IntArray(BUCKETS)
     val sumG = IntArray(BUCKETS)
     val sumB = IntArray(BUCKETS)
     var opaque = 0
-
     for (pixel in pixels) {
         if (((pixel ushr 24) and 0xFF) < 128) continue
-        val r = (pixel shr 16) and 0xFF
-        val g = (pixel shr 8) and 0xFF
+        val r = (pixel ushr 16) and 0xFF
+        val g = (pixel ushr 8) and 0xFF
         val b = pixel and 0xFF
-        val index = ((r shr 4) shl 8) or ((g shr 4) shl 4) or (b shr 4)
-        counts[index]++
+        val index = bucketIndex(r, g, b)
+        bucketCounts[index]++
         sumR[index] += r
         sumG[index] += g
         sumB[index] += b
         opaque++
     }
-    if (opaque == 0) return null
+    if (opaque == 0) return emptyList()
 
-    val minimum = maxOf(1, opaque / 100)
-    var mostCommon = -1
-    var mostCommonCount = -1
-    var mostSaturated = -1
-    var mostSaturatedValue = -1.0
-
-    for (index in 0 until BUCKETS) {
-        val count = counts[index]
-        if (count == 0) continue
-        if (count > mostCommonCount) {
-            mostCommonCount = count
-            mostCommon = index
-        }
-        if (count < minimum) continue
-        val candidate = average(index, counts, sumR, sumG, sumB)
-        val saturation = candidate.saturation()
-        if (saturation < MINIMUM_SATURATION) continue
-        if (saturation > mostSaturatedValue) {
-            mostSaturatedValue = saturation
-            mostSaturated = index
+    // Snap each bucket mean to a real opaque sample. This avoids emitting edge-blend colours that
+    // are mathematical averages but do not actually occur in the sampled artwork.
+    val nearestPixel = IntArray(BUCKETS) { -1 }
+    val nearestDistance = DoubleArray(BUCKETS) { Double.POSITIVE_INFINITY }
+    for (pixel in pixels) {
+        if (((pixel ushr 24) and 0xFF) < 128) continue
+        val r = (pixel ushr 16) and 0xFF
+        val g = (pixel ushr 8) and 0xFF
+        val b = pixel and 0xFF
+        val index = bucketIndex(r, g, b)
+        val n = bucketCounts[index]
+        val dr = r - sumR[index].toDouble() / n
+        val dg = g - sumG[index].toDouble() / n
+        val db = b - sumB[index].toDouble() / n
+        val distance = dr * dr + dg * dg + db * db
+        if (distance < nearestDistance[index]) {
+            nearestDistance[index] = distance
+            nearestPixel[index] = pixel
         }
     }
 
-    val chosen = if (mostSaturated >= 0) mostSaturated else mostCommon
-    return average(chosen, counts, sumR, sumG, sumB)
+    val all = (0 until BUCKETS).mapNotNull { index ->
+        val population = bucketCounts[index]
+        if (population == 0) null else {
+            val pixel = nearestPixel[index]
+            val color = Rgb((pixel ushr 16) and 0xFF, (pixel ushr 8) and 0xFF, pixel and 0xFF)
+            val lab = color.toOkLab()
+            val chroma = sqrt(lab.a * lab.a + lab.b * lab.b)
+            val share = population.toDouble() / opaque
+            SwatchCandidate(ArtworkSwatch(color, share), lab.l, chroma, index)
+        }
+    }
+    if (all.isEmpty()) return emptyList()
+
+    val chromatic = all.filter { it.chroma >= MIN_CHROMA && it.lightness in MIN_VIVID_L..MAX_VIVID_L }
+    val eligible = all.filter { candidate ->
+        val minShare = if (candidate.chroma > HIGH_CHROMA) MIN_VIVID_SHARE else MIN_SHARE
+        candidate.swatch.share >= minShare && when {
+            candidate in chromatic -> true
+            chromatic.isEmpty() -> true // genuinely monochrome art still gets a neutral palette
+            else -> candidate.swatch.share >= DOMINANT_NEUTRAL_SHARE
+        }
+    }
+    // Even extremely sparse/noisy artwork gets a useful answer, but only from its largest real
+    // region; this is not the old fallback to every one-pixel bucket.
+    val pool = eligible.ifEmpty { listOf(all.maxWith(compareBy<SwatchCandidate> { it.swatch.share }.thenBy { -it.bucket })) }
+    val remaining = pool.toMutableList()
+    val chosen = mutableListOf<SwatchCandidate>()
+    while (chosen.size < count && remaining.isNotEmpty()) {
+        // Keep the accent role recognisably chromatic when a meaningful (>=5%) color region exists;
+        // later swatches still include a dominant neutral when it contributes substantial area.
+        val accentPool = if (chosen.isEmpty()) remaining.filter {
+            it.swatch.share >= 0.05 && it.chroma >= 0.08 && it.lightness in MIN_VIVID_L..MAX_VIVID_L
+        }.ifEmpty { remaining } else remaining
+        val next = accentPool.maxWithOrNull(
+            compareBy<SwatchCandidate> { candidate ->
+                val base = sqrt(candidate.swatch.share) * (0.25 + candidate.chroma)
+                if (chosen.isEmpty()) base else {
+                    val nearest = chosen.minOf { colorDistance(candidate.swatch.color, it.swatch.color) }
+                    base * (0.25 + (nearest / 0.20).coerceIn(0.0, 1.0))
+                }
+            }.thenBy { it.swatch.share }.thenBy { -it.bucket },
+        ) ?: break
+        remaining.remove(next)
+        if (chosen.none { colorDistance(it.swatch.color, next.swatch.color) < MIN_SWATCH_DISTANCE }) {
+            chosen += next
+        }
+    }
+    return chosen.map { it.swatch }
 }
 
-private fun average(index: Int, counts: IntArray, sumR: IntArray, sumG: IntArray, sumB: IntArray): Rgb {
-    val count = counts[index]
-    return Rgb(sumR[index] / count, sumG[index] / count, sumB[index] / count)
-}
+private data class SwatchCandidate(
+    val swatch: ArtworkSwatch,
+    val lightness: Double,
+    val chroma: Double,
+    val bucket: Int,
+)
 
 private const val BUCKETS = 16 * 16 * 16
-private const val MINIMUM_SATURATION = 0.15
+private const val MIN_CHROMA = 0.03
+private const val HIGH_CHROMA = 0.15
+private const val MIN_VIVID_L = 0.12
+private const val MAX_VIVID_L = 0.95
+private const val MIN_SHARE = 0.02
+private const val MIN_VIVID_SHARE = 0.005
+private const val DOMINANT_NEUTRAL_SHARE = 0.40
+private const val MIN_SWATCH_DISTANCE = 0.045
+
+private fun bucketIndex(r: Int, g: Int, b: Int): Int = ((r shr 4) shl 8) or ((g shr 4) shl 4) or (b shr 4)
+
+internal fun dominantOrNull(pixels: IntArray): Rgb? = extractArtworkSwatches(pixels, 1).firstOrNull()?.color
+
+/** Brand fallback retained for call sites that require a non-null cover colour. */
+internal fun pickDominant(pixels: IntArray): Rgb = dominantOrNull(pixels) ?: PaletteFallback
+
+private data class OkLab(val l: Double, val a: Double, val b: Double)
+
+private fun Rgb.toOkLab(): OkLab {
+    fun linear(channel: Int): Double {
+        val value = channel / 255.0
+        return if (value <= 0.04045) value / 12.92 else ((value + 0.055) / 1.055).pow(2.4)
+    }
+    val r = linear(r)
+    val g = linear(g)
+    val b = linear(b)
+    val l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    val m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    val s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    return OkLab(
+        0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    )
+}
+
+private fun colorDistance(a: Rgb, b: Rgb): Double {
+    val x = a.toOkLab()
+    val y = b.toOkLab()
+    val dl = x.l - y.l
+    val da = x.a - y.a
+    val db = x.b - y.b
+    return sqrt(dl * dl + da * da + db * db)
+}
+
+private fun okLabToRgb(l: Double, a: Double, b: Double): Rgb {
+    fun linear(ll: Double, aa: Double, bb: Double): DoubleArray {
+        val lr = ll + 0.3963377774 * aa + 0.2158037573 * bb
+        val mr = ll - 0.1055613458 * aa - 0.0638541728 * bb
+        val sr = ll - 0.0894841775 * aa - 1.2914855480 * bb
+        val lc = lr * lr * lr
+        val mc = mr * mr * mr
+        val sc = sr * sr * sr
+        return doubleArrayOf(
+            4.0767416621 * lc - 3.3077115913 * mc + 0.2309699292 * sc,
+            -1.2684380046 * lc + 2.6097574011 * mc - 0.3413193965 * sc,
+            -0.0041960863 * lc - 0.7034186147 * mc + 1.7076147010 * sc,
+        )
+    }
+    fun fits(rgb: DoubleArray) = rgb.all { it in 0.0..1.0 }
+    var scale = 1.0
+    var rgb = linear(l, a, b)
+    if (!fits(rgb)) {
+        var lo = 0.0
+        var hi = 1.0
+        repeat(16) {
+            val mid = (lo + hi) * 0.5
+            if (fits(linear(l, a * mid, b * mid))) lo = mid else hi = mid
+        }
+        scale = lo
+        rgb = linear(l, a * scale, b * scale)
+    }
+    fun encoded(value: Double): Int {
+        val channel = value.coerceIn(0.0, 1.0)
+        val srgb = if (channel <= 0.0031308) 12.92 * channel else 1.055 * channel.pow(1.0 / 2.4) - 0.055
+        return (srgb * 255).roundToInt().coerceIn(0, 255)
+    }
+    return Rgb(encoded(rgb[0]), encoded(rgb[1]), encoded(rgb[2]))
+}
+
+private fun lightness(color: Rgb): Double = color.toOkLab().l
 
 /**
  * Palettes per cover URL, so scrolling never recalculates one.
@@ -260,81 +388,69 @@ internal fun washColour(dominant: Rgb, base: Rgb, alpha: Double = WASH_ALPHA): R
  * nothing else - the brief's rule is written for white, and the player's ink is not white.
  */
 internal fun paletteFor(pixels: IntArray, base: Rgb): PaletteEntry {
-    val dominant = dominantOrNull(pixels) ?: PaletteFallback
+    val swatches = extractArtworkSwatches(pixels, 4)
+    val accent = swatches.firstOrNull()?.color ?: PaletteFallback
+    val artStops = completeGradient(swatches.map { it.color }.ifEmpty { listOf(PaletteFallback) }, 4)
+        .sortedByDescending(::lightness)
+    val playerStops = artStops.map(::contrastSafeStop).sortedByDescending(::lightness)
     return PaletteEntry(
-        background = washColour(dominant, base),
-        accent = dominant,
-        gradientColors = artworkGradientColors(pixels),
+        background = washColour(accent, base),
+        accent = accent,
+        gradientColors = playerStops,
+        artworkColors = artStops,
     )
 }
 
 /**
- * Four distinct colours sampled from album-art pixels for an ambient backdrop.
- *
- * The strongest bucket seeds the palette; each later colour balances population with distance
- * from the colours already chosen so a large area of one colour does not collapse the whole
- * gradient into a flat wash. Sparse or monochrome art is completed with tints of its own swatches.
+ * Four distinct, population-qualified artwork swatches for the player and lyrics backgrounds.
+ * Stops are ordered light-to-dark so the player's bottom controls land over the darkest region.
+ * Sparse and monochrome covers are completed with same-hue OkLab lightness variants.
  */
 internal fun artworkGradientColors(pixels: IntArray, count: Int = 4): List<Rgb> {
     if (count <= 0) return emptyList()
-
-    val counts = IntArray(BUCKETS)
-    val sumR = IntArray(BUCKETS)
-    val sumG = IntArray(BUCKETS)
-    val sumB = IntArray(BUCKETS)
-    var opaque = 0
-    for (pixel in pixels) {
-        if (((pixel ushr 24) and 0xFF) < 128) continue
-        val r = (pixel shr 16) and 0xFF
-        val g = (pixel shr 8) and 0xFF
-        val b = pixel and 0xFF
-        val index = ((r shr 4) shl 8) or ((g shr 4) shl 4) or (b shr 4)
-        counts[index]++
-        sumR[index] += r
-        sumG[index] += g
-        sumB[index] += b
-        opaque++
-    }
-
-    val candidates = (0 until BUCKETS).mapNotNull { index ->
-        val population = counts[index]
-        if (population == 0) null else {
-            Rgb(sumR[index] / population, sumG[index] / population, sumB[index] / population) to population
-        }
-    }
-    if (candidates.isEmpty()) return completeGradient(listOf(PaletteFallback), count)
-
-    val remaining = candidates.toMutableList()
-    val chosen = mutableListOf<Rgb>()
-    val minPopulation = maxOf(1, opaque / 1000)
-    while (chosen.size < count && remaining.isNotEmpty()) {
-        val pool = remaining.filter { it.second >= minPopulation }.ifEmpty { remaining }
-        val next = pool.maxByOrNull { (color, population) ->
-            val populationWeight = population.toDouble() / opaque.coerceAtLeast(1)
-            val saturationWeight = 0.45 + color.saturation()
-            val distanceWeight = if (chosen.isEmpty()) 1.0 else {
-                val nearest = chosen.minOf { other ->
-                    val dr = (color.r - other.r).toDouble()
-                    val dg = (color.g - other.g).toDouble()
-                    val db = (color.b - other.b).toDouble()
-                    sqrt(dr * dr + dg * dg + db * db) / 441.673
-                }
-                0.18 + nearest
-            }
-            populationWeight * saturationWeight * distanceWeight
-        } ?: break
-        remaining.remove(next)
-        if (chosen.none { colorDistance(it, next.first) < 0.10 }) chosen += next.first
-    }
-
-    return completeGradient(chosen.ifEmpty { listOf(PaletteFallback) }, count)
+    val swatches = extractArtworkSwatches(pixels, count).map { it.color }
+    return completeGradient(swatches.ifEmpty { listOf(PaletteFallback) }, count)
+        .sortedByDescending(::lightness)
 }
 
-private fun colorDistance(a: Rgb, b: Rgb): Double {
-    val r = (a.r - b.r).toDouble()
-    val g = (a.g - b.g).toDouble()
-    val blue = (a.b - b.b).toDouble()
-    return sqrt(r * r + g * g + blue * blue) / 441.673
+/** Lowers only OkLab lightness as needed so white player controls remain legible on each stop. */
+private fun contrastSafeStop(color: Rgb): Rgb {
+    if (color.contrastWithWhite() >= 4.5) return color
+    val lab = color.toOkLab()
+    var safe = 0.0
+    var unsafe = lab.l
+    repeat(18) {
+        val candidateL = (safe + unsafe) * 0.5
+        val candidate = okLabToRgb(candidateL, lab.a, lab.b)
+        if (candidate.contrastWithWhite() >= 4.5) safe = candidateL else unsafe = candidateL
+    }
+    return okLabToRgb(safe, lab.a, lab.b)
+}
+
+/** Creates smooth shortest-hue-arc OkLCH samples for Compose's otherwise sRGB-interpolated brush. */
+internal fun interpolateArtworkGradient(colors: List<Rgb>, stepsPerSegment: Int = 4): List<Rgb> {
+    if (colors.size < 2 || stepsPerSegment <= 0) return colors
+    val result = ArrayList<Rgb>((colors.size - 1) * stepsPerSegment + 1)
+    for (index in 0 until colors.lastIndex) {
+        val first = colors[index].toOkLab()
+        val second = colors[index + 1].toOkLab()
+        val firstChroma = sqrt(first.a * first.a + first.b * first.b)
+        val secondChroma = sqrt(second.a * second.a + second.b * second.b)
+        val firstHueRaw = atan2(first.b, first.a) * 180.0 / PI
+        val secondHueRaw = atan2(second.b, second.a) * 180.0 / PI
+        val firstHue = if (firstChroma < 0.015) secondHueRaw else firstHueRaw
+        val secondHue = if (secondChroma < 0.015) firstHue else secondHueRaw
+        val hueDelta = (secondHue - firstHue + 540.0) % 360.0 - 180.0
+        for (step in 0 until stepsPerSegment) {
+            val amount = step.toDouble() / stepsPerSegment
+            val hue = (firstHue + hueDelta * amount) * PI / 180.0
+            val chroma = firstChroma + (secondChroma - firstChroma) * amount
+            val light = first.l + (second.l - first.l) * amount
+            result += contrastSafeStop(okLabToRgb(light, chroma * cos(hue), chroma * sin(hue)))
+        }
+    }
+    result += contrastSafeStop(colors.last())
+    return result
 }
 
 private fun completeGradient(source: List<Rgb>, count: Int): List<Rgb> {
@@ -342,16 +458,14 @@ private fun completeGradient(source: List<Rgb>, count: Int): List<Rgb> {
     var variant = 1
     while (result.size < count) {
         val original = source[(result.size - source.size).mod(source.size)]
-        val amount = 0.12 * variant.coerceAtMost(4)
-        val generated = if (variant % 2 == 0) {
-            Rgb(
-                (original.r * (1.0 - amount) + 255 * amount).roundToInt(),
-                (original.g * (1.0 - amount) + 255 * amount).roundToInt(),
-                (original.b * (1.0 - amount) + 255 * amount).roundToInt(),
-            )
-        } else {
-            original.darkenedBy(amount)
-        }
+        val lab = original.toOkLab()
+        val direction = if (variant % 2 == 0) 1.0 else -1.0
+        val offset = 0.075 * ((variant + 1) / 2).coerceAtMost(3)
+        val generated = okLabToRgb(
+            l = (lab.l + direction * offset).coerceIn(0.08, 0.92),
+            a = lab.a,
+            b = lab.b,
+        )
         result += generated
         variant++
     }

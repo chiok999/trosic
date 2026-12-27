@@ -14,13 +14,13 @@ data class Artist(val key: String, val name: String, val colour: String, val art
 /** [coverKey] picks the artwork `cover_<key>`. */
 data class Song(val title: String, val artist: String, val plays: Int, val coverKey: String, val artworkUrl: String? = null)
 
-data class Month(val abbr: String, val full: String, val song: String, val colour: String)
+data class Month(val abbr: String, val full: String, val song: String, val colour: String, val artworkUrl: String? = null)
 
 data class Totals(val songs: Int, val albums: Int, val artists: Int)
 
 /** [month] is 1-12. */
 data class BiggestDay(val month: Int, val day: Int) {
-    val label get() = "$day " + CalendarMonth.of(month).getDisplayName(TextStyle.FULL, Locale.US)
+    val label get() = "$day " + CalendarMonth.of(month).getDisplayName(TextStyle.FULL, Locale.getDefault())
 }
 
 /** Everything the film says. Scenes read numbers and names only from here. */
@@ -45,7 +45,16 @@ data class ReplayData(
     val topArtistMinutes: Int,
     val listenerType: String,
     val topAlbum: String,
-    val callToAction: String,
+    /** Minutes by day-of-year; empty entries are genuine zero-listening days. */
+    val dailyMinutes: List<Int> = emptyList(),
+    /** Actual monthly minutes, January first. */
+    val monthlyMinutes: List<Int> = emptyList(),
+    /** Real album/track cover URLs used to fill the album texture bank. */
+    val albumArtworkUrls: List<String?> = emptyList(),
+    /** Number of distinct days with recorded listening, for a meaningful daily average. */
+    val activeDays: Int = 0,
+    /** First included day, for truthful coverage copy. */
+    val dataStartLabel: String? = null,
 ) {
     init {
         require(year in 1000..9999) { "year must have four digits" }
@@ -59,7 +68,7 @@ data class ReplayData(
         require(months.size == 12) { "exactly 12 months are required" }
     }
 
-    val dailyAverage get() = (minutes / 365.0).roundToInt()
+    val dailyAverage get() = if (activeDays > 0) (minutes / activeDays.toDouble()).roundToInt() else 0
     val daysNonStop get() = minutes / 1440.0
 
     /** "33½" when the fraction is in [0.25, 0.75), otherwise the rounded number. */
@@ -72,6 +81,26 @@ data class ReplayData(
         }
 
     val peakHourLabel get() = hourLabel(peakHour)
+    val listenerTypeSentence: String get() = when (listenerType) {
+        "Early Riser" -> "You are an Early Riser."
+        "Around the Clock" -> "You listen around the clock."
+        "Golden Hour" -> "You love the Golden Hour."
+        "Night Owl" -> "You are a Night Owl."
+        "Daytime Drifter" -> "You are a Daytime Drifter."
+        else -> "You are a music listener."
+    }
+    val listenDurationLabel: String get() = when {
+        minutes >= 1440 -> "$daysNonStopLabel ${if (daysNonStopLabel == "1") "day" else "days"} of music"
+        minutes >= 60 -> "${minutes / 60} ${if (minutes / 60 == 1) "hour" else "hours"} of music"
+        else -> "$minutes ${if (minutes == 1) "minute" else "minutes"} of music"
+    }
+    val listenDurationShortLabel: String get() = when {
+        minutes >= 1440 -> "$daysNonStopLabel d"
+        minutes >= 60 -> "${minutes / 60} h"
+        else -> "$minutes min"
+    }
+    val activeDaysLabel: String get() = "$activeDays ${if (activeDays == 1) "day" else "days"}"
 }
 
-fun hourLabel(hour: Int) = "${if (hour % 12 == 0) 12 else hour % 12} ${if (hour < 12) "AM" else "PM"}"
+fun hourLabel(hour: Int) = java.time.LocalTime.of(hour.coerceIn(0, 23), 0)
+    .format(java.time.format.DateTimeFormatter.ofPattern("h a", Locale.getDefault()))

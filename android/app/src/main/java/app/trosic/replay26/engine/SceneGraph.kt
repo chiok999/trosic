@@ -50,10 +50,12 @@ class Frame(val tiles: List<Tile>, val camera: Camera, val look: Look, val overl
 class TextureCatalog(data: ReplayData) {
     val names: List<String> =
         (0 until 12).map { "album_" + it.toString().padStart(2, '0') } +
+            listOf("mystery_sleeve") +
             data.artists.reversed().map { "artist_${it.key}" }.distinct() +
             data.songs.map { "cover_${it.coverKey}" }.distinct()
 
     fun album(index: Int) = index.mod(12)
+    fun mysterySleeve() = names.indexOf("mystery_sleeve")
     fun artist(key: String) = names.indexOf("artist_$key")
     fun cover(key: String) = names.indexOf("cover_$key")
 }

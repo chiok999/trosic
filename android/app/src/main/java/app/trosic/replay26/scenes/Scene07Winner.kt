@@ -16,11 +16,11 @@ fun scene07Winner(t: Double, ctx: SceneContext): Frame {
         brand(ink)
         headline(listOf(if (hasArtist) "Your number one" else "Your Replay"), t, 38.05, ink, 124.0, 230.0, 540.0, Anchor.M, out = 41.3)
         if (hasArtist) pill(540.0, 405.0, "#1 ARTIST", 34.0, t, 38.3, PAPER, INK, Face.BLACK, alpha = fade)
-        pop(540.0, 1365.0, if (hasArtist) data.artists[0].name.uppercase(Locale.US) else "NOT ENOUGH HISTORY YET",
+        pop(540.0, 1365.0, if (hasArtist) data.artists[0].name.uppercase(Locale.getDefault()) else "NOT ENOUGH HISTORY YET",
             if (hasArtist) 176.0 else 84.0, t, 38.2, ink, shadow = .35, out = 41.3)
         if (hasArtist) {
             val minutes = (data.topArtistMinutes * easeOut(prog(t, 38.5, 1.3))).toInt()
-            rise(540.0, 1545.0, "%,d minutes together".format(Locale.US, minutes), 40.0, t, 38.5, ink,
+            rise(540.0, 1545.0, "%,d minutes together".format(Locale.getDefault(), minutes), 40.0, t, 38.5, ink,
                 anchor = Anchor.M, out = 41.3)
         }
         data.artists.drop(1).filter { it.name != "Not enough history" }.forEachIndexed { j, other ->

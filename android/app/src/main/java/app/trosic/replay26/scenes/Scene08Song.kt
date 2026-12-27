@@ -1,6 +1,7 @@
 package app.trosic.replay26.scenes
 
 import app.trosic.replay26.engine.*
+import app.trosic.replay26.ReplayCues
 import app.trosic.replay26.render.*
 import java.util.Locale
 import kotlin.math.PI
@@ -8,7 +9,7 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 
-private const val REVEAL = 44.0
+private const val REVEAL = ReplayCues.SONG_REVEAL
 
 fun scene08Song(t: Double, ctx: SceneContext): Frame {
     val songs = ctx.data.songs
@@ -18,18 +19,19 @@ fun scene08Song(t: Double, ctx: SceneContext): Frame {
     val lift = easeBack(prog(t, 41.75, .8))
     val exit = easeIn(prog(t, 48.2, .45))
     val cy = at(540.0, 790.0).y
-    // Mystery sleeve: 3.5 turns that ease onto the cover. Reduce motion flips once at the reveal.
-    val spin = PI + if (ctx.reducedMotion) PI * smooth(prog(t, REVEAL, .25))
-    else PI * 7 * easeInOut(prog(t, 42.0, 2.25))
-    val sway = sin((t - 44.25) * 1.4) * .22 * smooth(prog(t, 44.25, .5)) * ctx.motion
+    // A blank-question sleeve spins 3.5 turns and lands face-on exactly at the reveal.
+    val spin = PI + if (ctx.reducedMotion) PI * smooth(prog(t, 42.0, 2.0))
+    else PI * 7 * easeInOut(prog(t, 42.0, 2.0))
+    val sway = sin((t - REVEAL) * 1.4) * .22 * smooth(prog(t, REVEAL, .5)) * ctx.motion
     val angle = spin + sway
-    val facing = cos(angle) > 0
+    val showCover = t >= REVEAL
     val slide = easeBack(prog(t, 44.35, .9), 1.1)
     val size = 5.6 * lift * (1 + if (t > 44.2) .12 * exp(-(t - 44.2) * 6) else 0.0)
     val x = -1.15 * slide
     val y = cy + sin(t * 1.7) * .12 + exit * 16
-    tiles.add(Tile(v(x, y, 0.0), v(size, size, .34), v(0.0, if (facing) angle else angle - PI, 0.0),
-        if (facing) cover else -1, if (facing) WHITE else rgb("#3d3a86"), radius = .1, gloss = .2))
+    tiles.add(Tile(v(x, y, 0.0), v(size, size, .34), v(0.0, angle, 0.0),
+        if (showCover) cover else ctx.textures.mysterySleeve(),
+        if (showCover) WHITE else rgb("#3d3a86"), radius = .1, gloss = .2))
     if (slide > 0) {
         tiles.add(Tile(v(x + 3.05 * slide, y, -.35), v(5.15, 5.15, .12),
             v(0.0, 0.0, -(t - REVEAL) * 3.1 * ctx.motion), cover, Rgb(.05, .05, .065), mesh = Mesh.VINYL, gloss = .6))
@@ -63,14 +65,12 @@ fun scene08Song(t: Double, ctx: SceneContext): Frame {
         brand(ink)
         if (t < REVEAL) {
             headline(listOf("And the song", "you wore out?"), t, 41.9, PAPER, 124.0, 195.0, out = 43.75)
-            text(540.0, 1340.0, "?", 300.0, argb("#ffe14d"), Face.DISPLAY, Anchor.M,
-                smooth(prog(t, 42.3, .3)) * (1 - smooth(prog(t, 43.8, .18))), 1 + .08 * sin(t * 11))
         } else {
-            headline(listOf("You wore out", "this one."), t, 44.05, INK, 124.0, 195.0, out = 48.25)
-            pop(540.0, 1270.0, song.title.uppercase(Locale.US), 196.0, t, 44.3, PAPER, shadow = .5, out = 48.2)
+            headline(listOf("You wore out", "this one."), t, ReplayCues.SONG_HEADLINE, INK, 124.0, 195.0, out = 48.25)
+            pop(540.0, 1270.0, song.title.uppercase(Locale.getDefault()), 196.0, t, 44.3, PAPER, shadow = .5, out = 48.2)
             rise(540.0, 1500.0, song.artist, 50.0, t, 44.55, INK, anchor = Anchor.M, out = 48.2)
             val plays = (song.plays * easeOut(prog(t, 44.8, 1.4))).toInt()
-            pill(540.0, 1630.0, "$plays PLAYS", 40.0, t, 44.8, INK, PAPER, Face.BLACK,
+            pill(540.0, 1630.0, "$plays ${if (plays == 1) "PLAY" else "PLAYS"}", 40.0, t, 44.8, INK, PAPER, Face.BLACK,
                 alpha = 1 - smooth(prog(t, 48.2, .2)))
         }
     }

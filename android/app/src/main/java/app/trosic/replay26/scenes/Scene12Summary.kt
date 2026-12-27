@@ -3,7 +3,6 @@ package app.trosic.replay26.scenes
 import app.trosic.replay26.engine.*
 import app.trosic.replay26.render.*
 import app.trosic.replay26.data.ReplayData
-import java.util.Locale
 import kotlin.math.pow
 import kotlin.math.sin
 
@@ -30,8 +29,9 @@ private fun Overlay.summaryCard(t: Double, data: ReplayData) {
     }
     rect(140.0, 468.0, 940.0, 472.0, INK)
     rise(143.0, 500.0, "Minutes listened", 27.0, t, row(2.0), grey)
+    rise(540.0, 438.0, "LISTENING HISTORY SINCE ${data.dataStartLabel ?: data.year}", 22.0, t, row(1.5), grey, Face.BLACK, anchor = Anchor.M)
     odometer(140.0, 548.0, data.minutes, 140.0, t, row(2.0), 1.2, INK, Anchor.L)
-    pill(810.0, 612.0, "%.1f days".format(Locale.US, data.daysNonStop), 27.0, t, row(4.0), INK, PAPER, Face.BLACK)
+    pill(810.0, 612.0, data.listenDurationShortLabel, 27.0, t, row(4.0), INK, PAPER, Face.BLACK)
     rect(140.0, 725.0, 940.0, 729.0, INK)
     val realArtists = data.artists.filter { it.name != "Not enough history" }
     val columns = listOf(
@@ -60,14 +60,16 @@ private fun Overlay.summaryCard(t: Double, data: ReplayData) {
         rise(x, y, head, 25.0, t, row(7 + i * .5), grey)
         rise(x, y + 38, value, 43.0, t, row(7 + i * .5) + .06, INK, Face.BLACK, maxWidth = 380.0)
     }
-    val rng = java.util.Random(365)
-    for (i in 0 until 100) {
-        var h = (10 + rng.nextInt(49) + (22 * sin(i * .31).pow(2)).toInt()).toDouble()
-        val isPeak = i == 61
-        if (isPeak) h = 112.0
-        h *= easeOut(prog(t, row(9.0) + i * .006, .4))
-        val x = 143 + i * 7.97
-        rect(x, 1520 - h, x + 5, 1520.0, if (isPeak) red else grey, 2.0)
+    val monthly = data.monthlyMinutes
+    val maxMonth = monthly.maxOrNull()?.coerceAtLeast(1) ?: 1
+    for (i in 0 until 12) {
+        val minutes = monthly.getOrElse(i) { 0 }
+        val isPeak = minutes > 0 && minutes == monthly.maxOrNull()
+        val targetHeight = if (minutes == 0) 2.0 else 8.0 + 104.0 * (minutes.toDouble() / maxMonth).coerceIn(0.0, 1.0)
+        val h = targetHeight * easeOut(prog(t, row(9.0) + i * .035, .4))
+        val x = 156 + i * 64.5
+        rect(x, 1520 - h, x + 28, 1520.0, if (isPeak) red else grey, 4.0)
+        text(x + 14, 1526.0, java.time.Month.of(i + 1).name.take(1), 16.0, grey, Face.BOLD, Anchor.M)
     }
     rise(143.0, 1548.0, data.listenerType, 30.0, t, row(11.0), INK, Face.BLACK)
     rise(937.0, 1548.0, "${data.brand} ${data.title}", 27.0, t, row(11.0), grey, anchor = Anchor.R)
@@ -88,13 +90,6 @@ fun scene12Summary(t: Double, ctx: SceneContext): Frame {
             layer(mix(.86, 1.0, p) * breathe, 0.0, (1 - p) * 1500 - 35, 540.0, (CARD_Y0 + CARD_Y1) / 2) {
                 summaryCard(t, ctx.data)
             }
-        }
-        if (t > 68.0) {
-            val a = easeBack(prog(t, 68.0, .5))
-            val pulse = 1 + .035 * sin(t * 6.2) * ctx.motion
-            rect(540 - 420 * a * pulse, 1645 - 55 * pulse, 540 + 420 * a * pulse, 1645 + 55 * pulse, INK, 60.0)
-            text(540.0, 1631.0, ctx.data.callToAction.uppercase(Locale.US), 37.0, PAPER, Face.BLACK, Anchor.M,
-                clamp(a), maxWidth = 770.0)
         }
     }
 }

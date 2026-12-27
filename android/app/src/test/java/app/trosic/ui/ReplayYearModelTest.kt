@@ -21,10 +21,11 @@ class ReplayYearModelTest {
     )
 
     @Test
-    fun `year button only opens in December`() {
+    fun `year button opens in December and remains available in January`() {
         assertNull(replayYearShown(LocalDate.of(2026, 11, 30)))
         assertEquals(2026, replayYearShown(LocalDate.of(2026, 12, 1)))
         assertEquals(2026, replayYearShown(LocalDate.of(2026, 12, 31)))
+        assertEquals(2026, replayYearShown(LocalDate.of(2027, 1, 1)))
     }
 
     @Test
@@ -36,19 +37,28 @@ class ReplayYearModelTest {
             record("song-c", "2026-03-07", "Artist C", "Album C", 132),
             record("song-old", "2025-12-31", "Old Artist", "Old Album", 132),
             record("song-future", "2026-12-31", "Future Artist", "Future Album", 132),
-        )
+        ) + (0 until 26).map { index ->
+            record("extra-$index", "2026-01-${(index % 7 + 1).toString().padStart(2, '0')}", "Artist A", "Album A", 132)
+        }
         val story = replayYearStory(history, 2026, LocalDate.of(2026, 12, 17), ZoneOffset.UTC)
 
         requireNotNull(story)
-        assertEquals(4, story.records.size)
-        assertEquals(4, story.summary.plays)
+        assertEquals(30, story.records.size)
+        assertEquals(30, story.summary.plays)
         assertEquals("Track song-a", story.summary.topSongs.first().name)
         assertEquals(LocalDate.of(2026, 1, 5), story.busiestDay)
         assertEquals(2, story.busiestDaySong?.plays)
-        assertEquals(13, story.slides.size)
-        assertEquals(ReplayYearSlide.OPENER, story.slides.first())
-        assertEquals(ReplayYearSlide.SUMMARY, story.slides.last())
-        assertTrue(story.slides.containsAll(listOf(ReplayYearSlide.TOP_GENRE, ReplayYearSlide.TOP_ARTISTS, ReplayYearSlide.MONTHS)))
+        assertTrue(story.summary.topGenres.isNotEmpty())
+        assertTrue(story.summary.topArtists.size >= 3)
+        assertTrue(story.monthTops.size >= 2)
+    }
+
+    @Test
+    fun `year story requires enough listening spread across the year`() {
+        val sparse = (0 until 29).map { index ->
+            record("song-$index", "2026-01-${(index % 6 + 1).toString().padStart(2, '0')}", "Artist", "Album", 132)
+        }
+        assertNull(replayYearStory(sparse, 2026, LocalDate.of(2026, 12, 17), ZoneOffset.UTC))
     }
 
     @Test

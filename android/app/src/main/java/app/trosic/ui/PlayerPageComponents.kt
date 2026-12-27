@@ -120,6 +120,12 @@ internal fun playerChromeColors(highContrast: Boolean) = PlayerChromeColors(
 
 private fun Rgb.toComposeColor() = Color(r, g, b)
 
+private fun Color.toRgb() = Rgb(
+    (red * 255f).roundToInt().coerceIn(0, 255),
+    (green * 255f).roundToInt().coerceIn(0, 255),
+    (blue * 255f).roundToInt().coerceIn(0, 255),
+)
+
 @Composable
 internal fun PlayerBackdrop(
     palette: PaletteEntry?,
@@ -139,7 +145,9 @@ internal fun PlayerBackdrop(
     val drift = playing && visible && !staticBackground && !LocalReduceMotion.current
     Box(modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
-            drawRect(Brush.verticalGradient(listOf(c0, c1, c2, c3)))
+            val perceptualStops = interpolateArtworkGradient(listOf(c0, c1, c2, c3).map(Color::toRgb))
+                .map(Rgb::toComposeColor)
+            drawRect(Brush.verticalGradient(perceptualStops))
             drawRect(
                 Brush.verticalGradient(
                     0f to Color.Black.copy(alpha = if (highContrast) .66f else .36f),

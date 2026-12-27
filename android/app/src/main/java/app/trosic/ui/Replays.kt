@@ -224,7 +224,7 @@ private fun ReplaysContent(
     onReset: () -> Unit,
 ) {
     var confirmReset by remember { mutableStateOf(false) }
-    val summary = replaySummary(history, range)
+    val summary = remember(history, range) { replaySummary(history, range) }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -271,7 +271,7 @@ private fun ReplaysContent(
             emptyMessage = "Genre details aren’t available for these plays yet.",
         )
         Text(
-            "Plays use Trosic's existing listen threshold; minutes count that qualifying playback window, not full track runtimes. Earlier recent-list entries are not backdated.",
+            "A play is saved after its qualifying listen threshold. Minutes count measured time while playback is active; older records may reflect the earlier capped rule.",
             style = TrosicType.settingSub,
             color = T.c.t3,
         )

@@ -2,6 +2,7 @@ package app.trosic.ui
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
+import androidx.core.graphics.scale
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,6 +16,9 @@ import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 // `Image.toBitmap(...)` is an extension declared in the `coil3` package
 // (coil3.toBitmap(width = this.width, height = this.height)), not a member of Image. Without this
 // import the call does not resolve.
@@ -93,13 +97,41 @@ internal suspend fun loadPalette(
         .build()
 
     val loader = SingletonImageLoader.get(context)
-    val result = runCatching { loader.execute(request) }.getOrNull()
+    val result = try {
+        loader.execute(request)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        return null
+    }
     val success = result as? SuccessResult ?: return null
 
     val bitmap = runCatching { success.image.toBitmap() }.getOrNull() ?: return null
-    val pixels = runCatching { pixelsOf(bitmap) }.getOrNull() ?: return null
+    val palette = try {
+        withContext(Dispatchers.Default) {
+            // Coil may return a larger cached image than requested. Bound extraction work explicitly
+            // and recycle only this temporary scaled copy, never the Coil-owned source bitmap.
+            val scale = minOf(1f, PALETTE_SAMPLE_PX.toFloat() / maxOf(bitmap.width, bitmap.height))
+            val sampled = if (scale < 1f) {
+                bitmap.scale(
+                    (bitmap.width * scale).roundToInt().coerceAtLeast(1),
+                    (bitmap.height * scale).roundToInt().coerceAtLeast(1),
+                    filter = true,
+                )
+            } else bitmap
+            try {
+                paletteFor(pixelsOf(sampled), base)
+            } finally {
+                if (sampled !== bitmap) sampled.recycle()
+            }
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        return null
+    }
 
-    return paletteFor(pixels, base).also { CoverPaletteCache.put(key, it) }
+    return palette.also { CoverPaletteCache.put(key, it) }
 }
 
 /**
@@ -241,4 +273,4 @@ internal fun PaletteEntry.accentColour(): Color = Color(accent.r, accent.g, acce
 
 /** Four album-art swatches, used by the immersive lyrics canvas. */
 internal fun PaletteEntry.ambientColors(): List<Color> =
-    gradientColors.map { Color(it.r, it.g, it.b) }
+    artworkColors.map { Color(it.r, it.g, it.b) }

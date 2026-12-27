@@ -78,6 +78,25 @@ class ReplayHistoryStoreTest {
     }
 
     @Test
+    fun versionTwoCheckpointsUpsertTheSamePlaybackSession() {
+        val store = TrosicPreviewStore(context)
+        val scope = "deezer:checkpoint:owner"
+        val base = ReplayListen(
+            trackId = "track-42", title = "Song", artistNames = listOf("Artist"),
+            albumId = "album", albumTitle = "Record", genreId = 132, artworkUrl = null,
+            durationSeconds = 30, playedAtEpochMs = 1_750_000_000_000L,
+            sessionId = "session-1", schemaVersion = 2, replayScope = scope,
+        )
+        store.recordReplayListen(scope, base)
+        store.recordReplayListen(scope, base.copy(durationSeconds = 45))
+        val result = store.readReplayHistory(scope)
+        assertEquals(1, result.size)
+        assertEquals(45, result.single().durationSeconds)
+        assertEquals(2, result.single().schemaVersion)
+        assertEquals("session-1", result.single().sessionId)
+    }
+
+    @Test
     fun unscopedLegacyHistoryIsNotAssignedToAnyAccount() {
         val legacy = File(context.filesDir, "trosic-replays.jsonl")
         val oldRecord = "{\"trackId\":\"legacy\",\"title\":\"Old play\",\"playedAt\":1}\n"
@@ -94,6 +113,25 @@ class ReplayHistoryStoreTest {
             .digest(scope.toByteArray(Charsets.UTF_8))
             .joinToString("") { byte -> "%02x".format(byte) }
         return File(context.filesDir, "trosic-replays-$digest.jsonl")
+    }
+
+    @Test
+    fun historyCacheDoesNotResurrectADeletedFileOrHideExternalReplacement() {
+        val scope = "deezer:cache-refresh:owner"
+        val store = TrosicPreviewStore(context)
+        val initial = ReplayListen(
+            trackId = "before", title = "Before", artistNames = listOf("Artist"),
+            albumId = null, albumTitle = null, genreId = null, artworkUrl = null,
+            durationSeconds = 45, playedAtEpochMs = 1_750_000_000_000L,
+        )
+        store.recordReplayListen(scope, initial)
+        assertEquals(listOf("before"), store.readReplayHistory(scope).map { it.trackId })
+
+        val file = replayFile(scope)
+        file.delete()
+        assertEquals(emptyList<ReplayListen>(), store.readReplayHistory(scope))
+        file.writeText("{\"trackId\":\"after\",\"title\":\"After\",\"playedAt\":1750000000000}\n")
+        assertEquals(listOf("after"), store.readReplayHistory(scope).map { it.trackId })
     }
 
     @Test

@@ -29,12 +29,14 @@ class Replay26AdapterTest {
             record("song-a", "2026-01-05", "Artist A", "Album A", 132),
             record("song-b", "2026-02-06", "Artist B", "Album B", 152),
             record("song-c", "2026-03-07", "Artist C", "Album C", 132),
-        )
+        ) + (0 until 26).map { index ->
+            record("extra-$index", "2026-01-${(index % 7 + 1).toString().padStart(2, '0')}", "Artist A", "Album A", 132)
+        }
         val story = requireNotNull(replayYearStory(history, 2026, LocalDate.of(2026, 12, 17), ZoneOffset.UTC))
         val data = replay26Data(story)
 
         assertEquals(2026, data.year)
-        assertEquals(40, data.minutes)
+        assertEquals(300, data.minutes)
         assertEquals("Track song-a", data.songs.first().title)
         assertEquals(2, data.genres.size)
         assertEquals(5, data.artists.size) // the 3 actual artists plus explicit “not enough history” slots
@@ -42,7 +44,10 @@ class Replay26AdapterTest {
         assertEquals(12, data.months.size)
         assertEquals(24, data.hours.size)
         assertEquals(3, data.totals.artists)
-        assertTrue(data.months.drop(3).all { it.song == "No repeat data" })
+        assertEquals(280, data.monthlyMinutes[0])
+        assertEquals(10, data.monthlyMinutes[1])
+        assertEquals(100, data.genres.sumOf { it.percent })
+        assertTrue(data.months.drop(3).all { it.song == "Nothing played" })
     }
 
     @Test
@@ -52,7 +57,9 @@ class Replay26AdapterTest {
             record("song-a", "2026-01-05", "Artist A", "Album A", 132),
             record("song-b", "2026-02-06", "Artist B", "Album B", 152),
             record("song-c", "2026-03-07", "Artist C", "Album C", 132),
-        )
+        ) + (0 until 26).map { index ->
+            record("extra-$index", "2026-01-${(index % 7 + 1).toString().padStart(2, '0')}", "Artist A", "Album A", 132)
+        }
         val story = requireNotNull(replayYearStory(history, 2026, LocalDate.of(2026, 12, 17), ZoneOffset.UTC))
         val context = SceneContext(replay26Data(story))
 

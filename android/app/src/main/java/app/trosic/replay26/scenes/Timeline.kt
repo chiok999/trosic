@@ -74,9 +74,13 @@ object Timeline {
         }
     }
 
+    private val reducedSettledTimes = doubleArrayOf(5.5, 11.7, 18.3, 25.2, 31.4, 37.8, 40.8, 47.5, 53.4, 60.0, 63.8, 71.0)
+
     /** Everything needed to draw time [t]. Deterministic. */
     fun frame(t: Double, context: SceneContext): Frame {
-        val base = SCENES[indexAt(t)].build(t, context)
+        val index = indexAt(t)
+        val renderTime = if (context.reducedMotion) reducedSettledTimes[index] else t
+        val base = SCENES[index].build(renderTime, context)
         if (context.reducedMotion) {
             base.look.punch = 0.0
             base.look.aberration = 0.0
@@ -91,7 +95,14 @@ object Timeline {
         }
         return Frame(base.tiles, base.camera, base.look) {
             base.overlay(this)
-            wipe(t)
+            if (context.reducedMotion) {
+                val age = t - SCENES[index].start
+                if (index > 0 && age in 0.0..0.22) {
+                    rect(0.0, 0.0, 1080.0, 1920.0, argb("#000000", .72 * (1 - age / .22)))
+                }
+            } else {
+                wipe(t)
+            }
         }
     }
 }

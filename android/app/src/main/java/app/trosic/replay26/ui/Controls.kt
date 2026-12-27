@@ -27,8 +27,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -42,23 +47,44 @@ import kotlin.math.sin
 private val Paper = Color(0xFFFFFDF7)
 private val Ink = Color(0xFF0E0D14)
 
-/** One tappable segment per scene. */
+/** Wide 48 dp target; TalkBack custom actions expose every scene without tiny hit areas. */
 @Composable
 fun SceneProgress(clock: PlayerClock, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        Timeline.SCENES.forEachIndexed { i, scene ->
-            Canvas(
-                Modifier
-                    .weight(1f)
-                    .height(32.dp)
-                    .clickable(onClickLabel = "Jump to scene", role = Role.Button) { clock.jumpTo(i) }
-                    .semantics { contentDescription = "Scene ${i + 1} of ${Timeline.SCENES.size}: ${scene.title}" },
-            ) {
-                val bar = 3.dp.toPx()
-                val top = Offset(0f, (size.height - bar) / 2)
-                val radius = CornerRadius(bar / 2)
-                drawRoundRect(Color.White.copy(alpha = .28f), top, Size(size.width, bar), radius)
-                drawRoundRect(Color.White, top, Size(size.width * clock.progressOf(i), bar), radius)
+    val selected = clock.sceneIndex
+    val actions = Timeline.SCENES.mapIndexed { index, scene ->
+        CustomAccessibilityAction("Jump to scene ${index + 1}: ${scene.title}") {
+            clock.jumpTo(index)
+            true
+        }
+    }
+    Box(
+        modifier.fillMaxWidth().height(48.dp)
+            .pointerInput(clock) {
+                detectTapGestures { point ->
+                    val index = (point.x / size.width * Timeline.SCENES.size).toInt()
+                        .coerceIn(Timeline.SCENES.indices)
+                    clock.jumpTo(index)
+                }
+            }
+            .semantics {
+                role = Role.Button
+                contentDescription = "Replay progress, scene ${selected + 1} of ${Timeline.SCENES.size}: ${Timeline.SCENES[selected].title}"
+                stateDescription = "${(clock.progressOf(selected) * 100).toInt()} percent"
+                onClick(label = "Jump to current scene") { clock.jumpTo(selected); true }
+                customActions = actions
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val count = Timeline.SCENES.size
+            val gap = 3.dp.toPx()
+            val width = (size.width - gap * (count - 1)) / count
+            val bar = 3.dp.toPx()
+            val radius = CornerRadius(bar / 2)
+            val y = (size.height - bar) / 2
+            Timeline.SCENES.indices.forEach { index ->
+                val x = index * (width + gap)
+                drawRoundRect(Color.White.copy(alpha = .28f), Offset(x, y), Size(width, bar), radius)
+                drawRoundRect(Color.White, Offset(x, y), Size(width * clock.progressOf(index), bar), radius)
             }
         }
     }
@@ -68,7 +94,7 @@ fun SceneProgress(clock: PlayerClock, modifier: Modifier = Modifier) {
 fun GearButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Canvas(
         modifier
-            .size(40.dp)
+            .size(48.dp)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "Settings" },
     ) {

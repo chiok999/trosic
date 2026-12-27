@@ -187,7 +187,22 @@ class CoverColourTest {
         assertEquals(Rgb(0x2F, 0xD3, 0xC0), entry.accent)
         assertEquals(washColour(Rgb(0x2F, 0xD3, 0xC0), base), entry.background)
         assertTrue(entry.background.contrastWithWhite() >= 4.5)
-        assertEquals("AMLL's ambient backdrop is built from four colours", 4, entry.gradientColors.size)
+        assertEquals("player background uses four contrast-safe stops", 4, entry.gradientColors.size)
+        assertTrue(entry.gradientColors.all { it.contrastWithWhite() >= 4.5 })
+        assertEquals("AMLL keeps four un-toned artwork swatches", 4, entry.artworkColors.size)
+    }
+
+    @Test
+    fun `player gradient interpolation keeps white controls readable`() {
+        val colors = listOf(
+            0xFFFFFFFF.toInt(), 0xFFFFC24B.toInt(), 0xFF2FD3C0.toInt(), 0xFF12102A.toInt(),
+        )
+        val pixels = IntArray(400) { colors[it / 100] }
+        val safeStops = paletteFor(pixels, Rgb(0x0E, 0x0D, 0x12)).gradientColors
+        val sampled = interpolateArtworkGradient(safeStops)
+        assertEquals(13, sampled.size)
+        assertTrue(safeStops.all { it.contrastWithWhite() >= 4.5 })
+        assertTrue(sampled.all { it.contrastWithWhite() >= 4.5 })
     }
 
     @Test
@@ -198,10 +213,45 @@ class CoverColourTest {
         assertEquals(4, sampled.size)
         assertEquals(4, sampled.distinct().size)
         assertTrue(sampled.any { it.saturation() > 0.4 })
+        assertTrue("player stops should place the darkest color beneath bottom controls", sampled.zipWithNext().all {
+            it.first.luminance() >= it.second.luminance()
+        })
 
         val monochrome = artworkGradientColors(IntArray(64) { 0xFF555555.toInt() })
         assertEquals(4, monochrome.size)
         assertEquals(4, monochrome.distinct().size)
+        assertTrue("flat grey art must not inject the brand fallback", monochrome.none { it == PaletteFallback })
+    }
+
+    @Test
+    fun `population floor rejects a one tenth percent stray swatch`() {
+        val yellow = 0xFFF8D85A.toInt()
+        val strayPurple = 0xFF8A46D4.toInt()
+        val pixels = IntArray(10_000) { if (it < 9_990) yellow else strayPurple }
+        val swatches = extractArtworkSwatches(pixels)
+        assertTrue(swatches.isNotEmpty())
+        assertTrue(swatches.none { it.color == Rgb(0x8A, 0x46, 0xD4) })
+        assertEquals(Rgb(0xF8, 0xD8, 0x5A), dominantOrNull(pixels))
+    }
+
+    @Test
+    fun `a meaningful chromatic region beats near black for the accent role`() {
+        val nearBlack = 0xFF000001.toInt()
+        val teal = 0xFF20BFAE.toInt()
+        val pixels = IntArray(10_000) { if (it < 9_400) nearBlack else teal }
+        val accent = dominantOrNull(pixels)
+        assertEquals(Rgb(0x20, 0xBF, 0xAE), accent)
+    }
+
+    @Test
+    fun `swatches expose population shares and are deterministic`() {
+        val yellow = 0xFFF8D85A.toInt()
+        val teal = 0xFF20BFAE.toInt()
+        val pixels = IntArray(100) { if (it < 70) yellow else teal }
+        val first = extractArtworkSwatches(pixels)
+        assertEquals(first, extractArtworkSwatches(pixels))
+        assertTrue(first.any { it.color == Rgb(0xF8, 0xD8, 0x5A) && it.share >= 0.69 })
+        assertTrue(first.any { it.color == Rgb(0x20, 0xBF, 0xAE) && it.share >= 0.29 })
     }
 
     /** Transparent pixels must not contribute; iOS-style covers sometimes ship an alpha channel. */
@@ -250,12 +300,13 @@ class CoverColourTest {
         assertTrue("grey became ${picked!!}", picked.saturation() < 0.01)
     }
 
-    /** Colours inside one 16-value bucket average out instead of snapping to the bucket corner. */
+    /** Bucket representation is snapped to a real source pixel, not an invented average. */
     @Test
-    fun `similar colours average rather than snapping to a bucket`() {
-        val pixels = IntArray(2) { if (it == 0) 0xFF203040.toInt() else 0xFF223242.toInt() }
-        val picked = dominantOrNull(pixels)
-        assertEquals(Rgb(0x21, 0x31, 0x41), picked)
+    fun `similar colours resolve to a real sampled colour`() {
+        val first = 0xFF203040.toInt()
+        val second = 0xFF223242.toInt()
+        val picked = dominantOrNull(intArrayOf(first, second))
+        assertTrue(picked == Rgb(0x20, 0x30, 0x40) || picked == Rgb(0x22, 0x32, 0x42))
     }
 
     // ------------------------------------------------------------------ cache

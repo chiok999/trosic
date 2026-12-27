@@ -1,6 +1,7 @@
 package app.trosic.replay26.scenes
 
 import app.trosic.replay26.engine.*
+import app.trosic.replay26.audio.BeatGrid
 import app.trosic.replay26.render.*
 import kotlin.math.PI
 import kotlin.math.cos
@@ -23,7 +24,7 @@ fun scene02Minutes(t: Double, ctx: SceneContext): Frame {
         val arrive = easeBack(prog(t, 6.45 + i * .011, .5))
         if (arrive <= 0) continue
         val wave = (.55 + .45 * sin(i * .7 + t * 9.0)) * (.55 + .45 * sin(i * .23 - t * 4.1))
-        val beat = exp(-((t * 1.846).mod(1.0)) * 4)
+        val beat = exp(-BeatGrid.phase(t) * 4)
         val h = (.25 + 2.0 * wave * wave * (.55 + .45 * beat)) * arrive * (1 - leave)
         val r = 4.75 + leave * 6
         val colour = blend(rgb("#ff2e63"), rgb("#2439ed"), .5 + .5 * sin(a + t * .6))
@@ -43,8 +44,8 @@ fun scene02Minutes(t: Double, ctx: SceneContext): Frame {
         if (t < 10.2) {
             headline(listOf("One minute", "led to another."), t, 6.25, INK, 118.0, 195.0, out = 10.02)
         } else {
-            headline(listOf("That's ${ctx.data.daysNonStopLabel} days", "without a pause."), t, 10.2, INK, 118.0,
-                195.0, accent = Accent("days", INK, PAPER), out = 12.05)
+            headline(listOf("That's", ctx.data.listenDurationLabel + "."), t, 10.2, INK, 118.0,
+                195.0, accent = Accent(ctx.data.listenDurationLabel.substringBefore(' '), INK, PAPER), out = 12.05)
         }
         if (t >= 8.2) {
             val y = mix(2000.0, 1420.0, easeBack(prog(t, 8.2, .5)))
