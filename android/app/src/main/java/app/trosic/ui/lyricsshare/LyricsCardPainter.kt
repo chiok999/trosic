@@ -19,6 +19,7 @@ import app.trosic.R
 import app.trosic.ui.amll.model.PaletteColors
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
+import coil3.request.allowHardware
 import coil3.request.SuccessResult
 import coil3.toBitmap
 import kotlin.math.max
