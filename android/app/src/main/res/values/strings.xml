@@ -28,7 +28,6 @@
     <string name="replay_save">Save</string>
     <string name="replay_save_square">Save square</string>
     <string name="replay_year_square_title">Replay-%1$d-square.png</string>
-    <string name="replay_document_no_picker">No document picker is available.</string>
     <string name="replay_progress_description">Replay progress, scene %1$d of %2$d: %3$s</string>
     <string tools:ignore="PluralsCandidate" name="replay_progress_state">%1$d percent</string>
     <string name="replay_jump_current">Jump to current scene</string>

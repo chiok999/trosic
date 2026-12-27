@@ -156,7 +156,13 @@ jobs:
           failed = [item for item in issues if item.get("severity") in {"Error", "Warning"}]
           for item in failed:
               message = (item.get("message") or "").splitlines()[0][:220]
-              print(f"::error title=lint {item.get('id')}::{message}")
+              location = item.find("location")
+              source = location.get("file", "") if location is not None else ""
+              source_line = location.find("line") if location is not None else None
+              if source_line is not None:
+                  source += f":{source_line.get('begin', '')}"
+              detail = f"{source}: {message}" if source else message
+              print(f"::error title=lint {item.get('id')}::{detail}")
           if failed:
               sys.exit(1)
           PY_LINT

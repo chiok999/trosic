@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import androidx.core.graphics.withClip
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Matrix
@@ -128,19 +129,18 @@ object ShareExport {
             if (artistArt != null) {
                 val box = RectF(690f, 135f, 1016f, 461f)
                 val path = Path().apply { addRoundRect(box, 28f, 28f, Path.Direction.CW) }
-                canvas.save()
-                canvas.clipPath(path)
-                val shader = BitmapShader(artistArt, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-                val scale = maxOf(box.width() / artistArt.width, box.height() / artistArt.height)
-                shader.setLocalMatrix(Matrix().apply {
-                    setScale(scale, scale)
-                    postTranslate(box.left + (box.width() - artistArt.width * scale) / 2f,
-                        box.top + (box.height() - artistArt.height * scale) / 2f)
-                })
-                paint.shader = shader
-                canvas.drawRect(box, paint)
-                paint.shader = null
-                canvas.restore()
+                canvas.withClip(path) {
+                    val shader = BitmapShader(artistArt, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                    val scale = maxOf(box.width() / artistArt.width, box.height() / artistArt.height)
+                    shader.setLocalMatrix(Matrix().apply {
+                        setScale(scale, scale)
+                        postTranslate(box.left + (box.width() - artistArt.width * scale) / 2f,
+                            box.top + (box.height() - artistArt.height * scale) / 2f)
+                    })
+                    paint.shader = shader
+                    drawRect(box, paint)
+                    paint.shader = null
+                }
             } else {
                 paint.color = Color.argb(90, 255, 255, 255)
                 canvas.drawRoundRect(690f, 135f, 1016f, 461f, 28f, 28f, paint)
