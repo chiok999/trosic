@@ -403,8 +403,20 @@ android {
         //                   surface-available, EGL sessions balance eglTerminate, and
         //                   cue literals duplicated across scenes/haptics (MONTHS_START,
         //                   10.2, 15.6, 23.8) now reference ReplayCues.
-        versionCode 160
-        versionName "1.10.109"
+        // 1.10.110          Fix the Replay26 film freezing on its first frame while
+        //                   the clock, progress bar and soundtrack advanced
+        //                   invisibly. The render loop only scheduled its next
+        //                   vsync frame while the clock was running, but running
+        //                   is false on frame 1 (ready flips via a runnable
+        //                   posted after the first paint), so the Choreographer
+        //                   chain broke after one frame; the only revival path
+        //                   (AndroidView update -> requestFrame) is skipped by
+        //                   Compose when its lambdas are unchanged, and taps
+        //                   never called requestFrame. The loop now keeps
+        //                   scheduling until ready, and the screen pokes
+        //                   requestFrame on every clock transition.
+        versionCode 161
+        versionName "1.10.110"
     }
 
     signingConfigs {
