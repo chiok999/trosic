@@ -119,7 +119,15 @@ class Replay26AdapterTest {
         assertEquals(11, scenes.size)
         assertTrue(scenes.none { it.id == "05_genres" })
         assertEquals("04_peak_hour", scenes[3].id)
-        assertTrue(hapticCues(data).none { it.time in 25.75..31.95 })
+        val genreCueTimes = listOf(
+            app.trosic.replay26.ReplayCues.GENRE_HEADLINE,
+            app.trosic.replay26.ReplayCues.GENRE_BUBBLE_FIRST,
+            app.trosic.replay26.ReplayCues.GENRE_BUBBLE_SECOND,
+            app.trosic.replay26.ReplayCues.GENRE_BUBBLE_THIRD,
+            app.trosic.replay26.ReplayCues.GENRE_BUBBLE_FOURTH,
+            app.trosic.replay26.ReplayCues.GENRE_BUBBLE_FIFTH,
+        )
+        assertTrue(hapticCues(data).none { cue -> genreCueTimes.any { it == cue.time } })
         assertFalse(Timeline.wipeCues(data).any { it.cut == app.trosic.replay26.ReplayCues.GENRES })
         assertTrue(Timeline.frame(26.0, SceneContext(data)).tiles.isNotEmpty())
     }

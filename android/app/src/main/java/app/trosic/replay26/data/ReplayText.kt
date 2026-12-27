@@ -6,9 +6,9 @@ import app.trosic.R
 /** All user-facing copy used by the Replay film, loaded from Android string resources. */
 data class ReplayText(private val values: Map<String, String> = english) {
     operator fun get(key: String): String = values[key] ?: english[key] ?: key
-    fun sceneTitle(sceneId: String): String = this["scene_\$sceneId"]
+    fun sceneTitle(sceneId: String): String = this["scene_$sceneId"]
     fun format(key: String, vararg args: Any): String = String.format(java.util.Locale.getDefault(), this[key], *args)
-    fun genreLabel(id: Int): String = values["genre_\$id"] ?: english["genre_\$id"]
+    fun genreLabel(id: Int): String = values["genre_$id"] ?: english["genre_$id"]
         ?: format("genre_id", id)
 
     companion object {
