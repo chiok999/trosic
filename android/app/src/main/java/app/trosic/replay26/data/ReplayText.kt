@@ -19,7 +19,7 @@ data class ReplayText(private val values: Map<String, String> = english) {
             "daily_some_1" to "You made room", "daily_some_2" to "for music.",
             "minutes_1" to "One minute", "minutes_2" to "led to another.", "thats" to "That’s",
             "minutes_of_music" to "MINUTES OF MUSIC", "biggest_1" to "And one day got",
-            "biggest_2" to "completely out of hand.", "day_average" to "minutes • %.1f× your daily average",
+            "biggest_2" to "completely out of hand.", "day_average" to "minutes • %1$s× your daily average",
             "sun_1" to "Follow the sun", "sun_2" to "around your day.", "peak_hour" to "PEAK HOUR",
             "through_day" to "THROUGH YOUR DAY", "midnight" to "MIDNIGHT", "six_am" to "6 AM",
             "noon" to "NOON", "six_pm" to "6 PM", "genres_1" to "Turns out you", "genres_2" to "have a type.",

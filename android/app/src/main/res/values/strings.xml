@@ -65,7 +65,7 @@
     <string name="replay_copy_minutes_of_music">MINUTES OF MUSIC</string>
     <string name="replay_copy_biggest_1">And one day got</string>
     <string name="replay_copy_biggest_2">completely out of hand.</string>
-    <string name="replay_copy_day_average">minutes • %1$.1f× your daily average</string>
+    <string name="replay_copy_day_average">minutes • %1$s× your daily average</string>
     <string name="replay_copy_sun_1">Follow the sun</string>
     <string name="replay_copy_sun_2">around your day.</string>
     <string name="replay_copy_peak_hour">PEAK HOUR</string>

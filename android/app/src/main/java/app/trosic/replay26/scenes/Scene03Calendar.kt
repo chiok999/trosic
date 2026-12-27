@@ -73,7 +73,8 @@ fun scene03Calendar(t: Double, ctx: SceneContext): Frame {
                 if (out > .9) {
                     odometer(540.0, 1430.0, data.biggestDayMinutes, 130.0, t, ReplayCues.BIGGEST_DAY_COUNTER, 1.0, argb("#ffe14d"))
                     val times = data.biggestDayMinutes.toDouble() / maxOf(1, data.dailyAverage)
-                    rise(540.0, 1590.0, ctx.data.text["day_average"].format(Locale.getDefault(), times), 33.0, t, ReplayCues.BIGGEST_DAY_AVERAGE,
+                    val formattedTimes = String.format(Locale.getDefault(), "%.1f", times)
+                    rise(540.0, 1590.0, ctx.data.text.format("day_average", formattedTimes), 33.0, t, ReplayCues.BIGGEST_DAY_AVERAGE,
                         PAPER, anchor = Anchor.M, maxWidth = 780.0)
                 }
             }
