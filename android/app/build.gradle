@@ -382,8 +382,29 @@ android {
         // 1.10.107          Repair Replay26 playback history, accessibility, artwork, performance,
         //                  and cover-derived gradient contrast.
         // 1.10.108          Guard Replay26 share and save exports against undersized EGL surfaces.
-        versionCode 159
-        versionName "1.10.108"
+        // 1.10.109          Replay26 lag/freeze fix. The player clock discarded every
+        //                   frame over 250ms, so once rendering dropped below ~4fps the
+        //                   film clock never advanced: it froze on scene 1 while the
+        //                   soundtrack played on, and scene taps (next/previous/progress)
+        //                   jumped once then froze again, reading as dead controls. It
+        //                   now advances by real elapsed time capped at 5s. Alongside:
+        //                   the per-frame CRC32 over the whole overlay is gone (hashing
+        //                   cost more than the upload it saved), shadow PCF goes from a
+        //                   9-tap loop to 4 hardware-filtered taps and is skipped for
+        //                   fully emissive tiles, the post pass takes a single sample
+        //                   when there is no RGB split, the live render cap drops
+        //                   1080 -> 900px (720 on low-RAM; exports stay 1080), Assets is
+        //                   cached across surface recreations, and an unchanged render
+        //                   width no longer restarts the render loop. Not verified on a
+        //                   device; see replay.md. Pre-release audit pass also fixed:
+        //                   the peak-hour scene no longer exits to a blank screen for
+        //                   the ~6s where the omitted genre chapter would have been,
+        //                   FilmView no longer orphans a render loop on a duplicate
+        //                   surface-available, EGL sessions balance eglTerminate, and
+        //                   cue literals duplicated across scenes/haptics (MONTHS_START,
+        //                   10.2, 15.6, 23.8) now reference ReplayCues.
+        versionCode 160
+        versionName "1.10.109"
     }
 
     signingConfigs {

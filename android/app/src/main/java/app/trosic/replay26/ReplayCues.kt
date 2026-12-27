@@ -30,6 +30,7 @@ internal object ReplayCues {
     const val BIGGEST_DAY_HEADLINE_OUT = 18.45
     const val PEAK_HOUR_HEADLINE = 19.0
     const val PEAK_HOUR_REVEAL = 23.55
+    const val PEAK_HOUR_SETTLE = 23.8
     const val GENRE_HEADLINE = 25.95
     const val GENRE_MORE_HISTORY = 27.3
     const val GENRE_BURST = 31.45

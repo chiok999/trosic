@@ -232,7 +232,6 @@ class GlRenderer(val width: Int, val height: Int, private val shadowSize: Int, t
         camera: Camera,
         look: Look,
         layer: ByteBuffer,
-        uploadOverlay: Boolean = true,
         targetFbo: Int = 0,
     ) {
         val counts = batch(tiles)
@@ -321,10 +320,8 @@ class GlRenderer(val width: Int, val height: Int, private val shadowSize: Int, t
         drawScreen(post)
 
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, overlayTex)
-        if (uploadOverlay) {
-            layer.position(0)
-            GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, width, height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, layer)
-        }
+        layer.position(0)
+        GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, width, height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, layer)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)   // premultiplied
         GLES30.glUseProgram(overlay)

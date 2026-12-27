@@ -134,7 +134,12 @@ internal fun Replay26PlayerScreen(
                 val delta = if (last == 0L) 0.0 else (now - last) / 1e9
                 last = now
                 val before = clock.position
-                clock.advance(if (delta > .25) 0.0 else delta)
+                // Advance by real elapsed time, capped only against pathological gaps.
+                // Dropping a >250ms slice here froze the film whenever frames ran
+                // slower than 4fps: the clock never moved, so FilmView kept seeing
+                // an unchanged `position` and repainted nothing. Pauses, holds,
+                // backgrounding and seeks already stop this loop via clock.running.
+                clock.advance(delta.coerceIn(0.0, 5.0))
                 if (clock.position > before) feel(cues.between(before, clock.position))
             }
         }

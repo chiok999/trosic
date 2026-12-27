@@ -48,5 +48,9 @@ internal class EglSession(window: Surface?, width: Int = 0, height: Int = 0) {
         EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
         EGL14.eglDestroySurface(display, surface)
         EGL14.eglDestroyContext(display, context)
+        // Balance the eglInitialize in init. Other live sessions on this display
+        // (e.g. an export pbuffer while the film surface exists) keep it alive
+        // through their own reference counts.
+        EGL14.eglTerminate(display)
     }
 }

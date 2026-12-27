@@ -43,7 +43,7 @@ fun scene02Minutes(t: Double, ctx: SceneContext): Frame {
 
     return Frame(tiles, cam, look) {
         brand(INK)
-        if (t < 10.2) {
+        if (t < ReplayCues.MINUTES_DURATION_LINE) {
             headline(listOf(ctx.data.text["minutes_1"], ctx.data.text["minutes_2"]), t, ReplayCues.MINUTES_HEADLINE, INK, 118.0, 195.0, out = ReplayCues.MINUTES_HEADLINE_OUT)
         } else {
             headline(listOf(ctx.data.text["thats"], ctx.data.listenDurationLabel + "."), t, ReplayCues.MINUTES_DURATION_LINE, INK, 118.0,

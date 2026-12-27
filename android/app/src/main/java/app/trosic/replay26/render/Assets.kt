@@ -20,7 +20,6 @@ import app.trosic.replay26.scenes.Timeline
 import java.io.FileNotFoundException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.zip.CRC32
 import kotlin.math.abs
 
 /** Fonts and artwork. A PNG in assets/replay26/tex wins over the generated stand-in of the same name. */
@@ -93,8 +92,6 @@ class FilmPainter(private val assets: Assets, private val renderer: GlRenderer) 
     private val layer = createBitmap(renderer.width, renderer.height, Bitmap.Config.ARGB_8888)
     private val canvas = Canvas(layer)
     private val pixels = ByteBuffer.allocateDirect(renderer.width * renderer.height * 4).order(ByteOrder.nativeOrder())
-    private val overlayCrc = CRC32()
-    private var lastOverlayFingerprint: Long? = null
     private val overlay = Overlay(canvas, assets.fonts, assets::art, assets.data.title, assets.data.brand)
     private val contexts = listOf(false, true).associateWith { assets.sceneContext(it) }
 
@@ -106,12 +103,9 @@ class FilmPainter(private val assets: Assets, private val renderer: GlRenderer) 
         }
         pixels.position(0)
         layer.copyPixelsToBuffer(pixels)
-        overlayCrc.reset()
-        overlayCrc.update(pixels.duplicate())
-        val fingerprint = overlayCrc.value
-        val uploadOverlay = fingerprint != lastOverlayFingerprint
-        lastOverlayFingerprint = fingerprint
+        // The overlay animates almost every frame, so hashing the whole 8MB layer
+        // to decide whether to upload it cost more than the upload saved.
         pixels.position(0)
-        renderer.render(frame.tiles, frame.camera, frame.look, pixels, uploadOverlay = uploadOverlay)
+        renderer.render(frame.tiles, frame.camera, frame.look, pixels)
     }
 }

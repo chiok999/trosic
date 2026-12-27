@@ -17,8 +17,11 @@ import app.trosic.replay26.render.EglSession
 import app.trosic.replay26.render.FilmPainter
 import app.trosic.replay26.scenes.Timeline
 
-private const val LOW_RAM_RENDER_WIDTH = 900
-private const val CAPABLE_RENDER_WIDTH = 1080
+// Render caps, not the design size: the film is authored at 1080x1920 and
+// scaled into whatever this buffer is. 900 wide is ~30% less fill, copy and
+// upload work per pass than 1080 on every shader pass in the frame.
+private const val LOW_RAM_RENDER_WIDTH = 720
+private const val CAPABLE_RENDER_WIDTH = 900
 
 /** TextureView that paints the clock's current instant on its own GL thread. */
 @SuppressLint("ViewConstructor")
@@ -33,24 +36,60 @@ internal class FilmView(
     @Volatile var reducedMotion = false
     private var loop: RenderLoop? = null
 
+    // Assets decodes/generates every texture bitmap (23 at 512^2) and uploads
+    // are rebuilt from it per loop, so rebuilding Assets whenever the surface
+    // was recreated stalled the film for seconds. It holds no GL state of its
+    // own, so it is cached per FilmView and reused across render loops.
+    // Guarded because successive loops build on different GL threads.
+    private val assetsLock = Any()
+    private var cachedAssets: Assets? = null
+    private var cachedTextureSize = -1
+
+    /** Render width the live loop was started with, or -1 when no loop is running. */
+    private var currentRenderWidth = -1
+
     fun requestFrame() = loop?.requestFrame()
+
+    private fun renderWidthFor(surfaceWidth: Int, lowRam: Boolean): Int =
+        surfaceWidth.coerceIn(2, if (lowRam) LOW_RAM_RENDER_WIDTH else CAPABLE_RENDER_WIDTH)
+
+    private fun assetsFor(textureSize: Int): Assets = synchronized(assetsLock) {
+        val cached = cachedAssets
+        if (cached != null && cachedTextureSize == textureSize) {
+            cached
+        } else {
+            Assets(context.applicationContext, data, artwork, textureSize).also {
+                cachedAssets = it
+                cachedTextureSize = textureSize
+            }
+        }
+    }
 
     init {
         surfaceTextureListener = this
     }
 
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
+        // A second Available without Destroyed would orphan the first loop (its
+        // thread, EGL context and surface). Shut it down before replacing it.
+        loop?.shutdown()
+        loop = null
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val lowRam = activityManager.isLowRamDevice
-        val renderCap = if (lowRam) LOW_RAM_RENDER_WIDTH else CAPABLE_RENDER_WIDTH
-        val w = width.coerceIn(2, renderCap)
+        val w = renderWidthFor(width, lowRam)
         val h = (w * 16 / 9).coerceAtLeast(2)
         texture.setDefaultBufferSize(w, h)
         val textureSize = if (lowRam) 256 else Assets.HIGH_TEXTURE_SIZE
+        currentRenderWidth = w
         loop = RenderLoop(Surface(texture), w, h, textureSize).also { it.start() }
     }
 
     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
+        // The render width is capped, so most resizes (the capped buffer, insets
+        // settling, ...) do not change it at all. Tearing the loop down for those
+        // re-created the renderer and re-uploaded every texture for nothing.
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        if (loop != null && renderWidthFor(width, activityManager.isLowRamDevice) == currentRenderWidth) return
         onSurfaceTextureDestroyed(texture)
         onSurfaceTextureAvailable(texture, width, height)
     }
@@ -58,6 +97,7 @@ internal class FilmView(
     override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
         loop?.shutdown()
         loop = null
+        currentRenderWidth = -1
         return true
     }
 
@@ -129,7 +169,7 @@ internal class FilmView(
             handler = Handler(thread.looper)
             handler.post {
                 try {
-                    val assets = Assets(context.applicationContext, data, artwork, textureSize)
+                    val assets = assetsFor(textureSize)
                     egl = EglSession(surface)
                     painter = FilmPainter(assets, assets.createRenderer(width, height, if (textureSize <= 256) 768 else 1024))
                     postNextFrame()

@@ -69,15 +69,23 @@ vec3 background() {
 float shadow() {
     vec3 p = v_light.xyz / v_light.w * .5 + .5;
     if (p.z > 1.0 || any(lessThan(p.xy, vec2(0.0))) || any(greaterThan(p.xy, vec2(1.0)))) return 1.0;
-    vec2 texel = 1.0 / vec2(textureSize(shadow_map, 0));
-    float sum = 0.0;
-    for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++)
-        sum += texture(shadow_map, vec3(p.xy + vec2(float(x), float(y)) * texel * 1.3, p.z - .0009));
-    return sum / 9.0;
+    // Four hardware-filtered compare taps: the shadow texture is LINEAR with
+    // COMPARE_REF_TO_TEXTURE, so each tap already blends four depth tests,
+    // giving roughly the old 3x3 footprint for half the texture fetches.
+    vec2 texel = 1.0 / vec2(textureSize(shadow_map, 0)) * .65;
+    float depth = p.z - .0009;
+    float sum = texture(shadow_map, vec3(p.xy + vec2(-texel.x, -texel.y), depth));
+    sum += texture(shadow_map, vec3(p.xy + vec2(texel.x, -texel.y), depth));
+    sum += texture(shadow_map, vec3(p.xy + vec2(-texel.x, texel.y), depth));
+    sum += texture(shadow_map, vec3(p.xy + vec2(texel.x, texel.y), depth));
+    return sum * .25;
 }
 
 void main() {
-    float sh = shadow();
+    // Fully emissive tiles (v_mat.y is the glow/emissive mix) ignore lighting,
+    // so their shadow lookup would be discarded anyway.
+    float sh = 1.0;
+    if (v_mat.y <= .999) sh = shadow();
     float dist = length(eye - v_world);
     float haze = smoothstep(fog.x, fog.y, dist);
     if (kind == 3) {
@@ -159,6 +167,12 @@ out vec4 frag;
 void main() {
     vec2 uv = gl_FragCoord.xy / resolution;
     uv = (uv - .5) / (1.0 + punch) + .5;
+    // The RGB split is only non-zero for a fraction of a second around cuts;
+    // every other frame needs just the one centre sample.
+    if (aberration == 0.0) {
+        frag = vec4(texture(scene, uv).rgb, 1.0);
+        return;
+    }
     vec2 d = (uv - .5) * aberration;
     frag = vec4(texture(scene, uv + d).r, texture(scene, uv).g, texture(scene, uv - d).b, 1.0);
 }"""
