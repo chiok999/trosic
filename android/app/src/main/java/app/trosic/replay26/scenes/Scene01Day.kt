@@ -27,8 +27,11 @@ private fun yearCells(year: Int): List<Cell> {
         val cy = if (g < 2) 2.18 else -3.18
         GLYPHS[digit.digitToInt()].forEachIndexed { row, line ->
             line.forEachIndexed { col, bit ->
-                if (bit == '1') for (dy in 0..1) for (dx in 0..1) {
-                    cells.add(Cell(cx + (col * 2 + dx - 4.5) * step, cy + (6.5 - row * 2 - dy) * step, g))
+                if (bit == '1') {
+                    // One larger cube per bitmap cell replaces the old 2x2 group of cubes.
+                    // The 0.025-unit gutters between glyph cells preserve the block lettering
+                    // while cutting first-scene instances, CPU scene work, and shadow casters by 4x.
+                    cells.add(Cell(cx + (col * 2 - 4.0) * step, cy + (6.0 - row * 2) * step, g))
                 }
             }
         }
@@ -58,7 +61,7 @@ fun scene01Day(t: Double, ctx: SceneContext): Frame {
             sy += burst * cell.y * span(i, 4, .4, 1.6)
             val rx = ((1 - k) * span(i, 5, -4.0, 4.0) + burst * span(i, 6, -5.0, 5.0)) * ctx.motion
             val ry = ((1 - k) * span(i, 7, -4.0, 4.0) + burst * span(i, 8, -5.0, 5.0)) * ctx.motion
-            val size = .32 * easeBack(minOf(1.0, p * 1.6))
+            val size = .665 * easeBack(minOf(1.0, p * 1.6))
             tiles.add(Tile(v(sx, sy, sz), v(size, size, .25), v(rx, ry, 0.0),
                 ctx.textures.album(cell.glyph * 3 + i / 3 % 3), radius = .04))
         }

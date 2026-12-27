@@ -55,6 +55,10 @@ class Replay26AdapterTest {
         assertEquals(10, data.monthlyMinutes[2])
         assertEquals(100, data.genres.sumOf { it.percent })
         assertTrue(data.months.drop(3).all { it.song == "Nothing played" })
+        assertTrue(
+            "First scene should keep the 2026 year build under 120 instances",
+            Timeline.frame(4.5, SceneContext(data)).tiles.size <= 120,
+        )
     }
 
     @Test
