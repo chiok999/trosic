@@ -23,6 +23,15 @@ import app.trosic.replay26.scenes.Timeline
 private const val LOW_RAM_RENDER_WIDTH = 720
 private const val CAPABLE_RENDER_WIDTH = 900
 
+/**
+ * Whether the render loop should schedule another vsync frame. While the first
+ * frame has not marked the clock ready yet, keep scheduling: `ready` flips via a
+ * runnable posted after the first paint, so gating purely on `running` breaks the
+ * Choreographer chain after exactly one frame and freezes the film on frame 1
+ * while the clock itself keeps advancing invisibly.
+ */
+internal fun shouldScheduleNextFrame(running: Boolean, ready: Boolean): Boolean = running || !ready
+
 /** TextureView that paints the clock's current instant on its own GL thread. */
 @SuppressLint("ViewConstructor")
 internal class FilmView(
@@ -182,7 +191,13 @@ internal class FilmView(
         override fun doFrame(frameTimeNanos: Long) {
             framePosted = false
             try {
-                val activePainter = painter ?: return
+                val activePainter = painter
+                if (activePainter == null) {
+                    // Callback raced ahead of painter creation in start(); repost
+                    // instead of silently breaking the chain (unless failed for good).
+                    if (!failed) postNextFrame()
+                    return
+                }
                 val t = clock.position
                 val reduced = reducedMotion
                 val sceneIndex = Timeline.indexAt(t, clock.scenes)
@@ -198,8 +213,12 @@ internal class FilmView(
                     drawnReduced = reduced
                     drawnSceneIndex = sceneIndex
                 }
-                if (clock.running) {
-                    if (reduced && !fading) scheduleReducedWake(sceneIndex, t) else postNextFrame()
+                if (shouldScheduleNextFrame(clock.running, clock.ready)) {
+                    // Before the first frame marks ready, keep vsyncing (the paint
+                    // above is skipped while nothing changed) so the chain survives
+                    // until ready flips and running takes over. Reduced motion still
+                    // parks on a delayed wake between scenes, but only while running.
+                    if (clock.running && reduced && !fading) scheduleReducedWake(sceneIndex, t) else postNextFrame()
                 } else {
                     reducedWake?.let(handler::removeCallbacks)
                     reducedWake = null

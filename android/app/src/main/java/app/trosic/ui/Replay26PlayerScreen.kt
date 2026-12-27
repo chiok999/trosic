@@ -31,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +67,7 @@ import app.trosic.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import android.widget.Toast
+import java.util.concurrent.atomic.AtomicReference
 
 @Composable
 internal fun Replay26PlayerScreen(
@@ -89,6 +91,10 @@ internal fun Replay26PlayerScreen(
     var artworkReady by remember(data) { mutableStateOf(false) }
     val cues = remember(data) { hapticCues(data) }
     val reducedMotion = LocalReduceMotion.current || settings.reduceMotion
+    // Direct handle used to poke the render loop on clock transitions. AndroidView's
+    // update block cannot be trusted for that (see the snapshotFlow effect below),
+    // so the screen keeps its own reference to the created FilmView.
+    val filmRef = remember { AtomicReference<FilmView?>(null) }
 
     LaunchedEffect(data) {
         artworkReady = false
@@ -144,6 +150,24 @@ internal fun Replay26PlayerScreen(
             }
         }
     }
+    // Revival path for the render loop: poke requestFrame on every clock
+    // transition that should show a frame (position moving, pause/resume, tap
+    // seeks, cover/visibility flips). AndroidView.update cannot be trusted for
+    // this: Compose skips the node when its memoized lambdas are unchanged,
+    // which is how the picture stayed frozen on frame 1 while the clock, the
+    // progress bar and the soundtrack advanced invisibly.
+    LaunchedEffect(clock) {
+        snapshotFlow { clock.position to clock.running }.collect {
+            filmRef.get()?.requestFrame()
+        }
+    }
+    LaunchedEffect(reducedMotion) {
+        filmRef.get()?.let { film ->
+            film.reducedMotion = reducedMotion
+            film.requestFrame()
+        }
+    }
+
     LaunchedEffect(clock.seeks) { if (clock.seeks > 0) feel(Haptic.TAP) }
     BackHandler(enabled = true, onBack = onClose)
     BackHandler(enabled = settingsOpen) { settingsOpen = false }
@@ -239,7 +263,7 @@ internal fun Replay26PlayerScreen(
             ) {
                 if (artworkReady) {
                     AndroidView(
-                        factory = { FilmView(it, data, clock, artwork) { failed = true } },
+                        factory = { ctx -> FilmView(ctx, data, clock, artwork) { failed = true }.also { filmRef.set(it) } },
                         modifier = Modifier.fillMaxSize(),
                         update = { film ->
                             film.reducedMotion = reducedMotion
