@@ -96,7 +96,8 @@ jobs:
             # full CI cycle spent guessing.
             python3 tools/show_test_failures.py build android > /tmp/kotlin-failures.txt 2>&1
             cat /tmp/kotlin-failures.txt
-            echo "::error title=kotlin tests::$( (grep -E 'FAILED|e: ' /tmp/kotlin-test.log | head -n 20; cat /tmp/kotlin-failures.txt) | tr '\n' '|' | cut -c1-20000)"
+            diagnostics=$(grep -E -i -C 1 'aapt|resource compilation|values\.xml|error:|what went wrong|caused by:' /tmp/kotlin-test.log | tail -n 60 || true)
+            echo "::error title=kotlin tests::$( (grep -E 'FAILED|e: ' /tmp/kotlin-test.log | head -n 20; printf '%s\n' "$diagnostics"; cat /tmp/kotlin-failures.txt) | tr '\n' '|' | cut -c1-20000)"
             exit $rc
           fi
           # "The task succeeded" also happens when zero tests run, which would make this step
