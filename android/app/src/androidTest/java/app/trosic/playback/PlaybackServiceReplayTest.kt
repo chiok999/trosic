@@ -29,7 +29,7 @@ class PlaybackServiceReplayTest {
             )
             .build()
         val listeners = CopyOnWriteArrayList<Player.Listener>()
-        var playing = false
+        var playingState = false
         val player = Proxy.newProxyInstance(
             Player::class.java.classLoader,
             arrayOf(Player::class.java),
@@ -39,7 +39,7 @@ class PlaybackServiceReplayTest {
                 "removeListener" -> { listeners -= args!![0] as Player.Listener; null }
                 "getCurrentMediaItem" -> mediaItem
                 "getDuration" -> 2_000L
-                "isPlaying" -> playing
+                "isPlaying" -> playingState
                 "toString" -> "Replay instrumentation player"
                 "hashCode" -> System.identityHashCode(proxy)
                 "equals" -> proxy === args?.firstOrNull()
@@ -48,7 +48,7 @@ class PlaybackServiceReplayTest {
         } as Player
 
         fun setPlaying(value: Boolean) {
-            playing = value
+            playingState = value
             listeners.forEach { it.onIsPlayingChanged(value) }
         }
 
