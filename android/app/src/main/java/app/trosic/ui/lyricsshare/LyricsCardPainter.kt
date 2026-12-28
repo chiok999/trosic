@@ -31,7 +31,10 @@ import coil3.request.SuccessResult
 import coil3.toBitmap
 import java.text.BreakIterator
 import java.util.Locale
+import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -96,7 +99,7 @@ internal suspend fun lyricsCardPainter(
     } else {
         layoutCard(request, type, cover, glyph, ink, showLogo, scale)
     }
-    LyricsCardPainter(layout, request.lines)
+    LyricsCardPainter(layout, request.lines, ink, type.manrope500)
 }
 
 private const val TAG = "LyricsCardPainter"
@@ -421,16 +424,19 @@ internal fun litCharCount(
  * Contrast is earned, not assumed: a bright stop under white type was the
  * v1.10.111 card's quiet failure — darkening every stop by a flat 0.82× left
  * a paper-white preset at roughly 1.7:1. So the palette chooses the
- * direction: when its lightest stop stays bright, the card takes dark ink
- * on the palette's own light (the light preset keeps its character); when
- * the palette is dark, every stop is darkened in linear light until white
- * type over it clears 4.5:1, whatever the preset.
+ * direction by its worse stop: dark ink is taken only when its worst stop
+ * beats the contrast white ink is guaranteed once its stops are pressed to
+ * their luminance ceiling, and every stop is then moved in linear light to
+ * the ink's side of the readability line — pressed down under white,
+ * lifted under dark — whatever the preset.
  */
-private class CardInk(
+internal class CardInk(
     val main: Int,
     val dim: Int,
     val artist: Int,
     val sub: Int,
+    /** Already-sung lines: [main]'s hue at a softer alpha (drawn in the secondary face). */
+    val passed: Int,
     val marker: Int,
     val brand: Int,
     val thumbNote: Int,
@@ -438,23 +444,34 @@ private class CardInk(
     val panelSheen: Int,
     val panelRim: Int,
     val panelBand: Int,
-    /** True when words are dark on a light backdrop (no stop darkening to greyness). */
+    /** True when words are dark on a light backdrop (stops lifted, never pressed down). */
     val lightBackdrop: Boolean,
 )
 
-private fun cardInkFor(palette: PaletteColors?): CardInk {
+internal fun cardInkFor(palette: PaletteColors?): CardInk {
     val stops = if (palette != null) {
-        listOf(palette.c0, palette.c1, palette.c2, palette.c3)
+        intArrayOf(palette.c0, palette.c1, palette.c2, palette.c3)
     } else {
-        listOf(0xFF17141F.toInt(), 0xFF241E33.toInt())
+        intArrayOf(0xFF17141F.toInt(), 0xFF241E33.toInt())
     }
-    val lightestLum = stops.maxOf(::relativeLuminance)
-    return if (lightestLum > LIGHT_INK_MIN_LUMINANCE) {
+    // The ink is chosen by the worse stop, never by the lightest one: dark
+    // ink is taken only when its worst stop beats white ink's worst stop
+    // with white's stops already pressed to their luminance ceiling — the
+    // contrast white is guaranteed. One bright corner among dark ones can
+    // therefore never flip the card to dark ink and hide the words over the
+    // dark corners; and a palette light enough everywhere keeps its dark
+    // ink without its stops being pushed around.
+    val darkInk = worstDarkInkContrast(stops) > worstWhiteInkContrast(stops)
+    return if (darkInk) {
+        // Light backdrop: dark ink. Its stops are lifted to the dark-ink
+        // luminance floor in adjustedStops, so the pair clears its contrast
+        // at every point of the gradient, interior included.
         CardInk(
-            main = 0xFF17141F.toInt(),
+            main = DARK_INK_COLOR,
             dim = 0xB317141F.toInt(),
             artist = 0xCC17141F.toInt(),
             sub = 0x9917141F.toInt(),
+            passed = 0xC017141F.toInt(),
             marker = 0x6617141F.toInt(),
             brand = 0xE617141F.toInt(),
             thumbNote = 0xB317141F.toInt(),
@@ -466,10 +483,11 @@ private fun cardInkFor(palette: PaletteColors?): CardInk {
         )
     } else {
         CardInk(
-            main = Color.WHITE,
+            main = 0xFFFFFFFF.toInt(),
             dim = 0x99FFFFFF.toInt(),
             artist = 0xE6FFFFFF.toInt(),
             sub = SUB_COLOR,
+            passed = 0xC0FFFFFF.toInt(),
             marker = 0x66FFFFFF.toInt(),
             brand = BRAND_WHITE,
             thumbNote = 0xCCFFFFFF.toInt(),
@@ -483,10 +501,23 @@ private fun cardInkFor(palette: PaletteColors?): CardInk {
 }
 
 /**
- * The palette as a diagonal gradient. Dark ink keeps the palette nearly as
- * drawn (0.94×); white ink darkens each stop in linear light to a luminance
- * white type clears 4.5:1 against. Dithered, because a two-stop gradient at
- * this size bands visibly on OLED panels without it.
+ * [stops] moved to the ink's side of the readability line: pressed down
+ * under white ink until white clears 4.5:1 against them, lifted under dark
+ * ink until dark clears its luminance floor. Kept apart from the paint so
+ * the contrast every palette ends up with can be unit-tested directly.
+ */
+internal fun adjustedStops(stops: IntArray, ink: CardInk): IntArray = IntArray(stops.size) { i ->
+    if (ink.lightBackdrop) {
+        lightenToLuminance(stops[i], DARK_INK_MIN_LUMINANCE)
+    } else {
+        darkenToLuminance(stops[i], WHITE_INK_MAX_LUMINANCE)
+    }
+}
+
+/**
+ * The palette as a diagonal gradient, every stop moved by [adjustedStops].
+ * Dithered, because a two-stop gradient at this size bands visibly on OLED
+ * panels without it.
  */
 private fun backdropPaint(palette: PaletteColors?, w: Float, h: Float, ink: CardInk): Paint {
     val stops = if (palette != null) {
@@ -494,53 +525,96 @@ private fun backdropPaint(palette: PaletteColors?, w: Float, h: Float, ink: Card
     } else {
         intArrayOf(0xFF17141F.toInt(), 0xFF241E33.toInt())
     }
-    val adjusted = IntArray(stops.size) { i ->
-        if (ink.lightBackdrop) {
-            darkened(stops[i], LIGHT_BACKDROP_FACTOR)
-        } else {
-            darkenToLuminance(stops[i], WHITE_INK_MAX_LUMINANCE)
-        }
-    }
+    val adjusted = adjustedStops(stops, ink)
     return Paint(Paint.DITHER_FLAG).apply {
         shader = LinearGradient(0f, 0f, w, h, adjusted, null, Shader.TileMode.CLAMP)
     }
 }
 
-private fun darkened(argb: Int, factor: Float): Int = Color.argb(
-    255,
-    (Color.red(argb) * factor).roundToInt(),
-    (Color.green(argb) * factor).roundToInt(),
-    (Color.blue(argb) * factor).roundToInt(),
-)
+/** One channel of an ARGB int. Bit operations, not `Color`, so the colour maths runs in plain unit tests. */
+private fun redOf(argb: Int): Int = (argb shr 16) and 0xFF
+
+private fun greenOf(argb: Int): Int = (argb shr 8) and 0xFF
+
+private fun blueOf(argb: Int): Int = argb and 0xFF
+
+/** The opaque ARGB int for three channels. */
+private fun opaqueArgb(red: Int, green: Int, blue: Int): Int =
+    (0xFF shl 24) or (red shl 16) or (green shl 8) or blue
+
+/** Linear-light value of one sRGB channel — the 2.4 power, not a square. */
+private fun srgbToLinear(channel: Int): Float {
+    val c = channel / 255f
+    return if (c <= 0.04045f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
+}
+
+/** sRGB value (0..1) of a linear-light channel — the inverse power, 1/2.4. */
+private fun linearToSrgb(linear: Float): Float =
+    if (linear <= 0.0031308f) linear * 12.92f else 1.055f * linear.pow(1f / 2.4f) - 0.055f
+
+/**
+ * Channel (0..255) of a linear-light value, floored so rounding can never
+ * brighten a stop past the ceiling it was pressed to.
+ */
+private fun linearToSrgbFloor(linear: Float): Int =
+    (linearToSrgb(linear).coerceIn(0f, 1f) * 255f).toInt()
+
+/**
+ * Channel (0..255) of a linear-light value, ceiled so a lifted stop never
+ * falls short of the floor it was lifted to.
+ */
+private fun linearToSrgbCeil(linear: Float): Int =
+    ceil(linearToSrgb(linear).coerceIn(0f, 1f) * 255f).toInt()
 
 /** Relative luminance (WCAG) of [argb] — linear-light, 0 for black, 1 for white. */
-private fun relativeLuminance(argb: Int): Float {
-    fun linear(channel: Int): Float {
-        val c = channel / 255f
-        return if (c <= 0.04045f) c / 12.92f else ((c + 0.055f) / 1.055f).let { it * it }
-    }
-    return 0.2126f * linear(Color.red(argb)) +
-        0.7152f * linear(Color.green(argb)) +
-        0.0722f * linear(Color.blue(argb))
+internal fun relativeLuminance(argb: Int): Float =
+    0.2126f * srgbToLinear(redOf(argb)) +
+        0.7152f * srgbToLinear(greenOf(argb)) +
+        0.0722f * srgbToLinear(blueOf(argb))
+
+/** Contrast ratio between two colours, from their luminances — 1:1 for identical colours. */
+internal fun contrastRatio(first: Int, second: Int): Float {
+    val a = relativeLuminance(first)
+    val b = relativeLuminance(second)
+    return (max(a, b) + 0.05f) / (min(a, b) + 0.05f)
 }
 
 /** [argb] scaled in linear light so its luminance is at most [maxLuminance]; untouched when already darker. */
-private fun darkenToLuminance(argb: Int, maxLuminance: Float): Int {
+internal fun darkenToLuminance(argb: Int, maxLuminance: Float): Int {
     val lum = relativeLuminance(argb)
-    if (lum <= maxLuminance || lum <= 0f) return Color.argb(255, Color.red(argb), Color.green(argb), Color.blue(argb))
+    if (lum <= maxLuminance || lum <= 0f) return opaqueArgb(redOf(argb), greenOf(argb), blueOf(argb))
     val scale = maxLuminance / lum
-    fun unlinear(channel: Int): Int {
-        val c = channel / 255f
-        val linearC = if (c <= 0.04045f) c / 12.92f else ((c + 0.055f) / 1.055f).let { it * it }
-        val scaled = linearC * scale
-        val srgb = if (scaled <= 0.0031308f) scaled * 12.92f else 1.055f * scaled.let { it.powThird() } - 0.055f
-        return (srgb.coerceIn(0f, 1f) * 255f).roundToInt()
-    }
-    return Color.argb(255, unlinear(Color.red(argb)), unlinear(Color.green(argb)), unlinear(Color.blue(argb)))
+    return opaqueArgb(
+        linearToSrgbFloor(srgbToLinear(redOf(argb)) * scale),
+        linearToSrgbFloor(srgbToLinear(greenOf(argb)) * scale),
+        linearToSrgbFloor(srgbToLinear(blueOf(argb)) * scale),
+    )
 }
 
-/** Cube root without dragging in a math import for one call site. */
-private fun Float.powThird(): Float = kotlin.math.cbrt(toDouble()).toFloat()
+/**
+ * [argb] blended toward white in linear light so its luminance reaches at
+ * least [minLuminance]; untouched when already lighter. Blending every
+ * channel the same fraction of the way to white in linear light lifts the
+ * luminance by exactly the fraction the target needs.
+ */
+internal fun lightenToLuminance(argb: Int, minLuminance: Float): Int {
+    val lum = relativeLuminance(argb)
+    if (lum >= minLuminance || lum >= 1f) return opaqueArgb(redOf(argb), greenOf(argb), blueOf(argb))
+    val t = (minLuminance - lum) / (1f - lum)
+    fun lifted(channel: Int): Int {
+        val l = srgbToLinear(channel)
+        return linearToSrgbCeil((l + t * (1f - l)).coerceAtMost(1f))
+    }
+    return opaqueArgb(lifted(redOf(argb)), lifted(greenOf(argb)), lifted(blueOf(argb)))
+}
+
+/** The worst contrast dark ink gets against [stops] as drawn — its least readable stop. */
+internal fun worstDarkInkContrast(stops: IntArray): Float =
+    stops.minOf { contrastRatio(DARK_INK_COLOR, it) }
+
+/** The worst contrast white ink gets with [stops] pressed to its luminance ceiling. */
+internal fun worstWhiteInkContrast(stops: IntArray): Float =
+    stops.minOf { contrastRatio(0xFFFFFFFF.toInt(), darkenToLuminance(it, WHITE_INK_MAX_LUMINANCE)) }
 
 /**
  * Draws the card at a moment of the song. With no position this is the still
@@ -554,6 +628,9 @@ private fun Float.powThird(): Float = kotlin.math.cbrt(toDouble()).toFloat()
 internal class LyricsCardPainter(
     private val layout: CardLayout,
     private val lines: List<LyricsShareLine>,
+    private val ink: CardInk,
+    /** The secondary face sung lines fall back into — a change of weight, not just of light. */
+    private val passedTypeface: Typeface,
 ) {
     val width: Int get() = layout.width
     val height: Int get() = layout.height
@@ -608,6 +685,13 @@ internal class LyricsCardPainter(
         }
         val start = line.startMs ?: 0L
         val end = line.endMs ?: start
+        if (!line.isGap && trackMs >= end) {
+            // Already sung: the passed tint in the secondary face at full
+            // strength — set apart from the waiting lines by weight, never
+            // faded under readability. Gap markers keep their own rest state.
+            drawPassedRow(canvas, placed)
+            return
+        }
         val factor = when {
             trackMs < start -> BEFORE_FACTOR
             trackMs >= end -> AFTER_FACTOR
@@ -629,6 +713,22 @@ internal class LyricsCardPainter(
         val paint = Paint(placed.row.paint)
         paint.alpha = (placed.row.paint.alpha * factor).roundToInt()
         canvas.drawText(placed.row.text, placed.x, placed.baseline, paint)
+    }
+
+    /** A sung line in the passed tint and the secondary face, at full strength. */
+    private fun drawPassedRow(canvas: Canvas, placed: PlacedRow) {
+        val paint = Paint(placed.row.paint).apply {
+            color = ink.passed
+            typeface = passedTypeface
+        }
+        // RTL rows are placed by the primary face's measure; keep the sung
+        // line's right edge where the line was placed.
+        val x = if (placed.row.rtl) {
+            placed.x + placed.row.paint.measureText(placed.row.text) - paint.measureText(placed.row.text)
+        } else {
+            placed.x
+        }
+        canvas.drawText(placed.row.text, x, placed.baseline, paint)
     }
 
     /**
@@ -725,7 +825,7 @@ internal class LyricsCardPainter(
         /** Lines not yet sung wait at a little over half light. */
         const val BEFORE_FACTOR = 0.55f
 
-        /** Lines already sung fall back, but stay readable — the verse is the point. */
+        /** A gap marker at rest once its stretch has played. Sung lines take the passed tint instead. */
         const val AFTER_FACTOR = 0.38f
 
         const val GAP_PULSE_PERIOD_MS = 1_800L
@@ -1073,11 +1173,15 @@ private const val GLYPH_HEADER_H = 34f
 /** Visible glyph height beside the story credit brand. */
 private const val GLYPH_STORY_H = 24f
 
-/** A palette whose lightest stop is brighter than this takes dark ink instead of white. */
-private const val LIGHT_INK_MIN_LUMINANCE = 0.38f
-
-/** The luminance ceiling white type is darkened to — 4.5:1 against pure white. */
+/** The luminance ceiling white type is darkened to — at least 4.5:1 against pure white. */
 private const val WHITE_INK_MAX_LUMINANCE = 0.16f
 
-/** How far a light backdrop is deepened under dark ink: a touch, for separation. */
-private const val LIGHT_BACKDROP_FACTOR = 0.94f
+/**
+ * The luminance floor every stop is lifted to under dark ink. A shade past
+ * 5:1 against the ink, not 4.5: a gradient midpoint can sit below both of
+ * its stops' luminances, and the margin keeps the interior over 4.5:1 too.
+ */
+private const val DARK_INK_MIN_LUMINANCE = 0.2435f
+
+/** The dark ink itself. */
+internal val DARK_INK_COLOR = 0xFF17141F.toInt()

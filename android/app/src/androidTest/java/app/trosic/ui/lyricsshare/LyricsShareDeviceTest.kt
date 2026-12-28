@@ -2,7 +2,6 @@ package app.trosic.ui.lyricsshare
 
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Color
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import androidx.test.platform.app.InstrumentationRegistry
@@ -166,16 +165,6 @@ class LyricsShareDeviceTest {
             }
         }
         return best
-    }
-
-    private fun relativeLuminance(argb: Int): Float {
-        fun linear(channel: Int): Float {
-            val c = channel / 255f
-            return if (c <= 0.04045f) c / 12.92f else ((c + 0.055f) / 1.055f).let { it * it }
-        }
-        return 0.2126f * linear(Color.red(argb)) +
-            0.7152f * linear(Color.green(argb)) +
-            0.0722f * linear(Color.blue(argb))
     }
 
     private companion object {
