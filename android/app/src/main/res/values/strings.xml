@@ -224,6 +224,10 @@
         <item quantity="one">%1$d of %2$d line</item>
         <item quantity="other">%1$d of %2$d lines</item>
     </plurals>
+    <string name="lyrics_share_look_poster">Poster</string>
+    <string name="lyrics_share_look_glow">Glow</string>
+    <string name="lyrics_share_look_vinyl">Vinyl</string>
+    <string name="lyrics_share_look_minimal">Minimal</string>
     <string name="lyrics_share_story">Story</string>
     <string name="lyrics_share_card">Card</string>
     <string name="lyrics_share_show_logo">Show Trosic logo</string>
