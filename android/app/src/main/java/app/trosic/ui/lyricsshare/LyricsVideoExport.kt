@@ -1,3 +1,5 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package app.trosic.ui.lyricsshare
 
 import android.app.ActivityManager

@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -272,7 +273,7 @@ internal fun LyricsShareSheet(
             videoPlan?.takeIf { mode == ShareMode.VIDEO }?.let { plan ->
                 val meta = stringResource(
                     R.string.lyrics_share_video_meta,
-                    String.format(java.util.Locale.getDefault(), "%.1f", plan.estimatedBytes / 1_000_000.0),
+                    String.format(LocalConfiguration.current.locales[0], "%.1f", plan.estimatedBytes / 1_000_000.0),
                     plan.durationMs / 1_000,
                 )
                 Text(
