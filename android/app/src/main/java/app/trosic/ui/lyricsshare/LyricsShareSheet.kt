@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -70,6 +71,7 @@ internal fun LyricsShareSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val chooserTitle = stringResource(R.string.lyrics_share_chooser)
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -244,7 +246,7 @@ internal fun LyricsShareSheet(
                             saved = false
                         } else {
                             context.startActivity(
-                                Intent.createChooser(send, context.getString(R.string.lyrics_share_chooser)),
+                                Intent.createChooser(send, chooserTitle),
                             )
                         }
                     }
