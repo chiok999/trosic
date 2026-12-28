@@ -103,17 +103,65 @@ class LyricsShareModelsTest {
         assertEquals("third line", lines[2].text)
     }
 
-    @Test fun aLongInterludeBetweenPickedLinesInsertsAGapMarker() {
+    @Test fun consecutivePicksHaveNoGapMarker() {
+        // Two picked neighbours either side of a long instrumental: nothing
+        // was omitted between them, so no marker — the timeline just moves
+        // on from the first line's sung end.
         val groups = listOf(
             group(0, stageLine("first", 0, 3_000)),
             group(1, stageLine("second", 20_000, 23_000)),
         )
         val lines = buildShareLines(groups, setOf(0, 1))
-        assertEquals(3, lines.size)
-        assertTrue(lines[1].isGap)
-        // The first line ends at its sung-until plus the tail, gap plays to the verse.
-        assertEquals(3_600L, lines[1].startMs)
-        assertEquals(20_000L, lines[1].endMs)
+        assertEquals(2, lines.size)
+        assertTrue(lines.none { it.isGap })
+        // The first line still ends at its own sung-until plus the tail.
+        assertEquals(3_600L, lines[0].endMs)
+    }
+
+    @Test fun aSlowWordTimedLineIsNotCutByTheEstimate() {
+        // 25 characters genuinely sung over seven seconds, word-timed end
+        // to end with the last word's end measured: the estimate would cap
+        // this at two seconds, and the stamp wins instead.
+        val line = LyricLine(
+            words = listOf(
+                LyricWord(10_000, 13_500, "abcdefghijklm"),
+                LyricWord(13_500, 17_000, "nopqrstuvwxy"),
+            ),
+            startTime = 10_000,
+            endTime = 17_000,
+            lastWordEndIsMeasured = true,
+        )
+        assertEquals(17_000L, sungWindowEnd(line))
+        val lines = buildShareLines(listOf(group(0, line)), setOf(0))
+        // The window keeps the measured end plus the breath of tail.
+        assertEquals(17_600L, lines[0].endMs)
+    }
+
+    @Test fun aFilledLastWordEndIsStillDistrusted() {
+        // Identical stamps, but the last word's end was filled in by the
+        // adapter rather than measured: the estimate rules again.
+        val line = LyricLine(
+            words = listOf(
+                LyricWord(10_000, 13_500, "abcdefghijklm"),
+                LyricWord(13_500, 17_000, "nopqrstuvwxy"),
+            ),
+            startTime = 10_000,
+            endTime = 17_000,
+            lastWordEndIsMeasured = false,
+        )
+        assertEquals(12_000L, sungWindowEnd(line))
+    }
+
+    @Test fun aSingleMeasuredWordIsNotTrustedEither() {
+        // One word is not word timing, stamp or no stamp: a single-word
+        // line's "measured" end is the next stamp wearing a stamp's clothes.
+        val line = LyricLine(
+            words = listOf(LyricWord(10_000, 17_000, "abcdefghijklmnopqrstuvwxy")),
+            startTime = 10_000,
+            endTime = 17_000,
+            lastWordEndIsMeasured = true,
+        )
+        assertEquals(12_000L, sungWindowEnd(line))
     }
 
     @Test fun aFabricatedEndIsNotTrustedPastALongBreak() {

@@ -16,6 +16,12 @@ data class LyricLine(
     val endTime: Long,
     val isBG: Boolean = false,
     val isDuet: Boolean = false,
+    /**
+     * Whether the last word's end is a provider stamp rather than a value the
+     * adapter filled in — the next word's start, the line's end, or the next
+     * line's stamp. Meaningful only when there is more than one word.
+     */
+    val lastWordEndIsMeasured: Boolean = false,
 ) {
     val fullText: String get() = words.joinToString(separator = "") { it.word }
 }
