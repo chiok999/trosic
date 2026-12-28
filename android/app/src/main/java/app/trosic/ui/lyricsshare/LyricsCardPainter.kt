@@ -22,6 +22,7 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.util.Log
 import app.trosic.R
+import app.trosic.ui.amll.model.LyricWord
 import app.trosic.ui.amll.model.PaletteColors
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
@@ -370,6 +371,51 @@ private fun drawThumb(canvas: Canvas, palette: PaletteColors?, cover: Bitmap?, i
 }
 
 /**
+ * How many characters have been sung by [trackMs]: whole words behind the playhead
+ * plus the fraction of the word under it, counted against the trimmed text length.
+ *
+ * Real word timings — more than one word — sweep word by word. Anything else falls
+ * back to the window itself as the clock, characters in proportion to time, finishing
+ * one [SHARE_TAIL_MS] before the window ends so the full line stands lit before it
+ * dims. A single word is not word timing: the adapter stamps a line-synced line as
+ * one word stretching to the next line's stamp, and sweeping by that stretch would
+ * leave the last line before a long break barely lit when the clip moves on.
+ */
+internal fun litCharCount(
+    words: List<LyricWord>,
+    fullText: String,
+    textLength: Int,
+    trackMs: Long,
+    start: Long,
+    end: Long,
+): Float {
+    if (words.size > 1) {
+        var chars = -fullText.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0).toFloat()
+        // Provider timings are not always in order; only a non-decreasing
+        // count can be drawn, or the sweep would run backwards mid-line.
+        var best = chars
+        for (word in words) {
+            if (word.endTime <= word.startTime) continue
+            val len = word.word.length
+            when {
+                trackMs >= word.endTime -> chars += len
+                trackMs > word.startTime -> {
+                    val span = (word.endTime - word.startTime).coerceAtLeast(1L)
+                    chars += len * ((trackMs - word.startTime).toFloat() / span)
+                }
+
+                else -> Unit
+            }
+            if (chars > best) best = chars
+        }
+        return best.coerceIn(0f, textLength.toFloat())
+    }
+    val span = (end - start - SHARE_TAIL_MS).coerceAtLeast(1L)
+    val frac = ((trackMs - start).toFloat() / span).coerceIn(0f, 1f)
+    return frac * textLength
+}
+
+/**
  * The ink a card's words are drawn in, and the panel veils around them.
  *
  * Contrast is earned, not assumed: a bright stop under white type was the
@@ -637,37 +683,20 @@ internal class LyricsCardPainter(
     }
 
     /**
-     * How many characters of [line] have been sung by [trackMs]: whole words
-     * behind the playhead plus the fraction of the word under it, counted in
-     * the trimmed text the rows were wrapped from. Without word timings the
-     * window itself is the clock — characters in proportion to time.
+     * How many characters of [line] have been sung by [trackMs], counted in the
+     * trimmed text the rows were wrapped from. The arithmetic lives in
+     * [litCharCount] so it can be unit-tested without a Canvas.
      */
     private fun litChars(line: LyricsShareLine, trackMs: Long, start: Long, end: Long): Float {
         val timing = line.timing
-        if (timing != null && timing.words.isNotEmpty()) {
-            var chars = -timing.fullText.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0).toFloat()
-            // Provider timings are not always in order; only a non-decreasing
-            // count can be drawn, or the sweep would run backwards mid-line.
-            var best = chars
-            for (word in timing.words) {
-                if (word.endTime <= word.startTime) continue
-                val len = word.word.length
-                when {
-                    trackMs >= word.endTime -> chars += len
-                    trackMs > word.startTime -> {
-                        val span = (word.endTime - word.startTime).coerceAtLeast(1L)
-                        chars += len * ((trackMs - word.startTime).toFloat() / span)
-                    }
-
-                    else -> Unit
-                }
-                if (chars > best) best = chars
-            }
-            return best.coerceIn(0f, line.text.length.toFloat())
-        }
-        val span = (end - start).coerceAtLeast(1L)
-        val frac = ((trackMs - start).toFloat() / span).coerceIn(0f, 1f)
-        return frac * line.text.length
+        return litCharCount(
+            words = timing?.words.orEmpty(),
+            fullText = timing?.fullText.orEmpty(),
+            textLength = line.text.length,
+            trackMs = trackMs,
+            start = start,
+            end = end,
+        )
     }
 
     /** Character boundaries that never split a grapheme cluster, for [text] (cached). */

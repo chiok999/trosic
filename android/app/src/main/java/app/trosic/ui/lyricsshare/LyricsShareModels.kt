@@ -271,7 +271,7 @@ internal fun estimateSungMs(text: String): Long {
 }
 
 /** A breath of air after a line's own end, so its last word isn't clipped. */
-private const val SHARE_TAIL_MS = 600L
+internal const val SHARE_TAIL_MS = 600L
 
 /** Longest one line is held for when it ends a run: no minute-long outros. */
 private const val SHARE_LINE_MAX_MS = 30_000L
