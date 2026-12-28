@@ -1,11 +1,11 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="replay_pause">Pause Replay</string>
-    <string name="replay_resume">Resume Replay</string>
-    <string name="replay_restart">Replay</string>
+    <string name="replay_pause">Pause Recap</string>
+    <string name="replay_resume">Resume Recap</string>
+    <string name="replay_restart">Restart</string>
     <string name="replay_mute">Mute sound</string>
     <string name="replay_unmute">Unmute sound</string>
     <string name="replay_share_scene">Share this scene</string>
-    <string name="replay_close">Close Replay</string>
+    <string name="replay_close">Close Recap</string>
     <string name="replay_settings">Settings</string>
     <string name="replay_reduce_motion">Reduce motion</string>
     <string name="replay_haptics">Haptics</string>
@@ -13,10 +13,10 @@
     <string name="replay_done">Done</string>
     <string name="replay_on">On</string>
     <string name="replay_off">Off</string>
-    <string name="replay_preparing">Preparing your Replay…</string>
+    <string name="replay_preparing">Preparing your Recap…</string>
     <string name="replay_paused">Paused</string>
     <string name="replay_paused_resume">Paused · tap resume</string>
-    <string tools:ignore="PluralsCandidate" name="replay_render_fallback">Replay %1$d · %2$d minutes of music · %3$s · %4$s\n\nThis device cannot draw the 3D Replay, so here is the static summary instead.</string>
+    <string tools:ignore="PluralsCandidate" name="replay_render_fallback">Recap %1$d · %2$d minutes of music · %3$s · %4$s\n\nThis device cannot draw the 3D Recap, so here is the static summary instead.</string>
     <string name="replay_scene_error">Could not share this scene</string>
     <string name="replay_saved">Saved</string>
     <string name="replay_share_card_error">Could not share the card</string>
@@ -27,14 +27,14 @@
     <string name="replay_square">Square</string>
     <string name="replay_save">Save</string>
     <string name="replay_save_square">Save square</string>
-    <string name="replay_year_square_title">Replay-%1$d-square.png</string>
-    <string name="replay_progress_description">Replay progress, scene %1$d of %2$d: %3$s</string>
+    <string name="replay_year_square_title">Recap-%1$d-square.png</string>
+    <string name="replay_progress_description">Recap progress, scene %1$d of %2$d: %3$s</string>
     <string tools:ignore="PluralsCandidate" name="replay_progress_state">%1$d percent</string>
     <string name="replay_jump_current">Jump to current scene</string>
     <string name="replay_jump_scene">Jump to scene %1$d: %2$s</string>
     <string name="replay_playing">Playing</string>
     <string name="replay_finished">Finished</string>
-    <string name="replay_scene_title">Trosic Replay %1$d. %2$s. %3$s</string>
+    <string name="replay_scene_title">Trosic Recap %1$d. %2$s. %3$s</string>
     <string name="replay_narration_days">You listened on %1$s this year.</string>
     <string name="replay_narration_duration">You listened for %1$s.</string>
     <string tools:ignore="PluralsCandidate" name="replay_narration_biggest_day">Your busiest day was %1$s, with %2$d minutes.</string>
@@ -46,7 +46,7 @@
     <string name="replay_narration_top_songs">Your top songs were %1$s.</string>
     <string name="replay_narration_months">Month by month: %1$s.</string>
     <string tools:ignore="PluralsCandidate" name="replay_narration_library">Your library includes %1$d songs, %2$d albums, and %3$d artists.</string>
-    <string tools:ignore="PluralsCandidate" name="replay_narration_summary">Your Replay summary: %1$d minutes of music across %2$s.</string>
+    <string tools:ignore="PluralsCandidate" name="replay_narration_summary">Your Recap summary: %1$d minutes of music across %2$s.</string>
 
     <string name="replay_copy_day">day</string>
     <string name="replay_copy_days">days</string>
@@ -81,7 +81,7 @@
     <string name="replay_copy_artist_unavailable">ARTIST DETAILS UNAVAILABLE</string>
     <string name="replay_copy_repeat">on repeat all year</string>
     <string name="replay_copy_number_one">Your number one</string>
-    <string name="replay_copy_your_replay">Your Replay</string>
+    <string name="replay_copy_your_replay">Your Recap</string>
     <string name="replay_copy_no_history">NOT ENOUGH HISTORY YET</string>
     <string name="replay_copy_song_intro_1">And the song</string>
     <string name="replay_copy_song_intro_2">you wore out?</string>
@@ -148,7 +148,7 @@
     <string name="replay_scene_months">Month by month</string>
     <string name="replay_scene_library">Your library</string>
     <string name="replay_scene_summary">Your summary</string>
-    <string name="replay_copy_square_title">TROSIC  ·  REPLAY %1$d</string>
+    <string name="replay_copy_square_title">TROSIC  ·  RECAP %1$d</string>
     <string name="replay_copy_square_minutes">MINUTES LISTENED</string>
     <string name="replay_copy_square_artist">TOP ARTIST</string>
     <string name="replay_copy_square_song">YOUR MOST-PLAYED SONG</string>
@@ -175,7 +175,7 @@
     <string name="replay_reset_title">Reset Replay data?</string>
     <string name="replay_reset_message">This removes Replay records saved on this device. It does not clear your recently played list.</string>
     <string name="replay_cancel">Cancel</string>
-    <string name="replay_open_accessibility">Open Replay %1$d</string>
+    <string name="replay_open_accessibility">Open Recap %1$d</string>
     <string tools:ignore="PluralsCandidate" name="replay_play_count_accessibility">%1$d plays</string>
     <string name="replay_top_artist_accessibility">Top artist %1$s</string>
     <string name="replay_artist_cover_accessibility">Track cover for %1$s, representing artist %2$s</string>
@@ -203,7 +203,7 @@
     <string name="replay_copy_square_active_days">LISTENING DAYS</string>
     <string name="replay_copy_square_songs">SONGS</string>
     <string name="replay_copy_square_artists">ARTISTS</string>
-    <string name="replay_copy_title_year">Replay %1$d</string>
+    <string name="replay_copy_title_year">Recap %1$d</string>
     <string name="replay_share_scene_title">%1$s %2$s · scene %3$d</string>
     <string name="replay_share_summary_title">%1$s %2$s</string>
     <string name="replay_share_square_title">%1$s %2$s square</string>

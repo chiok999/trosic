@@ -5,7 +5,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import app.trosic.replay26.data.ReplayText
 
-/** The annual recap is now the 72-second 3D Replay26 film, populated from Trosic's own history. */
+/** Recap '26: the annual recap as a 72-second 3D film, populated from Trosic's own history. */
 @Composable
 internal fun ReplayYearStoryScreen(
     story: ReplayYearStory,

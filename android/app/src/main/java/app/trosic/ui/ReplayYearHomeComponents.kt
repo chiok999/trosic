@@ -97,7 +97,7 @@ internal fun ReplayYearButton(year: Int, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        val label = "REPLAY ’${(year % 100).toString().padStart(2, '0')}"
+        val label = "RECAP ’${(year % 100).toString().padStart(2, '0')}"
         label.forEachIndexed { index, char ->
             Text(
                 char.toString(),

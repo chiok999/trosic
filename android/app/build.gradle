@@ -437,8 +437,12 @@ android {
         //                   timeline and the playing preview are deleted;
         //                   lines are picked by long-press alone (under the
         //                   same row cap) and the card carries exactly them.
-        versionCode 177
-        versionName "1.10.126"
+        // 1.10.127          The annual film is named what it is: Replay '26
+        //                   becomes Recap '26 (the year-round Replay stats
+        //                   screen keeps its name). Display text only; the
+        //                   restart control now reads "Restart".
+        versionCode 178
+        versionName "1.10.127"
     }
 
     signingConfigs {
