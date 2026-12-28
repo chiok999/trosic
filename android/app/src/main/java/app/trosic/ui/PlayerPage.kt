@@ -68,10 +68,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -143,7 +145,7 @@ internal fun TrosicPlayerPage(
     val position = if (snapshot.playing) tickingPosition else snapshot.positionMs
     var panel by rememberSaveable(trackId) { mutableStateOf<PlayerPanel?>(null) }
     var seeking by remember(trackId) { mutableStateOf(false) }
-    var artworkAttempt by remember(coverUrl) { mutableStateOf(0) }
+    var artworkAttempt by remember(coverUrl) { mutableIntStateOf(0) }
     var artworkFailed by remember(coverUrl, artworkAttempt) { mutableStateOf(false) }
     var confirmArtworkAction by remember { mutableStateOf<String?>(null) }
     val queueListState = rememberLazyListState()
@@ -636,7 +638,10 @@ private fun PlayerQueueSheet(
     listState: LazyListState,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
     val haptics = LocalHapticFeedback.current
     val sheetShape = PlayerGlassTokens.sheetShape
     ModalBottomSheet(
@@ -778,7 +783,10 @@ private fun PlayerArtworkSheet(
     onDismiss: () -> Unit,
 ) {
     var artworkAvailable by remember(coverUrl) { mutableStateOf(true) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
     val outerShape = PlayerGlassTokens.sheetShape
     ModalBottomSheet(
         onDismissRequest = onDismiss,

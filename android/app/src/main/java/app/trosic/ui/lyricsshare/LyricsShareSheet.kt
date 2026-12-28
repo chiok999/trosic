@@ -44,7 +44,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -153,7 +154,10 @@ internal fun LyricsShareSheet(
     val context = LocalContext.current
     val chooserTitle = stringResource(R.string.lyrics_share_chooser)
     val scope = rememberCoroutineScope()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
     // The sheet may grow to most of the window — measured from the window
     // itself, so a split screen or a foldable gets the same courtesy.
     val maxSheetHeight = with(LocalDensity.current) {
@@ -894,7 +898,7 @@ internal fun LyricsShareSheet(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     LinearProgressIndicator(
-                        progress = exporting / 100f,
+                        progress = { exporting / 100f },
                         modifier = Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(50)),
                         color = T.c.brandFill,
                         trackColor = Color.White.copy(alpha = 0.14f),

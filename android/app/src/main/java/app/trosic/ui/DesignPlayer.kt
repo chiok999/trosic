@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -348,7 +349,7 @@ internal fun BoxScope.TrosicFullPlayer(
         }
         var seekFraction by remember(snapshot.nowPlaying.trackId) { mutableStateOf<Float?>(null) }
         // F3: the last 10% bucket a haptic fired in. Reset per drag; -1 means no bucket yet.
-        var seekBucket by remember(snapshot.nowPlaying.trackId) { mutableStateOf(-1) }
+        var seekBucket by remember(snapshot.nowPlaying.trackId) { mutableIntStateOf(-1) }
         var seekSize by remember { mutableStateOf(IntSize.Zero) }
         val dragFraction = seekFraction?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
         val displayedFraction = if (safeDurationMs > 0L) {

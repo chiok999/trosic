@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -96,7 +97,7 @@ internal fun BoxScope.OfflineExperienceScreen(
     var selectedTrack by remember { mutableStateOf<LocalTrack?>(null) }
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var playlists by remember { mutableStateOf(DevicePlaylistStore(context).read()) }
-    var playlistRevision by remember { mutableStateOf(0) }
+    var playlistRevision by remember { mutableIntStateOf(0) }
     val playlistStore = remember(context) { DevicePlaylistStore(context) }
     val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasPermission = granted && LocalMusicRepository.hasPermission(context)

@@ -31,8 +31,10 @@ subprojects {
     // and the target javaVersion to 17
     // (needs to be changed manually to the latest in the future)
     afterEvaluate {
-        // check if android block is available
-        if (it.hasProperty('android')) {
+        // Is the android extension present? `extensions.findByName`, not `hasProperty`:
+        // Gradle 9.6 deprecates `hasProperty` (implicit parent-project lookup) and removes
+        // it in Gradle 10; every build logged the deprecation summary for this guard.
+        if (it.extensions.findByName('android') != null) {
             // `it` is the project here, but inside the `android {}` block below it is the DSL
             // extension, so keep a reference for plugin checks.
             def subproject = it
