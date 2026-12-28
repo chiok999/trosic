@@ -158,6 +158,9 @@ internal fun AmllLyricsScreen(
         artworkUrl = coverUrl,
         palette = paletteColors,
         onCard = { shareRequest = it },
+        streamUriProvider = {
+            actions?.controller?.currentMediaItem?.localConfiguration?.uri?.toString()
+        },
     )
     BackHandler(enabled = lyricPicker.picking) { lyricPicker.cancel() }
     val compositionKey = "${snapshot.nowPlaying.trackId}:${selectedPalette?.id ?: PaletteLibrary.ALBUM_ID}"
