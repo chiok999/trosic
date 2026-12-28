@@ -73,13 +73,15 @@ internal data class AudioClip(val trackStartMs: Long, val trackEndMs: Long)
  * partly broken) lyrics get equal synthetic slots, line to line, so the
  * sweep and the spans are always reading the same clock.
  */
-internal fun timedShareLines(lines: List<LyricsShareLine>): List<LyricsShareLine> {
+internal fun timedShareLines(lines: List<LyricsShareLine>, startAtMs: Long = 0L): List<LyricsShareLine> {
     val sung = lines.filter { !it.isGap }
     val allUsable = sung.isNotEmpty() && sung.all { line ->
         line.startMs != null && line.endMs != null && line.endMs > line.startMs && line.startMs >= 0L
     }
     if (allUsable) return lines
-    var at = 0L
+    // Untimed slots run on a clock of their own, starting where the reader
+    // asked the clip to start (0 unless they chose otherwise in the sheet).
+    var at = startAtMs.coerceAtLeast(0L)
     return lines.map { line ->
         val slot = if (line.isGap) UNSYNCED_GAP_SLOT_MS else UNSYNCED_LINE_SLOT_MS
         val timed = line.copy(startMs = at, endMs = at + slot)
@@ -127,13 +129,19 @@ internal class VideoPlan(
  * sweep would only pretend to follow the song. Unsynced lines get synthetic
  * equal slots instead of windows, so a silent clip still steps line to line.
  */
-internal fun buildVideoPlan(lines: List<LyricsShareLine>, tier: VideoTier, silent: Boolean): VideoPlan? {
+internal fun buildVideoPlan(
+    lines: List<LyricsShareLine>,
+    tier: VideoTier,
+    silent: Boolean,
+    /** Where an untimed clip's synthetic slots begin; timed lines ignore it. */
+    untimedStartMs: Long = 0L,
+): VideoPlan? {
     if (lines.none { !it.isGap && it.text.isNotBlank() }) return null
     // H.264 wants even frame sides; the tiers are built even, and this keeps
     // any future tier honest without a second thought at the encoder.
     val evenTier = tier.copy(width = tier.width - tier.width % 2, height = tier.height - tier.height % 2)
     if (evenTier.width <= 0 || evenTier.height <= 0) return null
-    val timed = timedShareLines(lines)
+    val timed = timedShareLines(lines, untimedStartMs)
     val segments = buildSegments(timed)
     if (segments.isEmpty()) return null
 

@@ -13,7 +13,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,12 +30,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -40,6 +47,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -57,6 +66,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.media3.common.MediaItem
@@ -75,6 +85,7 @@ import app.trosic.ui.TrosicType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlinx.coroutines.Dispatchers
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -124,6 +135,14 @@ internal fun LyricsShareSheet(
     onPreviewAudioStart: () -> Unit = {},
     /** The preview has gone quiet (mode changed, export started, sheet closing): restore the song. */
     onPreviewAudioStop: () -> Unit = {},
+    /** Every line of the verse, index-aligned with [pickedIndices], for the in-sheet line list. */
+    pickerLines: List<String> = emptyList(),
+    /** Which of [pickerLines] the card currently carries. */
+    pickedIndices: Set<Int> = emptySet(),
+    /** Add or drop a line and re-issue the request; null hides the line list. */
+    onToggleLine: ((Int) -> Unit)? = null,
+    /** The song's length, for the untimed clip's start choice; 0 when unknown. */
+    trackDurationMs: Long = 0L,
 ) {
     val context = LocalContext.current
     val chooserTitle = stringResource(R.string.lyrics_share_chooser)
@@ -158,7 +177,11 @@ internal fun LyricsShareSheet(
     var previewAudioOn by remember(request) { mutableStateOf(false) }
     /** Set when the preview stream fails to open: the stepping clock takes over for this request. */
     var previewPlayerFailed by remember(request) { mutableStateOf(false) }
-    var resetKey by remember(request) { mutableStateOf<Pair<ShareMode, Boolean>?>(null) }
+    /** Committed start (seconds) for an untimed clip; 0 keeps it silent. */
+    var untimedStartSec by remember(request) { mutableIntStateOf(0) }
+    /** The start slider's dragging position, committed on release. */
+    var startDraft by remember(request) { mutableFloatStateOf(0f) }
+    var resetKey by remember(request) { mutableStateOf<Triple<ShareMode, Boolean, Int>?>(null) }
 
     fun cancelExport() {
         exportGeneration++
@@ -303,7 +326,7 @@ internal fun LyricsShareSheet(
 
     val tickKey = if (mode == ShareMode.VIDEO) previewFrameMs else 0L
     LaunchedEffect(request, mode, showLogo, tickKey) {
-        val key = mode to showLogo
+        val key = Triple(mode, showLogo, untimedStartSec)
         val wasReset = resetKey != key
         if (wasReset) {
             resetKey = key
@@ -332,8 +355,12 @@ internal fun LyricsShareSheet(
                     // the stepping clock (looping with a held breath at
                     // the end) while it is silent.
                     val tier = deviceVideoTier(context)
-                    val silent = request.streamUri == null || request.lines.none { it.timing != null }
-                    val plan = buildVideoPlan(request.lines, tier, silent)
+                    val silent = request.streamUri == null ||
+                        (request.lines.none { it.timing != null } && untimedStartSec <= 0)
+                    val plan = buildVideoPlan(
+                        request.lines, tier, silent,
+                        untimedStartMs = untimedStartSec * 1_000L,
+                    )
                     if (wasReset) videoPlan = plan
                     if (plan == null) {
                         failure = ShareFailure.ENCODE
@@ -388,6 +415,7 @@ internal fun LyricsShareSheet(
                         request,
                         showLogo,
                         onProgress = { p -> exportProgress = p },
+                        untimedStartMs = untimedStartSec * 1_000L,
                         onPreparingAudio = {
                             preparingAudio = true
                             exportProgress = null
@@ -588,14 +616,113 @@ internal fun LyricsShareSheet(
                 }
             }
 
+            // The verse, still editable: tapping a line here adds or drops
+            // it and the preview re-renders — no closing the sheet to go
+            // back to picking. Dropping the last picked line closes the
+            // sheet instead (handled by the caller).
+            if (onToggleLine != null && pickerLines.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.lyrics_share_lines_heading),
+                    style = TrosicType.settingSub,
+                    color = Color.White.copy(alpha = 0.62f),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 176.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    itemsIndexed(pickerLines) { index, text ->
+                        val picked = index in pickedIndices
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (picked) Color.White.copy(alpha = 0.10f) else Color.Transparent)
+                                .toggleable(value = picked, role = Role.Checkbox) { onToggleLine(index) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier.size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(if (picked) T.c.brandFill else Color.Transparent)
+                                    .border(
+                                        1.dp,
+                                        if (picked) T.c.brandFill else Color.White.copy(alpha = 0.25f),
+                                        CircleShape,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (picked) {
+                                    Text(
+                                        text = "✓",
+                                        style = TrosicType.settingSub,
+                                        color = Color.White,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = text.ifBlank { "…" },
+                                style = TrosicType.settingSub,
+                                color = Color.White.copy(alpha = if (picked) 0.92f else 0.62f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Untimed lyrics have no clock to follow, so their clip is
+            // silent — unless the reader chooses where in the song it
+            // starts, which also lets the song sound from there. The sweep
+            // still only pretends to follow the words; the note says so.
+            if (mode == ShareMode.VIDEO && request.streamUri != null && trackDurationMs > 0L &&
+                request.lines.none { it.timing != null }
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = stringResource(
+                                R.string.lyrics_share_start_at,
+                                formatClock(startDraft.roundToLong()),
+                            ),
+                            style = TrosicType.settingSub,
+                            color = Color.White,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = formatClock(trackDurationMs / 1_000L),
+                            style = TrosicType.settingSub,
+                            color = Color.White.copy(alpha = 0.45f),
+                        )
+                    }
+                    Slider(
+                        value = startDraft,
+                        onValueChange = { startDraft = it },
+                        onValueChangeFinished = { untimedStartSec = startDraft.roundToInt() },
+                        valueRange = 0f..(trackDurationMs / 1_000L).toFloat(),
+                    )
+                    Text(
+                        text = stringResource(R.string.lyrics_share_start_note),
+                        style = TrosicType.settingSub,
+                        color = Color.White.copy(alpha = 0.5f),
+                    )
+                }
+            }
+
             // The mark toggle: remembered across shares, in this session and the next.
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control))
                     .background(Color(0xFF222228))
-                    .clickable {
+                    .toggleable(value = showLogo, role = Role.Switch) { on ->
                         cancelExport()
-                        showLogo = !showLogo
-                        saveShowLogo(context, showLogo)
+                        showLogo = on
+                        saveShowLogo(context, on)
                     }
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -770,7 +897,7 @@ private fun ShapeButton(
         modifier = modifier
             .clip(RoundedCornerShape(Radius.small))
             .background(if (selected) Color(0xFF34343E) else Color.Transparent)
-            .clickable(onClick = onClick)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,

@@ -71,6 +71,50 @@ class LyricsShareDeviceTest {
         bitmap.recycle()
     }
 
+    @Test fun storyRowsStayInsideThePanel() {
+        // Every placed row's ink box — baseline ± its paint's ascent/descent,
+        // measured width from its x — must sit inside the panel the painter
+        // reports. The screenshot tests crop to the frame, which could hide
+        // a row painted past the panel edge; this asserts the geometry
+        // itself, at both ends of the line scale.
+        val probe = lyricsCardPainter(
+            context,
+            request(palette = null, lines = listOf(line("probe"))),
+            story = true,
+            cardWidthPx = 360,
+        )
+        val rect = probe.panelRect ?: error("story painter reports its panel")
+        for (count in listOf(1, 6)) {
+            val lines = (1..count).map { i ->
+                LyricsShareLine(
+                    text = "A deliberately long line of lyric words number $i that should stress the panel edge",
+                    subText = "echo $i",
+                    startMs = i * 9_000L,
+                    endMs = i * 9_000L + 4_000L,
+                )
+            }
+            val painter = lyricsCardPainter(
+                context,
+                request(palette = null, lines = lines),
+                story = true,
+                cardWidthPx = 360,
+            )
+            assertTrue("rows placed for $count lines", painter.placedRows.isNotEmpty())
+            for (placed in painter.placedRows) {
+                val paint = placed.row.paint
+                val top = placed.baseline + paint.ascent()
+                val bottom = placed.baseline + paint.descent()
+                val right = placed.x + paint.measureText(placed.row.text)
+                assertTrue(
+                    "row '${placed.row.text.take(24)}…' inside panel " +
+                        "(top $top, bottom $bottom, x ${placed.x}, right $right; panel $rect)",
+                    top >= rect.top - 1f && bottom <= rect.bottom + 1f &&
+                        placed.x >= rect.left - 1f && right <= rect.right + 1f,
+                )
+            }
+        }
+    }
+
     @Test fun aLightPaletteIsDrawnWithDarkInk() = runBlocking {
         val bitmap = lyricsCardPainter(
             context,

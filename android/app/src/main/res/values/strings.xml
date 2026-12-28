@@ -215,9 +215,15 @@
     <string name="replay_copy_artist_number_one">#1 ARTIST</string>
     <string tools:ignore="PluralsCandidate" name="replay_copy_minutes_together">%1$d minutes together</string>
     <string name="lyrics_share_title">Share lyrics</string>
-    <string name="lyrics_share_description">Pick the lines worth keeping. The limit is what keeps the type readable.</string>
+    <string name="lyrics_share_description">Tap a line below to add or remove it. The limit is what keeps the type readable.</string>
+    <string name="lyrics_share_lines_heading">Lines</string>
+    <string name="lyrics_share_start_at">Start at %1$s</string>
+    <string name="lyrics_share_start_note">Untimed lyrics can't follow the song exactly; starting later only moves where the clip begins.</string>
     <string name="lyrics_share_pick_limit">That line would make the card too long to read.</string>
-    <string tools:ignore="PluralsCandidate" name="lyrics_share_pick_status">%1$d lines · %2$d/%3$d</string>
+    <plurals name="lyrics_share_pick_count">
+        <item quantity="one">%1$d of %2$d line</item>
+        <item quantity="other">%1$d of %2$d lines</item>
+    </plurals>
     <string name="lyrics_share_story">Story</string>
     <string name="lyrics_share_card">Card</string>
     <string name="lyrics_share_show_logo">Show Trosic logo</string>

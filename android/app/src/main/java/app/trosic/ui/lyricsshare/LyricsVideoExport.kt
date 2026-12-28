@@ -86,15 +86,20 @@ internal suspend fun exportLyricsVideo(
     onProgress: (Int) -> Unit,
     /** Fired before the (slow, network-shaped) audio staging, so the sheet can say what is happening. */
     onPreparingAudio: () -> Unit = {},
+    /** Where an untimed clip starts in the song, when the reader chose one (0 = silent). */
+    untimedStartMs: Long = 0L,
 ): Result<VideoExportOutcome> = withContext(Dispatchers.Default) {
     val tier = deviceVideoTier(context)
     val dir = File(context.cacheDir, SHARE_CACHE_DIR).apply { mkdirs() }
     // Soundtrack only when there is something to clip and lyrics timed to it:
-    // an untimed sweep over the real song would only pretend to follow it.
+    // an untimed sweep over the real song would only pretend to follow it —
+    // unless the reader chose where the clip starts, which is their call to
+    // make (the sheet says the words cannot follow the song exactly).
     // The stream is staged to a local file first (see materializeAudio); if
     // staging fails the plans are silent from the first rung instead — and
     // the outcome says so, instead of the file quietly having no sound.
-    val wantsSong = request.streamUri != null && request.lines.any { it.timing != null }
+    val wantsSong = request.streamUri != null &&
+        (request.lines.any { it.timing != null } || untimedStartMs > 0L)
     val audioFile = if (wantsSong) {
         onPreparingAudio()
         materializeAudio(context, request.streamUri!!, dir)
@@ -103,12 +108,12 @@ internal suspend fun exportLyricsVideo(
     }
     try {
         val scored = audioFile != null
-        val basePlan = buildVideoPlan(request.lines, tier, silent = !scored)
+        val basePlan = buildVideoPlan(request.lines, tier, silent = !scored, untimedStartMs = untimedStartMs)
             ?: return@withContext Result.failure(
                 ShareExportException(ShareFailure.ENCODE, IllegalStateException("nothing to play")),
             )
         val lowPlan = if (tier == VIDEO_TIER_HIGH) {
-            buildVideoPlan(request.lines, VIDEO_TIER_LOW, silent = !scored)
+            buildVideoPlan(request.lines, VIDEO_TIER_LOW, silent = !scored, untimedStartMs = untimedStartMs)
         } else {
             null
         }

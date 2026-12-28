@@ -83,8 +83,25 @@ internal data class LyricsShareRequest(
  */
 internal const val SHARE_ROW_BUDGET = 260
 
+
 /** The most sung lines one card ever carries, however short they are. */
 internal const val SHARE_MAX_LINES = 6
+
+/**
+ * A seconds count as a clock: `0:05`, `12:34`, or `1:01:01` past the hour.
+ * For the untimed clip's start choice in the sheet.
+ */
+internal fun formatClock(totalSeconds: Long): String {
+    val seconds = totalSeconds.coerceAtLeast(0L)
+    val hours = seconds / 3_600L
+    val minutes = (seconds % 3_600L) / 60L
+    val secs = seconds % 60L
+    return if (hours > 0L) {
+        "%d:%02d:%02d".format(hours, minutes, secs)
+    } else {
+        "%d:%02d".format(minutes, secs)
+    }
+}
 
 /**
  * The weighted length of [text]: a wide glyph (CJK, fullwidth) occupies two

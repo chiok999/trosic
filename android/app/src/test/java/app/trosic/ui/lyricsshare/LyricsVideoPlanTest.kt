@@ -207,6 +207,48 @@ class LyricsVideoPlanTest {
         assertEquals(1, plan.droppedLineCount)
     }
 
+    @Test
+    fun untimedPlanStartsAtTheChosenOffset() {
+        val lines = listOf(LyricsShareLine("a"), LyricsShareLine("b"))
+        val plan = buildVideoPlan(lines, VIDEO_TIER_HIGH, silent = true, untimedStartMs = 65_000L)!!
+        assertEquals(65_000L, plan.startMs)
+        assertTrue(plan.clips.all { it.startMs >= 65_000L })
+        val timed = timedShareLines(lines, 65_000L)
+        assertEquals(65_000L, timed[0].startMs)
+        assertEquals(65_000L, plan.clips.first().startMs)
+    }
+
+    @Test
+    fun timedPlanIgnoresTheUntimedOffset() {
+        val lines = listOf(sung("A", 4_000, 8_000), sung("B", 10_000, 14_000))
+        val plan = buildVideoPlan(lines, VIDEO_TIER_HIGH, silent = true, untimedStartMs = 65_000L)!!
+        assertEquals(4_000L, plan.startMs)
+    }
+
+    @Test
+    fun clockFormatsMatchTheSheetReadout() {
+        assertEquals("0:00", formatClock(0))
+        assertEquals("0:05", formatClock(5))
+        assertEquals("12:34", formatClock(754))
+        assertEquals("1:01:01", formatClock(3_661))
+        assertEquals("0:00", formatClock(-9))
+    }
+
+    @Test
+    fun galleryNamesCarryASecondStamp() {
+        // 2026-05-17T12:34:56Z in epoch millis.
+        val name = galleryFileName("Kyiv Nights (Live)", "mp4", 1_778_974_496_000L)
+        assertEquals("trosic-lyrics-kyiv-nights-live-20260517-123456.mp4", name)
+        // Two saves of one title a second apart no longer collide.
+        val again = galleryFileName("Kyiv Nights (Live)", "mp4", 1_778_974_497_000L)
+        assertEquals("trosic-lyrics-kyiv-nights-live-20260517-123457.mp4", again)
+        // A blank title still gets the fallback slug; UTC, so the stamp is stable.
+        assertEquals(
+            "trosic-lyrics-card-19700101-000000.png",
+            galleryFileName("", "png", 0L),
+        )
+    }
+
     @Test fun brokenWindowsFallBackToSyntheticSlots() {
         // An inverted window must not poison the plan into emptiness or
         // negative track times: the whole passage re-times synthetically.
