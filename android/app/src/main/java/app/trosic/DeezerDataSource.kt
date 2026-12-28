@@ -257,7 +257,7 @@ class DeezerDataSource(
         val offline = vault?.let { cache ->
             runCatching { OfflineLookup.hit(cache, parsed, requirePinned = !networkAllowed) }.getOrNull()
         }
-        val offlineBytes = offline?.let { hit -> runCatching { vault?.read(hit.file) }.getOrNull() }
+        val offlineBytes = offline?.let { hit -> runCatching { vault.read(hit.file) }.getOrNull() }
         val usableOffline = offline?.takeIf { offlineBytes != null }
         if (usableOffline == null && !networkAllowed) {
             throw DataSourceException(
@@ -768,7 +768,7 @@ private class SchemeDispatchDataSource(
                 complete = true
                 val sink = output
                 output = null
-                runCatching { sink?.close() }
+                runCatching { sink?.close() }.exceptionOrNull()
                 if (sink != null) {
                     val wrote = runCatching {
                         vault.write(entry, partial, SealedStreamCache.Facts(effectiveId = trackId))
@@ -786,7 +786,7 @@ private class SchemeDispatchDataSource(
                                     format = kept.format,
                                     quality = kept.quality,
                                 )
-                            }
+                            }.exceptionOrNull()
                         }
                     }
                 }
