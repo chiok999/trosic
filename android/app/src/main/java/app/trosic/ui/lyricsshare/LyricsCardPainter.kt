@@ -420,6 +420,157 @@ internal fun litCharCount(
     return frac * textLength
 }
 
+// ── Motion ────────────────────────────────────────────────────────────────
+//
+// The video's movement, as pure functions of track time: the painter samples
+// these per frame, and the unit tests pin them without a Canvas. The drift
+// walks the backdrop stops through the palette; the entrance, grow, scroll
+// and end card follow the song's own windows.
+
+/** One full there-and-back drift through the palette, in ms on each leg. */
+internal const val DRIFT_LEG_MS = 12_000L
+
+/** The clip's opening breath: rows alive within this of the first window. */
+internal const val ENTRANCE_MS = 300L
+
+/** The end card crossfades in over the clip's last stretch. */
+internal const val END_CARD_MS = 700L
+
+/** After a line change, the block takes this long to settle on its new centre. */
+internal const val SCROLL_BLEND_MS = 300L
+
+/** One full turn of the record, in ms — a touch slower than a real 33⅓. */
+internal const val VINYL_TURN_MS = 2_500L
+
+/** The pre-roll a segment opens with before its first line (mirrors the plan's). */
+internal const val MOTION_PRE_ROLL_MS = 250L
+
+/** How far the active line swells by the time it is fully sung: 1.00 → 1.04. */
+internal const val GROW_MAX = 1.04f
+
+/** [first] walked toward [second] by [fraction] (0..1), per sRGB channel. */
+internal fun lerpArgb(first: Int, second: Int, fraction: Float): Int {
+    val f = fraction.coerceIn(0f, 1f)
+    fun channel(a: Int, b: Int): Int = (a + (b - a) * f).roundToInt().coerceIn(0, 255)
+    return 0xFF000000.toInt() or
+        (channel(redOf(first), redOf(second)) shl 16) or
+        (channel(greenOf(first), greenOf(second)) shl 8) or
+        channel(blueOf(first), blueOf(second))
+}
+
+/**
+ * [stops] walked one step through the palette: every stop lerped toward the
+ * next by [phase] (0..1), so the gradient itself seems to keep travelling.
+ * Phase 0 is the palette untouched; the walk is continuous, so a triangle
+ * phase (see [driftPhase]) runs it there and back without a seam.
+ */
+internal fun driftStops(stops: IntArray, phase: Float): IntArray {
+    if (stops.isEmpty()) return stops
+    val f = phase.coerceIn(0f, 1f)
+    return IntArray(stops.size) { i -> lerpArgb(stops[i], stops[(i + 1) % stops.size], f) }
+}
+
+/** The palette read as one loop of colour: [phase] 0 is [stops]' first colour, 1 comes back to it. */
+internal fun paletteColourAt(stops: IntArray, phase: Float): Int {
+    if (stops.isEmpty()) return 0xFF17141F.toInt()
+    if (stops.size == 1) return stops[0]
+    val pos = phase.coerceIn(0f, 1f) * stops.size
+    val from = pos.toInt() % stops.size
+    val frac = pos - pos.toInt()
+    return lerpArgb(stops[from], stops[(from + 1) % stops.size], frac)
+}
+
+/** Where in the there-and-back drift [trackMs] sits: 0 at the clip's head, 1 a leg later, 0 again after two. */
+internal fun driftPhase(trackMs: Long, clipStartMs: Long): Float {
+    val elapsed = (trackMs - clipStartMs).coerceAtLeast(0L)
+    val leg = elapsed / DRIFT_LEG_MS
+    val within = ((elapsed % DRIFT_LEG_MS).toFloat() / DRIFT_LEG_MS).coerceIn(0f, 1f)
+    return if (leg % 2L == 0L) within else 1f - within
+}
+
+/** [trackMs] through the window [startMs]..[endMs], 0 before it, 1 after it. */
+internal fun windowProgress(trackMs: Long, startMs: Long, endMs: Long): Float {
+    val span = (endMs - startMs).coerceAtLeast(1L)
+    return ((trackMs - startMs).toFloat() / span).coerceIn(0f, 1f)
+}
+
+/** The active line's swell: untouched at its first word, [GROW_MAX] once sung through. */
+internal fun growScale(progress: Float): Float = 1f + (GROW_MAX - 1f) * progress.coerceIn(0f, 1f)
+
+/** The opening breath: 0 at the clip's first frame (its pre-roll included), 1 once [ENTRANCE_MS] has played. */
+internal fun entranceFactor(trackMs: Long, clipStartMs: Long): Float =
+    ((trackMs - clipStartMs).toFloat() / ENTRANCE_MS).coerceIn(0f, 1f)
+
+/** The end card's claim on the frame: 0 until the clip's last [END_CARD_MS], 1 at the final frame. */
+internal fun endCardFactor(trackMs: Long, clipEndMs: Long): Float =
+    (((trackMs - (clipEndMs - END_CARD_MS)).toFloat()) / END_CARD_MS).coerceIn(0f, 1f)
+
+/** The record's rotation at [trackMs]: one turn per [VINYL_TURN_MS], starting at the clip's head. */
+internal fun vinylAngleDeg(trackMs: Long, clipStartMs: Long): Float {
+    val elapsed = (trackMs - clipStartMs).coerceAtLeast(0L)
+    return ((elapsed % VINYL_TURN_MS).toFloat() / VINYL_TURN_MS) * 360f
+}
+
+/**
+ * The sung line in charge at [trackMs] among the parallel [starts]/[ends]:
+ * the window containing it, else the last window already sung, else the
+ * first — the block rests centred on the first line before the singing
+ * starts rather than nowhere. -1 when there are no windows at all.
+ */
+internal fun activeWindowIndex(starts: LongArray, ends: LongArray, trackMs: Long): Int {
+    if (starts.isEmpty()) return -1
+    var passed = 0
+    for (i in starts.indices) {
+        if (trackMs >= ends[i]) {
+            passed = i
+        } else if (trackMs >= starts[i]) {
+            return i
+        } else {
+            return passed
+        }
+    }
+    return passed
+}
+
+/**
+ * How far the whole block shifts so the active line sits centred in its
+ * region: the offset that puts line `active`'s centre on the region's
+ * centre, clamped so the block's first and last rows never leave the
+ * region, and blended over [SCROLL_BLEND_MS] after each line change so the
+ * move is a settle, not a jump. All geometry in the painter's own pixels;
+ * [centres] are the sung lines' centre heights. Pure, so the movement can
+ * be pinned in unit tests.
+ */
+internal fun scrollOffset(
+    trackMs: Long,
+    starts: LongArray,
+    ends: LongArray,
+    centres: FloatArray,
+    firstTop: Float,
+    lastBottom: Float,
+    regionTop: Float,
+    regionBottom: Float,
+): Float {
+    val active = activeWindowIndex(starts, ends, trackMs)
+    if (active < 0 || centres.isEmpty()) return 0f
+    fun target(index: Int): Float {
+        val centre = centres[index.coerceIn(centres.indices)]
+        val wanted = (regionTop + regionBottom) / 2f - centre
+        // A block taller than its region cannot scroll: pin its top, which
+        // is where the reader starts reading either way.
+        if (lastBottom - firstTop >= regionBottom - regionTop) return regionTop - firstTop
+        return wanted.coerceIn(regionTop - firstTop, regionBottom - lastBottom)
+    }
+    val into = target(active)
+    if (active == 0) return into
+    val sinceChange = trackMs - starts[active]
+    if (sinceChange >= SCROLL_BLEND_MS) return into
+    val from = target(active - 1)
+    val raw = (sinceChange.toFloat() / SCROLL_BLEND_MS).coerceIn(0f, 1f)
+    val smooth = raw * raw * (3f - 2f * raw)
+    return from + (into - from) * smooth
+}
+
 /**
  * The ink a card's words are drawn in, and the panel veils around them.
  *
