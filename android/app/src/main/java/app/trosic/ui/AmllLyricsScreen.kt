@@ -168,6 +168,7 @@ internal fun AmllLyricsScreen(
         Color(AmllColorUtilities.lyricInkColor(paletteColors, lyricSettings.rendererMode))
     }
     var shareRequest by remember { mutableStateOf<LyricsShareRequest?>(null) }
+    var wasPlayingBeforePreview by remember { mutableStateOf(false) }
     val lyricPicker = rememberLyricsPicker(
         groups = shareGroups,
         title = snapshot.nowPlaying.title,
@@ -465,7 +466,22 @@ internal fun AmllLyricsScreen(
     }
 
     shareRequest?.let { request ->
-        LyricsShareSheet(request = request, onDismiss = { shareRequest = null })
+        LyricsShareSheet(
+            request = request,
+            onDismiss = { shareRequest = null },
+            onPreviewAudioStart = {
+                // The preview sounds the clip itself, so the song under it
+                // pauses — and only a song that was playing comes back.
+                wasPlayingBeforePreview = snapshot.playing
+                runCatching { actions?.controller?.pause() }
+            },
+            onPreviewAudioStop = {
+                if (wasPlayingBeforePreview) {
+                    wasPlayingBeforePreview = false
+                    runCatching { actions?.controller?.play() }
+                }
+            },
+        )
     }
 
     if (showSettings) {
