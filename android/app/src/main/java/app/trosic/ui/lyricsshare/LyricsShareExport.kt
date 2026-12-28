@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
 private const val TAG = "LyricsShareExport"
 
 /** Which stage of an export failed — the sheet phrases its message from this, never a guess. */
-internal enum class ShareFailure { DRAW, SAVE, SHARE, NO_SHARE_TARGET, ENCODE }
+internal enum class ShareFailure { DRAW, SAVE, SHARE, NO_SHARE_TARGET }
 
 /** An export failure with its stage attached; [cause] is always logged, never swallowed. */
 internal class ShareExportException(
@@ -95,34 +95,6 @@ internal suspend fun cacheCardForSharing(context: Context, bitmap: Bitmap): Resu
         } catch (error: Throwable) {
             Log.e(TAG, "cache picture for sharing failed", error)
             Result.failure(ShareExportException(ShareFailure.SHARE, error))
-        }
-    }
-
-/** Copies the exported [file] into Movies/Trosic as an MP4 named for the song. */
-internal suspend fun saveVideoToGallery(context: Context, file: File, title: String): Result<Unit> =
-    withContext(Dispatchers.IO) {
-        try {
-            val name = galleryFileName(title, "mp4", System.currentTimeMillis())
-            val expected = file.length()
-            check(expected > 0L) { "empty export" }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                insertIntoMediaStore(context, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, name, "video/mp4", "${Environment.DIRECTORY_MOVIES}/Trosic", expected) { sink ->
-                    file.inputStream().use { source -> source.copyTo(sink) }
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "Trosic")
-                dir.mkdirs()
-                val target = File(dir, name)
-                file.copyTo(target, overwrite = true)
-                scanIntoGallery(context, target, "video/mp4")
-            }
-            Result.success(Unit)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Throwable) {
-            Log.e(TAG, "save video failed", error)
-            Result.failure(ShareExportException(ShareFailure.SAVE, error))
         }
     }
 

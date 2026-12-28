@@ -162,7 +162,7 @@ internal fun TrosicPlayerPage(
         if (uri != null && id != null) {
             runCatching {
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
+            }.exceptionOrNull()
             onPreferences(preferences.copy(artworkOverrides = preferences.artworkOverrides + (id to uri.toString())))
             if (hapticsEnabled) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
             @Suppress("DEPRECATION")
@@ -179,7 +179,7 @@ internal fun TrosicPlayerPage(
     }
     fun skip(direction: Int) {
         if (!canSkip) return
-        if (direction < 0) actions?.previous() else actions?.next()
+        if (direction < 0) actions.previous() else actions.next()
         confirmHaptic()
         announce(if (direction < 0) "Previous track" else "Next track")
     }

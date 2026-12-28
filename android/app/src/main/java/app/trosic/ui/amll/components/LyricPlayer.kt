@@ -53,7 +53,6 @@ import app.trosic.ui.amll.graphics.AmllSpring
 import app.trosic.ui.amll.graphics.AmllSpringPolicy
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Fullscreen AMLL LyricPlayer stage mirroring:
@@ -75,7 +74,6 @@ fun LyricPlayer(
     lyricColor: Color = Color.White,
     picking: Boolean = false,
     picks: Set<Int> = emptySet(),
-    onLineTap: ((Int) -> Unit)? = null,
     onLineLongPress: ((Int) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
@@ -419,7 +417,6 @@ fun LyricPlayer(
                 lyricColor = lyricColor,
                 picking = picking,
                 picked = picking && index in picks,
-                onPickTap = onLineTap?.let { handler -> { handler(index) } },
                 onPickLongPress = onLineLongPress?.let { handler -> { handler(index) } },
                 onClick = {
                     isScrollSuspended = false

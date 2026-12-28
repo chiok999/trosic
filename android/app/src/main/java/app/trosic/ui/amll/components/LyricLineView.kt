@@ -76,7 +76,6 @@ fun LyricGroupView(
     lyricColor: Color = Color.White,
     picking: Boolean = false,
     picked: Boolean = false,
-    onPickTap: (() -> Unit)? = null,
     onPickLongPress: (() -> Unit)? = null,
 ) {
     val isDuet = group.mainLine.isDuet
@@ -143,12 +142,12 @@ fun LyricGroupView(
             .clip(RoundedCornerShape(10.dp))
             .then(
                 if (onPickLongPress != null) {
-                    // Pick mode attached: a tap toggles the line while picking, a
-                    // long-press starts picking (or toggles) from the player.
+                    // Pick mode attached: a long-press starts picking (or toggles
+                    // while picking); a tap always keeps its normal meaning.
                     Modifier.combinedClickable(
                         interactionSource = interactionSource,
                         indication = ripple(color = Color.White.copy(alpha = 0.25f)),
-                        onClick = { if (picking) onPickTap?.invoke() else onClick() },
+                        onClick = onClick,
                         onLongClick = onPickLongPress,
                     )
                 } else {

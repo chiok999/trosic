@@ -168,7 +168,6 @@ internal fun AmllLyricsScreen(
         Color(AmllColorUtilities.lyricInkColor(paletteColors, lyricSettings.rendererMode))
     }
     var shareRequest by remember { mutableStateOf<LyricsShareRequest?>(null) }
-    var wasPlayingBeforePreview by remember { mutableStateOf(false) }
     val lyricPicker = rememberLyricsPicker(
         groups = shareGroups,
         title = snapshot.nowPlaying.title,
@@ -176,13 +175,7 @@ internal fun AmllLyricsScreen(
         artworkUrl = coverUrl,
         palette = paletteColors,
         onCard = { shareRequest = it },
-        streamUriProvider = {
-            actions?.controller?.currentMediaItem?.localConfiguration?.uri?.toString()
-        },
         trackKey = snapshot.nowPlaying.trackId,
-        currentMediaId = {
-            actions?.controller?.currentMediaItem?.mediaId
-        },
     )
     BackHandler(enabled = lyricPicker.picking) { lyricPicker.cancel() }
     val compositionKey = "${snapshot.nowPlaying.trackId}:${selectedPalette?.id ?: PaletteLibrary.ALBUM_ID}"
@@ -368,7 +361,6 @@ internal fun AmllLyricsScreen(
                             ink = stageInk,
                             picking = lyricPicker.picking,
                             picks = lyricPicker.picks,
-                            onLineTap = { lyricPicker.toggle(it) },
                             onLineLongPress = { lyricPicker.pick(it) },
                         )
                         groups.isEmpty() -> StageStatus("No timed lyrics", "This result has no timed lines.", stageInk)
@@ -377,7 +369,6 @@ internal fun AmllLyricsScreen(
                             creditLine = settingsCredit,
                             picking = lyricPicker.picking,
                             picks = lyricPicker.picks,
-                            onLineTap = { lyricPicker.toggle(it) },
                             onLineLongPress = { lyricPicker.pick(it) },
                             currentTimeMs = stagePositionMs,
                             isPlaying = snapshot.playing,
@@ -459,7 +450,6 @@ internal fun AmllLyricsScreen(
                 onCancel = { lyricPicker.cancel() },
                 onShare = { lyricPicker.share() },
                 pickedCount = lyricPicker.pickedCount,
-                budgetFraction = lyricPicker.budgetFraction,
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .padding(horizontal = 20.dp).padding(bottom = Spacing.hero + Spacing.xl40), // clears the tab bar (96dp)
             )
@@ -470,33 +460,6 @@ internal fun AmllLyricsScreen(
         LyricsShareSheet(
             request = request,
             onDismiss = { shareRequest = null },
-            pickerLines = shareGroups.map { it.mainLine.fullText },
-            pickedIndices = lyricPicker.picks,
-            onToggleLine = { index ->
-                // The sheet edits the same pick the panel made: toggle it,
-                // then re-issue the request. Dropping the last picked line
-                // leaves nothing to share, so the sheet closes instead.
-                val wasPicked = index in lyricPicker.picks
-                lyricPicker.toggle(index)
-                if (wasPicked && lyricPicker.picks.isEmpty()) {
-                    shareRequest = null
-                } else {
-                    lyricPicker.share()
-                }
-            },
-            trackDurationMs = durationMs,
-            onPreviewAudioStart = {
-                // The preview sounds the clip itself, so the song under it
-                // pauses — and only a song that was playing comes back.
-                wasPlayingBeforePreview = snapshot.playing
-                runCatching { actions?.controller?.pause() }
-            },
-            onPreviewAudioStop = {
-                if (wasPlayingBeforePreview) {
-                    wasPlayingBeforePreview = false
-                    runCatching { actions?.controller?.play() }
-                }
-            },
         )
     }
 
@@ -537,7 +500,6 @@ private fun PlainLyricsStage(
     ink: Color,
     picking: Boolean = false,
     picks: Set<Int> = emptySet(),
-    onLineTap: (Int) -> Unit = {},
     onLineLongPress: (Int) -> Unit = {},
 ) {
     val lines = remember(plain) {
@@ -557,7 +519,7 @@ private fun PlainLyricsStage(
                     .clip(RoundedCornerShape(Radius.control))
                     .background(if (isPicked) ink.copy(alpha = 0.16f) else Color.Transparent)
                     .combinedClickable(
-                        onClick = { onLineTap(index) },
+                        onClick = {},
                         onLongClick = { onLineLongPress(index) },
                     )
                     .semantics { selected = isPicked }

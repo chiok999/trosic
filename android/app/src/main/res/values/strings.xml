@@ -215,26 +215,15 @@
     <string name="replay_copy_artist_number_one">#1 ARTIST</string>
     <string tools:ignore="PluralsCandidate" name="replay_copy_minutes_together">%1$d minutes together</string>
     <string name="lyrics_share_title">Share lyrics</string>
-    <string name="lyrics_share_description">Tap a line below to add or remove it. The limit is what keeps the type readable.</string>
-    <string name="lyrics_share_lines_heading">Lines</string>
-    <string name="lyrics_share_trim_note">Drag the handles to choose where the clip begins and ends in the song.</string>
-    <string name="lyrics_share_trim_untimed_note">Untimed lyrics can\'t follow the song exactly; the handles only move the clip\'s window in the song.</string>
-    <string name="lyrics_share_trimmed_note">Lines outside the handles are left out.</string>
-    <string name="lyrics_share_trim_start">Clip start</string>
-    <string name="lyrics_share_trim_end">Clip end</string>
     <string name="lyrics_share_pick_limit">That line would make the card too long to read.</string>
     <plurals name="lyrics_share_pick_count">
         <item quantity="one">%1$d of %2$d line</item>
         <item quantity="other">%1$d of %2$d lines</item>
     </plurals>
-    <string name="lyrics_share_pause_preview">Pause preview</string>
-    <string name="lyrics_share_resume_preview">Resume preview</string>
     <string name="lyrics_share_look_poster">Poster</string>
     <string name="lyrics_share_look_glow">Glow</string>
     <string name="lyrics_share_look_vinyl">Vinyl</string>
     <string name="lyrics_share_look_minimal">Minimal</string>
-    <string name="lyrics_share_story">Story</string>
-    <string name="lyrics_share_card">Card</string>
     <string name="lyrics_share_show_logo">Show Trosic logo</string>
     <string name="lyrics_share_saving">Saving…</string>
     <string name="lyrics_share_saved">Saved!</string>
@@ -247,12 +236,4 @@
     <string name="lyrics_share_couldnt_save">Couldn\'t save it to your gallery. Try again, or share it instead.</string>
     <string name="lyrics_share_couldnt_share">Couldn\'t open the share sheet for that file. Try saving it instead.</string>
     <string name="lyrics_share_no_target">No app on this phone can receive that file.</string>
-    <string name="lyrics_share_video">Video</string>
-    <string name="lyrics_share_couldnt_video">Couldn\'t make that video. Try again — if it keeps happening, the still picture will work.</string>
-    <string name="lyrics_share_video_meta">%1$s MB · %2$d s</string>
-    <string name="lyrics_share_video_silent">Silent</string>
-    <string name="lyrics_share_video_making">Making video · %1$d%%</string>
-    <string name="lyrics_share_video_preparing">Preparing the song…</string>
-    <string name="lyrics_share_video_no_sound">Made without sound — the song couldn\'t be included.</string>
-    <string tools:ignore="PluralsCandidate" name="lyrics_share_video_dropped">Left off %1$d line(s) to fit the one-minute clip.</string>
 </resources>
