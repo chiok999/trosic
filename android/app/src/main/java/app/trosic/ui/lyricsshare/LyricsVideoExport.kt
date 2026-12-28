@@ -12,7 +12,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.DefaultGainProvider
 import androidx.media3.effect.CanvasOverlay
-import androidx.media3.effect.GainProcessor
+import androidx.media3.common.audio.GainProcessor
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
 import androidx.core.net.toUri
