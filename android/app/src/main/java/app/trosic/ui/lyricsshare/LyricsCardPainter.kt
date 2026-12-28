@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import androidx.core.graphics.withClip
 import androidx.core.graphics.withSave
 import androidx.core.graphics.withTranslation
@@ -1509,7 +1510,7 @@ private fun drawBlurredArt(
     if (cover != null && !cover.isRecycled && cover.width > 0 && cover.height > 0) {
         val tinyW = 36
         val tinyH = (cover.height.toFloat() / cover.width * tinyW).roundToInt().coerceIn(9, 240)
-        val tiny = runCatching { Bitmap.createScaledBitmap(cover, tinyW, tinyH, true) }.getOrNull()
+        val tiny = runCatching { cover.scale(tinyW, tinyH, true) }.getOrNull()
         if (tiny != null) {
             try {
                 val scale = max(w / tiny.width, h / tiny.height)
