@@ -212,7 +212,9 @@ class LyricsVideoPlanTest {
         val lines = listOf(LyricsShareLine("a"), LyricsShareLine("b"))
         val plan = buildVideoPlan(lines, VIDEO_TIER_HIGH, silent = true, untimedStartMs = 65_000L)!!
         assertEquals(65_000L, plan.timedLines.first().startMs)
-        assertTrue(plan.spans.all { it.trackStartMs >= 65_000L })
+        // Segments open with the usual 250 ms pre-roll before the first slot.
+        assertEquals(65_000L - 250L, plan.spans.first().trackStartMs)
+        assertTrue(plan.spans.all { it.trackStartMs >= 65_000L - 250L })
         val timed = timedShareLines(lines, 65_000L)
         assertEquals(65_000L, timed[0].startMs)
     }
@@ -236,10 +238,10 @@ class LyricsVideoPlanTest {
     @Test
     fun galleryNamesCarryASecondStamp() {
         // 2026-05-17T12:34:56Z in epoch millis.
-        val name = galleryFileName("Kyiv Nights (Live)", "mp4", 1_778_974_496_000L)
+        val name = galleryFileName("Kyiv Nights (Live)", "mp4", 1_779_021_296_000L)
         assertEquals("trosic-lyrics-kyiv-nights-live-20260517-123456.mp4", name)
         // Two saves of one title a second apart no longer collide.
-        val again = galleryFileName("Kyiv Nights (Live)", "mp4", 1_778_974_497_000L)
+        val again = galleryFileName("Kyiv Nights (Live)", "mp4", 1_779_021_297_000L)
         assertEquals("trosic-lyrics-kyiv-nights-live-20260517-123457.mp4", again)
         // A blank title still gets the fallback slug; UTC, so the stamp is stable.
         assertEquals(
