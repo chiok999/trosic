@@ -470,7 +470,7 @@ internal fun AmllLyricsScreen(
         LyricsShareSheet(
             request = request,
             onDismiss = { shareRequest = null },
-            pickerLines = shareGroups.map { it.mainLine.text },
+            pickerLines = shareGroups.map { it.mainLine.fullText },
             pickedIndices = lyricPicker.picks,
             onToggleLine = { index ->
                 // The sheet edits the same pick the panel made: toggle it,
