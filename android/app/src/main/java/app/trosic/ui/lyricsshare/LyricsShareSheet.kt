@@ -15,6 +15,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +43,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -62,7 +64,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -164,8 +169,6 @@ internal fun LyricsShareSheet(
     var trimStartSec by remember(request) { mutableIntStateOf(0) }
     /** The trim window's end in song seconds; 0 = automatic (the minute cap, or the song's remainder). */
     var trimEndSec by remember(request) { mutableIntStateOf(0) }
-    /** The start slider's dragging position, committed on release. */
-    var trimStartDraft by remember(request) { mutableFloatStateOf(0f) }
     /** Whether the live preview is playing; tapping the preview flips it. */
     var previewPlaying by remember(request) { mutableStateOf(true) }
     /** Timed lines trimmed to the window; untouched lines pass through as they are. */
@@ -773,41 +776,52 @@ internal fun LyricsShareSheet(
                 }
             }
 
-            // Untimed lyrics have no clock to follow, so their clip is
-            // silent — unless the reader chooses where in the song it
-            // starts, which also lets the song sound from there. The sweep
-            // still only pretends to follow the words; the note says so.
-            if (mode == ShareMode.VIDEO && request.streamUri != null && trackDurationMs > 0L &&
-                request.lines.none { it.timing != null }
-            ) {
+            // The song timeline: where the clip sits in the track, with a
+            // handle at each end. For untimed lyrics the handles move the
+            // clip's window in the song (a start offset and a length cap,
+            // and the song sounds from there); for timed ones they trim
+            // the passage to the window. Commits cancel any export in
+            // flight, whose file was being made for the old window.
+            if (request.streamUri != null && trackDurationMs > 0L) {
+                val durationSec = (trackDurationMs / 1_000L).toInt()
+                val plan = videoPlan
+                val spanStartSec = when {
+                    trimStartSec > 0 -> trimStartSec
+                    plan != null -> ((plan.spans.firstOrNull()?.trackStartMs ?: 0L) / 1_000L).toInt()
+                    else -> ((lookRequest.lines.mapNotNull { it.startMs }.minOrNull() ?: 0L) / 1_000L).toInt()
+                }.coerceIn(0, durationSec)
+                val spanEndSec = when {
+                    trimEndSec > 0 -> trimEndSec
+                    plan != null -> ((plan.spans.lastOrNull()?.trackEndMs ?: 0L) / 1_000L).toInt()
+                    else -> ((lookRequest.lines.mapNotNull { it.endMs }.maxOrNull() ?: 0L) / 1_000L).toInt()
+                }.coerceIn(spanStartSec + 1, durationSec)
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = stringResource(
-                                R.string.lyrics_share_start_at,
-                                formatClock(trimStartDraft.roundToLong()),
-                            ),
-                            style = TrosicType.settingSub,
-                            color = Color.White,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = formatClock(trackDurationMs / 1_000L),
-                            style = TrosicType.settingSub,
-                            color = Color.White.copy(alpha = 0.45f),
-                        )
-                    }
-                    Slider(
-                        value = trimStartDraft,
-                        onValueChange = { trimStartDraft = it },
-                        onValueChangeFinished = { trimStartSec = trimStartDraft.roundToInt() },
-                        valueRange = 0f..(trackDurationMs / 1_000L).toFloat(),
+                    ShareTimeline(
+                        durationSec = durationSec,
+                        initialStartSec = spanStartSec,
+                        initialEndSec = spanEndSec,
+                        onStartCommitted = { sec ->
+                            cancelExport()
+                            trimStartSec = sec
+                            if (trimEndSec > 0 && trimEndSec <= sec) trimEndSec = 0
+                        },
+                        onEndCommitted = { sec ->
+                            cancelExport()
+                            trimEndSec = if (sec >= durationSec) 0 else sec
+                        },
                     )
+                    val untimed = lookRequest.lines.none { it.timing != null }
                     Text(
-                        text = stringResource(R.string.lyrics_share_start_note),
+                        text = stringResource(
+                            when {
+                                untimed -> R.string.lyrics_share_trim_untimed_note
+                                trimStartSec > 0 || trimEndSec > 0 -> R.string.lyrics_share_trimmed_note
+                                else -> R.string.lyrics_share_trim_note
+                            },
+                        ),
                         style = TrosicType.settingSub,
                         color = Color.White.copy(alpha = 0.5f),
                     )
@@ -988,6 +1002,120 @@ internal fun LyricsShareSheet(
 }
 
 @Composable
+/**
+ * The song timeline: the whole track as a bar with the clip's span lit
+ * inside it and a handle at each end, both draggable and committing on
+ * release. Drafts live here so a drag never rebuilds the plan mid-flight;
+ * they re-seed from [initialStartSec]/[initialEndSec] whenever the
+ * committed window moves.
+ */
+@Composable
+private fun ShareTimeline(
+    durationSec: Int,
+    initialStartSec: Int,
+    initialEndSec: Int,
+    onStartCommitted: (Int) -> Unit,
+    onEndCommitted: (Int) -> Unit,
+) {
+    var startDraft by remember(durationSec, initialStartSec, initialEndSec) {
+        mutableFloatStateOf(initialStartSec.toFloat())
+    }
+    var endDraft by remember(durationSec, initialStartSec, initialEndSec) {
+        mutableFloatStateOf(initialEndSec.toFloat())
+    }
+    var trackWidthPx by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    fun frac(sec: Float): Float =
+        if (durationSec > 0) (sec / durationSec).coerceIn(0f, 1f) else 0f
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = formatClock(startDraft.roundToLong()),
+                style = TrosicType.settingSub,
+                color = Color.White,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = formatClock(endDraft.roundToLong()),
+                style = TrosicType.settingSub,
+                color = Color.White.copy(alpha = 0.62f),
+            )
+        }
+        Box(
+            Modifier.fillMaxWidth().height(36.dp)
+                .onSizeChanged { trackWidthPx = it.width.toFloat() },
+        ) {
+            Box(
+                Modifier.align(Alignment.CenterStart).fillMaxWidth().height(4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.14f)),
+            )
+            Box(
+                Modifier.align(Alignment.CenterStart)
+                    .offset(x = with(density) { (frac(startDraft) * trackWidthPx).toDp() })
+                    .width(with(density) { ((frac(endDraft) - frac(startDraft)) * trackWidthPx).toDp() })
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(T.c.brandFill),
+            )
+            // Commits happen on release: a drag only moves the handles.
+            TimelineHandle(
+                positionFrac = frac(startDraft),
+                trackWidthPx = trackWidthPx,
+                label = stringResource(R.string.lyrics_share_trim_start),
+                onDragEnd = { onStartCommitted(startDraft.roundToInt()) },
+            ) { delta ->
+                if (trackWidthPx > 0f) {
+                    startDraft = (startDraft + delta / trackWidthPx * durationSec)
+                        .coerceIn(0f, (endDraft - 1f).coerceAtLeast(0f))
+                }
+            }
+            TimelineHandle(
+                positionFrac = frac(endDraft),
+                trackWidthPx = trackWidthPx,
+                label = stringResource(R.string.lyrics_share_trim_end),
+                onDragEnd = { onEndCommitted(endDraft.roundToInt()) },
+            ) { delta ->
+                if (trackWidthPx > 0f) {
+                    endDraft = (endDraft + delta / trackWidthPx * durationSec)
+                        .coerceIn(startDraft + 1f, durationSec.toFloat())
+                }
+            }
+        }
+    }
+}
+
+/** One trim handle: a brand-filled disc with a white rim, centred on its point of the track. */
+@Composable
+private fun TimelineHandle(
+    positionFrac: Float,
+    trackWidthPx: Float,
+    label: String,
+    onDragEnd: () -> Unit,
+    onDrag: (Float) -> Unit,
+) {
+    val density = LocalDensity.current
+    val state = rememberDraggableState { delta -> onDrag(delta) }
+    Box(
+        Modifier.align(Alignment.CenterStart)
+            .offset {
+                IntOffset(
+                    (positionFrac * trackWidthPx).roundToInt() - with(density) { 10.dp.roundToPx() },
+                    0,
+                )
+            }
+            .size(20.dp)
+            .clip(CircleShape)
+            .background(T.c.brandFill)
+            .border(2.dp, Color.White, CircleShape)
+            .semantics { contentDescription = label }
+            .draggable(state = state, orientation = Orientation.Horizontal, onDragStopped = { onDragEnd() }),
+    )
+}
+
 private fun ShapeButton(
     label: String,
     selected: Boolean,
