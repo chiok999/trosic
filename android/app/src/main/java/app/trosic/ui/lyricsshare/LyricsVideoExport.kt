@@ -1,5 +1,3 @@
-@file:OptIn(androidx.media3.common.util.UnstableApi::class)
-
 package app.trosic.ui.lyricsshare
 
 import android.app.ActivityManager
@@ -11,6 +9,7 @@ import android.os.Looper
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.CanvasOverlay
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
@@ -63,6 +62,7 @@ import kotlinx.coroutines.withContext
  * mixed by the transformer, so the soundtrack and the sweep share the plan's
  * one timeline by construction.
  */
+@OptIn(UnstableApi::class)
 internal suspend fun exportLyricsVideo(
     context: Context,
     request: LyricsShareRequest,
@@ -122,6 +122,7 @@ internal fun deviceVideoTier(context: Context): VideoTier {
 
 private class Attempt(val plan: VideoPlan, val withAudio: Boolean, val overlay: Boolean)
 
+@OptIn(UnstableApi::class)
 private suspend fun exportAttempt(
     context: Context,
     request: LyricsShareRequest,
@@ -179,6 +180,7 @@ private suspend fun exportAttempt(
  * output time in a parallel one. Audio ids are unique per clip, as a
  * composition requires.
  */
+@OptIn(UnstableApi::class)
 private fun buildComposition(
     basePng: File,
     plan: VideoPlan,
@@ -233,6 +235,7 @@ private fun buildComposition(
  * cancellation cancelling the render itself rather than merely ceasing to
  * watch it.
  */
+@OptIn(UnstableApi::class)
 private suspend fun runTransformer(
     context: Context,
     composition: Composition,
@@ -293,6 +296,7 @@ private suspend fun runTransformer(
  * redrawn only when the frame-rate bucket changes — at the tier's rate the
  * sweep steps cleanly without the pipeline ever asking for a second buffer.
  */
+@OptIn(UnstableApi::class)
 private class LyricsOverlay(
     private val painter: LyricsCardPainter,
     private val plan: VideoPlan,
