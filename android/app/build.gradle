@@ -415,8 +415,15 @@ android {
         //                   never called requestFrame. The loop now keeps
         //                   scheduling until ready, and the screen pokes
         //                   requestFrame on every clock transition.
-        versionCode 161
-        versionName "1.10.110"
+        // 1.10.111          Add lyrics sharing (image card). Long-press a line
+        //                   (or the new header share button) to pick up to about
+        //                   five lines (250-character budget); the passage becomes
+        //                   a drawn card — fitted to its lines or as a 9:16 story
+        //                   over the lyrics palette gradient — with the white
+        //                   Trosic glyph + wordmark, saveable to the gallery or
+        //                   shareable as a PNG. Synced lyric video comes next.
+        versionCode 162
+        versionName "1.10.111"
     }
 
     signingConfigs {

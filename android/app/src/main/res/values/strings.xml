@@ -214,4 +214,18 @@
     <string name="replay_copy_listener_daytime">Daytime Drifter</string>
     <string name="replay_copy_artist_number_one">#1 ARTIST</string>
     <string tools:ignore="PluralsCandidate" name="replay_copy_minutes_together">%1$d minutes together</string>
+    <string name="lyrics_share_title">Share lyrics</string>
+    <string name="lyrics_share_description">Pick the lines worth keeping. A card holds about five lines — that limit is what keeps the type readable.</string>
+    <string name="lyrics_share_pick_limit">That line would make the card too long to read.</string>
+    <string name="lyrics_share_story">Story</string>
+    <string name="lyrics_share_card">Card</string>
+    <string name="lyrics_share_show_logo">Show Trosic logo</string>
+    <string name="lyrics_share_saving">Saving…</string>
+    <string name="lyrics_share_saved">Saved!</string>
+    <string name="lyrics_share_save">Save</string>
+    <string name="lyrics_share_share">Share</string>
+    <string name="lyrics_share_cancel">Cancel</string>
+    <string name="lyrics_share_chooser">Share your lyrics</string>
+    <string name="lyrics_share_your_card">Your lyrics card</string>
+    <string name="lyrics_share_couldnt_draw">Couldn\'t draw that picture. Try picking fewer lines.</string>
 </resources>
