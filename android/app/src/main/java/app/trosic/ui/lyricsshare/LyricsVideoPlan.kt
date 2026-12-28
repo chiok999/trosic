@@ -15,32 +15,36 @@ package app.trosic.ui.lyricsshare
  * segment that straddles the cap, never by shrinking rests — there are none
  * left in the timeline to shrink.
  *
- * Size is a budget, not a hope: [VideoTier.targetBytes] is what the finished
- * file may weigh, the audio takes its share off the top, and the video
- * bitrate is whatever is left for the seconds there are. On a small device
- * the tier itself drops — lower resolution and frame rate, a smaller budget —
- * rather than the export gambling the app's life on a full-size render.
+ * Quality is a rate, not a byte budget: each tier fixes a video bitrate
+ * (and a soundtrack rate) per second, so a longer clip weighs more without
+ * starving — the previous file-size target spent the same bytes on ten
+ * seconds or sixty, leaving a minute of words at a slideshow's bitrate.
+ * The one-minute cap bounds what a clip can weigh (a full minute at the
+ * high tier is roughly 38 MB, and the sheet names the estimated weight
+ * before the render starts). On a small device the tier itself drops —
+ * smaller frames at the same rate — rather than the export gambling the
+ * app's life on a full-size render.
  *
  * The same plan drives the sweep: [trackTimeAt] maps a moment of the output
  * clip back to its moment in the track, which is what the frame painter is
  * handed, so preview, export and audio can never drift apart.
  */
 
-/** One export shape: frame size, rate and byte budget for a class of device. */
+/** One export shape: frame size, rate and bitrates for a class of device. */
 internal data class VideoTier(
     val width: Int,
     val height: Int,
     val fps: Int,
-    /** What the finished file should weigh, in bytes. A target, not a wall. */
-    val targetBytes: Long,
+    /** The video bitrate every clip at this tier is encoded at, bits per second. */
+    val videoBitrateBps: Int,
     val audioKbps: Int,
 )
 
-/** A capable phone: story-sized frames at a rate the sweep still reads smoothly at. */
-internal val VIDEO_TIER_HIGH = VideoTier(width = 540, height = 960, fps = 15, targetBytes = 2_500_000L, audioKbps = 64)
+/** A capable phone: full story frames at thirty a second, at the bitrate they deserve. */
+internal val VIDEO_TIER_HIGH = VideoTier(width = 1080, height = 1920, fps = 30, videoBitrateBps = 5_000_000, audioKbps = 128)
 
-/** A small device: smaller frames, gentler rate, half the bytes. */
-internal val VIDEO_TIER_LOW = VideoTier(width = 360, height = 640, fps = 12, targetBytes = 1_200_000L, audioKbps = 48)
+/** A small device: smaller frames at the same rate, half the video bitrate. */
+internal val VIDEO_TIER_LOW = VideoTier(width = 720, height = 1280, fps = 30, videoBitrateBps = 2_500_000, audioKbps = 128)
 
 /**
  * The tier a device can afford: Android's own low-RAM verdict, or a small
@@ -182,12 +186,10 @@ internal fun buildVideoPlan(lines: List<LyricsShareLine>, tier: VideoTier, silen
         }
     }
 
-    val durationSec = durationMs / 1_000.0
     val audioBps = if (silent) 0 else evenTier.audioKbps * 1_000
-    val audioBytes = audioBps * durationSec / 8.0
-    val videoBps = (((evenTier.targetBytes - audioBytes) * 8.0) / durationSec)
-        .toInt()
-        .coerceIn(MIN_VIDEO_BITRATE_BPS, MAX_VIDEO_BITRATE_BPS)
+    // A fixed rate per tier, whatever the clip's length: lengthening the
+    // clip must never dilute the picture.
+    val videoBps = evenTier.videoBitrateBps
     return VideoPlan(timed, spans, kept, durationMs, evenTier, videoBps, audioBps, dropped)
 }
 
@@ -248,8 +250,3 @@ private const val UNSYNCED_LINE_SLOT_MS = 3_000L
 /** Slot a gap marker gets in an untimed clip. */
 private const val UNSYNCED_GAP_SLOT_MS = 2_000L
 
-/** The floor under the video bitrate: below it the words stop being readable, whatever the budget says. */
-internal const val MIN_VIDEO_BITRATE_BPS = 200_000
-
-/** The ceiling over it: past it the extra bits buy nothing at these sizes. */
-internal const val MAX_VIDEO_BITRATE_BPS = 2_500_000

@@ -92,14 +92,26 @@ class LyricsVideoPlanTest {
         assertEquals(55_250L, plan.durationMs)
     }
 
-    @Test fun theSizeEstimateLandsOnTheTierBudget() {
+    @Test fun tiersAreStorySized() {
+        assertEquals(1080, VIDEO_TIER_HIGH.width)
+        assertEquals(1920, VIDEO_TIER_HIGH.height)
+        assertEquals(30, VIDEO_TIER_HIGH.fps)
+        assertEquals(720, VIDEO_TIER_LOW.width)
+        assertEquals(1280, VIDEO_TIER_LOW.height)
+        assertEquals(30, VIDEO_TIER_LOW.fps)
+    }
+
+    @Test fun theEstimateIsTheTierRatesOverTheWholeClip() {
         val plan = buildVideoPlan(
             lines = listOf(sung("a", 0, 4_000), sung("b", 4_000, 8_000)),
             tier = VIDEO_TIER_HIGH,
             silent = false,
         )!!
-        assertEquals(VIDEO_TIER_HIGH.audioKbps * 1_000, plan.audioBitrateBps)
-        assertEquals(VIDEO_TIER_HIGH.targetBytes, plan.estimatedBytes)
+        assertEquals(8_000L, plan.durationMs)
+        assertEquals(5_000_000, plan.videoBitrateBps)
+        assertEquals(128_000, plan.audioBitrateBps)
+        // Eight seconds at (5 Mbps video + 128 kbps audio).
+        assertEquals(5_128_000L, plan.estimatedBytes)
     }
 
     @Test fun aSilentPlanSpendsNothingOnAudio() {
@@ -108,12 +120,13 @@ class LyricsVideoPlanTest {
         val scored = buildVideoPlan(lines, VIDEO_TIER_HIGH, silent = false)!!
         assertEquals(0, silent.audioBitrateBps)
         assertTrue(silent.silent)
-        // The audio's share goes to the picture instead.
-        assertTrue(silent.videoBitrateBps > scored.videoBitrateBps)
-        assertEquals(VIDEO_TIER_HIGH.targetBytes, silent.estimatedBytes)
+        // The picture's rate is the tier's either way: silence buys the
+        // words nothing, and costs them nothing.
+        assertEquals(scored.videoBitrateBps, silent.videoBitrateBps)
+        assertEquals(5_000_000L, silent.estimatedBytes)
     }
 
-    @Test fun theBitrateFloorKeepsWordsReadableOnALongClip() {
+    @Test fun aLongClipKeepsTheTierBitrate() {
         val lines = mutableListOf<LyricsShareLine>()
         var at = 0L
         repeat(6) { i ->
@@ -126,7 +139,10 @@ class LyricsVideoPlanTest {
         }
         val plan = buildVideoPlan(lines, VIDEO_TIER_LOW, silent = false)!!
         assertEquals(55_250L, plan.durationMs)
-        assertEquals(MIN_VIDEO_BITRATE_BPS, plan.videoBitrateBps)
+        // The old byte target spent its whole budget by twenty seconds and
+        // floored this clip at 200 kbps; the rate is the tier's at any length.
+        assertEquals(VIDEO_TIER_LOW.videoBitrateBps, plan.videoBitrateBps)
+        assertEquals(2_500_000, plan.videoBitrateBps)
     }
 
     @Test fun untimedLinesGetEqualSlots() {
@@ -220,7 +236,7 @@ class LyricsVideoPlanTest {
     }
 
     @Test fun frameSidesAreEvenForTheEncoder() {
-        val oddTier = VideoTier(width = 541, height = 961, fps = 15, targetBytes = 2_500_000L, audioKbps = 64)
+        val oddTier = VideoTier(width = 541, height = 961, fps = 15, videoBitrateBps = 5_000_000, audioKbps = 128)
         val plan = buildVideoPlan(listOf(sung("a", 0, 4_000)), tier = oddTier, silent = true)!!
         assertEquals(540, plan.tier.width)
         assertEquals(960, plan.tier.height)

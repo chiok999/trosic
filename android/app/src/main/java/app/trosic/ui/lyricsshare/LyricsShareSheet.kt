@@ -232,12 +232,16 @@ internal fun LyricsShareSheet(
                         } else {
                             request.copy(lines = plan.timedLines)
                         }
+                        // The preview is drawn at most 720 wide however the
+                        // export tier sizes its frames: the sheet shows a
+                        // few hundred dp of it, and a 1080x1920 render every
+                        // tick would buy nothing visible.
                         val painter = previewPainter ?: lyricsCardPainter(
                             context = context,
                             request = timed,
                             story = true,
                             showLogo = showLogo,
-                            cardWidthPx = tier.width,
+                            cardWidthPx = minOf(tier.width, VIDEO_PREVIEW_WIDTH_PX),
                         ).also { previewPainter = it }
                         val loopMs = plan.durationMs + VIDEO_PREVIEW_HOLD_MS
                         val at = plan.trackTimeAt((previewTick * VIDEO_PREVIEW_TICK_MS) % loopMs)
@@ -717,6 +721,9 @@ private fun LogoSwitch(checked: Boolean) {
         )
     }
 }
+
+/** Widest the video preview painter is built, whatever the export tier. */
+private const val VIDEO_PREVIEW_WIDTH_PX = 720
 
 /** How often the video preview's clock advances between frames. */
 private const val VIDEO_PREVIEW_TICK_MS = 200L
