@@ -211,18 +211,17 @@ class LyricsVideoPlanTest {
     fun untimedPlanStartsAtTheChosenOffset() {
         val lines = listOf(LyricsShareLine("a"), LyricsShareLine("b"))
         val plan = buildVideoPlan(lines, VIDEO_TIER_HIGH, silent = true, untimedStartMs = 65_000L)!!
-        assertEquals(65_000L, plan.startMs)
-        assertTrue(plan.clips.all { it.startMs >= 65_000L })
+        assertEquals(65_000L, plan.timedLines.first().startMs)
+        assertTrue(plan.spans.all { it.trackStartMs >= 65_000L })
         val timed = timedShareLines(lines, 65_000L)
         assertEquals(65_000L, timed[0].startMs)
-        assertEquals(65_000L, plan.clips.first().startMs)
     }
 
     @Test
     fun timedPlanIgnoresTheUntimedOffset() {
         val lines = listOf(sung("A", 4_000, 8_000), sung("B", 10_000, 14_000))
         val plan = buildVideoPlan(lines, VIDEO_TIER_HIGH, silent = true, untimedStartMs = 65_000L)!!
-        assertEquals(4_000L, plan.startMs)
+        assertEquals(4_000L, plan.timedLines.first().startMs)
     }
 
     @Test
