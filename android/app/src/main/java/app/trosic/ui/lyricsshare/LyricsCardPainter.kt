@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withClip
+import androidx.core.graphics.withSave
 import androidx.core.graphics.withTranslation
 import android.graphics.Canvas
 import android.graphics.Color
@@ -400,14 +401,14 @@ internal class LyricsCardPainter(
         val top = placed.baseline + paint.ascent() - pad
         val bottom = placed.baseline + paint.descent() + pad
         val rowW = paint.measureText(row.text)
-        canvas.save()
-        if (row.rtl) {
-            canvas.clipRect(placed.x + rowW - clipW, top, placed.x + rowW, bottom)
-        } else {
-            canvas.clipRect(placed.x, top, placed.x + clipW, bottom)
+        canvas.withSave {
+            if (row.rtl) {
+                clipRect(placed.x + rowW - clipW, top, placed.x + rowW, bottom)
+            } else {
+                clipRect(placed.x, top, placed.x + clipW, bottom)
+            }
+            drawText(row.text, placed.x, placed.baseline, paint)
         }
-        canvas.drawText(row.text, placed.x, placed.baseline, paint)
-        canvas.restore()
     }
 
     /**

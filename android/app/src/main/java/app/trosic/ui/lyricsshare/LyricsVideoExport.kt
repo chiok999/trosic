@@ -12,6 +12,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.effect.CanvasOverlay
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
+import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSpec
 import androidx.media3.transformer.Composition
@@ -336,7 +337,7 @@ private suspend fun materializeAudio(context: Context, streamUri: String, dir: F
             val source = factory.createDataSource()
             var opened = false
             try {
-                source.open(DataSpec(Uri.parse(streamUri)))
+                source.open(DataSpec(streamUri.toUri()))
                 opened = true
                 val buffer = ByteArray(64 * 1024)
                 var total = 0L
