@@ -1056,7 +1056,7 @@ private fun ShareTimeline(
             )
             Box(
                 Modifier.align(Alignment.CenterStart)
-                    .offset(x = with(density) { (frac(startDraft) * trackWidthPx).toDp() })
+                    .offset { IntOffset((frac(startDraft) * trackWidthPx).roundToInt(), 0) }
                     .width(with(density) { ((frac(endDraft) - frac(startDraft)) * trackWidthPx).toDp() })
                     .height(4.dp)
                     .clip(RoundedCornerShape(50))
