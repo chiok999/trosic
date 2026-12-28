@@ -88,7 +88,6 @@ private fun trosicIconResource(name: String, filled: Boolean): Int {
         "dl", "download" -> R.drawable.ic_trosic_dl
         "back" -> R.drawable.ic_trosic_back
         "cast" -> R.drawable.ic_trosic_cast
-        "lyrics" -> R.drawable.ic_trosic_mic_hand
         "clock" -> R.drawable.ic_trosic_clock
         "check" -> R.drawable.ic_trosic_check
         "queue" -> R.drawable.ic_trosic_queue

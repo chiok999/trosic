@@ -82,9 +82,9 @@ class PlayerLowerSectionTest {
     }
 
     @Test
-    fun `the bottom tools are four labelled columns with a no-op Devices stub`() {
+    fun `the bottom tools are three labelled columns with a no-op Devices stub`() {
         val code = code("DesignPlayer.kt")
-        for (label in listOf("\"Lyrics\"", "\"Queue\"", "\"Timer\"", "\"Devices\"")) {
+        for (label in listOf("\"Queue\"", "\"Timer\"", "\"Devices\"")) {
             assertTrue("missing tool label $label", code.contains(label))
         }
         assertTrue(code.contains("R.drawable.ic_np_devices"))
@@ -113,9 +113,9 @@ class PlayerLowerSectionTest {
     }
 
     @Test
-    fun `all thirteen lower-section assets exist and carry no hardcoded colour`() {
+    fun `all twelve lower-section assets exist and carry no hardcoded colour`() {
         val names = listOf(
-            "ic_np_devices", "ic_np_heart", "ic_np_heart_outline", "ic_np_lyrics",
+            "ic_np_devices", "ic_np_heart", "ic_np_heart_outline",
             "ic_np_next", "ic_np_pause", "ic_np_play", "ic_np_previous",
             "ic_np_queue", "ic_np_repeat", "ic_np_repeat_one", "ic_np_shuffle",
             "ic_np_timer",

@@ -71,17 +71,4 @@ class PlayerControlIconsTest {
             xml.contains("M15 14L18 11V23"),
         )
     }
-
-    @Test
-    fun `the lyrics tool draws a speech bubble, not a microphone`() {
-        val code = code("DesignPlayer.kt")
-        assertTrue(
-            "the lyrics tool must use the lower-section bubble asset",
-            code.contains("R.drawable.ic_np_lyrics"),
-        )
-        assertTrue(
-            "the bubble drawable must exist",
-            File("src/main/res/drawable/ic_np_lyrics.xml").isFile,
-        )
-    }
 }
