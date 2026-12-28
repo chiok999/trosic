@@ -65,17 +65,7 @@ fun rememberLyrics(
             value = LyricsUi.None
             return@produceState
         }
-        val query = LyricsQuery(
-            title = title,
-            artist = artist,
-            durationMs = durationMs.takeIf { it > 0 },
-            // MediaStore/file URIs identify local cache entries, not Deezer catalogue tracks.
-            // Keeping them out of trackId prevents the id-only Deezer provider from requesting
-            // lyrics for a content:// URI; cacheKey still gives this local recording durable
-            // offline lyrics between launches.
-            trackId = trackId.takeIf { it.isNotEmpty() && !isLocalMediaId(it) },
-            cacheKey = trackId.takeIf(::isLocalMediaId)?.let { "local:$it:lyrics" },
-        )
+        val query = lyricsQueryFor(trackId, title, artist, durationMs)
         val shared = lookup.observe(query, preferences)
         if (shared != null) {
             shared.collect { outcome ->
@@ -93,6 +83,53 @@ private fun LyricsOutcome.toLyricsUi(): LyricsUi = when (this) {
     is LyricsOutcome.Found -> LyricsUi.Ready(hit)
     LyricsOutcome.Disabled -> LyricsUi.Disabled
     LyricsOutcome.NotFound -> LyricsUi.None
+}
+
+/**
+ * The one query shape for a track, shared by the lyrics page and the play-time prefetch
+ * ([prefetchLyrics]) so both attach to the same lookup session and the same cache entry.
+ *
+ * MediaStore/file URIs identify local cache entries, not Deezer catalogue tracks. Keeping them
+ * out of trackId prevents the id-only Deezer provider from requesting lyrics for a content://
+ * URI; cacheKey still gives this local recording durable offline lyrics between launches.
+ */
+internal fun lyricsQueryFor(
+    trackId: String,
+    title: String,
+    artist: String,
+    durationMs: Long,
+): LyricsQuery = LyricsQuery(
+    title = title,
+    artist = artist,
+    durationMs = durationMs.takeIf { it > 0 },
+    trackId = trackId.takeIf { it.isNotEmpty() && !isLocalMediaId(it) },
+    cacheKey = trackId.takeIf(::isLocalMediaId)?.let { "local:$it:lyrics" },
+)
+
+/**
+ * Warms the lyrics for the track that just started playing, so opening the lyrics page finds
+ * the fetch already finished (or still in flight) instead of starting it then.
+ *
+ * Fire-and-forget by construction: [LyricsLookup.observe] runs the provider walk in the app's
+ * lookup session scope and merely hands back the result stream, which is discarded here.
+ * Cancelling the caller - pausing, skipping, leaving the player - never cancels the fetch, and
+ * the completed answer lands in the same cache [rememberLyrics] reads. Reopening the lyrics
+ * page for the same track attaches to the in-flight session instead of asking providers twice.
+ *
+ * The app's lookup is session-owned, so `observe` always starts work here; a lookup without a
+ * session scope returns null and prefetching is a no-op (the lyrics page's own lookup path
+ * still applies when it opens).
+ */
+internal fun prefetchLyrics(
+    lookup: LyricsLookup?,
+    trackId: String,
+    title: String,
+    artist: String,
+    durationMs: Long,
+    preferences: LyricsPreferences,
+) {
+    if (lookup == null || !preferences.enabled || title.isBlank()) return
+    lookup.observe(lyricsQueryFor(trackId, title, artist, durationMs), preferences)
 }
 
 /**

@@ -521,6 +521,31 @@ internal fun TrosicDesignApp(
         }
     }
 
+    // Warm the lyrics the moment a track starts playing, so opening the lyrics page finds the
+    // fetch already done instead of starting it on the tap. Keyed on the playing state as well
+    // as the track, so pressing play on a paused track warms its lyrics too; the lookup session
+    // is app-owned, so pausing a second later does not cancel the warm-up.
+    LaunchedEffect(
+        snapshot.nowPlaying.trackId,
+        snapshot.nowPlaying.title,
+        snapshot.nowPlaying.subtitle,
+        snapshot.durationMs,
+        snapshot.playing,
+        lyrics,
+        lyricsPreferences,
+    ) {
+        if (!snapshot.playing) return@LaunchedEffect
+        val current = snapshot.nowPlaying
+        prefetchLyrics(
+            lookup = lyrics,
+            trackId = current.trackId,
+            title = current.title,
+            artist = current.subtitle.orEmpty(),
+            durationMs = snapshot.durationMs,
+            preferences = lyricsPreferences,
+        )
+    }
+
     LaunchedEffect(
         snapshot.nowPlaying.trackId,
         snapshot.playing,
