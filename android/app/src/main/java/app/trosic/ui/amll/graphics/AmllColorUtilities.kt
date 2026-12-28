@@ -1,7 +1,5 @@
 package app.trosic.ui.amll.graphics
 
-import android.graphics.Bitmap
-import androidx.core.graphics.scale
 import android.graphics.Color
 import app.trosic.ui.amll.model.PaletteColors
 import kotlin.math.PI
@@ -74,24 +72,6 @@ object AmllColorUtilities {
 
     fun yToLStar(y: Float): Float =
         if (y <= 216f / 24389f) y * (24389f / 27f) else cbrt(y.toDouble()).toFloat() * 116f - 16f
-
-    /**
-     * AMLL adapter for the shared artwork swatch extractor. Keeping this entry point means any
-     * renderer-side caller gets the same population-aware colours as the player, rather than a
-     * second palette algorithm with unrelated cluster boundaries.
-     */
-    fun extractDominantPalette(bitmap: Bitmap, fallback: PaletteColors): PaletteColors {
-        val scaled = bitmap.scale(128, 128, filter = true)
-        val pixels = IntArray(scaled.width * scaled.height)
-        scaled.getPixels(pixels, 0, scaled.width, 0, 0, scaled.width, scaled.height)
-        if (scaled !== bitmap) scaled.recycle()
-        val swatches = app.trosic.ui.artworkGradientColors(pixels, 4)
-        if (swatches.isEmpty() || pixels.none { Color.alpha(it) >= 128 }) return fallback
-        val colors = swatches.map { Color.rgb(it.r, it.g, it.b) }
-        val filled = (colors + List(4 - colors.size) { colors.last() }).take(4)
-        // Match the corner permutation that AMLL has used for album palettes.
-        return PaletteColors(c0 = filled[2], c1 = filled[0], c2 = filled[3], c3 = filled[1])
-    }
 
     // ---------------------------------------------------------------------------------
     // OkLab -> sRGB and palette helpers used by the gradient library, the palette

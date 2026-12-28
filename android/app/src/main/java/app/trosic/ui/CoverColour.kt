@@ -1,11 +1,7 @@
 package app.trosic.ui
 
-import kotlin.math.PI
-import kotlin.math.atan2
-import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -106,125 +102,130 @@ internal val PaletteFallback = Rgb(0x7C, 0x3A, 0xED)
 internal data class ArtworkSwatch(val color: Rgb, val share: Double)
 
 /**
- * Picks representative artwork swatches with population-aware, perceptual scoring.
+ * Cluster first, filter second.
  *
- * The RGB444 buckets keep work bounded. Each bucket is represented by its real sample pixel
- * nearest its mean (rather than by a synthetic average), then ranked using OkLab lightness/chroma
- * and population. A 2% floor suppresses resampling noise; a vivid colour may enter at 0.5% but still
- * has to earn its place through a square-root population score. Near-black and near-white pixels
- * are not considered vivid merely because HSV saturation is unstable at the extremes.
+ * 1. 15-bit histogram (bounded work), 2. weighted k-means in OkLab so shades of one colour pool
+ * their area, 3. population/chroma/distinctness selection, 4. snap to a real artwork pixel.
+ *
+ * The previous extractor thresholded each of 4,096 RGB444 buckets separately, so a sky or a face
+ * spread over dozens of shades never qualified anywhere and the slots were padded with made-up
+ * variants of whatever survived. Thresholds now apply to clusters, whose pooled area is the
+ * colour's real share of the cover.
  */
 internal fun extractArtworkSwatches(pixels: IntArray, count: Int = 4): List<ArtworkSwatch> {
-    if (count <= 0 || pixels.isEmpty()) return emptyList()
+    if (count <= 0) return emptyList()
+    val clusters = clusterCover(pixels)
+    if (clusters.isEmpty()) return emptyList()
 
-    val bucketCounts = IntArray(BUCKETS)
-    val sumR = IntArray(BUCKETS)
-    val sumG = IntArray(BUCKETS)
-    val sumB = IntArray(BUCKETS)
-    var opaque = 0
-    for (pixel in pixels) {
-        if (((pixel ushr 24) and 0xFF) < 128) continue
-        val r = (pixel ushr 16) and 0xFF
-        val g = (pixel ushr 8) and 0xFF
-        val b = pixel and 0xFF
-        val index = bucketIndex(r, g, b)
-        bucketCounts[index]++
-        sumR[index] += r
-        sumG[index] += g
-        sumB[index] += b
-        opaque++
-    }
-    if (opaque == 0) return emptyList()
+    fun score(c: Cluster) = c.share.pow(0.6) * (0.04 + c.chroma)
+    val eligible = clusters.filter {
+        it.share >= MIN_SHARE || (it.chroma > VIVID_CHROMA && it.share >= MIN_VIVID_SHARE)
+    }.ifEmpty { listOf(clusters.maxBy { it.share }) }
 
-    // Snap each bucket mean to a real opaque sample. This avoids emitting edge-blend colours that
-    // are mathematical averages but do not actually occur in the sampled artwork.
-    val nearestPixel = IntArray(BUCKETS) { -1 }
-    val nearestDistance = DoubleArray(BUCKETS) { Double.POSITIVE_INFINITY }
-    for (pixel in pixels) {
-        if (((pixel ushr 24) and 0xFF) < 128) continue
-        val r = (pixel ushr 16) and 0xFF
-        val g = (pixel ushr 8) and 0xFF
-        val b = pixel and 0xFF
-        val index = bucketIndex(r, g, b)
-        val n = bucketCounts[index]
-        val dr = r - sumR[index].toDouble() / n
-        val dg = g - sumG[index].toDouble() / n
-        val db = b - sumB[index].toDouble() / n
-        val distance = dr * dr + dg * dg + db * db
-        if (distance < nearestDistance[index]) {
-            nearestDistance[index] = distance
-            nearestPixel[index] = pixel
-        }
+    // The first colour is the cover's identity: a real chromatic area wins over black or white.
+    val identity = eligible.filter { it.share >= 0.05 && it.chroma >= 0.08 }.ifEmpty { eligible }
+    val chosen = mutableListOf(identity.maxBy(::score))
+    while (chosen.size < count) {
+        val next = eligible
+            .filter { c -> chosen.all { labDistance(it.lab, c.lab) >= MIN_SWATCH_DISTANCE } }
+            .maxByOrNull { c ->
+                score(c) * (chosen.minOf { labDistance(it.lab, c.lab) } / 0.25).coerceAtMost(1.0)
+            } ?: break
+        chosen += next
     }
-
-    val all = (0 until BUCKETS).mapNotNull { index ->
-        val population = bucketCounts[index]
-        if (population == 0) null else {
-            val pixel = nearestPixel[index]
-            val color = Rgb((pixel ushr 16) and 0xFF, (pixel ushr 8) and 0xFF, pixel and 0xFF)
-            val lab = color.toOkLab()
-            val chroma = sqrt(lab.a * lab.a + lab.b * lab.b)
-            val share = population.toDouble() / opaque
-            SwatchCandidate(ArtworkSwatch(color, share), lab.l, chroma, index)
-        }
-    }
-    if (all.isEmpty()) return emptyList()
-
-    val chromatic = all.filter { it.chroma >= MIN_CHROMA && it.lightness in MIN_VIVID_L..MAX_VIVID_L }
-    val eligible = all.filter { candidate ->
-        val minShare = if (candidate.chroma > HIGH_CHROMA) MIN_VIVID_SHARE else MIN_SHARE
-        candidate.swatch.share >= minShare && when {
-            candidate in chromatic -> true
-            chromatic.isEmpty() -> true // genuinely monochrome art still gets a neutral palette
-            else -> candidate.swatch.share >= DOMINANT_NEUTRAL_SHARE
-        }
-    }
-    // Even extremely sparse/noisy artwork gets a useful answer, but only from its largest real
-    // region; this is not the old fallback to every one-pixel bucket.
-    val pool = eligible.ifEmpty { listOf(all.maxWith(compareBy<SwatchCandidate> { it.swatch.share }.thenBy { -it.bucket })) }
-    val remaining = pool.toMutableList()
-    val chosen = mutableListOf<SwatchCandidate>()
-    while (chosen.size < count && remaining.isNotEmpty()) {
-        // Keep the accent role recognisably chromatic when a meaningful (>=5%) color region exists;
-        // later swatches still include a dominant neutral when it contributes substantial area.
-        val accentPool = if (chosen.isEmpty()) remaining.filter {
-            it.swatch.share >= 0.05 && it.chroma >= 0.08 && it.lightness in MIN_VIVID_L..MAX_VIVID_L
-        }.ifEmpty { remaining } else remaining
-        val next = accentPool.maxWithOrNull(
-            compareBy<SwatchCandidate> { candidate ->
-                val base = sqrt(candidate.swatch.share) * (0.25 + candidate.chroma)
-                if (chosen.isEmpty()) base else {
-                    val nearest = chosen.minOf { colorDistance(candidate.swatch.color, it.swatch.color) }
-                    base * (0.25 + (nearest / 0.20).coerceIn(0.0, 1.0))
-                }
-            }.thenBy { it.swatch.share }.thenBy { -it.bucket },
-        ) ?: break
-        remaining.remove(next)
-        if (chosen.none { colorDistance(it.swatch.color, next.swatch.color) < MIN_SWATCH_DISTANCE }) {
-            chosen += next
-        }
-    }
-    return chosen.map { it.swatch }
+    val real = snapToPixels(pixels, chosen.map { it.lab })
+    return chosen.mapIndexed { i, c -> ArtworkSwatch(real[i], c.share) }
 }
 
-private data class SwatchCandidate(
-    val swatch: ArtworkSwatch,
-    val lightness: Double,
-    val chroma: Double,
-    val bucket: Int,
-)
+private class Cluster(val lab: OkLab, val share: Double) {
+    val chroma = sqrt(lab.a * lab.a + lab.b * lab.b)
+}
 
-private const val BUCKETS = 16 * 16 * 16
-private const val MIN_CHROMA = 0.03
-private const val HIGH_CHROMA = 0.15
-private const val MIN_VIVID_L = 0.12
-private const val MAX_VIVID_L = 0.95
-private const val MIN_SHARE = 0.02
-private const val MIN_VIVID_SHARE = 0.005
-private const val DOMINANT_NEUTRAL_SHARE = 0.40
-private const val MIN_SWATCH_DISTANCE = 0.045
+private fun labDistance(x: OkLab, y: OkLab): Double {
+    val dl = x.l - y.l
+    val da = x.a - y.a
+    val db = x.b - y.b
+    return sqrt(dl * dl + da * da + db * db)
+}
 
-private fun bucketIndex(r: Int, g: Int, b: Int): Int = ((r shr 4) shl 8) or ((g shr 4) shl 4) or (b shr 4)
+/** Deterministic weighted k-means: same pixels, same answer. */
+private fun clusterCover(pixels: IntArray): List<Cluster> {
+    val n = IntArray(BINS)
+    val sr = IntArray(BINS)
+    val sg = IntArray(BINS)
+    val sb = IntArray(BINS)
+    for (p in pixels) {
+        if (p ushr 24 < 128) continue
+        val r = (p ushr 16) and 0xFF
+        val g = (p ushr 8) and 0xFF
+        val b = p and 0xFF
+        val i = ((r shr 3) shl 10) or ((g shr 3) shl 5) or (b shr 3)
+        n[i]++
+        sr[i] += r
+        sg[i] += g
+        sb[i] += b
+    }
+    val used = n.indices.filter { n[it] > 0 }
+    if (used.isEmpty()) return emptyList()
+    val points = used.map { Rgb(sr[it] / n[it], sg[it] / n[it], sb[it] / n[it]).toOkLab() }
+    val weight = DoubleArray(used.size) { n[used[it]].toDouble() }
+    val total = weight.sum()
+
+    // Seeds: the biggest bin, then whatever is both sizeable and far from every seed.
+    val centres = mutableListOf(points[weight.indices.maxBy { weight[it] }])
+    val near = DoubleArray(points.size) { labDistance(points[it], centres[0]) }
+    while (centres.size < minOf(CLUSTERS, points.size)) {
+        val next = points.indices.maxBy { sqrt(weight[it]) * near[it] * near[it] }
+        if (near[next] < 0.02) break
+        centres += points[next]
+        for (i in points.indices) near[i] = minOf(near[i], labDistance(points[i], points[next]))
+    }
+
+    val mass = DoubleArray(centres.size)
+    repeat(ITERATIONS) {
+        val l = DoubleArray(centres.size)
+        val a = DoubleArray(centres.size)
+        val b = DoubleArray(centres.size)
+        mass.fill(0.0)
+        for (i in points.indices) {
+            val j = centres.indices.minBy { labDistance(points[i], centres[it]) }
+            mass[j] += weight[i]
+            l[j] += points[i].l * weight[i]
+            a[j] += points[i].a * weight[i]
+            b[j] += points[i].b * weight[i]
+        }
+        for (j in centres.indices) {
+            if (mass[j] > 0) centres[j] = OkLab(l[j] / mass[j], a[j] / mass[j], b[j] / mass[j])
+        }
+    }
+    return centres.indices.filter { mass[it] > 0 }.map { Cluster(centres[it], mass[it] / total) }
+}
+
+/** Replaces each cluster mean with the nearest colour that really occurs in the artwork. */
+private fun snapToPixels(pixels: IntArray, targets: List<OkLab>): List<Rgb> {
+    val best = DoubleArray(targets.size) { Double.POSITIVE_INFINITY }
+    val found = IntArray(targets.size)
+    for (p in pixels.toHashSet()) {
+        if (p ushr 24 < 128) continue
+        val lab = Rgb((p ushr 16) and 0xFF, (p ushr 8) and 0xFF, p and 0xFF).toOkLab()
+        for (i in targets.indices) {
+            val d = labDistance(lab, targets[i])
+            if (d < best[i]) {
+                best[i] = d
+                found[i] = p
+            }
+        }
+    }
+    return found.map { Rgb((it ushr 16) and 0xFF, (it ushr 8) and 0xFF, it and 0xFF) }
+}
+
+private const val BINS = 32 * 32 * 32
+private const val CLUSTERS = 12
+private const val ITERATIONS = 10
+private const val VIVID_CHROMA = 0.09
+private const val MIN_SHARE = 0.03
+private const val MIN_VIVID_SHARE = 0.008
+private const val MIN_SWATCH_DISTANCE = 0.09
 
 internal fun dominantOrNull(pixels: IntArray): Rgb? = extractArtworkSwatches(pixels, 1).firstOrNull()?.color
 
@@ -249,15 +250,6 @@ private fun Rgb.toOkLab(): OkLab {
         1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
         0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
     )
-}
-
-private fun colorDistance(a: Rgb, b: Rgb): Double {
-    val x = a.toOkLab()
-    val y = b.toOkLab()
-    val dl = x.l - y.l
-    val da = x.a - y.a
-    val db = x.b - y.b
-    return sqrt(dl * dl + da * da + db * db)
 }
 
 private fun okLabToRgb(l: Double, a: Double, b: Double): Rgb {
@@ -390,9 +382,9 @@ internal fun washColour(dominant: Rgb, base: Rgb, alpha: Double = WASH_ALPHA): R
 internal fun paletteFor(pixels: IntArray, base: Rgb): PaletteEntry {
     val swatches = extractArtworkSwatches(pixels, 4)
     val accent = swatches.firstOrNull()?.color ?: PaletteFallback
-    val artStops = completeGradient(swatches.map { it.color }.ifEmpty { listOf(PaletteFallback) }, 4)
+    val artStops = completeGradient(swatches.ifEmpty { FALLBACK_SWATCHES }, 4)
         .sortedByDescending(::lightness)
-    val playerStops = artStops.map(::contrastSafeStop).sortedByDescending(::lightness)
+    val playerStops = artStops.map(::toneStop).sortedByDescending(::lightness)
     return PaletteEntry(
         background = washColour(accent, base),
         accent = accent,
@@ -408,10 +400,24 @@ internal fun paletteFor(pixels: IntArray, base: Rgb): PaletteEntry {
  */
 internal fun artworkGradientColors(pixels: IntArray, count: Int = 4): List<Rgb> {
     if (count <= 0) return emptyList()
-    val swatches = extractArtworkSwatches(pixels, count).map { it.color }
-    return completeGradient(swatches.ifEmpty { listOf(PaletteFallback) }, count)
+    val swatches = extractArtworkSwatches(pixels, count)
+    return completeGradient(swatches.ifEmpty { FALLBACK_SWATCHES }, count)
         .sortedByDescending(::lightness)
 }
+
+/**
+ * Soft-knee tone curve, then the contrast guard. Unlike a hard clamp, two different light
+ * colours stay two different colours.
+ */
+private fun toneStop(color: Rgb): Rgb {
+    val lab = color.toOkLab()
+    val l = if (lab.l <= TONE_KNEE) lab.l else TONE_KNEE + (lab.l - TONE_KNEE) * TONE_SLOPE
+    val toned = if (l == lab.l) color else okLabToRgb(l, lab.a, lab.b)
+    return contrastSafeStop(toned)
+}
+
+private const val TONE_KNEE = 0.45
+private const val TONE_SLOPE = 0.18
 
 /** Lowers only OkLab lightness as needed so white player controls remain legible on each stop. */
 private fun contrastSafeStop(color: Rgb): Rgb {
@@ -427,47 +433,55 @@ private fun contrastSafeStop(color: Rgb): Rgb {
     return okLabToRgb(safe, lab.a, lab.b)
 }
 
-/** Creates smooth shortest-hue-arc OkLCH samples for Compose's otherwise sRGB-interpolated brush. */
+/** Straight OkLab blends: a ramp never passes through a hue that neither of its ends has. */
 internal fun interpolateArtworkGradient(colors: List<Rgb>, stepsPerSegment: Int = 4): List<Rgb> {
     if (colors.size < 2 || stepsPerSegment <= 0) return colors
     val result = ArrayList<Rgb>((colors.size - 1) * stepsPerSegment + 1)
     for (index in 0 until colors.lastIndex) {
-        val first = colors[index].toOkLab()
-        val second = colors[index + 1].toOkLab()
-        val firstChroma = sqrt(first.a * first.a + first.b * first.b)
-        val secondChroma = sqrt(second.a * second.a + second.b * second.b)
-        val firstHueRaw = atan2(first.b, first.a) * 180.0 / PI
-        val secondHueRaw = atan2(second.b, second.a) * 180.0 / PI
-        val firstHue = if (firstChroma < 0.015) secondHueRaw else firstHueRaw
-        val secondHue = if (secondChroma < 0.015) firstHue else secondHueRaw
-        val hueDelta = (secondHue - firstHue + 540.0) % 360.0 - 180.0
+        val x = colors[index].toOkLab()
+        val y = colors[index + 1].toOkLab()
         for (step in 0 until stepsPerSegment) {
-            val amount = step.toDouble() / stepsPerSegment
-            val hue = (firstHue + hueDelta * amount) * PI / 180.0
-            val chroma = firstChroma + (secondChroma - firstChroma) * amount
-            val light = first.l + (second.l - first.l) * amount
-            result += contrastSafeStop(okLabToRgb(light, chroma * cos(hue), chroma * sin(hue)))
+            val t = step.toDouble() / stepsPerSegment
+            result += contrastSafeStop(
+                okLabToRgb(x.l + (y.l - x.l) * t, x.a + (y.a - x.a) * t, x.b + (y.b - x.b) * t),
+            )
         }
     }
     result += contrastSafeStop(colors.last())
     return result
 }
 
-private fun completeGradient(source: List<Rgb>, count: Int): List<Rgb> {
-    val result = source.take(count).toMutableList()
-    var variant = 1
-    while (result.size < count) {
-        val original = source[(result.size - source.size).mod(source.size)]
-        val lab = original.toOkLab()
-        val direction = if (variant % 2 == 0) 1.0 else -1.0
-        val offset = 0.075 * ((variant + 1) / 2).coerceAtMost(3)
-        val generated = okLabToRgb(
-            l = (lab.l + direction * offset).coerceIn(0.08, 0.92),
-            a = lab.a,
-            b = lab.b,
-        )
-        result += generated
-        variant++
+/** Spare slots become shades of real colours, handed to the biggest areas first. */
+private fun completeGradient(swatches: List<ArtworkSwatch>, count: Int): List<Rgb> {
+    val source = swatches.take(count)
+    val copies = IntArray(source.size) { 1 }
+    repeat(count - source.size) {
+        val i = source.indices.maxBy { source[it].share / (copies[it] + 0.5) }
+        copies[i]++
     }
-    return result
+    return source.indices.flatMap { i ->
+        val lab = source[i].color.toOkLab()
+        val direction = if (lab.l > 0.45) -1.0 else 1.0
+        List(copies[i]) { step ->
+            if (step == 0) {
+                source[i].color
+            } else {
+                okLabToRgb((lab.l + direction * step * 0.06).coerceIn(0.0, 1.0), lab.a, lab.b)
+            }
+        }
+    }
+}
+
+private val FALLBACK_SWATCHES = listOf(ArtworkSwatch(PaletteFallback, 1.0))
+
+/** Lyrics canvas: large type, so each corner only has to hold white at 3:1. */
+internal fun lyricStop(color: Rgb): Rgb {
+    val lab = color.toOkLab()
+    var l = if (lab.l <= 0.55) lab.l else 0.55 + (lab.l - 0.55) * 0.25
+    var out = if (l == lab.l) color else okLabToRgb(l, lab.a, lab.b)
+    while (out.contrastWithWhite() < 3.0) {
+        l -= 0.01
+        out = okLabToRgb(l, lab.a, lab.b)
+    }
+    return out
 }
