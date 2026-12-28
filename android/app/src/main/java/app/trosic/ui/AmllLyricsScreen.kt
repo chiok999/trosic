@@ -510,7 +510,7 @@ private fun PlainLyricsStage(
                 color = ink.copy(alpha = if (isPicked) 1f else .88f),
                 style = TrosicType.lyricsPlainLine,
                 modifier = Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(Radius.control))
                     .background(if (isPicked) ink.copy(alpha = 0.16f) else Color.Transparent)
                     .combinedClickable(
                         onClick = { onLineTap(index) },
