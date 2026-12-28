@@ -5,6 +5,8 @@ import app.trosic.ui.amll.model.LyricLine
 import app.trosic.ui.amll.model.LyricWord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -247,4 +249,40 @@ class LyricsShareModelsTest {
             )
         },
     )
+
+    @Test fun aTimedBackgroundVocalKeepsItsOwnClock() {
+        val main = LyricLine(
+            words = listOf(
+                LyricWord(startTime = 1_000L, endTime = 2_000L, word = "hello "),
+                LyricWord(startTime = 2_000L, endTime = 3_000L, word = "world"),
+            ),
+            startTime = 1_000L, endTime = 3_000L,
+        )
+        val bg = LyricLine(
+            words = listOf(LyricWord(startTime = 1_500L, endTime = 2_500L, word = "echo")),
+            startTime = 1_500L, endTime = 2_500L,
+        )
+        val lines = buildShareLines(listOf(LyricGroup(index = 0, mainLine = main, bgLine = bg)), setOf(0))
+        assertEquals(1, lines.size)
+        assertEquals("echo", lines[0].subText)
+        assertNotNull("the vocal's timing reaches the share line", lines[0].subTiming)
+        assertEquals(1_500L, lines[0].subTiming!!.startTime)
+    }
+
+    @Test fun anUntimedBackgroundVocalCarriesTextWithoutAClock() {
+        val main = LyricLine(
+            words = listOf(
+                LyricWord(startTime = 1_000L, endTime = 2_000L, word = "hello "),
+                LyricWord(startTime = 2_000L, endTime = 3_000L, word = "world"),
+            ),
+            startTime = 1_000L, endTime = 3_000L,
+        )
+        val bg = LyricLine(
+            words = listOf(LyricWord(startTime = 0L, endTime = 0L, word = "echo")),
+            startTime = 0L, endTime = 0L,
+        )
+        val lines = buildShareLines(listOf(LyricGroup(index = 0, mainLine = main, bgLine = bg)), setOf(0))
+        assertEquals("echo", lines[0].subText)
+        assertNull("no invented clock for an untimed vocal", lines[0].subTiming)
+    }
 }

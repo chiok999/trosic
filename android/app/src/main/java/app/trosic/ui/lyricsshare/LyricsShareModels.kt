@@ -25,15 +25,13 @@ internal data class LyricsShareLine(
     val subText: String? = null,
     val isGap: Boolean = false,
     /**
-     * Where the line is sung in the track, when the lyrics are synced: the
-     * share video plays this stretch of the song and lights the line for it.
+     * Where the line is sung in the track, when the lyrics are synced.
      * Null for unsynced lyrics and for gap markers without a window.
      */
     val startMs: Long? = null,
     val endMs: Long? = null,
     /**
-     * The line as the player animates it — word timings included — so the
-     * share video can sweep the words exactly as the player does.
+     * The line as the player animates it — word timings included.
      * Null for unsynced lyrics.
      */
     val timing: LyricLine? = null,
@@ -87,13 +85,6 @@ internal data class LyricsShareRequest(
     /** The lyrics screen's palette at pick time; the card backdrop is built from it. */
     val palette: PaletteColors?,
     val lines: List<LyricsShareLine>,
-    /**
-     * The playing item's URI (`trosic-stream://…` for streamed tracks), read at
-     * share time for the video export's audio. Null when nothing is resolved —
-     * the video then exports silent rather than failing. Only ever set when
-     * the URI still belongs to the item the lines were picked from.
-     */
-    val streamUri: String? = null,
     /** How the passage is dressed; chosen in the share sheet, [ShareLook.POSTER] until then. */
     val look: ShareLook = ShareLook.POSTER,
 )
@@ -107,45 +98,8 @@ internal data class LyricsShareRequest(
  */
 internal const val SHARE_ROW_BUDGET = 260
 
-
 /** The most sung lines one card ever carries, however short they are. */
 internal const val SHARE_MAX_LINES = 6
-
-/**
- * A seconds count as a clock: `0:05`, `12:34`, or `1:01:01` past the hour.
- * For the untimed clip's start choice in the sheet.
- */
-/**
- * [lines] trimmed to the song window [startMs]..[endMs]: sung lines whose
- * window overlaps it survive, gap markers survive only between two kept
- * lines (a marker with nothing after or before it would only confess to a
- * skip nobody can see). A window that would empty the passage leaves it
- * untouched — trimming everything is a picking decision, not an accident
- * of a dragged handle.
- */
-internal fun trimShareLines(lines: List<LyricsShareLine>, startMs: Long, endMs: Long): List<LyricsShareLine> {
-    val kept = lines.indices.filter { index ->
-        val line = lines[index]
-        !line.isGap && (line.endMs ?: Long.MAX_VALUE) > startMs && (line.startMs ?: 0L) < endMs
-    }
-    if (kept.isEmpty()) return lines
-    val first = kept.first()
-    val last = kept.last()
-    val keptSet = kept.toSet()
-    return lines.filterIndexed { index, line -> if (line.isGap) index in first..last else index in keptSet }
-}
-
-internal fun formatClock(totalSeconds: Long): String {
-    val seconds = totalSeconds.coerceAtLeast(0L)
-    val hours = seconds / 3_600L
-    val minutes = (seconds % 3_600L) / 60L
-    val secs = seconds % 60L
-    return if (hours > 0L) {
-        "%d:%02d:%02d".format(hours, minutes, secs)
-    } else {
-        "%d:%02d".format(minutes, secs)
-    }
-}
 
 /**
  * The weighted length of [text]: a wide glyph (CJK, fullwidth) occupies two
@@ -276,8 +230,8 @@ internal fun buildShareLines(groups: List<LyricGroup>, picks: Set<Int>): List<Ly
 }
 
 /**
- * The stretch of the track line [index] of [lines] is sung over, for the share
- * video: from its stamp to its sung end, extended into the next line's stamp
+ * The stretch of the track line [index] of [lines] is sung over: from its
+ * stamp to its sung end, extended into the next line's stamp
  * only when the two are sung continuously. A run of picked lines plays as one
  * unbroken take; a line before a long instrumental keeps its own length
  * instead of holding the screen through the break.

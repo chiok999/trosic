@@ -175,7 +175,7 @@ internal fun LyricsShareSheet(
                     request = lookRequest,
                     showLogo = showLogo,
                     cardWidthPx = PREVIEW_WIDTH_PX,
-                ).render(null)
+                ).render()
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -191,7 +191,7 @@ internal fun LyricsShareSheet(
     // stands when tapped.
     val renderFullStill: suspend () -> Bitmap = {
         withContext(Dispatchers.Default) {
-            lyricsCardPainter(context, lookRequest, showLogo = showLogo).render(null)
+            lyricsCardPainter(context, lookRequest, showLogo = showLogo).render()
         }
     }
 
