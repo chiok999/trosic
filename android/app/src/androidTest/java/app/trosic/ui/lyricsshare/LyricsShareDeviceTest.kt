@@ -71,7 +71,7 @@ class LyricsShareDeviceTest {
         bitmap.recycle()
     }
 
-    @Test fun storyRowsStayInsideThePanel() {
+    @Test fun storyRowsStayInsideThePanel() = runBlocking {
         // Every placed row's ink box — baseline ± its paint's ascent/descent,
         // measured width from its x — must sit inside the panel the painter
         // reports. The screenshot tests crop to the frame, which could hide
