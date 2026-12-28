@@ -104,6 +104,7 @@ internal suspend fun lyricsCardPainter(
         layout, request.lines, ink, type.manrope500,
         cover = cover, palette = request.palette,
         title = request.title, artist = request.artist, showLogo = showLogo,
+        titleTypeface = type.outfit700,
     )
 }
 
@@ -829,6 +830,12 @@ private fun flatBackdropPaint(palette: PaletteColors?, ink: CardInk, phase: Floa
 private fun backdropPaintFor(spec: LookSpec, palette: PaletteColors?, ink: CardInk, w: Float, h: Float, phase: Float): Paint =
     if (spec.flat) flatBackdropPaint(palette, ink, phase) else backdropPaint(palette, w, h, ink, phase)
 
+/** [argb] with its alpha scaled by [factor] — for fades that must not mutate a shared paint. */
+private fun scaledAlpha(argb: Int, factor: Float): Int {
+    val alpha = ((argb ushr 24) * factor.coerceIn(0f, 1f)).roundToInt().coerceIn(0, 255)
+    return (alpha shl 24) or (argb and 0x00FFFFFF)
+}
+
 /** One channel of an ARGB int. Bit operations, not `Color`, so the colour maths runs in plain unit tests. */
 private fun redOf(argb: Int): Int = (argb shr 16) and 0xFF
 
@@ -935,8 +942,18 @@ internal class LyricsCardPainter(
     private val title: String = "",
     private val artist: String = "",
     private val showLogo: Boolean = true,
+    /** The headline face, for the end card's title. */
+    titleTypeface: Typeface = passedTypeface,
 ) {
     private val spec: LookSpec = lookSpec(layout.look)
+    private val endTitleTypeface: Typeface = titleTypeface
+
+    /** The clip's first sung moment in track time, pre-roll included — the motion clock's zero. */
+    private val clipStartMs: Long =
+        lines.filter { !it.isGap }.mapNotNull { it.startMs }.minOrNull()?.minus(MOTION_PRE_ROLL_MS) ?: 0L
+
+    /** The clip's last sung moment in track time — where the end card begins. */
+    private val clipEndMs: Long = lines.mapNotNull { it.endMs }.maxOrNull() ?: 0L
     val width: Int get() = layout.width
     val height: Int get() = layout.height
 
@@ -968,12 +985,13 @@ internal class LyricsCardPainter(
     /** Draws the card onto [canvas] at the card's own pixel size. */
     fun drawOn(canvas: Canvas, positionMs: Long?) {
         // Animated-backdrop looks carry no backdrop in the base: it is
-        // painted here, per frame, so it can drift. Stills get phase 0 —
-        // the same gradient the base would have baked.
+        // painted here, per frame, so it can drift through the palette.
+        // Stills get phase 0 — the same gradient the base would have baked.
         if (layout.backdropsAnimated) {
+            val phase = if (positionMs == null) 0f else driftPhase(positionMs, clipStartMs)
             canvas.drawRect(
                 0f, 0f, width.toFloat(), height.toFloat(),
-                backdropPaintFor(spec, palette, ink, width.toFloat(), height.toFloat(), 0f),
+                backdropPaintFor(spec, palette, ink, width.toFloat(), height.toFloat(), phase),
             )
         }
         // The overlay recycles its canvas bitmap when the export that owned
@@ -985,25 +1003,167 @@ internal class LyricsCardPainter(
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), layout.backdrop)
         }
         // The record turns over the base (Vinyl story frames); stills rest
-        // at angle zero. The motion layer feeds it the song's clock.
-        layout.record?.let { drawRecord(canvas, cover, palette, ink, it, angleDeg = 0f) }
+        // at angle zero.
+        layout.record?.let { rec ->
+            val angle = if (positionMs == null) 0f else vinylAngleDeg(positionMs, clipStartMs)
+            drawRecord(canvas, cover, palette, ink, rec, angle)
+        }
         if (positionMs == null) {
             for (placed in layout.rows) {
                 canvas.drawText(placed.row.text, placed.x, placed.baseline, placed.row.paint)
             }
             return
         }
-        for (placed in layout.rows) {
-            drawRowAt(canvas, placed, positionMs)
+        // Mid-song: the block breathes in at the head, settles so the
+        // singing line sits centred, swells as each line is sung through,
+        // and yields to the end card at the tail.
+        val entrance = entranceFactor(positionMs, clipStartMs)
+        val end = endCardFactor(positionMs, clipEndMs)
+        val alphaScale = entrance * (1f - end)
+        val dy = scrollGeometry?.let { scrollOffset(positionMs, it.starts, it.ends, it.centres, it.firstTop, it.lastBottom, it.regionTop, it.regionBottom) } ?: 0f
+        canvas.withSave {
+            if (dy != 0f) translate(0f, dy)
+            for (placed in layout.rows) {
+                drawRowAt(canvas, placed, positionMs, alphaScale)
+            }
+        }
+        if (end > 0f) drawEndCard(canvas, end)
+    }
+
+    /** Everything [scrollOffset] needs, measured once from the placed rows. */
+    private class ScrollGeometry(
+        val starts: LongArray,
+        val ends: LongArray,
+        val centres: FloatArray,
+        val firstTop: Float,
+        val lastBottom: Float,
+        val regionTop: Float,
+        val regionBottom: Float,
+    )
+
+    private val scrollGeometry: ScrollGeometry? by lazy {
+        val rect = layout.contentRect ?: return@lazy null
+        val sung = lines.indices.filter { idx ->
+            val line = lines[idx]
+            !line.isGap && line.startMs != null && line.endMs != null &&
+                layout.rows.any { it.row.line == idx }
+        }
+        if (sung.isEmpty() || layout.rows.isEmpty()) return@lazy null
+        ScrollGeometry(
+            starts = LongArray(sung.size) { lines[sung[it]].startMs!! },
+            ends = LongArray(sung.size) { lines[sung[it]].endMs!! },
+            centres = FloatArray(sung.size) { k ->
+                val idx = sung[k]
+                layout.rows.filter { it.row.line == idx }
+                    .map { it.baseline + (it.row.paint.ascent() + it.row.paint.descent()) / 2f }
+                    .average().toFloat()
+            },
+            firstTop = layout.rows.first().baseline + layout.rows.first().row.paint.ascent(),
+            lastBottom = layout.rows.last().baseline + layout.rows.last().row.paint.descent(),
+            regionTop = rect.top,
+            regionBottom = rect.bottom,
+        )
+    }
+
+    /**
+     * The end card: as the last line finishes, the scene crossfades to the
+     * sleeve, the title and the artist over a scrim — the frame a viewer
+     * lands on when the clip stops. No link is drawn: sharing links are
+     * deliberately not part of lyric shares.
+     */
+    private fun drawEndCard(canvas: Canvas, factor: Float) {
+        val a = factor.coerceIn(0f, 1f)
+        if (a <= 0f) return
+        val s = width / 1080f
+        val scrim = if (ink.lightBackdrop) 0xB3FFFFFF.toInt() else 0xB3000000.toInt()
+        canvas.drawRect(
+            0f, 0f, width.toFloat(), height.toFloat(),
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = scaledAlpha(scrim, a) },
+        )
+        val thumb = 300f * s
+        val thumbX = (width - thumb) / 2f
+        val thumbY = height * 0.27f
+        drawThumb(canvas, palette, cover, ink, thumbX, thumbY, thumb)
+        // The sleeve arrives with the fade, not ahead of it.
+        canvas.drawRect(
+            thumbX, thumbY, thumbX + thumb, thumbY + thumb,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = scaledAlpha(scrim, 1f - a) },
+        )
+        val titlePaint = textPaint(endTitleTypeface, 58f * s, ink.main).apply {
+            alpha = (255 * a).roundToInt()
+            textAlign = Paint.Align.CENTER
+        }
+        val titleText = ellipsised(title, titlePaint, width - 160f * s)
+        canvas.drawText(titleText, width / 2f, thumbY + thumb + 96f * s, titlePaint)
+        val artistPaint = textPaint(passedTypeface, 42f * s, ink.artist).apply {
+            alpha = (255 * a).roundToInt()
+            textAlign = Paint.Align.CENTER
+        }
+        val artistText = ellipsised(artist, artistPaint, width - 160f * s)
+        canvas.drawText(artistText, width / 2f, thumbY + thumb + 154f * s, artistPaint)
+        if (showLogo) {
+            val brandPaint = textPaint(endTitleTypeface, 34f * s, ink.brand).apply {
+                alpha = (255 * a).roundToInt()
+                textAlign = Paint.Align.CENTER
+                letterSpacing = 0.18f
+            }
+            canvas.drawText(BRAND, width / 2f, thumbY + thumb + 214f * s, brandPaint)
         }
     }
 
-    /** One row at one moment: sung, singing (with its sweep), waiting, or a breathing gap marker. */
-    private fun drawRowAt(canvas: Canvas, placed: PlacedRow, trackMs: Long) {
+    /**
+     * One row at one moment: sung, singing (with its sweep), waiting, or a
+     * breathing gap marker. The singing line swells toward [GROW_MAX] as it
+     * is sung through, scaled about the row's own centre so the block's
+     * layout never jumps — only the glyphs breathe.
+     */
+    private fun drawRowAt(canvas: Canvas, placed: PlacedRow, trackMs: Long, alphaScale: Float) {
+        val row = placed.row
+        val line = lines.getOrNull(row.line)
+        val scale = growFor(line, row, trackMs)
+        if (scale == 1f) {
+            drawRowAtBody(canvas, placed, trackMs, alphaScale)
+            return
+        }
+        val cx = placed.x + row.paint.measureText(row.text) / 2f
+        canvas.withSave {
+            translate(cx, placed.baseline)
+            scale(scale, scale)
+            translate(-cx, -placed.baseline)
+            drawRowAtBody(canvas, placed, trackMs, alphaScale)
+        }
+    }
+
+    /** The swell for this row at [trackMs]: the singing line's, by its governing window. */
+    private fun growFor(line: LyricsShareLine?, row: Row, trackMs: Long): Float {
+        if (line == null || line.isGap) return 1f
+        val window = governingWindow(line, row) ?: return 1f
+        if (trackMs < window.first || trackMs >= window.second) return 1f
+        return growScale(windowProgress(trackMs, window.first, window.second))
+    }
+
+    /** The window a row lights by: its own sub-line's when the vocal has timings, else the line's. */
+    private fun governingWindow(line: LyricsShareLine, row: Row): Pair<Long, Long>? {
+        if (row.isSub) {
+            val sub = line.subTiming
+            if (sub != null && sub.hasTiming) {
+                val start = sub.startTime.coerceAtLeast(0L)
+                return start to maxOf(sub.endTime, start)
+            }
+        }
+        val start = line.startMs ?: return null
+        return start to (line.endMs ?: start)
+    }
+
+    private fun drawRowAtBody(canvas: Canvas, placed: PlacedRow, trackMs: Long, alphaScale: Float) {
         val row = placed.row
         val line = lines.getOrNull(row.line)
         if (line == null) {
             canvas.drawText(row.text, placed.x, placed.baseline, row.paint)
+            return
+        }
+        if (row.isSub && !line.isGap) {
+            drawSubRowAt(canvas, placed, line, trackMs, alphaScale)
             return
         }
         val start = line.startMs ?: 0L
@@ -1012,7 +1172,7 @@ internal class LyricsCardPainter(
             // Already sung: the passed tint in the secondary face at full
             // strength — set apart from the waiting lines by weight, never
             // faded under readability. Gap markers keep their own rest state.
-            drawPassedRow(canvas, placed)
+            drawPassedRow(canvas, placed, alphaScale)
             return
         }
         val factor = when {
@@ -1021,14 +1181,62 @@ internal class LyricsCardPainter(
             line.isGap -> gapPulse(trackMs, start)
             else -> 1f
         }
-        if (line.isGap || row.isSub || factor != 1f) {
-            drawRow(canvas, placed, factor)
+        if (line.isGap || factor != 1f) {
+            drawRow(canvas, placed, factor * alphaScale)
             return
         }
         // The singing line: everything dim first, then the sung stretch lit
         // word by word over it — the player's own two-pass sweep, flattened.
-        drawRow(canvas, placed, BEFORE_FACTOR)
-        drawSungPart(canvas, placed, line, trackMs, start, end)
+        drawRow(canvas, placed, BEFORE_FACTOR * alphaScale)
+        val timing = line.timing
+        drawSungPart(
+            canvas, placed,
+            words = timing?.words.orEmpty(),
+            fullText = timing?.fullText.orEmpty(),
+            textLength = line.text.length,
+            trackMs = trackMs, start = start, end = end, alphaScale = alphaScale,
+        )
+    }
+
+    /**
+     * The background vocal at one moment. Timed vocals sweep with their own
+     * words, exactly as the line above does; untimed ones hang dim beneath
+     * it and take the passed tint when the line is sung through — flat, as
+     * they always were, because there is no clock to sweep them by.
+     */
+    private fun drawSubRowAt(
+        canvas: Canvas,
+        placed: PlacedRow,
+        line: LyricsShareLine,
+        trackMs: Long,
+        alphaScale: Float,
+    ) {
+        val sub = line.subTiming
+        if (sub == null || !sub.hasTiming) {
+            val start = line.startMs ?: 0L
+            val end = line.endMs ?: start
+            if (trackMs >= end) {
+                drawPassedRow(canvas, placed, alphaScale)
+            } else {
+                drawRow(canvas, placed, BEFORE_FACTOR * alphaScale)
+            }
+            return
+        }
+        val window = governingWindow(line, placed.row) ?: return
+        when {
+            trackMs >= window.second -> drawPassedRow(canvas, placed, alphaScale)
+            trackMs < window.first -> drawRow(canvas, placed, BEFORE_FACTOR * alphaScale)
+            else -> {
+                drawRow(canvas, placed, BEFORE_FACTOR * alphaScale)
+                drawSungPart(
+                    canvas, placed,
+                    words = sub.words,
+                    fullText = sub.fullText,
+                    textLength = line.subText?.length ?: placed.row.text.length,
+                    trackMs = trackMs, start = window.first, end = window.second, alphaScale = alphaScale,
+                )
+            }
+        }
     }
 
     /** The row at one brightness, on a copy — rows share paints, and the sweep must not leak into the still. */
@@ -1039,10 +1247,11 @@ internal class LyricsCardPainter(
     }
 
     /** A sung line in the passed tint and the secondary face, at full strength. */
-    private fun drawPassedRow(canvas: Canvas, placed: PlacedRow) {
+    private fun drawPassedRow(canvas: Canvas, placed: PlacedRow, alphaScale: Float = 1f) {
         val paint = Paint(placed.row.paint).apply {
             color = ink.passed
             typeface = passedTypeface
+            alpha = (this.alpha * alphaScale).roundToInt()
         }
         // RTL rows are placed by the primary face's measure; keep the sung
         // line's right edge where the line was placed.
@@ -1057,21 +1266,30 @@ internal class LyricsCardPainter(
     /**
      * The lit stretch of the singing row: whole words already sung, plus the
      * word under the playhead lit to its sung fraction, revealed with a clip
-     * so the fractional letter lands mid-glyph instead of popping whole.
+     * so the fractional letter lands mid-glyph instead of popping whole —
+     * and feathered past the clip edge in fading bands, so the fill's front
+     * is a soft edge travelling through the word rather than a hard wipe.
      * RTL rows reveal from the right edge — reading direction, not draw order.
      */
     private fun drawSungPart(
         canvas: Canvas,
         placed: PlacedRow,
-        line: LyricsShareLine,
+        words: List<LyricWord>,
+        fullText: String,
+        textLength: Int,
         trackMs: Long,
         start: Long,
         end: Long,
+        alphaScale: Float,
     ) {
         val row = placed.row
-        val litInRow = litChars(line, trackMs, start, end) - row.start
+        val litInRow = litCharCount(words, fullText, textLength, trackMs, start, end) - row.start
         if (litInRow <= 0f) return
-        val paint = row.paint
+        val paint = if (alphaScale >= 0.999f) {
+            row.paint
+        } else {
+            Paint(row.paint).apply { alpha = (row.paint.alpha * alphaScale).roundToInt() }
+        }
         // The lit boundary snaps to a whole grapheme: slicing mid-cluster
         // (between a surrogate pair, inside an emoji ZWJ sequence, under a
         // combining mark) draws tofu for a frame and measures a lie. The
@@ -1103,23 +1321,29 @@ internal class LyricsCardPainter(
             }
             drawText(row.text, placed.x, placed.baseline, paint)
         }
-    }
-
-    /**
-     * How many characters of [line] have been sung by [trackMs], counted in the
-     * trimmed text the rows were wrapped from. The arithmetic lives in
-     * [litCharCount] so it can be unit-tested without a Canvas.
-     */
-    private fun litChars(line: LyricsShareLine, trackMs: Long, start: Long, end: Long): Float {
-        val timing = line.timing
-        return litCharCount(
-            words = timing?.words.orEmpty(),
-            fullText = timing?.fullText.orEmpty(),
-            textLength = line.text.length,
-            trackMs = trackMs,
-            start = start,
-            end = end,
-        )
+        // The soft edge: the same lit text again in bands just past the
+        // boundary, each band fainter — a travelling gradient front
+        // instead of a knife edge. Three bands over half a glyph size is
+        // soft at video sizes and cheap at 30 fps.
+        val feather = paint.textSize * 0.45f
+        if (feather > 0f && clipW < rowW) {
+            val steps = 3
+            for (i in 1..steps) {
+                val x0 = clipW + feather * (i - 1) / steps
+                val x1 = clipW + feather * i / steps
+                val bandPaint = Paint(paint).apply {
+                    alpha = (paint.alpha * (1f - i.toFloat() / (steps + 1))).roundToInt()
+                }
+                canvas.withSave {
+                    if (row.rtl) {
+                        clipRect(placed.x + rowW - x1, top, placed.x + rowW - x0, bottom)
+                    } else {
+                        clipRect(placed.x + x0, top, placed.x + x1, bottom)
+                    }
+                    drawText(row.text, placed.x, placed.baseline, bandPaint)
+                }
+            }
+        }
     }
 
     /** Character boundaries that never split a grapheme cluster, for [text] (cached). */
