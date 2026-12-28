@@ -157,7 +157,16 @@ internal fun AmllLyricsScreen(
     val paletteColors = remember(basePalette, lyricSettings.paletteBrightness, lyricSettings.paletteSaturation) {
         AmllColorUtilities.adjustPalette(basePalette, lyricSettings.paletteBrightness, lyricSettings.paletteSaturation)
     }
-    val stageInk = Color(AmllColorUtilities.lyricInkColor(paletteColors, lyricSettings.rendererMode))
+    // Album corners are toned by lyricStop to hold white at 3:1 each, so white
+    // ink is safe on every corner — picking ink by average brightness left the
+    // bright corner unreadable on covers with both light and dark corners.
+    // Presets keep the luminance-chosen ink, and so does the no-artwork
+    // fallback palette (albumPalette is that very object until a cover lands).
+    val stageInk = if (usesAlbumPalette && albumPalette !== fallbackPalette) {
+        Color.White
+    } else {
+        Color(AmllColorUtilities.lyricInkColor(paletteColors, lyricSettings.rendererMode))
+    }
     var shareRequest by remember { mutableStateOf<LyricsShareRequest?>(null) }
     val lyricPicker = rememberLyricsPicker(
         groups = shareGroups,
@@ -474,7 +483,10 @@ private fun rememberAmllPalette(coverUrl: String?, enabled: Boolean, fallback: P
     // Both player and lyrics consume the same bounded cache and the same sampled swatches. The
     // shared loader also accepts local artwork URIs and keeps Coil-owned bitmaps untouched.
     val entry = rememberCoverPalette(coverUrl.takeIf { enabled })
-    val swatches = entry?.artworkColors.orEmpty()
+    // Each corner toned to hold white text at 3:1 (large lyric type) — the raw
+    // swatches could leave a whole corner unreadable under any single ink.
+    // The brightness/saturation sliders still apply afterwards, by choice.
+    val swatches = entry?.artworkColors.orEmpty().map(::lyricStop)
     if (swatches.size < 4) return fallback
     return remember(entry) {
         // Preserve AMLL's established diagonal corner placement while sharing the same four stops.

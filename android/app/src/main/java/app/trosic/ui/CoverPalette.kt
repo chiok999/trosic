@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.core.graphics.scale
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,6 +19,7 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 // `Image.toBitmap(...)` is an extension declared in the `coil3` package
 // (coil3.toBitmap(width = this.width, height = this.height)), not a member of Image. Without this
@@ -62,13 +64,27 @@ internal fun rememberCoverPalette(url: String?): PaletteEntry? {
     val base = T.c.bg
     val baseRgb = Rgb((base.red * 255).roundToInt(), (base.green * 255).roundToInt(), (base.blue * 255).roundToInt())
     val key = "$url|${baseRgb.r},${baseRgb.g},${baseRgb.b}"
-    remember(key) { CoverPaletteCache.get(key) }?.let { return it }
 
-    var themed by remember(key) { mutableStateOf<PaletteEntry?>(null) }
+    // A failed load is retried: one network hiccup used to strand a song on the
+    // default purple for as long as it stayed on screen, even after its artwork
+    // arrived. And while a new cover loads, the previous song's palette is held
+    // rather than flashing the theme defaults between tracks.
+    var last by remember { mutableStateOf<PaletteEntry?>(null) }
+    var loaded by remember(key) { mutableStateOf(CoverPaletteCache.get(key)) }
+    var failed by remember(key) { mutableStateOf(false) }
     LaunchedEffect(key) {
-        themed = loadPalette(context, url, baseRgb)
+        var attempt = 0
+        while (loaded == null && attempt < 3) {
+            loaded = loadPalette(context, url, baseRgb)
+            if (loaded == null) {
+                attempt++
+                if (attempt < 3) delay(1_500L * attempt)
+            }
+        }
+        failed = loaded == null
     }
-    return themed
+    SideEffect { loaded?.let { last = it } }
+    return loaded ?: if (failed) null else last
 }
 
 /**
