@@ -151,8 +151,9 @@ internal fun shareUsedRows(groups: List<LyricGroup>, picks: Set<Int>): Int =
 
 /**
  * The picked lines as card lines, in order, with a gap marker wherever the
- * pick jumps over unchosen lines or an instrumental interlude of at least
- * [GAP_NOTICE_MS] sits between two picked lines.
+ * pick jumps over unchosen lines. An instrumental between two picked
+ * neighbours earns no marker: nothing was omitted there, and the timeline
+ * moves on from the sung end.
  *
  * Pure on purpose: the picker owns the gestures, this owns the reading of
  * them, and the unit tests pin the reading.
@@ -172,12 +173,13 @@ internal fun buildShareLines(groups: List<LyricGroup>, picks: Set<Int>): List<Ly
             if (text.isBlank()) return@forEachIndexed
             if (position > 0) {
                 val prevIndex = chosen[position - 1]
-                val skipped = index > prevIndex + 1
-                val prevWindow = if (synced) singWindow(lines, prevIndex, index) else null
-                val gapStart = prevWindow?.second
-                val currStart = main.startTime.coerceAtLeast(0L)
-                val interlude = synced && gapStart != null && currStart - gapStart >= GAP_NOTICE_MS
-                if (skipped || interlude) {
+                // The marker means lines were omitted here. An instrumental
+                // between two picked neighbours is not an omission: no marker,
+                // and the timeline moves on from the sung end.
+                if (index > prevIndex + 1) {
+                    val prevWindow = if (synced) singWindow(lines, prevIndex, index) else null
+                    val gapStart = prevWindow?.second
+                    val currStart = main.startTime.coerceAtLeast(0L)
                     var gStart: Long? = null
                     var gEnd: Long? = null
                     if (synced && gapStart != null && currStart > gapStart) {
@@ -186,8 +188,8 @@ internal fun buildShareLines(groups: List<LyricGroup>, picks: Set<Int>): List<Ly
                             gStart = gapStart
                             gEnd = currStart
                         } else {
-                            // Capped long skip: play the lead-in to the next line
-                            // so the video transitions naturally instead of cutting dead air.
+                            // Capped long skip: the marker holds the last stretch
+                            // of the skipped singing before the next picked line.
                             gStart = currStart - MAX_GAP_SHARE_MS
                             gEnd = currStart
                         }
@@ -239,14 +241,21 @@ internal fun singWindow(lines: List<LyricLine>, index: Int, nextPicked: Int?): P
 }
 
 /**
- * When [line] stops being sung: the earliest end its data claims — its own
- * end stamp or its last word's end — believed only while that span is
+ * When [line] stops being sung. A multi-word line whose last word carries a
+ * measured end ([LyricLine.lastWordEndIsMeasured]) is believed outright,
+ * however long it claims: word timings know where the singing stopped, and
+ * slow singing is slow singing. Every other line is believed only while its
+ * earliest claimed end — its own end stamp or its last word's end — is
  * plausible for the words, and capped to a text-based estimate otherwise.
  * Line-synced data claims the next line's stamp as its end; past a long
  * break that claim is the break, not the singing.
  */
 internal fun sungWindowEnd(line: LyricLine): Long {
     val start = line.startTime.coerceAtLeast(0L)
+    if (line.words.size > 1 && line.lastWordEndIsMeasured) {
+        val lastEnd = line.words.last().endTime
+        if (lastEnd > start) return lastEnd
+    }
     val estimated = estimateSungMs(line.fullText)
     val claimed = listOfNotNull(
         line.endTime.takeIf { it > start },
@@ -294,5 +303,3 @@ private const val SUNG_MAX_MS = 25_000L
 /** Longest an instrumental gap between picked lines is held in the share clip. */
 private const val MAX_GAP_SHARE_MS = 20_000L
 
-/** An interlude at least this long between picked lines earns a gap marker. */
-private const val GAP_NOTICE_MS = 1_500L

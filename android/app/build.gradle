@@ -432,8 +432,8 @@ android {
         //                   with long rests compressed to their lead-in, and
         //                   degrading step by step (lighter tier, silence,
         //                   still card) instead of ever failing the share.
-        versionCode 169
-        versionName "1.10.118"
+        versionCode 170
+        versionName "1.10.119"
     }
 
     signingConfigs {

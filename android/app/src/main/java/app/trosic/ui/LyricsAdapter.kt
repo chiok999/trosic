@@ -32,6 +32,7 @@ internal fun LyricsHit.toStageGroups(durationMs: Long): List<LyricGroup> = lines
             words = timedWords,
             startTime = line.startMs,
             endTime = safeLineEnd,
+            lastWordEndIsMeasured = line.words.lastOrNull()?.endMs != null,
         ),
         bgLine = background,
     )
