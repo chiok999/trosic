@@ -322,6 +322,7 @@ private class LyricsOverlay(
  * cap well past any fluent-length song. Null on any failure: the ladder
  * simply starts silent.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 private suspend fun materializeAudio(context: Context, streamUri: String, dir: File): File? =
     withContext(Dispatchers.IO) {
         val out = File(dir, "share-audio.mp3")
