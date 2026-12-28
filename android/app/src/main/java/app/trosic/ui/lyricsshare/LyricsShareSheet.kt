@@ -157,6 +157,10 @@ internal fun LyricsShareSheet(
     // The story is what these are mostly made for, so it is where the sheet
     // opens; the sung clip and the card cut to its lines are one tap away.
     var mode by remember(request) { mutableStateOf(ShareMode.STORY) }
+    /** How the passage is dressed; the request's look until the reader picks another. */
+    var look by remember(request) { mutableStateOf(request.look) }
+    /** The request as dressed: what every painter and the export are handed. */
+    val lookRequest = remember(request, look) { request.copy(look = look) }
     var showLogo by remember(request) { mutableStateOf(loadShowLogo(context)) }
     var image by remember(request) { mutableStateOf<Bitmap?>(null) }
     var failure by remember(request) { mutableStateOf<ShareFailure?>(null) }
@@ -181,7 +185,7 @@ internal fun LyricsShareSheet(
     var untimedStartSec by remember(request) { mutableIntStateOf(0) }
     /** The start slider's dragging position, committed on release. */
     var startDraft by remember(request) { mutableFloatStateOf(0f) }
-    var resetKey by remember(request) { mutableStateOf<Triple<ShareMode, Boolean, Int>?>(null) }
+    var resetKey by remember(request) { mutableStateOf<List<Any?>?>(null) }
 
     fun cancelExport() {
         exportGeneration++
@@ -325,8 +329,8 @@ internal fun LyricsShareSheet(
     }
 
     val tickKey = if (mode == ShareMode.VIDEO) previewFrameMs else 0L
-    LaunchedEffect(request, mode, showLogo, tickKey) {
-        val key = Triple(mode, showLogo, untimedStartSec)
+    LaunchedEffect(lookRequest, mode, showLogo, tickKey) {
+        val key = listOf(mode, showLogo, untimedStartSec, look)
         val wasReset = resetKey != key
         if (wasReset) {
             resetKey = key
@@ -341,11 +345,11 @@ internal fun LyricsShareSheet(
         try {
             image = when (mode) {
                 ShareMode.STORY -> withContext(Dispatchers.Default) {
-                    lyricsCardPainter(context, request, story = true, showLogo = showLogo).render(null)
+                    lyricsCardPainter(context, lookRequest, story = true, showLogo = showLogo).render(null)
                 }
 
                 ShareMode.CARD -> withContext(Dispatchers.Default) {
-                    lyricsCardPainter(context, request, story = false, showLogo = showLogo).render(null)
+                    lyricsCardPainter(context, lookRequest, story = false, showLogo = showLogo).render(null)
                 }
 
                 ShareMode.VIDEO -> {
@@ -366,10 +370,10 @@ internal fun LyricsShareSheet(
                         failure = ShareFailure.ENCODE
                         null
                     } else {
-                        val timed = if (plan.timedLines === request.lines) {
-                            request
+                        val timed = if (plan.timedLines === lookRequest.lines) {
+                            lookRequest
                         } else {
-                            request.copy(lines = plan.timedLines)
+                            lookRequest.copy(lines = plan.timedLines)
                         }
                         // The preview is drawn at most 720 wide however the
                         // export tier sizes its frames: the sheet shows a
@@ -412,7 +416,7 @@ internal fun LyricsShareSheet(
                 try {
                     val outcome = videoOutcome ?: exportLyricsVideo(
                         context,
-                        request,
+                        lookRequest,
                         showLogo,
                         onProgress = { p -> exportProgress = p },
                         untimedStartMs = untimedStartSec * 1_000L,
@@ -524,6 +528,48 @@ internal fun LyricsShareSheet(
                 ) {
                     cancelExport()
                     mode = ShareMode.CARD
+                }
+            }
+
+            // The look: how the passage is dressed. Changing it cancels any
+            // export in flight (its frames were being made in the old look)
+            // and every preview re-dresses at once.
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control))
+                    .background(Color(0xFF222228)).padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                ShapeButton(
+                    label = stringResource(R.string.lyrics_share_look_poster),
+                    selected = look == ShareLook.POSTER,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    cancelExport()
+                    look = ShareLook.POSTER
+                }
+                ShapeButton(
+                    label = stringResource(R.string.lyrics_share_look_glow),
+                    selected = look == ShareLook.GLOW,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    cancelExport()
+                    look = ShareLook.GLOW
+                }
+                ShapeButton(
+                    label = stringResource(R.string.lyrics_share_look_vinyl),
+                    selected = look == ShareLook.VINYL,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    cancelExport()
+                    look = ShareLook.VINYL
+                }
+                ShapeButton(
+                    label = stringResource(R.string.lyrics_share_look_minimal),
+                    selected = look == ShareLook.MINIMAL,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    cancelExport()
+                    look = ShareLook.MINIMAL
                 }
             }
 

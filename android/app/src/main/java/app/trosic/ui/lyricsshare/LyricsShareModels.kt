@@ -37,6 +37,13 @@ internal data class LyricsShareLine(
      * Null for unsynced lyrics.
      */
     val timing: LyricLine? = null,
+    /**
+     * The background vocal's own timed line, when the provider timed it —
+     * so the small line underneath sweeps with its own words instead of
+     * sitting flat while the line above it lights. Null whenever [subText]
+     * is absent or carries no timing of its own.
+     */
+    val subTiming: LyricLine? = null,
 ) {
     /**
      * Whether this line carries real timing (a stamp, or words that span
@@ -51,6 +58,21 @@ internal data class LyricsShareLine(
 /** Whether this stage line carries real timing: a stamp past zero, or any word spanning time. */
 internal val LyricLine.hasTiming: Boolean
     get() = startTime > 0L || words.any { it.endTime > it.startTime }
+
+/** The four ways a share can be dressed. One painter, four looks — a look is data (see the painter's spec table), never a second painter. */
+internal enum class ShareLook {
+    /** Huge left-aligned type filling the frame, small credit at the bottom. */
+    POSTER,
+
+    /** Blurred full-bleed artwork, one active line centred and large. */
+    GLOW,
+
+    /** A turning record with the sleeve, the lyrics underneath. */
+    VINYL,
+
+    /** Flat colour, type only. */
+    MINIMAL,
+}
 
 /**
  * Everything the card renderer needs, gathered once by the lyrics screen:
@@ -72,6 +94,8 @@ internal data class LyricsShareRequest(
      * the URI still belongs to the item the lines were picked from.
      */
     val streamUri: String? = null,
+    /** How the passage is dressed; chosen in the share sheet, [ShareLook.POSTER] until then. */
+    val look: ShareLook = ShareLook.POSTER,
 )
 
 /**
@@ -215,8 +239,8 @@ internal fun buildShareLines(groups: List<LyricGroup>, picks: Set<Int>): List<Ly
                 }
             }
             val window = if (synced) singWindow(lines, index, chosen.getOrNull(position + 1)) else null
-            val bg = groups.getOrNull(index)?.bgLine?.fullText?.trim()
-                ?.takeIf { it.isNotBlank() && it != text }
+            val bgLine = groups.getOrNull(index)?.bgLine
+            val bg = bgLine?.fullText?.trim()?.takeIf { it.isNotBlank() && it != text }
             add(
                 LyricsShareLine(
                     text = text,
@@ -224,6 +248,7 @@ internal fun buildShareLines(groups: List<LyricGroup>, picks: Set<Int>): List<Ly
                     startMs = window?.first,
                     endMs = window?.second,
                     timing = main.takeIf { synced && main.hasTiming },
+                    subTiming = bgLine?.takeIf { bg != null && synced && it.hasTiming },
                 ),
             )
         }
