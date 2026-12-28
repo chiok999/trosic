@@ -72,6 +72,8 @@ internal fun rememberLyricsPicker(
     artworkUrl: String?,
     palette: PaletteColors?,
     onCard: (LyricsShareRequest) -> Unit,
+    /** The playing item's URI, read at share time for the video's soundtrack; null when unresolved. */
+    streamUriProvider: () -> String? = { null },
 ): LyricsPickerState {
     val view = LocalView.current
     val context = LocalContext.current
@@ -159,6 +161,7 @@ internal fun rememberLyricsPicker(
                     artworkUrl = artworkUrl,
                     palette = palette,
                     lines = picked,
+                    streamUri = runCatching { streamUriProvider() }.getOrNull(),
                 ),
             )
         }

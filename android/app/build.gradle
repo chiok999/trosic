@@ -422,8 +422,18 @@ android {
         //                   over the lyrics palette gradient — with the white
         //                   Trosic glyph + wordmark, saveable to the gallery or
         //                   shareable as a PNG. Synced lyric video comes next.
-        versionCode 162
-        versionName "1.10.111"
+        // 1.10.112          Lyrics-share video. The same pick becomes a short
+        //                   clip: the story card held under a timed overlay —
+        //                   words lighting as they are sung, sung lines falling
+        //                   back, gaps breathing — with the song clipped to
+        //                   the passage underneath. Sized to the device (540p
+        //                   at 15fps under about 2.5 MB; 360p at 12fps under
+        //                   about 1.2 MB on small phones), capped at a minute
+        //                   with long rests compressed to their lead-in, and
+        //                   degrading step by step (lighter tier, silence,
+        //                   still card) instead of ever failing the share.
+        versionCode 163
+        versionName "1.10.112"
     }
 
     signingConfigs {
@@ -509,6 +519,10 @@ dependencies {
     // Playback: ExoPlayer behind a MediaSessionService.
     implementation "androidx.media3:media3-exoplayer:1.11.2"
     implementation "androidx.media3:media3-session:1.11.2"
+    // Lyrics-share video: one still base under a timed overlay, the song
+    // clipped underneath, rendered at the device tier's size and rate.
+    implementation "androidx.media3:media3-transformer:1.11.2"
+    implementation "androidx.media3:media3-effect:1.11.2"
     // The four core modules. Each is JVM-unit-tested on its own; see settings.gradle.
     implementation project(':core:stream')
     implementation project(':core:crypto')

@@ -52,6 +52,12 @@ internal data class LyricsShareRequest(
     /** The lyrics screen's palette at pick time; the card backdrop is built from it. */
     val palette: PaletteColors?,
     val lines: List<LyricsShareLine>,
+    /**
+     * The playing item's URI (`trosic-stream://…` for streamed tracks), read at
+     * share time for the video export's audio. Null when nothing is resolved —
+     * the video then exports silent rather than failing.
+     */
+    val streamUri: String? = null,
 )
 
 /**

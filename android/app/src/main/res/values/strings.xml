@@ -228,4 +228,9 @@
     <string name="lyrics_share_chooser">Share your lyrics</string>
     <string name="lyrics_share_your_card">Your lyrics card</string>
     <string name="lyrics_share_couldnt_draw">Couldn\'t draw that picture. Try picking fewer lines.</string>
+    <string name="lyrics_share_video">Video</string>
+    <string name="lyrics_share_couldnt_video">Couldn\'t make that video. Try picking fewer lines.</string>
+    <string name="lyrics_share_video_meta">%1$s MB · %2$d s</string>
+    <string name="lyrics_share_video_silent">Silent</string>
+    <string name="lyrics_share_video_making">Making video · %1$d%%</string>
 </resources>

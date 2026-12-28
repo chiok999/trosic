@@ -90,11 +90,58 @@ internal suspend fun cacheCardForSharing(context: Context, bitmap: Bitmap): File
         }.getOrNull()
     }
 
+/** Copies the exported [file] into Movies/Trosic as an MP4 named for the song. */
+internal suspend fun saveVideoToGallery(context: Context, file: File, title: String): Boolean =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val name = "trosic-lyrics-${slug(title)}.mp4"
+            val expected = file.length()
+            if (expected == 0L) error("empty export")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = context.contentResolver
+                val values = ContentValues().apply {
+                    put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/Trosic")
+                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: error("no row")
+                try {
+                    val written = resolver.openOutputStream(uri)?.use { sink ->
+                        file.inputStream().use { source -> source.copyTo(sink) }
+                    } ?: error("no stream")
+                    check(written == expected) { "short write" }
+                    val published = resolver.update(
+                        uri,
+                        ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) },
+                        null,
+                        null,
+                    )
+                    check(published == 1) { "not published" }
+                } catch (error: Throwable) {
+                    try {
+                        resolver.delete(uri, null, null)
+                    } catch (cleanupError: Throwable) {
+                        // Best effort: an unpublished row is swept by the media store.
+                    }
+                    throw error
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "Trosic")
+                dir.mkdirs()
+                file.copyTo(File(dir, name), overwrite = true)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
 /** [file] handed to another app, through the same FileProvider folder the Replay uses. */
-internal fun shareCardIntent(context: Context, file: File): Intent? = runCatching {
+internal fun shareCardIntent(context: Context, file: File, mimeType: String = "image/png"): Intent? = runCatching {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     Intent(Intent.ACTION_SEND)
-        .setType("image/png")
+        .setType(mimeType)
         .putExtra(Intent.EXTRA_STREAM, uri)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 }.getOrNull()

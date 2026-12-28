@@ -293,16 +293,22 @@ private fun darkened(argb: Int, factor: Float = 0.82f): Int = Color.argb(
 
 /**
  * Draws the card at a moment of the song. With no position this is the still
- * card — every line lit — which is what the image share sends. The timed
- * drawing (sweep, lifts, fades) lands with the video phase, on this same
- * painter, so preview, image and video can never disagree about the layout.
+ * card — every line lit — which is what the image share sends. At a position
+ * the card is mid-song: lines already sung fall back, the line being sung
+ * lights word by word as the playhead crosses it, lines not yet reached wait
+ * dim at full-page opacity, and a gap marker breathes while its stretch of
+ * music plays. Preview, image and video all draw through here, so they can
+ * never disagree about the layout — only about the moment.
  */
 internal class LyricsCardPainter(
     private val layout: CardLayout,
-    @Suppress("unused") private val lines: List<LyricsShareLine>,
+    private val lines: List<LyricsShareLine>,
 ) {
     val width: Int get() = layout.width
     val height: Int get() = layout.height
+
+    /** The frosted base (backdrop, panel, sleeve, credit) with no words on it — the video's base frame. */
+    val baseBitmap: Bitmap get() = layout.base
 
     private val basePaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
@@ -318,9 +324,137 @@ internal class LyricsCardPainter(
     /** Draws the card onto [canvas] at the card's own pixel size. */
     fun drawOn(canvas: Canvas, positionMs: Long?) {
         canvas.drawBitmap(layout.base, 0f, 0f, basePaint)
-        for (placed in layout.rows) {
-            canvas.drawText(placed.row.text, placed.x, placed.baseline, placed.row.paint)
+        if (positionMs == null) {
+            for (placed in layout.rows) {
+                canvas.drawText(placed.row.text, placed.x, placed.baseline, placed.row.paint)
+            }
+            return
         }
+        for (placed in layout.rows) {
+            drawRowAt(canvas, placed, positionMs)
+        }
+    }
+
+    /** One row at one moment: sung, singing (with its sweep), waiting, or a breathing gap marker. */
+    private fun drawRowAt(canvas: Canvas, placed: PlacedRow, trackMs: Long) {
+        val row = placed.row
+        val line = lines.getOrNull(row.line)
+        if (line == null) {
+            canvas.drawText(row.text, placed.x, placed.baseline, row.paint)
+            return
+        }
+        val start = line.startMs ?: 0L
+        val end = line.endMs ?: start
+        val factor = when {
+            trackMs < start -> BEFORE_FACTOR
+            trackMs >= end -> AFTER_FACTOR
+            line.isGap -> gapPulse(trackMs, start)
+            else -> 1f
+        }
+        if (line.isGap || row.isSub || factor != 1f) {
+            drawRow(canvas, placed, factor)
+            return
+        }
+        // The singing line: everything dim first, then the sung stretch lit
+        // word by word over it — the player's own two-pass sweep, flattened.
+        drawRow(canvas, placed, BEFORE_FACTOR)
+        drawSungPart(canvas, placed, line, trackMs, start, end)
+    }
+
+    /** The row at one brightness, on a copy — rows share paints, and the sweep must not leak into the still. */
+    private fun drawRow(canvas: Canvas, placed: PlacedRow, factor: Float) {
+        val paint = Paint(placed.row.paint)
+        paint.alpha = (placed.row.paint.alpha * factor).roundToInt()
+        canvas.drawText(placed.row.text, placed.x, placed.baseline, paint)
+    }
+
+    /**
+     * The lit stretch of the singing row: whole words already sung, plus the
+     * word under the playhead lit to its sung fraction, revealed with a clip
+     * so the fractional letter lands mid-glyph instead of popping whole.
+     * RTL rows reveal from the right edge — reading direction, not draw order.
+     */
+    private fun drawSungPart(
+        canvas: Canvas,
+        placed: PlacedRow,
+        line: LyricsShareLine,
+        trackMs: Long,
+        start: Long,
+        end: Long,
+    ) {
+        val row = placed.row
+        val litInRow = litChars(line, trackMs, start, end) - row.start
+        if (litInRow <= 0f) return
+        val whole = litInRow.toInt().coerceIn(0, row.text.length)
+        val frac = (litInRow - whole).coerceIn(0f, 1f)
+        val paint = row.paint
+        val prefixW = if (whole > 0) paint.measureText(row.text, 0, whole) else 0f
+        val clipW = if (frac > 0f && whole < row.text.length) {
+            val nextW = paint.measureText(row.text, 0, whole + 1)
+            prefixW + frac * (nextW - prefixW)
+        } else {
+            prefixW
+        }
+        if (clipW <= 0f) return
+        val pad = paint.textSize * 0.35f
+        val top = placed.baseline + paint.ascent() - pad
+        val bottom = placed.baseline + paint.descent() + pad
+        val rowW = paint.measureText(row.text)
+        canvas.save()
+        if (row.rtl) {
+            canvas.clipRect(placed.x + rowW - clipW, top, placed.x + rowW, bottom)
+        } else {
+            canvas.clipRect(placed.x, top, placed.x + clipW, bottom)
+        }
+        canvas.drawText(row.text, placed.x, placed.baseline, paint)
+        canvas.restore()
+    }
+
+    /**
+     * How many characters of [line] have been sung by [trackMs]: whole words
+     * behind the playhead plus the fraction of the word under it, counted in
+     * the trimmed text the rows were wrapped from. Without word timings the
+     * window itself is the clock — characters in proportion to time.
+     */
+    private fun litChars(line: LyricsShareLine, trackMs: Long, start: Long, end: Long): Float {
+        val timing = line.timing
+        if (timing != null && timing.words.isNotEmpty()) {
+            var chars = -timing.fullText.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0).toFloat()
+            for (word in timing.words) {
+                val len = word.word.length
+                when {
+                    trackMs >= word.endTime -> chars += len
+                    trackMs > word.startTime -> {
+                        val span = (word.endTime - word.startTime).coerceAtLeast(1L)
+                        chars += len * ((trackMs - word.startTime).toFloat() / span)
+                        break
+                    }
+
+                    else -> break
+                }
+            }
+            return chars.coerceIn(0f, line.text.length.toFloat())
+        }
+        val span = (end - start).coerceAtLeast(1L)
+        val frac = ((trackMs - start).toFloat() / span).coerceIn(0f, 1f)
+        return frac * line.text.length
+    }
+
+    /** The gap marker's breathing while its stretch plays: a slow swell in and out, never a blink. */
+    private fun gapPulse(trackMs: Long, start: Long): Float {
+        val phase = (((trackMs - start) % GAP_PULSE_PERIOD_MS) + GAP_PULSE_PERIOD_MS) % GAP_PULSE_PERIOD_MS
+        val wave = 0.5f - 0.5f * kotlin.math.cos(phase.toFloat() / GAP_PULSE_PERIOD_MS * 2f * Math.PI.toFloat())
+        return 0.72f + 0.28f * wave
+    }
+
+    private companion object {
+        /** Lines not yet sung wait at a little over half light. */
+        const val BEFORE_FACTOR = 0.55f
+
+        /** Lines already sung fall back, but stay readable — the verse is the point. */
+        const val AFTER_FACTOR = 0.38f
+
+        const val GAP_PULSE_PERIOD_MS = 1_800L
     }
 }
 

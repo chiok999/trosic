@@ -1,0 +1,310 @@
+package app.trosic.ui.lyricsshare
+
+import android.app.ActivityManager
+import android.content.Context
+import android.graphics.Canvas
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import androidx.media3.common.Effect
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.effect.CanvasOverlay
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.Presentation
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
+import androidx.media3.transformer.AudioEncoderSettings
+import app.trosic.DeezerDataSource
+import app.trosic.DeezerStreaming
+import app.trosic.TrosicSession
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+
+/**
+ * The picked lines as a short video: the card's own story base held under a
+ * timed overlay, the song clipped underneath, sized and priced by
+ * [buildVideoPlan] before anything renders.
+ *
+ * Built to survive the phones it runs on. The render is one still image and
+ * one reused overlay bitmap at the device's tier size and frame rate — never
+ * a screen recording, never a stack of full-size frames — and every failure
+ * steps down a ladder instead of failing the share:
+ *
+ * 1. the full plan: tier frames, timed overlay, clipped song;
+ * 2. the same song with the payload lightened: the lower tier, still timed;
+ * 3. silent: the timed overlay with no soundtrack (no stream, or a broken one);
+ * 4. static: the still card held for the clip's length, no overlay at all;
+ * 5. nothing — the sheet says the video could not be made, soft as every
+ *    other failure here.
+ *
+ * The audio rides the app's own decrypting data source, so a streamed track
+ * clips exactly as it plays; a downloaded file's URI goes through the same
+ * factory's ordinary delegation. Composition is two parallel sequences — the
+ * still base with its overlay, and the song clips abutting in output time —
+ * mixed by the transformer, so the soundtrack and the sweep share the plan's
+ * one timeline by construction.
+ */
+internal suspend fun exportLyricsVideo(
+    context: Context,
+    request: LyricsShareRequest,
+    showLogo: Boolean,
+    onProgress: (Int) -> Unit,
+): File? = withContext(Dispatchers.Default) {
+    val tier = deviceVideoTier(context)
+    // Soundtrack only when there is something to clip and lyrics timed to it:
+    // an untimed sweep over the real song would only pretend to follow it.
+    val withSong = request.streamUri != null && request.lines.any { it.timing != null }
+    val basePlan = buildVideoPlan(request.lines, tier, silent = !withSong) ?: return@withContext null
+    val lowPlan = if (tier == VIDEO_TIER_HIGH) {
+        buildVideoPlan(request.lines, VIDEO_TIER_LOW, silent = !withSong)
+    } else {
+        null
+    }
+    val lightest = lowPlan ?: basePlan
+    val attempts = listOfNotNull(
+        Attempt(basePlan, withAudio = !basePlan.silent, overlay = true),
+        lowPlan?.let { Attempt(it, withAudio = !it.silent, overlay = true) },
+        Attempt(lightest, withAudio = false, overlay = true),
+        Attempt(lightest, withAudio = false, overlay = false),
+    )
+    for (attempt in attempts) {
+        onProgress(0)
+        val file = try {
+            exportAttempt(context, request, attempt, showLogo, onProgress)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            null
+        }
+        if (file != null) return@withContext file
+    }
+    null
+}
+
+/** Which device tier an export on this phone should cost. */
+internal fun deviceVideoTier(context: Context): VideoTier {
+    val manager = context.getSystemService(ActivityManager::class.java) ?: return VIDEO_TIER_LOW
+    val info = ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
+    return videoTierFor(info.totalMem / (1024L * 1024L), manager.isLowRamDevice)
+}
+
+private class Attempt(val plan: VideoPlan, val withAudio: Boolean, val overlay: Boolean)
+
+private suspend fun exportAttempt(
+    context: Context,
+    request: LyricsShareRequest,
+    attempt: Attempt,
+    showLogo: Boolean,
+    onProgress: (Int) -> Unit,
+): File? {
+    val plan = attempt.plan
+    val tier = plan.tier
+    // The overlay draws the timed words onto the still card's own base: the
+    // base PNG is that card minus its rows, so image, preview and video are
+    // one layout at three moments, never three layouts.
+    val timedRequest = if (plan.timedLines === request.lines) {
+        request
+    } else {
+        request.copy(lines = plan.timedLines)
+    }
+    val painter = lyricsCardPainter(
+        context = context,
+        request = timedRequest,
+        story = true,
+        showLogo = showLogo,
+        cardWidthPx = tier.width,
+    )
+    val dir = File(context.cacheDir, SHARE_DIR).apply { mkdirs() }
+    val basePng = File(dir, "video-base-${tier.width}x${tier.height}.png")
+    FileOutputStream(basePng).use { out ->
+        check(painter.baseBitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)) {
+            "base frame would not write"
+        }
+    }
+    val output = File(dir, "lyrics-${System.currentTimeMillis()}.mp4")
+    val overlay = if (attempt.overlay) LyricsOverlay(painter, plan) else null
+    val composition = buildComposition(basePng, plan, request.streamUri, attempt.withAudio, overlay)
+    val encoderFactory = DefaultEncoderFactory.Builder(context)
+        .setRequestedVideoEncoderSettings(
+            VideoEncoderSettings.Builder().setBitrate(plan.videoBitrateBps).build(),
+        )
+        .setRequestedAudioEncoderSettings(
+            AudioEncoderSettings.Builder().setBitrate(plan.audioBitrateBps).build(),
+        )
+        .build()
+    val done = runTransformer(context, composition, encoderFactory, output, onProgress)
+    if (!done || output.length() == 0L) {
+        output.delete()
+        return null
+    }
+    return output
+}
+
+/**
+ * The composition: the still base (with the timed overlay and the exact tier
+ * size presented over it) in one sequence, the song's clips abutting in
+ * output time in a parallel one. Audio ids are unique per clip, as a
+ * composition requires.
+ */
+private fun buildComposition(
+    basePng: File,
+    plan: VideoPlan,
+    streamUri: String?,
+    withAudio: Boolean,
+    overlay: LyricsOverlay?,
+): Composition {
+    val effects = mutableListOf<Effect>(
+        Presentation.createForWidthAndHeight(
+            plan.tier.width,
+            plan.tier.height,
+            Presentation.LAYOUT_STRETCH_TO_FIT,
+        ),
+    )
+    overlay?.let { effects += OverlayEffect(listOf(it)) }
+    val imageItem = EditedMediaItem.Builder(
+        MediaItem.Builder()
+            .setUri(Uri.fromFile(basePng))
+            .setImageDurationMs(plan.durationMs)
+            .setMediaId("lyrics-share-base")
+            .build(),
+    )
+        .setFrameRate(plan.tier.fps)
+        .setEffects(Effects(effects, emptyList()))
+        .build()
+    val sequences = mutableListOf(EditedMediaItemSequence.withVideoFrom(listOf(imageItem)))
+    if (withAudio && streamUri != null && plan.audioClips.isNotEmpty()) {
+        val audioItems = plan.audioClips.mapIndexed { index, clip ->
+            EditedMediaItem.Builder(
+                MediaItem.Builder()
+                    .setUri(Uri.parse(streamUri))
+                    .setMediaId("lyrics-share-audio-$index")
+                    .setClippingConfiguration(
+                        MediaItem.ClippingConfiguration(
+                            clip.trackStartMs * 1_000L,
+                            clip.trackEndMs * 1_000L,
+                            /* clipRelativeToWindow= */ true,
+                            /* isUnknownStartPosition= */ false,
+                            /* isUnknownEndPosition= */ false,
+                        ),
+                    )
+                    .build(),
+            )
+                .setRemoveVideo(true)
+                .build()
+        }
+        sequences += EditedMediaItemSequence.withAudioFrom(audioItems)
+    }
+    return Composition.Builder(sequences).build()
+}
+
+/**
+ * One export run, awaited: built and started on the main thread (where the
+ * transformer wants its calls), progress polled onto [onProgress], and
+ * cancellation cancelling the render itself rather than merely ceasing to
+ * watch it.
+ */
+private suspend fun runTransformer(
+    context: Context,
+    composition: Composition,
+    encoderFactory: DefaultEncoderFactory,
+    output: File,
+    onProgress: (Int) -> Unit,
+): Boolean = withContext(Dispatchers.Main) {
+    suspendCancellableCoroutine { cont ->
+        val handler = Handler(Looper.getMainLooper())
+        val holder = Transformer.ProgressHolder()
+        var transformer: Transformer? = null
+        val poll = object : Runnable {
+            override fun run() {
+                if (!cont.isActive) return
+                val state = runCatching { transformer?.getProgress(holder) }.getOrNull()
+                if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
+                    onProgress(holder.progress)
+                }
+                handler.postDelayed(this, PROGRESS_POLL_MS)
+            }
+        }
+        val listener = object : Transformer.Listener {
+            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                handler.removeCallbacks(poll)
+                if (cont.isActive) cont.resume(true)
+            }
+
+            override fun onError(composition: Composition, exception: ExportException) {
+                handler.removeCallbacks(poll)
+                if (cont.isActive) cont.resume(false)
+            }
+        }
+        transformer = Transformer.Builder(context.applicationContext)
+            .setMediaSourceFactory(streamMediaSourceFactory(context))
+            .setEncoderFactory(encoderFactory)
+            .setVideoMimeType(MimeTypes.VIDEO_H264)
+            .setAudioMimeType(MimeTypes.AUDIO_AAC)
+            .setTransformationListener(listener)
+            .build()
+        cont.invokeOnCancellation {
+            handler.removeCallbacks(poll)
+            try {
+                transformer?.cancel()
+            } catch (ignored: Throwable) {
+                // Already gone; nothing to unwind.
+            }
+        }
+        handler.post(poll)
+        transformer?.start(composition, output.absolutePath)
+    }
+}
+
+/**
+ * The timed words over the still base, one reused bitmap (the overlay's own),
+ * redrawn only when the frame-rate bucket changes — at the tier's rate the
+ * sweep steps cleanly without the pipeline ever asking for a second buffer.
+ */
+private class LyricsOverlay(
+    private val painter: LyricsCardPainter,
+    private val plan: VideoPlan,
+) : CanvasOverlay(true) {
+    private var lastBucket = -1L
+
+    override fun onDraw(canvas: Canvas, presentationTimeUs: Long) {
+        val outMs = presentationTimeUs / 1_000L
+        val quantumMs = (1_000L / plan.tier.fps).coerceAtLeast(1L)
+        val bucket = outMs / quantumMs
+        if (bucket == lastBucket) return
+        lastBucket = bucket
+        painter.drawOn(canvas, plan.trackTimeAt(outMs))
+    }
+}
+
+/**
+ * The playback factory, rebuilt identically for the export: the same
+ * decrypting source the player reads through, at the listener's vault budget
+ * and network setting, so a clipped stream decodes exactly as it plays.
+ */
+private fun streamMediaSourceFactory(context: Context): MediaSource.Factory =
+    DefaultMediaSourceFactory(
+        DeezerDataSource.Factory(
+            context,
+            resolverProvider = { DeezerStreaming.resolver },
+            vaultMaxBytes = TrosicSession.settings.readPreferences().cacheSizeMb * 1024L * 1024L,
+            allowNetwork = { TrosicSession.settings.musicMode.allowsDeezerMusicNetwork },
+        ),
+    )
+
+private const val SHARE_DIR = "lyrics-share"
+private const val PROGRESS_POLL_MS = 250L
