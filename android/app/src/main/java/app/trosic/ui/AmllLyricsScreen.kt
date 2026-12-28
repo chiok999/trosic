@@ -458,7 +458,8 @@ internal fun AmllLyricsScreen(
                 shareEnabled = lyricPicker.picks.isNotEmpty(),
                 onCancel = { lyricPicker.cancel() },
                 onShare = { lyricPicker.share() },
-                status = lyricPicker.budgetLabel,
+                pickedCount = lyricPicker.pickedCount,
+                budgetFraction = lyricPicker.budgetFraction,
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .padding(horizontal = 20.dp).padding(bottom = Spacing.hero + Spacing.xl40), // clears the tab bar (96dp)
             )
@@ -469,6 +470,21 @@ internal fun AmllLyricsScreen(
         LyricsShareSheet(
             request = request,
             onDismiss = { shareRequest = null },
+            pickerLines = shareGroups.map { it.mainLine.fullText },
+            pickedIndices = lyricPicker.picks,
+            onToggleLine = { index ->
+                // The sheet edits the same pick the panel made: toggle it,
+                // then re-issue the request. Dropping the last picked line
+                // leaves nothing to share, so the sheet closes instead.
+                val wasPicked = index in lyricPicker.picks
+                lyricPicker.toggle(index)
+                if (wasPicked && lyricPicker.picks.isEmpty()) {
+                    shareRequest = null
+                } else {
+                    lyricPicker.share()
+                }
+            },
+            trackDurationMs = durationMs,
             onPreviewAudioStart = {
                 // The preview sounds the clip itself, so the song under it
                 // pauses — and only a song that was playing comes back.

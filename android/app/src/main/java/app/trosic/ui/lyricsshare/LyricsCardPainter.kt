@@ -117,6 +117,8 @@ internal class CardLayout(
     val rows: List<PlacedRow>,
     /** The backdrop alone, kept so a recycled base can still be redrawn under the rows. */
     val backdrop: Paint,
+    /** The story panel's frame, when this layout has one — the bounds its rows must stay inside. */
+    val panelRect: RectF? = null,
 )
 
 /** Places [plan]'s rows from [top] down, starting at [x], right-aligning RTL lines. */
@@ -267,7 +269,7 @@ private fun layoutStory(
     }
     // Rows are planned from y=0; shift them into the panel.
     plan.top = top + STORY_PAD * s
-    return CardLayout(bitmap.width, bitmap.height, bitmap, place(plan, x), backdrop)
+    return CardLayout(bitmap.width, bitmap.height, bitmap, place(plan, x), backdrop, panelRect = panel)
 }
 
 /** [text] cut with an ellipsis to fit [width] under [paint], as a plain String for drawText. */
@@ -634,6 +636,12 @@ internal class LyricsCardPainter(
 ) {
     val width: Int get() = layout.width
     val height: Int get() = layout.height
+
+    /** Where the story panel sits in the frame, when this painter has one — the bounds its rows must stay inside. */
+    val panelRect: RectF? get() = layout.panelRect
+
+    /** The placed rows, so tests can assert the words stayed inside the panel. */
+    val placedRows: List<PlacedRow> get() = layout.rows
 
     /** The frosted base (backdrop, panel, sleeve, credit) with no words on it — the video's base frame. */
     val baseBitmap: Bitmap get() = layout.base

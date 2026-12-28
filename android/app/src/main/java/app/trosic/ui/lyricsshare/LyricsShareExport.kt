@@ -13,7 +13,10 @@ import android.util.Log
 import androidx.core.content.FileProvider
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -54,7 +57,7 @@ internal suspend fun saveCardToGallery(context: Context, bitmap: Bitmap, title: 
                 check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
                 out.toByteArray()
             }
-            val name = "trosic-lyrics-${slug(title)}.png"
+            val name = galleryFileName(title, "png", System.currentTimeMillis())
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 insertIntoMediaStore(context, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, name, "image/png", "${Environment.DIRECTORY_PICTURES}/Trosic", bytes.size.toLong()) { sink ->
                     sink.write(bytes)
@@ -99,7 +102,7 @@ internal suspend fun cacheCardForSharing(context: Context, bitmap: Bitmap): Resu
 internal suspend fun saveVideoToGallery(context: Context, file: File, title: String): Result<Unit> =
     withContext(Dispatchers.IO) {
         try {
-            val name = "trosic-lyrics-${slug(title)}.mp4"
+            val name = galleryFileName(title, "mp4", System.currentTimeMillis())
             val expected = file.length()
             check(expected > 0L) { "empty export" }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -225,6 +228,20 @@ private fun insertIntoMediaStore(
 /** Android 8/9 writes land in the public folder; the scanner is what makes the gallery notice. */
 private fun scanIntoGallery(context: Context, file: File, mimeType: String) {
     MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf(mimeType)) { _, _ -> }
+}
+
+/**
+ * The gallery name for a saved share: the song's slug plus a timestamp.
+ * The timestamp is what keeps a second verse of the same song from
+ * overwriting the first — on the pre-Android-10 path the file is written
+ * directly under this name, and two saves of one title used to collide.
+ * Stamped in UTC so the name is the same whenever it is read back.
+ */
+internal fun galleryFileName(title: String, extension: String, nowMillis: Long): String {
+    val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
+        .apply { timeZone = TimeZone.getTimeZone("UTC") }
+        .format(Date(nowMillis))
+    return "trosic-lyrics-${slug(title)}-$stamp.$extension"
 }
 
 /**

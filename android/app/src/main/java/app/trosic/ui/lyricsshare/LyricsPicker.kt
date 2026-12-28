@@ -6,11 +6,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,8 +50,10 @@ internal class LyricsPickerState(
     val picks: Set<Int>,
     /** Set when a tap would have pushed the selection past what one card holds. */
     val overBudget: Boolean,
-    /** "3 lines · 171/260" — how full the card already is, said before a tap is refused. */
-    val budgetLabel: String,
+    /** How many lines are chosen, against [SHARE_MAX_LINES] — the pick bar's readout. */
+    val pickedCount: Int,
+    /** How full the row budget already is, 0..1 — the pick bar's meter. */
+    val budgetFraction: Float,
     /** Long-press on a line: start picking, or fold that line into the pick. */
     val pick: (Int) -> Unit,
     /** Tap while picking: add or drop that line. */
@@ -115,12 +120,6 @@ internal fun rememberLyricsPicker(
     }
 
     val usedRows = shareUsedRows(groups, picks)
-    val liveBudgetLabel = stringResource(
-        R.string.lyrics_share_pick_status,
-        picks.size,
-        usedRows,
-        SHARE_ROW_BUDGET,
-    )
 
     val toggle: (Int) -> Unit = { index ->
         when {
@@ -211,7 +210,8 @@ internal fun rememberLyricsPicker(
         picking = picking,
         picks = picks,
         overBudget = overBudget,
-        budgetLabel = liveBudgetLabel,
+        pickedCount = picks.size,
+        budgetFraction = (usedRows.toFloat() / SHARE_ROW_BUDGET).coerceIn(0f, 1f),
         pick = pick,
         toggle = toggle,
         cancel = cancel,
@@ -225,16 +225,20 @@ internal fun rememberLyricsPicker(
  * already is, and Share.
  *
  * A pill over the words, centred where no other floating control sits, in the
- * player's own dark glass. The readout is said before a tap is refused, so
- * the limit lands as a number the reader watched fill — not as a surprise.
+ * player's own dark glass. The middle column shows the count against the
+ * line cap over a thin meter of the row budget — said before a tap is
+ * refused, so the limit lands as a number the reader watched fill, not as
+ * a surprise. Neither number needs decoding: the count is the cap that
+ * refuses, the meter is the budget that refuses.
  */
 @Composable
 internal fun LyricsPickBar(
     shareEnabled: Boolean,
     onCancel: () -> Unit,
     onShare: () -> Unit,
+    pickedCount: Int,
+    budgetFraction: Float,
     modifier: Modifier = Modifier,
-    status: String = "",
 ) {
     Row(
         modifier = modifier
@@ -253,11 +257,26 @@ internal fun LyricsPickBar(
             modifier = Modifier.weight(1f),
             onClick = onCancel,
         )
-        if (status.isNotEmpty()) {
+        Column(
+            modifier = Modifier.weight(1.2f),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             Text(
-                text = status,
+                text = pluralStringResource(
+                    R.plurals.lyrics_share_pick_count,
+                    pickedCount,
+                    pickedCount,
+                    SHARE_MAX_LINES,
+                ),
                 color = Color.White.copy(alpha = 0.68f),
                 style = TrosicType.settingSub,
+                maxLines = 1,
+            )
+            LinearProgressIndicator(
+                progress = { budgetFraction.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)),
+                color = T.c.brandFill,
+                trackColor = Color.White.copy(alpha = 0.14f),
             )
         }
         PickBarButton(
