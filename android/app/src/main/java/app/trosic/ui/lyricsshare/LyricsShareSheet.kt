@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -83,6 +82,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val TAG = "LyricsShareSheet"
+
+/**
+ * One stretch of the song as a preview player item: the same clipping the
+ * export cuts. The clipping configuration is unstable API, hence the opt-in
+ * kept to this one builder.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun previewClipItem(uri: String, clip: AudioClip): MediaItem =
+    MediaItem.Builder()
+        .setUri(uri)
+        .setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionUs(clip.trackStartMs * 1_000L)
+                .setEndPositionUs(clip.trackEndMs * 1_000L)
+                .build(),
+        )
+        .build()
 
 /**
  * The picked lines, drawn, with the two things you can do to the picture.
@@ -268,19 +284,7 @@ internal fun LyricsShareSheet(
             }
         if (previewClips != plan.audioClips) {
             previewClips = plan.audioClips
-            player.setMediaItems(
-                plan.audioClips.map { clip ->
-                    MediaItem.Builder()
-                        .setUri(Uri.parse(uri))
-                        .setClippingConfiguration(
-                            MediaItem.ClippingConfiguration.Builder()
-                                .setStartPositionUs(clip.trackStartMs * 1_000L)
-                                .setEndPositionUs(clip.trackEndMs * 1_000L)
-                                .build(),
-                        )
-                        .build()
-                },
-            )
+            player.setMediaItems(plan.audioClips.map { clip -> previewClipItem(uri, clip) })
             player.repeatMode = Player.REPEAT_MODE_ALL
             player.prepare()
         }
