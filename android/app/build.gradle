@@ -450,8 +450,12 @@ android {
     // Resolved once, outside the buildTypes closure. `project` inside a closure delegated to a
     // BuildType resolves to the surrounding project, but only by delegation fallback; naming it
     // here means the value cannot depend on which DSL object happens to be the delegate.
+    // `providers.gradleProperty`, not `project.hasProperty`/`project.property`: Gradle 9.6
+    // deprecates those (implicit parent-project lookup) ahead of removal in Gradle 10. The
+    // provider reads the same sources — gradle.properties and the -P flag — so
+    // `-Ptrosic.fixture=true` still wins and an unset property still means "no fixture".
     def fixtureGatewayRequested =
-        project.hasProperty('trosic.fixture') && project.property('trosic.fixture') == 'true'
+        project.providers.gradleProperty('trosic.fixture').getOrElse('') == 'true'
 
     buildTypes {
         release {

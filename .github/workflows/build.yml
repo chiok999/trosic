@@ -206,7 +206,7 @@ jobs:
         if: always()
         run: |
           if [ -f /tmp/build-release.log ]; then
-            warnings=$(grep -E '^w: |^The .* has been deprecated|^The .* is deprecated|^.* is deprecated and is scheduled to be removed' /tmp/build-release.log | head -n 30 | tr '\n' '|' | cut -c1-16000 || true)
+            warnings=$(grep -E '^w: |^The .* has been deprecated|^The .* is deprecated|^.* is deprecated and is scheduled to be removed|Deprecated Gradle feature' /tmp/build-release.log | head -n 30 | tr '\n' '|' | cut -c1-16000 || true)
             echo "::notice title=build warnings::${warnings:-none captured}"
             if [ -n "$warnings" ]; then
               echo "::error title=build warnings::release build emitted compiler or Gradle warnings"
