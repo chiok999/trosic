@@ -287,6 +287,10 @@ private class GlyphMark(val bitmap: Bitmap, val bounds: Rect) {
 
 private fun glyphMark(bitmap: Bitmap?): GlyphMark? {
     if (bitmap == null || bitmap.width <= 0 || bitmap.height <= 0 || bitmap.isRecycled) return null
+    // One bulk read, then a stepped scan of the array: the per-pixel call
+    // into native code would cost more than the crop saves.
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
     var minX = bitmap.width
     var minY = bitmap.height
     var maxX = -1
@@ -296,7 +300,7 @@ private fun glyphMark(bitmap: Bitmap?): GlyphMark? {
     while (y < bitmap.height) {
         var x = 0
         while (x < bitmap.width) {
-            if (Color.alpha(bitmap[x, y]) > 0) {
+            if (Color.alpha(pixels[y * bitmap.width + x]) > 0) {
                 if (x < minX) minX = x
                 if (x > maxX) maxX = x
                 if (y < minY) minY = y
