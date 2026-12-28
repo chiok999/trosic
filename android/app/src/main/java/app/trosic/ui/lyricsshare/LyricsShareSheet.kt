@@ -363,7 +363,7 @@ internal fun LyricsShareSheet(
                         modifier = Modifier.weight(1f),
                     ) {
                         if (mode == ShareMode.VIDEO) {
-                            startVideoExport(save = true)
+                            startVideoExport(true)
                         } else {
                             val drawn = bitmap ?: return@ShareSheetButton
                             busy = true
@@ -387,7 +387,7 @@ internal fun LyricsShareSheet(
                         modifier = Modifier.weight(1f),
                     ) {
                         if (mode == ShareMode.VIDEO) {
-                            startVideoExport(save = false)
+                            startVideoExport(false)
                         } else {
                             val drawn = bitmap ?: return@ShareSheetButton
                             busy = true

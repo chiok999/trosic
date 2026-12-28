@@ -12,12 +12,13 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.effect.CanvasOverlay
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.common.C
+import androidx.media3.datasource.DataSpec
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
@@ -52,9 +53,10 @@ import kotlinx.coroutines.withContext
  * 5. nothing — the sheet says the video could not be made, soft as every
  *    other failure here.
  *
- * The audio rides the app's own decrypting data source, so a streamed track
- * clips exactly as it plays; a downloaded file's URI goes through the same
- * factory's ordinary delegation. Composition is two parallel sequences — the
+ * The audio is staged through the app's own decrypting data source (the
+ * transformer takes no custom source factory) and clipped from the file, so
+ * a streamed track sounds exactly as it plays. Composition is two parallel
+ * sequences — the
  * still base with its overlay, and the song clips abutting in output time —
  * mixed by the transformer, so the soundtrack and the sweep share the plan's
  * one timeline by construction.
@@ -66,34 +68,47 @@ internal suspend fun exportLyricsVideo(
     onProgress: (Int) -> Unit,
 ): File? = withContext(Dispatchers.Default) {
     val tier = deviceVideoTier(context)
+    val dir = File(context.cacheDir, SHARE_DIR).apply { mkdirs() }
     // Soundtrack only when there is something to clip and lyrics timed to it:
     // an untimed sweep over the real song would only pretend to follow it.
-    val withSong = request.streamUri != null && request.lines.any { it.timing != null }
-    val basePlan = buildVideoPlan(request.lines, tier, silent = !withSong) ?: return@withContext null
-    val lowPlan = if (tier == VIDEO_TIER_HIGH) {
-        buildVideoPlan(request.lines, VIDEO_TIER_LOW, silent = !withSong)
+    // The stream is staged to a local file first (see materializeAudio); if
+    // staging fails the plans are silent from the first rung instead.
+    val wantsSong = request.streamUri != null && request.lines.any { it.timing != null }
+    val audioFile = if (wantsSong) {
+        materializeAudio(context, request.streamUri!!, dir)
     } else {
         null
     }
-    val lightest = lowPlan ?: basePlan
-    val attempts = listOfNotNull(
-        Attempt(basePlan, withAudio = !basePlan.silent, overlay = true),
-        lowPlan?.let { Attempt(it, withAudio = !it.silent, overlay = true) },
-        Attempt(lightest, withAudio = false, overlay = true),
-        Attempt(lightest, withAudio = false, overlay = false),
-    )
-    for (attempt in attempts) {
-        onProgress(0)
-        val file = try {
-            exportAttempt(context, request, attempt, showLogo, onProgress)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Throwable) {
+    try {
+        val scored = audioFile != null
+        val basePlan = buildVideoPlan(request.lines, tier, silent = !scored) ?: return@withContext null
+        val lowPlan = if (tier == VIDEO_TIER_HIGH) {
+            buildVideoPlan(request.lines, VIDEO_TIER_LOW, silent = !scored)
+        } else {
             null
         }
-        if (file != null) return@withContext file
+        val lightest = lowPlan ?: basePlan
+        val attempts = listOfNotNull(
+            Attempt(basePlan, withAudio = !basePlan.silent, overlay = true),
+            lowPlan?.let { Attempt(it, withAudio = !it.silent, overlay = true) },
+            Attempt(lightest, withAudio = false, overlay = true),
+            Attempt(lightest, withAudio = false, overlay = false),
+        )
+        for (attempt in attempts) {
+            onProgress(0)
+            val file = try {
+                exportAttempt(context, request, attempt, showLogo, audioFile, onProgress)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                null
+            }
+            if (file != null) return@withContext file
+        }
+        null
+    } finally {
+        audioFile?.delete()
     }
-    null
 }
 
 /** Which device tier an export on this phone should cost. */
@@ -110,6 +125,7 @@ private suspend fun exportAttempt(
     request: LyricsShareRequest,
     attempt: Attempt,
     showLogo: Boolean,
+    audioFile: File?,
     onProgress: (Int) -> Unit,
 ): File? {
     val plan = attempt.plan
@@ -138,7 +154,7 @@ private suspend fun exportAttempt(
     }
     val output = File(dir, "lyrics-${System.currentTimeMillis()}.mp4")
     val overlay = if (attempt.overlay) LyricsOverlay(painter, plan) else null
-    val composition = buildComposition(basePng, plan, request.streamUri, attempt.withAudio, overlay)
+    val composition = buildComposition(basePng, plan, audioFile, attempt.withAudio, overlay)
     val encoderFactory = DefaultEncoderFactory.Builder(context)
         .setRequestedVideoEncoderSettings(
             VideoEncoderSettings.Builder().setBitrate(plan.videoBitrateBps).build(),
@@ -164,7 +180,7 @@ private suspend fun exportAttempt(
 private fun buildComposition(
     basePng: File,
     plan: VideoPlan,
-    streamUri: String?,
+    audioFile: File?,
     withAudio: Boolean,
     overlay: LyricsOverlay?,
 ): Composition {
@@ -184,23 +200,20 @@ private fun buildComposition(
             .build(),
     )
         .setFrameRate(plan.tier.fps)
-        .setEffects(Effects(effects, emptyList()))
+        .setEffects(Effects(emptyList(), effects))
         .build()
     val sequences = mutableListOf(EditedMediaItemSequence.withVideoFrom(listOf(imageItem)))
-    if (withAudio && streamUri != null && plan.audioClips.isNotEmpty()) {
+    if (withAudio && audioFile != null && plan.audioClips.isNotEmpty()) {
         val audioItems = plan.audioClips.mapIndexed { index, clip ->
             EditedMediaItem.Builder(
                 MediaItem.Builder()
-                    .setUri(Uri.parse(streamUri))
+                    .setUri(Uri.fromFile(audioFile))
                     .setMediaId("lyrics-share-audio-$index")
                     .setClippingConfiguration(
-                        MediaItem.ClippingConfiguration(
-                            clip.trackStartMs * 1_000L,
-                            clip.trackEndMs * 1_000L,
-                            /* clipRelativeToWindow= */ true,
-                            /* isUnknownStartPosition= */ false,
-                            /* isUnknownEndPosition= */ false,
-                        ),
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionUs(clip.trackStartMs * 1_000L)
+                            .setEndPositionUs(clip.trackEndMs * 1_000L)
+                            .build(),
                     )
                     .build(),
             )
@@ -227,7 +240,7 @@ private suspend fun runTransformer(
 ): Boolean = withContext(Dispatchers.Main) {
     suspendCancellableCoroutine { cont ->
         val handler = Handler(Looper.getMainLooper())
-        val holder = Transformer.ProgressHolder()
+        val holder = ProgressHolder()
         var transformer: Transformer? = null
         val poll = object : Runnable {
             override fun run() {
@@ -245,13 +258,16 @@ private suspend fun runTransformer(
                 if (cont.isActive) cont.resume(true)
             }
 
-            override fun onError(composition: Composition, exception: ExportException) {
+            override fun onError(
+                composition: Composition,
+                exportResult: ExportResult,
+                exception: ExportException,
+            ) {
                 handler.removeCallbacks(poll)
                 if (cont.isActive) cont.resume(false)
             }
         }
         transformer = Transformer.Builder(context.applicationContext)
-            .setMediaSourceFactory(streamMediaSourceFactory(context))
             .setEncoderFactory(encoderFactory)
             .setVideoMimeType(MimeTypes.VIDEO_H264)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
@@ -292,19 +308,62 @@ private class LyricsOverlay(
 }
 
 /**
- * The playback factory, rebuilt identically for the export: the same
- * decrypting source the player reads through, at the listener's vault budget
- * and network setting, so a clipped stream decodes exactly as it plays.
+ * The song as a local file, staged through the playback data source itself.
+ * The transformer takes no custom media-source factory, so a streamed track
+ * is read and decrypted the way playback reads it (from the vault when the
+ * song is already cached) and written out once; the export then clips from
+ * the file. The whole track is staged — byte positions in the decrypted
+ * stream do not map to track time reliably enough to range-read — under a
+ * cap well past any fluent-length song. Null on any failure: the ladder
+ * simply starts silent.
  */
-private fun streamMediaSourceFactory(context: Context): MediaSource.Factory =
-    DefaultMediaSourceFactory(
-        DeezerDataSource.Factory(
-            context,
-            resolverProvider = { DeezerStreaming.resolver },
-            vaultMaxBytes = TrosicSession.settings.readPreferences().cacheSizeMb * 1024L * 1024L,
-            allowNetwork = { TrosicSession.settings.musicMode.allowsDeezerMusicNetwork },
-        ),
-    )
+private suspend fun materializeAudio(context: Context, streamUri: String, dir: File): File? =
+    withContext(Dispatchers.IO) {
+        val out = File(dir, "share-audio.mp3")
+        try {
+            val factory = DeezerDataSource.Factory(
+                context,
+                resolverProvider = { DeezerStreaming.resolver },
+                vaultMaxBytes = TrosicSession.settings.readPreferences().cacheSizeMb * 1024L * 1024L,
+                allowNetwork = { TrosicSession.settings.musicMode.allowsDeezerMusicNetwork },
+            )
+            val source = factory.createDataSource()
+            var opened = false
+            try {
+                source.open(DataSpec(Uri.parse(streamUri)))
+                opened = true
+                val buffer = ByteArray(64 * 1024)
+                var total = 0L
+                out.outputStream().use { sink ->
+                    while (true) {
+                        val read = source.read(buffer, 0, buffer.size)
+                        if (read == C.RESULT_END_OF_INPUT) break
+                        sink.write(buffer, 0, read)
+                        total += read
+                        check(total <= MAX_MATERIALIZED_BYTES) { "stream too large to stage" }
+                    }
+                }
+            } finally {
+                if (opened) {
+                    try {
+                        source.close()
+                    } catch (ignored: Throwable) {
+                        // The staged bytes stand or fall on their own.
+                    }
+                }
+            }
+            out.takeIf { it.length() > 0L }
+        } catch (cancelled: CancellationException) {
+            out.delete()
+            throw cancelled
+        } catch (_: Throwable) {
+            out.delete()
+            null
+        }
+    }
 
 private const val SHARE_DIR = "lyrics-share"
 private const val PROGRESS_POLL_MS = 250L
+
+/** Ceiling on the staged song: past this the export goes silent rather than staging for minutes. */
+private const val MAX_MATERIALIZED_BYTES = 48L * 1024L * 1024L
