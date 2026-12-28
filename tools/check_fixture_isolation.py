@@ -110,7 +110,16 @@ else:
     # value cannot depend on which DSL object is the delegate). Follow one level of indirection:
     # a check that reads only the literal string would reject the tidier form, and a check that
     # accepted any name would accept a `def` hardcoded to true.
-    if not ("hasProperty" in expression and "'true'" in expression):
+    #
+    # "Driven by an explicit Gradle property" names two spellings of the same test:
+    # `project.hasProperty(...)` (the original) and `providers.gradleProperty(...)` — Gradle 9.6
+    # deprecates the hasProperty/property lookup (removed in Gradle 10), so the provider call is
+    # the form app/build.gradle uses now. Both read only a property the build was handed, which
+    # is the property this gate exists to prove; API hygiene is the build-warning gate's job.
+    def driven_by_property(expr):
+        return "gradleProperty" in expr or "hasProperty" in expr
+
+    if not (driven_by_property(expression) and "'true'" in expression):
         bound = re.fullmatch(r'\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?', expression) or \
             re.fullmatch(r'\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?\.toString\(\)', expression)
         definition = None
@@ -121,9 +130,9 @@ else:
                 definition = match.group(1).strip()
         if definition is None:
             failures.append(
-                f"FIXTURE_GATEWAY is {expression!r}: it must be an explicit "
-                "project.hasProperty(...) == 'true' test, so a build that does not ask for the "
-                "fixture cannot get it"
+                f"FIXTURE_GATEWAY is {expression!r}: it must be an explicit Gradle property "
+                "test (providers.gradleProperty(...) or project.hasProperty(...)) == 'true', "
+                "so a build that does not ask for the fixture cannot get it"
             )
             expression = None
         else:
@@ -131,7 +140,7 @@ else:
 
     if expression is not None:
         note(
-            "hasProperty" in expression,
+            driven_by_property(expression),
             f"FIXTURE_GATEWAY resolves to {expression!r}: it must be driven by an explicit Gradle "
             "property, so a build that does not ask for the fixture cannot get it",
         )
