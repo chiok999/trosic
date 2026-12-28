@@ -3,7 +3,7 @@ package app.trosic.replay26.data
 import android.content.Context
 import app.trosic.R
 
-/** All user-facing copy used by the Replay film, loaded from Android string resources. */
+/** All user-facing copy used by the Recap film, loaded from Android string resources. */
 data class ReplayText(private val values: Map<String, String> = english) {
     operator fun get(key: String): String = values[key] ?: english[key] ?: key
     fun sceneTitle(sceneId: String): String = this["scene_$sceneId"]
@@ -25,7 +25,7 @@ data class ReplayText(private val values: Map<String, String> = english) {
             "noon" to "NOON", "six_pm" to "6 PM", "genres_1" to "Turns out you", "genres_2" to "have a type.",
             "genres_accent" to "type", "artists_1" to "Who was in your", "artists_2" to "ears the most?",
             "artist_unavailable" to "ARTIST DETAILS UNAVAILABLE", "repeat" to "on repeat all year",
-            "number_one" to "Your number one", "your_replay" to "Your Replay", "no_history" to "NOT ENOUGH HISTORY YET",
+            "number_one" to "Your number one", "your_replay" to "Your Recap", "no_history" to "NOT ENOUGH HISTORY YET",
             "song_intro_1" to "And the song", "song_intro_2" to "you wore out?", "song_reveal_1" to "You wore out",
             "song_reveal_2" to "this one.", "play" to "PLAY", "plays" to "PLAYS", "top_songs_1" to "The songs you",
             "top_songs_2" to "kept closest.", "closest" to "closest", "year_month" to "YOUR YEAR, MONTH BY MONTH",
@@ -55,10 +55,10 @@ data class ReplayText(private val values: Map<String, String> = english) {
             "scene_07_top_artist" to "Your top artist", "scene_08_top_song" to "Your top song",
             "scene_09_top_five_songs" to "Your top five songs", "scene_10_month_by_month" to "Month by month",
             "scene_11_your_library" to "Your library", "scene_12_summary" to "Your summary",
-            "square_title" to "TROSIC  ·  REPLAY %1\$d", "square_minutes" to "MINUTES LISTENED",
+            "square_title" to "TROSIC  ·  RECAP %1\$d", "square_minutes" to "MINUTES LISTENED",
             "square_artist" to "TOP ARTIST", "square_song" to "YOUR MOST-PLAYED SONG",
             "square_active_days" to "LISTENING DAYS", "square_songs" to "SONGS", "square_artists" to "ARTISTS",
-            "title_year" to "Replay %1\$d", "music_listener" to "Music listener",
+            "title_year" to "Recap %1\$d", "music_listener" to "Music listener",
             "artist_cover_accessibility" to "Track cover for %1\$s, representing artist %2\$s",
             "artist_monogram_accessibility" to "Monogram avatar for artist %1\$s",
             "genre_id" to "Genre %1\$d",
