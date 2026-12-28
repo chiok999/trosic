@@ -1003,7 +1003,6 @@ internal fun LyricsShareSheet(
     }
 }
 
-@Composable
 /**
  * The song timeline: the whole track as a bar with the clip's span lit
  * inside it and a handle at each end, both draggable and committing on
@@ -1065,6 +1064,7 @@ private fun ShareTimeline(
             )
             // Commits happen on release: a drag only moves the handles.
             TimelineHandle(
+                modifier = Modifier.align(Alignment.CenterStart),
                 positionFrac = frac(startDraft),
                 trackWidthPx = trackWidthPx,
                 label = stringResource(R.string.lyrics_share_trim_start),
@@ -1076,6 +1076,7 @@ private fun ShareTimeline(
                 }
             }
             TimelineHandle(
+                modifier = Modifier.align(Alignment.CenterStart),
                 positionFrac = frac(endDraft),
                 trackWidthPx = trackWidthPx,
                 label = stringResource(R.string.lyrics_share_trim_end),
@@ -1097,12 +1098,13 @@ private fun TimelineHandle(
     trackWidthPx: Float,
     label: String,
     onDragEnd: () -> Unit,
+    modifier: Modifier = Modifier,
     onDrag: (Float) -> Unit,
 ) {
     val density = LocalDensity.current
     val state = rememberDraggableState { delta -> onDrag(delta) }
     Box(
-        Modifier.align(Alignment.CenterStart)
+        modifier
             .offset {
                 IntOffset(
                     (positionFrac * trackWidthPx).roundToInt() - with(density) { 10.dp.roundToPx() },
@@ -1118,6 +1120,7 @@ private fun TimelineHandle(
     )
 }
 
+@Composable
 private fun ShapeButton(
     label: String,
     selected: Boolean,
