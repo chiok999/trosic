@@ -92,10 +92,10 @@ class LyricsShareDeviceTest {
                 story = true,
                 cardWidthPx = 360,
             )
-            // Each painter is checked against its own panel: the panel
-            // grows with the verse, so one painter's frame proves nothing
-            // about another's rows.
-            val rect = painter.panelRect ?: error("story painter reports its panel")
+            // Each painter is checked against its own region: the region
+            // is the frame's usable middle, which holds however the verse
+            // is dressed.
+            val rect = painter.contentRect ?: error("story painter reports its region")
             assertTrue("rows placed for $count lines", painter.placedRows.isNotEmpty())
             for (placed in painter.placedRows) {
                 val paint = placed.row.paint
