@@ -30,7 +30,9 @@ class LyricsShareDeviceTest {
         try {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             assertTrue("uri must be content: $uri", uri.scheme == "content")
-            assertTrue("uri must live under lyrics-share: $uri", uri.path?.contains("lyrics-share") == true)
+            // The served path segment is the declared root's name (lyrics_share),
+            // under which the lyrics-share/ folder is exposed.
+            assertTrue("uri must live under the lyrics_share root: $uri", uri.path?.contains("lyrics_share") == true)
         } finally {
             file.delete()
         }
