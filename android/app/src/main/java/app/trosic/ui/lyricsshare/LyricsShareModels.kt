@@ -37,7 +37,20 @@ internal data class LyricsShareLine(
      * Null for unsynced lyrics.
      */
     val timing: LyricLine? = null,
-)
+) {
+    /**
+     * Whether this line carries real timing (a stamp, or words that span
+     * time). Unsynced material converted for sharing has neither, and must
+     * never be handed sing windows: a window invented from a zero stamp
+     * would light every line from the first frame of the clip.
+     */
+    val hasTiming: Boolean
+        get() = !isGap && (startMs != null || timing?.hasTiming == true)
+}
+
+/** Whether this stage line carries real timing: a stamp past zero, or any word spanning time. */
+internal val LyricLine.hasTiming: Boolean
+    get() = startTime > 0L || words.any { it.endTime > it.startTime }
 
 /**
  * Everything the card renderer needs, gathered once by the lyrics screen:
@@ -55,34 +68,86 @@ internal data class LyricsShareRequest(
     /**
      * The playing item's URI (`trosic-stream://…` for streamed tracks), read at
      * share time for the video export's audio. Null when nothing is resolved —
-     * the video then exports silent rather than failing.
+     * the video then exports silent rather than failing. Only ever set when
+     * the URI still belongs to the item the lines were picked from.
      */
     val streamUri: String? = null,
 )
 
 /**
- * How much text one card is allowed to hold: the picked words, in characters.
- *
- * About five short lines — the point where the size ladder still lands near
- * its top rung and the type stays big enough to read in a chat without
- * pinching. Past it the only ways to keep going would be to shrink the type
- * or to grow the card past the 9:16 it is meant to be, so the picker stops
- * instead: the line is not added, and a message says why. Nothing already
- * picked is ever dropped.
+ * How much *row* one card is allowed to hold, in weighted characters: wide
+ * (CJK) glyphs count double, a background vocal counts at half its length,
+ * and every line pays one for the gap above it. This is the picker's budget —
+ * counting characters of the main line alone, as v1.10.111 did, let thirty
+ * five "yeah oh" lines through and the card drew off its own frame.
  */
-internal const val SHARE_CARD_CHAR_BUDGET = 250
+internal const val SHARE_ROW_BUDGET = 260
+
+/** The most sung lines one card ever carries, however short they are. */
+internal const val SHARE_MAX_LINES = 6
 
 /**
- * Whether a line of [text] can still join a selection already holding [taken]
- * characters. Only the words are counted — a background vocal drawn under a
- * line rides along free, the way it does in the player.
+ * The weighted length of [text]: a wide glyph (CJK, fullwidth) occupies two
+ * narrow cells, an astral character (emoji, rare CJK) one grapheme. Spaces
+ * count — they are width the painter has to lay out too.
  */
-internal fun fitsOnCard(taken: Int, text: String?): Boolean =
-    taken + (text?.length ?: 0) <= SHARE_CARD_CHAR_BUDGET
+internal fun weightedChars(text: String?): Int {
+    if (text.isNullOrEmpty()) return 0
+    var total = 0
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        total += if (isWideCodePoint(cp)) 2 else 1
+        i += Character.charCount(cp)
+    }
+    return total
+}
 
-/** Characters of picked main-line text in [picks], for the budget check. */
-internal fun shareUsedChars(groups: List<LyricGroup>, picks: Set<Int>): Int =
-    picks.sumOf { groups.getOrNull(it)?.mainLine?.fullText?.trim()?.length ?: 0 }
+private fun isWideCodePoint(cp: Int): Boolean =
+    cp in 0x1100..0x115F || // Hangul Jamo
+        cp in 0x2E80..0x9FFF || // CJK radicals, ideographs, syllables
+        cp in 0xAC00..0xD7AF || // Hangul syllables
+        cp in 0xF900..0xFAFF || // compatibility ideographs
+        cp in 0xFE30..0xFE6F || // small forms
+        cp in 0xFF00..0xFF60 || // fullwidth forms
+        cp in 0xFFE0..0xFFE6 ||
+        cp > 0xFFFF // astral planes render wide in practice
+
+/** The row cost of one picked group: its words, its background vocal at half weight, plus its gap. */
+internal fun rowCostOf(group: LyricGroup?): Int {
+    val main = group?.mainLine?.fullText?.trim().orEmpty()
+    if (main.isEmpty()) return 0
+    val sub = group?.bgLine?.fullText?.trim()?.takeIf { it.isNotBlank() && it != main }.orEmpty()
+    return weightedChars(main) + (weightedChars(sub) + 1) / 2 + 1
+}
+
+/** The row cost of one already-built share line (gap markers cost their marker). */
+internal fun rowCostOf(line: LyricsShareLine): Int {
+    if (line.isGap) return weightedChars("...")
+    val text = line.text.trim()
+    if (text.isEmpty()) return 0
+    val sub = line.subText?.trim()?.takeIf { it.isNotBlank() && it != text }.orEmpty()
+    return weightedChars(text) + (weightedChars(sub) + 1) / 2 + 1
+}
+
+/**
+ * Whether [group] can still join a selection already holding [usedRows]
+ * weighted rows across [pickedCount] lines.
+ *
+ * One exemption, on purpose: a single line always fits alone. A long sung
+ * line that exceeds the whole budget would otherwise open pick mode with
+ * nothing chosen and no way out; alone, the painter simply sets it smaller.
+ */
+internal fun fitsOnCard(usedRows: Int, pickedCount: Int, group: LyricGroup?): Boolean {
+    val cost = rowCostOf(group)
+    if (cost == 0) return false
+    if (pickedCount == 0) return true
+    return pickedCount < SHARE_MAX_LINES && usedRows + cost <= SHARE_ROW_BUDGET
+}
+
+/** Weighted rows of picked groups in [picks], for the budget check and readout. */
+internal fun shareUsedRows(groups: List<LyricGroup>, picks: Set<Int>): Int =
+    picks.sumOf { rowCostOf(groups.getOrNull(it)) }
 
 /**
  * The picked lines as card lines, in order, with a gap marker wherever the
@@ -95,9 +160,11 @@ internal fun shareUsedChars(groups: List<LyricGroup>, picks: Set<Int>): Int =
 internal fun buildShareLines(groups: List<LyricGroup>, picks: Set<Int>): List<LyricsShareLine> {
     val lines = groups.map { it.mainLine }
     val chosen = picks.sorted()
-    val synced = lines.any { line ->
-        line.startTime > 0L || line.words.any { word -> word.endTime > word.startTime }
-    }
+    // Sync is a property of the timing data, believed only when some line
+    // actually carries it. Zero-stamped lines (unsynced lyrics converted for
+    // sharing) get no windows and no sweep timing — inventing either would
+    // light the whole passage at the clip's first frame.
+    val synced = lines.any { it.hasTiming }
     return buildList {
         chosen.forEachIndexed { position, index ->
             val main = lines.getOrNull(index) ?: return@forEachIndexed
@@ -137,7 +204,7 @@ internal fun buildShareLines(groups: List<LyricGroup>, picks: Set<Int>): List<Ly
                     subText = bg,
                     startMs = window?.first,
                     endMs = window?.second,
-                    timing = main.takeIf { synced },
+                    timing = main.takeIf { synced && main.hasTiming },
                 ),
             )
         }
@@ -146,36 +213,83 @@ internal fun buildShareLines(groups: List<LyricGroup>, picks: Set<Int>): List<Ly
 
 /**
  * The stretch of the track line [index] of [lines] is sung over, for the share
- * video: from its stamp to the next line's, so a run of picked lines plays as
- * one unbroken take. The last line of a run stops where it was sung until
- * (plus a breath of tail), never running on through a long instrumental.
+ * video: from its stamp to its sung end, extended into the next line's stamp
+ * only when the two are sung continuously. A run of picked lines plays as one
+ * unbroken take; a line before a long instrumental keeps its own length
+ * instead of holding the screen through the break.
+ *
+ * The sung end is estimated, not trusted: line-synced providers end a line
+ * where the next one begins, instrumental included, so the declared end of
+ * a short line before a forty-second break is the break wearing the line's
+ * name. [sungWindowEnd] believes a declared end only when it is plausible
+ * for the words.
  */
 internal fun singWindow(lines: List<LyricLine>, index: Int, nextPicked: Int?): Pair<Long, Long>? {
     val line = lines.getOrNull(index) ?: return null
     val start = line.startTime.coerceAtLeast(0L)
     val nextStamp = lines.getOrNull(index + 1)?.startTime?.takeIf { it > start }
-    val sungUntil = line.endTime.takeIf { it > start }
-    val hasInterlude = sungUntil != null && nextStamp != null && (nextStamp - sungUntil) >= 3_000L
-
-    val end = if (nextPicked == index + 1 && nextStamp != null && !hasInterlude) {
+    val sungEnd = sungWindowEnd(line)
+    val continuous = nextPicked == index + 1 && nextStamp != null && nextStamp - sungEnd < BREAK_THRESHOLD_MS
+    val end = if (continuous) {
         nextStamp
     } else {
-        val tail = sungUntil?.plus(SHARE_TAIL_MS)
-            ?: nextStamp
-            ?: (start + SHARE_LINE_FALLBACK_MS)
-        minOf(tail, nextStamp ?: Long.MAX_VALUE, start + SHARE_LINE_MAX_MS)
+        minOf(sungEnd + SHARE_TAIL_MS, nextStamp ?: Long.MAX_VALUE, start + SHARE_LINE_MAX_MS)
     }
-    return start to end
+    return start to end.coerceAtLeast(start + 1L)
 }
 
-/** A beat of air after a line's own end, so its last word isn't clipped. */
+/**
+ * When [line] stops being sung: the earliest end its data claims — its own
+ * end stamp or its last word's end — believed only while that span is
+ * plausible for the words, and capped to a text-based estimate otherwise.
+ * Line-synced data claims the next line's stamp as its end; past a long
+ * break that claim is the break, not the singing.
+ */
+internal fun sungWindowEnd(line: LyricLine): Long {
+    val start = line.startTime.coerceAtLeast(0L)
+    val estimated = estimateSungMs(line.fullText)
+    val claimed = listOfNotNull(
+        line.endTime.takeIf { it > start },
+        line.words.maxOfOrNull { it.endTime }?.takeIf { it > start },
+    ).minOrNull()
+    return if (claimed != null && claimed - start <= estimated * 2L + SUNG_SLACK_MS) {
+        claimed
+    } else {
+        start + estimated
+    }
+}
+
+/**
+ * How long [text] takes to sing, from its length alone: roughly seventy
+ * milliseconds a character, clamped so a shout and a verse both stay sane.
+ * Only ever used to distrust an implausible declared end, never to stretch
+ * a plausible one.
+ */
+internal fun estimateSungMs(text: String): Long {
+    val chars = weightedChars(text.trim())
+    return (chars * SUNG_MS_PER_CHAR).coerceIn(SUNG_MIN_MS, SUNG_MAX_MS)
+}
+
+/** A breath of air after a line's own end, so its last word isn't clipped. */
 private const val SHARE_TAIL_MS = 600L
 
-/** A last line with nothing after it to time it by. */
-private const val SHARE_LINE_FALLBACK_MS = 5_000L
-
 /** Longest one line is held for when it ends a run: no minute-long outros. */
-private const val SHARE_LINE_MAX_MS = 9_000L
+private const val SHARE_LINE_MAX_MS = 30_000L
+
+/** A rest at least this long after the sung end breaks a run instead of extending it. */
+private const val BREAK_THRESHOLD_MS = 3_000L
+
+/** Slack over the sing estimate before a declared end stops being believed. */
+private const val SUNG_SLACK_MS = 2_000L
+
+/** Singing pace the estimate assumes, in milliseconds per weighted character. */
+private const val SUNG_MS_PER_CHAR = 70L
+
+/** Shortest sung span the estimate will claim. */
+private const val SUNG_MIN_MS = 2_000L
+
+/** Longest sung span the estimate will claim. */
+private const val SUNG_MAX_MS = 25_000L
 
 /** Longest an instrumental gap between picked lines is held in the share clip. */
 private const val MAX_GAP_SHARE_MS = 20_000L

@@ -37,6 +37,13 @@ jobs:
       - name: No fabricated catalogue
         run: python3 tools/check_fake_catalogue.py android/app/src/main/java
 
+      # Every cache folder the code writes share files into must be a declared FileProvider root:
+      # lyrics-share/ was missing for two releases, so every Share tap threw inside FileProvider
+      # and the sheet blamed the user's line count. One declared path is the whole fix; this gate
+      # keeps the declaration and the code folders in step. Runs before Gradle: it costs a second.
+      - name: FileProvider paths declared
+        run: python3 tools/check_fileprovider_paths.py android/app/src/main/java
+
       # The screenshot fixture answers the gateway from canned bodies so Home can be photographed
       # without an account. That is a debug-only concession, and it has three ways to go wrong
       # without breaking a compile: it moves into src/main (a release APK shipping a canned

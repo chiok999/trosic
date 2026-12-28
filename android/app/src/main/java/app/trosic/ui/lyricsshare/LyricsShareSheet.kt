@@ -1,7 +1,15 @@
 package app.trosic.ui.lyricsshare
 
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.os.Build
+import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,10 +38,10 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.core.content.ContextCompat
 import app.trosic.R
 import app.trosic.ui.Radius
 import app.trosic.ui.Spacing
@@ -56,9 +65,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import java.io.File
+import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private const val TAG = "LyricsShareSheet"
 
 /**
  * The picked lines, drawn, with the two things you can do to the picture.
@@ -67,7 +79,13 @@ import kotlinx.coroutines.withContext
  * sheet — same container, same drag handle, same control surfaces — so the
  * share reads as part of the lyrics screen rather than a sheet borrowed from
  * another app. The render happens off the UI thread and the preview is a
- * plain [Image] of the result: identical pixels to what Save and Share write.
+ * plain [Image] of the result: identical pixels to what Save and Share
+ * write. In Video the preview is the destined clip's own sweep, played.
+ *
+ * Failures are staged ([ShareFailure]) and logged where they happen, so the
+ * message names what actually failed — a storage denial says so, instead of
+ * the v1.10.111 sheet's blanket "try picking fewer lines" for failures that
+ * had nothing to do with lines.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,22 +101,102 @@ internal fun LyricsShareSheet(
     // The story is what these are mostly made for, so it is where the sheet
     // opens; the sung clip and the card cut to its lines are one tap away.
     var mode by remember(request) { mutableStateOf(ShareMode.STORY) }
-    var showLogo by rememberSaveable { mutableStateOf(true) }
+    var showLogo by remember(request) { mutableStateOf(loadShowLogo(context)) }
     var image by remember(request) { mutableStateOf<Bitmap?>(null) }
-    var failed by remember(request) { mutableStateOf(false) }
+    var failure by remember(request) { mutableStateOf<ShareFailure?>(null) }
     var saved by remember(request) { mutableStateOf(false) }
     var busy by remember(request) { mutableStateOf(false) }
     var videoPlan by remember(request) { mutableStateOf<VideoPlan?>(null) }
-    var videoFile by remember(request) { mutableStateOf<File?>(null) }
+    var videoOutcome by remember(request) { mutableStateOf<VideoExportOutcome?>(null) }
     var exportProgress by remember(request) { mutableStateOf<Int?>(null) }
+    var preparingAudio by remember(request) { mutableStateOf(false) }
     var exportJob by remember(request) { mutableStateOf<Job?>(null) }
+    var exportGeneration by remember(request) { mutableIntStateOf(0) }
+    var previewPainter by remember(request) { mutableStateOf<LyricsCardPainter?>(null) }
+    var previewTick by remember(request) { mutableIntStateOf(0) }
+    var resetKey by remember(request) { mutableStateOf<Pair<ShareMode, Boolean>?>(null) }
 
-    LaunchedEffect(request, mode, showLogo) {
-        image = null
-        failed = false
-        saved = false
-        videoPlan = null
-        videoFile = null
+    fun cancelExport() {
+        exportGeneration++
+        exportJob?.cancel()
+        exportJob = null
+        exportProgress = null
+        preparingAudio = false
+        busy = false
+    }
+
+    fun failWith(error: Throwable, stage: String) {
+        Log.e(TAG, stage, error)
+        failure = (error as? ShareExportException)?.failure ?: ShareFailure.ENCODE
+    }
+
+    fun launchChooser(intent: Intent) {
+        try {
+            context.startActivity(Intent.createChooser(intent, chooserTitle))
+        } catch (error: ActivityNotFoundException) {
+            Log.e(TAG, "no app accepted the share intent", error)
+            failure = ShareFailure.NO_SHARE_TARGET
+        }
+    }
+
+    // Android 8/9 save to the public gallery folders, which needs the storage
+    // permission; the system prompt is asked here, at the moment of saving,
+    // and the save it was asked for runs when it is granted.
+    var pendingSave by remember(request) { mutableStateOf<(() -> Unit)?>(null) }
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val action = pendingSave
+        pendingSave = null
+        if (granted) {
+            action?.invoke()
+        } else {
+            failure = ShareFailure.SAVE
+        }
+    }
+    fun ensureSavePermission(action: () -> Unit) {
+        val needsPermission = Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            PackageManager.PERMISSION_GRANTED
+        if (needsPermission) {
+            pendingSave = action
+            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            action()
+        }
+    }
+
+    // Renders and clips are working files; sweep leftovers whenever the sheet
+    // opens so the cache cannot grow by a share at a time forever.
+    LaunchedEffect(request) {
+        sweepLyricsShareCache(context)
+    }
+
+    // The video preview plays: while Video is showing and nothing is
+    // exporting, the sweep's clock advances and the frame follows it.
+    LaunchedEffect(mode, busy) {
+        if (mode == ShareMode.VIDEO && !busy) {
+            while (true) {
+                delay(VIDEO_PREVIEW_TICK_MS)
+                previewTick++
+            }
+        }
+    }
+
+    val tickKey = if (mode == ShareMode.VIDEO) previewTick else 0
+    LaunchedEffect(request, mode, showLogo, tickKey) {
+        val key = mode to showLogo
+        val wasReset = resetKey != key
+        if (wasReset) {
+            resetKey = key
+            cancelExport()
+            image = null
+            failure = null
+            saved = false
+            videoPlan = null
+            videoOutcome = null
+            previewPainter = null
+        }
         try {
             image = when (mode) {
                 ShareMode.STORY -> withContext(Dispatchers.Default) {
@@ -111,13 +209,14 @@ internal fun LyricsShareSheet(
 
                 ShareMode.VIDEO -> {
                     // The preview is a frame from the destined clip — same
-                    // painter, same plan, at the moment the sweep is mid-line.
+                    // painter, same plan — at the sweep's current moment,
+                    // looping with a held breath at the end.
                     val tier = deviceVideoTier(context)
                     val silent = request.streamUri == null || request.lines.none { it.timing != null }
                     val plan = buildVideoPlan(request.lines, tier, silent)
-                    videoPlan = plan
+                    if (wasReset) videoPlan = plan
                     if (plan == null) {
-                        failed = true
+                        failure = ShareFailure.ENCODE
                         null
                     } else {
                         val timed = if (plan.timedLines === request.lines) {
@@ -125,52 +224,90 @@ internal fun LyricsShareSheet(
                         } else {
                             request.copy(lines = plan.timedLines)
                         }
-                        val painter = lyricsCardPainter(
+                        val painter = previewPainter ?: lyricsCardPainter(
                             context = context,
                             request = timed,
                             story = true,
                             showLogo = showLogo,
                             cardWidthPx = tier.width,
-                        )
-                        val at = plan.trackTimeAt(plan.durationMs * 3 / 5)
+                        ).also { previewPainter = it }
+                        val loopMs = plan.durationMs + VIDEO_PREVIEW_HOLD_MS
+                        val at = plan.trackTimeAt((previewTick * VIDEO_PREVIEW_TICK_MS) % loopMs)
                         withContext(Dispatchers.Default) { painter.render(at) }
                     }
                 }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Throwable) {
-            failed = true
+        } catch (error: Throwable) {
+            Log.e(TAG, "preview render failed", error)
+            failure = ShareFailure.DRAW
+            image = null
         }
     }
 
     // One export, shared by both buttons: the first tap renders the clip (with
-    // its progress), the second just sends the file it left behind.
+    // its progress, and an honest "preparing the song" while it stages), the
+    // second just sends the file it left behind.
     val startVideoExport: (save: Boolean) -> Unit = { save ->
-        failed = false
-        saved = false
-        busy = true
-        exportProgress = 0
-        exportJob = scope.launch {
-            val file = videoFile ?: exportLyricsVideo(context, request, showLogo) { p ->
-                exportProgress = p
-            }.also { videoFile = it }
-            exportProgress = null
-            exportJob = null
-            busy = false
-            if (file == null) {
-                failed = true
-            } else if (save) {
-                saved = saveVideoToGallery(context, file, request.title)
-                if (!saved) failed = true
-            } else {
-                val send = shareCardIntent(context, file, "video/mp4")
-                if (send == null) {
-                    failed = true
-                } else {
-                    context.startActivity(Intent.createChooser(send, chooserTitle))
+        if (!busy) {
+            failure = null
+            saved = false
+            busy = true
+            preparingAudio = false
+            exportProgress = 0
+            val generation = ++exportGeneration
+            val job = scope.launch {
+                try {
+                    val outcome = videoOutcome ?: exportLyricsVideo(
+                        context,
+                        request,
+                        showLogo,
+                        onProgress = { p -> exportProgress = p },
+                        onPreparingAudio = {
+                            preparingAudio = true
+                            exportProgress = null
+                        },
+                    ).fold(
+                        onSuccess = { it.also { videoOutcome = it } },
+                        onFailure = { error ->
+                            failWith(error, "video export failed")
+                            null
+                        },
+                    )
+                    exportProgress = null
+                    preparingAudio = false
+                    if (outcome != null) {
+                        if (save) {
+                            saveVideoToGallery(context, outcome.file, request.title).fold(
+                                onSuccess = { saved = true },
+                                onFailure = { error -> failWith(error, "save video failed") },
+                            )
+                        } else {
+                            shareCardIntent(context, outcome.file, "video/mp4").fold(
+                                onSuccess = { send -> launchChooser(send) },
+                                onFailure = { error -> failWith(error, "share video failed") },
+                            )
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    preparingAudio = false
+                    exportProgress = null
+                    failWith(error, "video export crashed")
+                } finally {
+                    // Only the export that owns the buttons may clear them — a
+                    // cancelled export's tail must not stomp its replacement.
+                    if (generation == exportGeneration) {
+                        exportJob = null
+                        busy = false
+                        exportProgress = null
+                        preparingAudio = false
+                    }
                 }
             }
+            exportJob = job
         }
     }
 
@@ -187,7 +324,8 @@ internal fun LyricsShareSheet(
         },
     ) {
         Column(
-            Modifier.fillMaxWidth().heightIn(max = 680.dp)
+            Modifier.fillMaxWidth()
+                .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.92f).dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -203,7 +341,9 @@ internal fun LyricsShareSheet(
                 color = Color.White.copy(alpha = 0.62f),
             )
 
-            // Story, the sung clip, or the card cut to its lines.
+            // Story, the sung clip, or the card cut to its lines. Changing
+            // shape (or the mark) cancels any export in flight: its file was
+            // being made for the old shape.
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control))
                     .background(Color(0xFF222228)).padding(4.dp),
@@ -213,26 +353,35 @@ internal fun LyricsShareSheet(
                     label = stringResource(R.string.lyrics_share_story),
                     selected = mode == ShareMode.STORY,
                     modifier = Modifier.weight(1f),
-                ) { mode = ShareMode.STORY }
+                ) {
+                    cancelExport()
+                    mode = ShareMode.STORY
+                }
                 ShapeButton(
                     label = stringResource(R.string.lyrics_share_video),
                     selected = mode == ShareMode.VIDEO,
                     modifier = Modifier.weight(1f),
-                ) { mode = ShareMode.VIDEO }
+                ) {
+                    cancelExport()
+                    mode = ShareMode.VIDEO
+                }
                 ShapeButton(
                     label = stringResource(R.string.lyrics_share_card),
                     selected = mode == ShareMode.CARD,
                     modifier = Modifier.weight(1f),
-                ) { mode = ShareMode.CARD }
+                ) {
+                    cancelExport()
+                    mode = ShareMode.CARD
+                }
             }
 
-            val errorText = stringResource(
-                if (mode == ShareMode.VIDEO) {
-                    R.string.lyrics_share_couldnt_video
-                } else {
-                    R.string.lyrics_share_couldnt_draw
-                },
-            )
+            val errorText = when (failure) {
+                ShareFailure.SAVE -> stringResource(R.string.lyrics_share_couldnt_save)
+                ShareFailure.SHARE -> stringResource(R.string.lyrics_share_couldnt_share)
+                ShareFailure.NO_SHARE_TARGET -> stringResource(R.string.lyrics_share_no_target)
+                ShareFailure.ENCODE -> stringResource(R.string.lyrics_share_couldnt_video)
+                else -> stringResource(R.string.lyrics_share_couldnt_draw)
+            }
             val bitmap = image
             val ratio = bitmap?.let { it.width.toFloat() / it.height } ?: (9f / 16f)
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -251,7 +400,7 @@ internal fun LyricsShareSheet(
                             .background(Color.White.copy(alpha = 0.06f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (!failed) {
+                        if (failure == null) {
                             CircularProgressIndicator(
                                 color = Color.White.copy(alpha = 0.75f),
                                 modifier = Modifier.size(26.dp),
@@ -269,19 +418,25 @@ internal fun LyricsShareSheet(
                 }
             }
 
-            // What the clip will weigh and run, before committing to rendering it.
+            // What the clip will weigh and run, before committing to rendering it —
+            // and, when the minute cap will bite, that it will.
             videoPlan?.takeIf { mode == ShareMode.VIDEO }?.let { plan ->
+                val localeList = LocalConfiguration.current.locales
+                val locale = if (localeList.size() > 0) localeList[0] else Locale.US
                 val meta = stringResource(
                     R.string.lyrics_share_video_meta,
-                    String.format(LocalConfiguration.current.locales[0], "%.1f", plan.estimatedBytes / 1_000_000.0),
+                    String.format(locale, "%.1f", plan.estimatedBytes / 1_000_000.0),
                     plan.durationMs / 1_000,
                 )
+                val parts = buildList {
+                    add(meta)
+                    if (plan.silent) add(stringResource(R.string.lyrics_share_video_silent))
+                    if (plan.droppedLineCount > 0) {
+                        add(stringResource(R.string.lyrics_share_video_dropped, plan.droppedLineCount))
+                    }
+                }
                 Text(
-                    text = if (plan.silent) {
-                        "$meta · ${stringResource(R.string.lyrics_share_video_silent)}"
-                    } else {
-                        meta
-                    },
+                    text = parts.joinToString(" · "),
                     style = TrosicType.settingSub,
                     color = Color.White.copy(alpha = 0.62f),
                     textAlign = TextAlign.Center,
@@ -289,11 +444,35 @@ internal fun LyricsShareSheet(
                 )
             }
 
-            // The mark toggle: remembered across shares, in this session.
+            // What the finished clip actually is, when it is not quite what
+            // the plan promised: silent, or short a line to the minute cap.
+            videoOutcome?.takeIf { mode == ShareMode.VIDEO }?.let { outcome ->
+                val notes = buildList {
+                    if (!outcome.hasAudio) add(stringResource(R.string.lyrics_share_video_no_sound))
+                    if (outcome.droppedLines > 0) {
+                        add(stringResource(R.string.lyrics_share_video_dropped, outcome.droppedLines))
+                    }
+                }
+                if (notes.isNotEmpty()) {
+                    Text(
+                        text = notes.joinToString("\n"),
+                        style = TrosicType.settingSub,
+                        color = Color(0xFFFFC98A),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            // The mark toggle: remembered across shares, in this session and the next.
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control))
                     .background(Color(0xFF222228))
-                    .clickable { showLogo = !showLogo }
+                    .clickable {
+                        cancelExport()
+                        showLogo = !showLogo
+                        saveShowLogo(context, showLogo)
+                    }
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -306,7 +485,7 @@ internal fun LyricsShareSheet(
                 LogoSwitch(checked = showLogo)
             }
 
-            if (failed && bitmap != null) {
+            if (failure != null && bitmap != null) {
                 Text(
                     text = errorText,
                     style = TrosicType.settingSub,
@@ -317,7 +496,32 @@ internal fun LyricsShareSheet(
             }
 
             val exporting = exportProgress
-            if (exporting != null) {
+            if (preparingAudio) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(50)),
+                        color = T.c.brandFill,
+                        trackColor = Color.White.copy(alpha = 0.14f),
+                    )
+                    Text(
+                        text = stringResource(R.string.lyrics_share_video_preparing),
+                        style = TrosicType.settingSub,
+                        color = Color.White.copy(alpha = 0.75f),
+                    )
+                    Text(
+                        text = stringResource(R.string.lyrics_share_cancel),
+                        style = TrosicType.settingSub,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable { cancelExport() }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                }
+            } else if (exporting != null) {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -339,12 +543,8 @@ internal fun LyricsShareSheet(
                         style = TrosicType.settingSub,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable {
-                            exportJob?.cancel()
-                            exportJob = null
-                            exportProgress = null
-                            busy = false
-                        }.padding(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier.clickable { cancelExport() }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                     )
                 }
             } else {
@@ -364,16 +564,27 @@ internal fun LyricsShareSheet(
                         modifier = Modifier.weight(1f),
                     ) {
                         if (mode == ShareMode.VIDEO) {
-                            startVideoExport(true)
+                            ensureSavePermission { startVideoExport(true) }
                         } else {
                             val drawn = bitmap ?: return@ShareSheetButton
-                            busy = true
-                            saved = false
-                            scope.launch {
-                                val done = saveCardToGallery(context, drawn, request.title)
-                                busy = false
-                                if (!done) failed = true
-                                saved = done
+                            ensureSavePermission {
+                                busy = true
+                                failure = null
+                                saved = false
+                                scope.launch {
+                                    try {
+                                        saveCardToGallery(context, drawn, request.title).fold(
+                                            onSuccess = { saved = true },
+                                            onFailure = { error -> failWith(error, "save picture failed") },
+                                        )
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (error: Throwable) {
+                                        failWith(error, "save picture crashed")
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
                             }
                         }
                     }
@@ -392,17 +603,28 @@ internal fun LyricsShareSheet(
                         } else {
                             val drawn = bitmap ?: return@ShareSheetButton
                             busy = true
+                            failure = null
                             scope.launch {
-                                val file = cacheCardForSharing(context, drawn)
-                                val send = file?.let { shareCardIntent(context, it) }
-                                busy = false
-                                if (send == null) {
-                                    failed = true
-                                    saved = false
-                                } else {
-                                    context.startActivity(
-                                        Intent.createChooser(send, chooserTitle),
+                                try {
+                                    val file = cacheCardForSharing(context, drawn).fold(
+                                        onSuccess = { it },
+                                        onFailure = { error ->
+                                            failWith(error, "cache picture failed")
+                                            null
+                                        },
                                     )
+                                    if (file != null) {
+                                        shareCardIntent(context, file).fold(
+                                            onSuccess = { send -> launchChooser(send) },
+                                            onFailure = { error -> failWith(error, "share picture failed") },
+                                        )
+                                    }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Throwable) {
+                                    failWith(error, "share picture crashed")
+                                } finally {
+                                    busy = false
                                 }
                             }
                         }
@@ -486,4 +708,24 @@ private fun LogoSwitch(checked: Boolean) {
                 .background(Color.White),
         )
     }
+}
+
+/** How often the video preview's clock advances between frames. */
+private const val VIDEO_PREVIEW_TICK_MS = 200L
+
+/** How long the video preview holds its last frame before looping. */
+private const val VIDEO_PREVIEW_HOLD_MS = 1_200L
+
+private const val SHARE_PREFS = "lyrics_share"
+private const val KEY_SHOW_LOGO = "show_logo"
+
+/** The remembered mark choice; a share is still a share whether or not this app remembered. */
+private fun loadShowLogo(context: Context): Boolean =
+    context.getSharedPreferences(SHARE_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SHOW_LOGO, true)
+
+private fun saveShowLogo(context: Context, value: Boolean) {
+    context.getSharedPreferences(SHARE_PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean(KEY_SHOW_LOGO, value)
+        .apply()
 }

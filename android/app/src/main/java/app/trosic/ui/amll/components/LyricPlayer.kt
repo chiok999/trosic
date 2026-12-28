@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -130,6 +131,19 @@ fun LyricPlayer(
 
     val isEndOfSong = groups.isNotEmpty() && currentTimeMs > groups.last().endTime + 600L
 
+    // While picking, the page holds still: the scroll anchor and the interlude
+    // anchor freeze where they were when picking began, so the lines under the
+    // reader's fingers do not drift away mid-selection as the song plays on.
+    var frozenScrollIndex by remember { mutableIntStateOf(-1) }
+    var frozenInterludeAnchor by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(picking) {
+        if (picking) {
+            frozenScrollIndex = scrollToIndex
+            frozenInterludeAnchor = activeInterlude?.first
+        }
+    }
+    val effectiveScrollToIndex = if (picking && frozenScrollIndex >= 0) frozenScrollIndex else scrollToIndex
+
     // Track measured heights for each lyric group + credit line
     val measuredHeights = remember(groups) { mutableStateMapOf<Int, Float>() }
     var bottomLineHeight by remember { mutableFloatStateOf(0f) }
@@ -199,11 +213,11 @@ fun LyricPlayer(
         }
         val totalLyricHeight = prefixSums.lastOrNull() ?: 0f
 
-        val activeInterludeAnchor = activeInterlude?.first
+        val activeInterludeAnchor = if (picking) frozenInterludeAnchor else activeInterlude?.first
         val interludeAdd = if (activeInterludeAnchor != null) interludeHeightPx else 0f
 
         // Compute focal Y offset matching AMLL layout.ts beginFrame() & focus.ts resolveActiveTarget()
-        val focalIndex = if (isEndOfSong && creditLine.isNotBlank()) groups.size else scrollToIndex
+        val focalIndex = if (isEndOfSong && creditLine.isNotBlank()) groups.size else effectiveScrollToIndex
         val focalHeight = when {
             activeInterludeAnchor != null -> interludeHeightPx
             focalIndex == groups.size -> bottomLineHeight.coerceAtLeast(defaultLineHeightPx * 0.5f)
@@ -227,10 +241,10 @@ fun LyricPlayer(
         val viewportStartY = containerHeightPx * settings.alignPosition - anchorOffset - clampedManualOffset - focalTopY
 
         // Update analytical spring targets whenever layout shifts
-        val isJumping = prevScrollToIndex >= 0 && abs(scrollToIndex - prevScrollToIndex) > 1
+        val isJumping = prevScrollToIndex >= 0 && abs(effectiveScrollToIndex - prevScrollToIndex) > 1
         LaunchedEffect(
             groups,
-            scrollToIndex,
+            effectiveScrollToIndex,
             activeInterludeAnchor,
             isEndOfSong,
             viewportStartY,
@@ -238,8 +252,8 @@ fun LyricPlayer(
             isScrollSuspended,
             clampedManualOffset,
         ) {
-            val intervalMs = if (scrollToIndex > 0 && scrollToIndex < groups.size) {
-                (groups[scrollToIndex].startTime - groups[scrollToIndex - 1].startTime).toFloat()
+            val intervalMs = if (effectiveScrollToIndex > 0 && effectiveScrollToIndex < groups.size) {
+                (groups[effectiveScrollToIndex].startTime - groups[effectiveScrollToIndex - 1].startTime).toFloat()
             } else {
                 null
             }
@@ -268,7 +282,7 @@ fun LyricPlayer(
                 }
                 if (targetY + (measuredHeights[i] ?: defaultLineHeightPx) >= 0f) {
                     delaySec += baseDelaySec
-                    if (i >= scrollToIndex) {
+                    if (i >= effectiveScrollToIndex) {
                         baseDelaySec /= 1.05f
                     }
                 }
@@ -296,7 +310,7 @@ fun LyricPlayer(
             }
 
             hasInitializedPositions = true
-            prevScrollToIndex = scrollToIndex
+            prevScrollToIndex = effectiveScrollToIndex
             prevInterludeAnchor = activeInterludeAnchor
         }
 
@@ -331,9 +345,11 @@ fun LyricPlayer(
             }
         }
 
-        // Auto-resume alignment after 5s of idle manual scroll while playing
-        LaunchedEffect(isScrollSuspended, lastInteractionMs, isPlaying) {
-            if (isScrollSuspended && isPlaying) {
+        // Auto-resume alignment after 5s of idle manual scroll while playing —
+        // never while picking: snapping back to the live line would move the
+        // very lines being chosen.
+        LaunchedEffect(isScrollSuspended, lastInteractionMs, isPlaying, picking) {
+            if (isScrollSuspended && isPlaying && !picking) {
                 kotlinx.coroutines.delay(5000L)
                 isScrollSuspended = false
                 manualScrollOffset = 0f
@@ -372,17 +388,19 @@ fun LyricPlayer(
             val isActive = index in activeIndices || (activeIndices.isEmpty() && index == scrollToIndex && activeInterlude == null)
 
             // Passed lines retain the configured fade; the live line is always full opacity.
+            // While picking nothing hides and nothing blurs: the reader is
+            // choosing among all of them, including the ones already sung.
             val targetOpacity = if (
-                settings.hidePassedLines && isPlaying && index < scrollToIndex && !isScrollSuspended
+                settings.hidePassedLines && isPlaying && index < effectiveScrollToIndex && !isScrollSuspended && !picking
             ) 0.0f else 1.0f
 
             // Exact AMLL resolveBlurLevel() (unblurs all lines when user scrolls!)
-            val distance = if (index < scrollToIndex) {
-                abs(scrollToIndex - index) + 1
+            val distance = if (index < effectiveScrollToIndex) {
+                abs(effectiveScrollToIndex - index) + 1
             } else {
                 abs(index - latestHighlightedIndex)
             }
-            val rawBlur = if (!settings.enableBlur || isScrollSuspended || isActive) {
+            val rawBlur = if (!settings.enableBlur || isScrollSuspended || isActive || picking) {
                 0f
             } else {
                 (1f + distance) * 0.8f // narrow viewport factor from base/index.ts

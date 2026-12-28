@@ -166,6 +166,69 @@ class LyricsVideoPlanTest {
         assertEquals(14_000L, plan.trackTimeAt(60_000))
     }
 
+    @Test fun linesPastAMinuteAreCountedAsDropped() {
+        val lines = (0 until 8).map { i -> sung("line $i", i * 10_000L, i * 10_000L + 10_000) }
+        val plan = buildVideoPlan(lines, VIDEO_TIER_HIGH, silent = false)!!
+        assertEquals(MAX_CLIP_MS, plan.durationMs)
+        // Six lines play whole; the seventh and eighth never start.
+        assertEquals(2, plan.droppedLineCount)
+    }
+
+    @Test fun aLineCutByTheCapCountsAsDropped() {
+        val lines = listOf(
+            sung("a", 0, 30_000),
+            sung("b", 30_000, 60_000),
+            sung("c", 60_000, 90_000),
+        )
+        val plan = buildVideoPlan(lines, VIDEO_TIER_HIGH, silent = false)!!
+        assertEquals(MAX_CLIP_MS, plan.durationMs)
+        assertEquals(1, plan.droppedLineCount)
+    }
+
+    @Test fun brokenWindowsFallBackToSyntheticSlots() {
+        // An inverted window must not poison the plan into emptiness or
+        // negative track times: the whole passage re-times synthetically.
+        val lines = listOf(
+            LyricsShareLine("a", startMs = 5_000, endMs = 1_000),
+            LyricsShareLine("b", startMs = -2_000, endMs = 3_000),
+        )
+        val timed = timedShareLines(lines)
+        assertEquals(0L, timed[0].startMs)
+        assertEquals(3_000L, timed[0].endMs)
+        val plan = buildVideoPlan(lines, VIDEO_TIER_HIGH, silent = true)!!
+        assertTrue(plan.durationMs > 0L)
+        assertTrue(plan.spans.all { it.trackStartMs >= 0L })
+    }
+
+    @Test fun gapLeadInNeverReachesBeforeTheTrack() {
+        val plan = buildVideoPlan(
+            lines = listOf(
+                gap(0, 5_000),
+                sung("b", 2_000, 5_000),
+            ),
+            tier = VIDEO_TIER_HIGH,
+            silent = false,
+        )!!
+        assertTrue(plan.spans.all { it.trackStartMs >= 0L })
+        assertEquals(0L, plan.spans.first().trackStartMs)
+    }
+
+    @Test fun frameSidesAreEvenForTheEncoder() {
+        val oddTier = VideoTier(width = 541, height = 961, fps = 15, targetBytes = 2_500_000L, audioKbps = 64)
+        val plan = buildVideoPlan(listOf(sung("a", 0, 4_000)), tier = oddTier, silent = true)!!
+        assertEquals(540, plan.tier.width)
+        assertEquals(960, plan.tier.height)
+    }
+
+    @Test fun abuttingStampsWithinAFrameMergeIntoOneClip() {
+        val plan = buildVideoPlan(
+            lines = listOf(sung("a", 0, 3_000), sung("b", 3_010, 6_000)),
+            tier = VIDEO_TIER_HIGH,
+            silent = false,
+        )!!
+        assertEquals(listOf(AudioClip(0, 6_000)), plan.audioClips)
+    }
+
     private fun sung(text: String, start: Long, end: Long) = LyricsShareLine(
         text = text,
         startMs = start,

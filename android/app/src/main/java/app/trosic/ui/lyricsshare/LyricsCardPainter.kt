@@ -14,11 +14,13 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
+import android.util.Log
 import app.trosic.R
 import app.trosic.ui.amll.model.PaletteColors
 import coil3.SingletonImageLoader
@@ -26,11 +28,14 @@ import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.request.SuccessResult
 import coil3.toBitmap
+import java.text.BreakIterator
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The picked lines as one picture, drawn to a bitmap you can send.
@@ -47,9 +52,10 @@ import kotlinx.coroutines.withContext
  * The look is Trosic's own lyrics screen, flattened to a still: the palette
  * gradient the background is built from, Outfit for the words (the face the
  * player sets its lines in), Manrope for the song credit (the face its
- * header uses), and the white soundwave glyph + wordmark in the header —
- * the monochrome mark tinted white, so it reads on any palette without the
- * blue launcher squircle fighting the album's colours.
+ * header uses), and the soundwave glyph + wordmark whose ink the palette
+ * chooses — dark on a bright palette, white on a darkened one — so the mark
+ * reads on any backdrop without the blue launcher squircle fighting the
+ * album's colours.
  *
  * Adapted from BitChord's lyrics card (GPLv3, like Trosic): the ladder, the
  * wrap, the two layouts and the placement math are theirs; the backdrop,
@@ -66,15 +72,36 @@ internal suspend fun lyricsCardPainter(
 ): LyricsCardPainter = withContext(Dispatchers.Default) {
     val scale = cardWidthPx / 1080f
     val type = CardFonts(context)
-    val cover = request.artworkUrl?.let { loadCover(context, it) }
-    val glyph = loadGlyph(context)
+    // The sleeve is decoration, never a reason the sheet hangs: a slow or
+    // broken artwork fetch gives up after the deadline and the card draws
+    // its palette thumb instead. Errors degrade the same way, logged.
+    val cover = request.artworkUrl?.let { url ->
+        try {
+            withTimeoutOrNull(COVER_LOAD_TIMEOUT_MS) { loadCover(context, url) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: OutOfMemoryError) {
+            Log.w(TAG, "cover load ran out of memory", error)
+            null
+        } catch (error: Throwable) {
+            Log.w(TAG, "cover load failed", error)
+            null
+        }
+    }
+    val glyph = cachedGlyphMark(context)
+    val ink = cardInkFor(request.palette)
     val layout = if (story) {
-        layoutStory(request, type, cover, glyph, showLogo, scale)
+        layoutStory(request, type, cover, glyph, ink, showLogo, scale)
     } else {
-        layoutCard(request, type, cover, glyph, showLogo, scale)
+        layoutCard(request, type, cover, glyph, ink, showLogo, scale)
     }
     LyricsCardPainter(layout, request.lines)
 }
+
+private const val TAG = "LyricsCardPainter"
+
+/** How long the sleeve may take before the card draws without it. */
+private const val COVER_LOAD_TIMEOUT_MS = 1_500L
 
 /** A row of the passage, and where it sits on the card. */
 internal class PlacedRow(val row: Row, val x: Float, val baseline: Float)
@@ -84,6 +111,8 @@ internal class CardLayout(
     val height: Int,
     val base: Bitmap,
     val rows: List<PlacedRow>,
+    /** The backdrop alone, kept so a recycled base can still be redrawn under the rows. */
+    val backdrop: Paint,
 )
 
 /** Places [plan]'s rows from [top] down, starting at [x], right-aligning RTL lines. */
@@ -103,7 +132,8 @@ private fun layoutCard(
     request: LyricsShareRequest,
     type: CardFonts,
     cover: Bitmap?,
-    glyph: Bitmap?,
+    glyph: GlyphMark?,
+    ink: CardInk,
     showLogo: Boolean,
     s: Float,
 ): CardLayout {
@@ -114,41 +144,47 @@ private fun layoutCard(
     // ladder goes — past that the frame gives rather than the type does.
     val headTop = if (showLogo) (HEADER_BOTTOM + GAP_ABOVE_BODY) * s else FOOTER_PAD * s
     val frameRoom = MAX_CARD_H * s - FOOTER_THUMB * s - FOOTER_PAD * s - GAP_BELOW_BODY * s - headTop
-    val plan = fittestPlan(type, request.lines, frameRoom, CARD_CONTENT_W * s, FIT_LADDER, s, headTop)
+    val plan = fittestPlan(type, request.lines, frameRoom, CARD_CONTENT_W * s, FIT_LADDER, s, headTop, ink)
     val bodyBottom = headTop + plan.content
     val cardH = bodyBottom + GAP_BELOW_BODY * s + FOOTER_THUMB * s + FOOTER_PAD * s
 
-    val bitmap = createBitmap((CARD_W * s).roundToInt(), cardH.roundToInt(), Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap((CARD_W * s).roundToInt(), cardH.roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), backdropPaint(request.palette, bitmap.width.toFloat(), bitmap.height.toFloat()))
+    val backdrop = backdropPaint(request.palette, bitmap.width.toFloat(), bitmap.height.toFloat(), ink)
+    canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), backdrop)
 
     // ── Header ──────────────────────────────────────────────────────────────
-    // The mark alone, at the top right: the white soundwave glyph (no blue
-    // squircle behind it) beside the wordmark, both in very light white so
-    // neither is at the mercy of the gradient underneath.
+    // The mark alone, at the top right: the soundwave glyph (no blue
+    // squircle behind it) beside the wordmark, both in the ink the palette
+    // earned. The glyph's own drawn width is part of the measurement — the
+    // wordmark ends where the glyph begins, never underneath it.
     if (showLogo) {
-        val wordmark = textPaint(type.outfit800, 40f * s, BRAND_WHITE, tracking = 0.01f).apply {
+        val wordmark = textPaint(type.outfit800, 40f * s, ink.brand, tracking = 0.01f).apply {
             textAlign = Paint.Align.RIGHT
-            setShadowLayer(10f * s, 0f, 2f * s, 0x66000000)
+            if (ink.main == Color.WHITE) setShadowLayer(10f * s, 0f, 2f * s, 0x66000000)
         }
-        canvas.drawText(BRAND, CARD_W * s - CARD_MARGIN * s, HEADER_BASELINE * s, wordmark)
-        drawGlyph(canvas, glyph, CARD_W * s - CARD_MARGIN * s - wordmark.measureText(BRAND) - LOGO_GAP * s, HEADER_BASELINE * s, 54f * s)
+        val rightX = CARD_W * s - CARD_MARGIN * s
+        val wordmarkW = wordmark.measureText(BRAND)
+        val glyphH = GLYPH_HEADER_H * s
+        val glyphLeft = rightX - wordmarkW - LOGO_GAP * s - glyphWidth(glyph, glyphH)
+        drawGlyph(canvas, glyph, glyphLeft, HEADER_BASELINE * s, glyphH, ink.brand)
+        canvas.drawText(BRAND, rightX, HEADER_BASELINE * s, wordmark)
     }
 
     // ── Footer ──────────────────────────────────────────────────────────────
     // Which song this is, in the player header's own faces: bold title over a
     // dimmer artist, beside the sleeve.
     val thumbY = cardH - FOOTER_PAD * s - FOOTER_THUMB * s
-    drawThumb(canvas, request.palette, cover, CARD_MARGIN * s, thumbY, FOOTER_THUMB * s)
+    drawThumb(canvas, request.palette, cover, ink, CARD_MARGIN * s, thumbY, FOOTER_THUMB * s)
     val textX = (CARD_MARGIN + FOOTER_THUMB) * s + 34f * s
     val room = CARD_W * s - CARD_MARGIN * s - textX
-    val title = textPaint(type.manrope700, 50f * s, Color.WHITE)
-    canvas.drawText(ellipsised(request.title, title, room), textX, thumbY + 74f * s, title)
-    val artist = textPaint(type.manrope500, 42f * s, 0x99FFFFFF.toInt())
-    canvas.drawText(ellipsised(request.artist, artist, room), textX, thumbY + 132f * s, artist)
+    val title = textPaint(type.manrope700, 46f * s, ink.main)
+    canvas.drawText(ellipsised(request.title, title, room), textX, thumbY + 70f * s, title)
+    val artist = textPaint(type.manrope500, 40f * s, ink.dim)
+    canvas.drawText(ellipsised(request.artist, artist, room), textX, thumbY + 126f * s, artist)
 
     // ── The passage ─────────────────────────────────────────────────────────
-    return CardLayout(bitmap.width, bitmap.height, bitmap, place(plan, CARD_MARGIN * s))
+    return CardLayout(bitmap.width, bitmap.height, bitmap, place(plan, CARD_MARGIN * s), backdrop)
 }
 
 /**
@@ -163,38 +199,43 @@ private fun layoutStory(
     request: LyricsShareRequest,
     type: CardFonts,
     cover: Bitmap?,
-    glyph: Bitmap?,
+    glyph: GlyphMark?,
+    ink: CardInk,
     showLogo: Boolean,
     s: Float,
 ): CardLayout {
     val height = MAX_CARD_H * s
     val width = CARD_W * s
-    val bitmap = createBitmap(width.roundToInt(), height.roundToInt(), Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(width.roundToInt(), height.roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    canvas.drawRect(0f, 0f, width, height, backdropPaint(request.palette, width, height))
+    val backdrop = backdropPaint(request.palette, width, height, ink)
+    canvas.drawRect(0f, 0f, width, height, backdrop)
 
     val left = (width - STORY_PANEL_W * s) / 2f
     val contentW = (STORY_PANEL_W - STORY_PAD * 2) * s
     val bandH = (STORY_BAND_PAD * 2 + STORY_THUMB) * s
     val lyricRoom = STORY_PANEL_MAX_H * s - STORY_PAD * 2 * s - bandH
-    val plan = fittestPlan(type, request.lines, lyricRoom, contentW, STORY_LADDER, s, 0f)
+    val plan = fittestPlan(type, request.lines, lyricRoom, contentW, STORY_LADDER, s, 0f, ink)
     val panelH = STORY_PAD * s + plan.content + STORY_PAD * s + bandH
     val top = (height - panelH) / 2f
     val panel = RectF(left, top, left + STORY_PANEL_W * s, top + panelH)
 
+    // The panel is a veil in the ink's own direction: a dark veil under
+    // white words on a dark palette, a light veil under dark words on a
+    // bright one — either way the words sit on the far side of the contrast.
     val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    fill.color = 0x80000000.toInt()
+    fill.color = ink.panelFill
     canvas.drawRoundRect(panel, STORY_RADIUS * s, STORY_RADIUS * s, fill)
-    fill.color = 0x14FFFFFF
+    fill.color = ink.panelSheen
     canvas.drawRoundRect(panel, STORY_RADIUS * s, STORY_RADIUS * s, fill)
     val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2f * s
-        color = 0x33FFFFFF
+        color = ink.panelRim
     }
     val bandTop = panel.bottom - bandH
     canvas.withClip(Path().apply { addRoundRect(panel, STORY_RADIUS * s, STORY_RADIUS * s, Path.Direction.CW) }) {
-        fill.color = 0x1AFFFFFF
+        fill.color = ink.panelBand
         drawRect(panel.left, bandTop, panel.right, panel.bottom, fill)
     }
     canvas.drawRoundRect(panel, STORY_RADIUS * s, STORY_RADIUS * s, rim)
@@ -202,11 +243,11 @@ private fun layoutStory(
     // The song, and under it the brand in place of a caption.
     val x = left + STORY_PAD * s
     val thumbY = bandTop + STORY_BAND_PAD * s
-    drawThumb(canvas, request.palette, cover, x, thumbY, STORY_THUMB * s)
+    drawThumb(canvas, request.palette, cover, ink, x, thumbY, STORY_THUMB * s)
     val textX = x + STORY_THUMB * s + 28f * s
     val room = left + STORY_PANEL_W * s - STORY_PAD * s - textX
-    val title = textPaint(type.manrope700, 36f * s, Color.WHITE)
-    val artist = textPaint(type.manrope500, 36f * s, 0xE6FFFFFF.toInt())
+    val title = textPaint(type.manrope700, 36f * s, ink.main)
+    val artist = textPaint(type.manrope500, 36f * s, ink.artist)
     val creditLines = if (showLogo) 3 else 2
     val lineH = 44f * s
     var baseline = thumbY + (STORY_THUMB * s - lineH * creditLines) / 2f + lineH - 10f * s
@@ -215,15 +256,14 @@ private fun layoutStory(
     canvas.drawText(ellipsised(request.artist, artist, room), textX, baseline, artist)
     if (showLogo) {
         baseline += lineH
-        val brand = textPaint(type.manrope700, 30f * s, 0x99FFFFFF.toInt())
-        var brandX = textX
-        drawGlyph(canvas, glyph, brandX, baseline, 30f * s)
-        brandX += 30f * s + 10f * s
-        canvas.drawText(BRAND, brandX, baseline, brand)
+        val brand = textPaint(type.manrope700, 30f * s, ink.dim)
+        val glyphH = GLYPH_STORY_H * s
+        val glyphW = drawGlyph(canvas, glyph, textX, baseline, glyphH, ink.brand)
+        canvas.drawText(BRAND, textX + glyphW + 10f * s, baseline, brand)
     }
     // Rows are planned from y=0; shift them into the panel.
     plan.top = top + STORY_PAD * s
-    return CardLayout(bitmap.width, bitmap.height, bitmap, place(plan, x))
+    return CardLayout(bitmap.width, bitmap.height, bitmap, place(plan, x), backdrop)
 }
 
 /** [text] cut with an ellipsis to fit [width] under [paint], as a plain String for drawText. */
@@ -232,65 +272,225 @@ private fun ellipsised(text: String, paint: Paint, width: Float): String {
     return TextUtils.ellipsize(text, textPaint, width, TextUtils.TruncateAt.END).toString()
 }
 
-/** The white soundwave glyph, tinted [BRAND_WHITE] so it reads on any backdrop. */
-private fun drawGlyph(canvas: Canvas, glyph: Bitmap?, leftX: Float, baseline: Float, boxH: Float) {
-    if (glyph == null) return
-    // The launcher monochrome asset carries the glyph in the middle ~55% of
-    // its canvas; the box is sized so the visible mark lands near cap height.
-    val boxW = boxH * glyph.width / glyph.height.coerceAtLeast(1)
-    val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
-        colorFilter = PorterDuffColorFilter(BRAND_WHITE, PorterDuff.Mode.SRC_IN)
-    }
-    canvas.drawBitmap(
-        glyph, null,
-        RectF(leftX, baseline - boxH, leftX + boxW, baseline),
-        paint,
-    )
+/**
+ * The soundwave glyph with its transparent padding cropped away: the
+ * launcher asset carries the mark in its middle, and drawing the whole
+ * canvas at a nominal box both shrinks the visible mark and — worse — makes
+ * every caller guess its width from the canvas instead of the mark, which
+ * is how the glyph used to land on top of the wordmark's first letter.
+ */
+private class GlyphMark(val bitmap: Bitmap, val bounds: Rect) {
+    /** Drawn width at visible height [h], from the cropped mark's own aspect. */
+    fun drawnWidth(h: Float): Float =
+        h * bounds.width().coerceAtLeast(1) / bounds.height().coerceAtLeast(1)
 }
 
-/** The sleeve, centre-cropped into a rounded square; the palette when there's no cover. */
-private fun drawThumb(canvas: Canvas, palette: PaletteColors?, cover: Bitmap?, x: Float, y: Float, size: Float) {
+private fun glyphMark(bitmap: Bitmap?): GlyphMark? {
+    if (bitmap == null || bitmap.width <= 0 || bitmap.height <= 0 || bitmap.isRecycled) return null
+    var minX = bitmap.width
+    var minY = bitmap.height
+    var maxX = -1
+    var maxY = -1
+    val step = 2
+    var y = 0
+    while (y < bitmap.height) {
+        var x = 0
+        while (x < bitmap.width) {
+            if (Color.alpha(bitmap.getPixel(x, y)) > 0) {
+                if (x < minX) minX = x
+                if (x > maxX) maxX = x
+                if (y < minY) minY = y
+                if (y > maxY) maxY = y
+            }
+            x += step
+        }
+        y += step
+    }
+    val bounds = if (maxX >= 0) {
+        Rect(minX, minY, maxX + step, maxY + step)
+    } else {
+        Rect(0, 0, bitmap.width, bitmap.height)
+    }
+    return GlyphMark(bitmap, bounds)
+}
+
+/** The drawn width of [glyph] at visible height [h]; 0 when there is no glyph. */
+private fun glyphWidth(glyph: GlyphMark?, h: Float): Float = glyph?.drawnWidth(h) ?: 0f
+
+/**
+ * The soundwave glyph, tinted [tint] so it reads on any backdrop, drawn at
+ * visible height [boxH] from [leftX]. Returns the drawn width so callers can
+ * place what follows it from the mark itself.
+ */
+private fun drawGlyph(canvas: Canvas, glyph: GlyphMark?, leftX: Float, baseline: Float, boxH: Float, tint: Int): Float {
+    if (glyph == null) return 0f
+    val w = glyph.drawnWidth(boxH)
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+        colorFilter = PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_IN)
+    }
+    canvas.drawBitmap(
+        glyph.bitmap, glyph.bounds,
+        RectF(leftX, baseline - boxH, leftX + w, baseline),
+        paint,
+    )
+    return w
+}
+
+/** The sleeve, centre-cropped into a rounded square; the palette and a note when there's no cover. */
+private fun drawThumb(canvas: Canvas, palette: PaletteColors?, cover: Bitmap?, ink: CardInk, x: Float, y: Float, size: Float) {
     val radius = size * 0.125f
     val rect = RectF(x, y, x + size, y + size)
     canvas.withClip(Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }) {
-        if (cover != null && cover.width > 0 && cover.height > 0) {
+        if (cover != null && !cover.isRecycled && cover.width > 0 && cover.height > 0) {
             val scale = max(size / cover.width, size / cover.height)
             val w = cover.width * scale
             val h = cover.height * scale
             val dst = RectF(x + (size - w) / 2f, y + (size - h) / 2f, x + (size + w) / 2f, y + (size + h) / 2f)
             drawBitmap(cover, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
         } else {
-            val paint = backdropPaint(palette, size, size)
+            val paint = backdropPaint(palette, size, size, ink)
             withTranslation(x, y) {
                 drawRect(0f, 0f, size, size, paint)
             }
+            // No sleeve: a plain note says "music" where an empty gradient
+            // square would only say "missing".
+            val note = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = ink.thumbNote
+                textAlign = Paint.Align.CENTER
+                textSize = size * 0.52f
+            }
+            val fm = note.fontMetrics
+            drawText("♪", x + size / 2f, y + size / 2f - (fm.ascent + fm.descent) / 2f, note)
         }
     }
 }
 
-/** The palette as a diagonal gradient, darkened so white type always reads on it. */
-private fun backdropPaint(palette: PaletteColors?, w: Float, h: Float): Paint {
+/**
+ * The ink a card's words are drawn in, and the panel veils around them.
+ *
+ * Contrast is earned, not assumed: a bright stop under white type was the
+ * v1.10.111 card's quiet failure — darkening every stop by a flat 0.82× left
+ * a paper-white preset at roughly 1.7:1. So the palette chooses the
+ * direction: when its lightest stop stays bright, the card takes dark ink
+ * on the palette's own light (the light preset keeps its character); when
+ * the palette is dark, every stop is darkened in linear light until white
+ * type over it clears 4.5:1, whatever the preset.
+ */
+private class CardInk(
+    val main: Int,
+    val dim: Int,
+    val artist: Int,
+    val sub: Int,
+    val marker: Int,
+    val brand: Int,
+    val thumbNote: Int,
+    val panelFill: Int,
+    val panelSheen: Int,
+    val panelRim: Int,
+    val panelBand: Int,
+    /** True when words are dark on a light backdrop (no stop darkening to greyness). */
+    val lightBackdrop: Boolean,
+)
+
+private fun cardInkFor(palette: PaletteColors?): CardInk {
     val stops = if (palette != null) {
-        intArrayOf(
-            darkened(palette.c0),
-            darkened(palette.c1),
-            darkened(palette.c2),
-            darkened(palette.c3),
+        listOf(palette.c0, palette.c1, palette.c2, palette.c3)
+    } else {
+        listOf(0xFF17141F.toInt(), 0xFF241E33.toInt())
+    }
+    val lightestLum = stops.maxOf(::relativeLuminance)
+    return if (lightestLum > LIGHT_INK_MIN_LUMINANCE) {
+        CardInk(
+            main = 0xFF17141F.toInt(),
+            dim = 0xB317141F.toInt(),
+            artist = 0xCC17141F.toInt(),
+            sub = 0x9917141F.toInt(),
+            marker = 0x6617141F.toInt(),
+            brand = 0xE617141F.toInt(),
+            thumbNote = 0xB317141F.toInt(),
+            panelFill = 0x59FFFFFF,
+            panelSheen = 0x14FFFFFF,
+            panelRim = 0x33000000,
+            panelBand = 0x1A000000,
+            lightBackdrop = true,
         )
     } else {
-        intArrayOf(0xFF17141F.toInt(), 0xFF241E33.toInt())
-    }
-    return Paint().apply {
-        shader = LinearGradient(0f, 0f, w, h, stops, null, Shader.TileMode.CLAMP)
+        CardInk(
+            main = Color.WHITE,
+            dim = 0x99FFFFFF.toInt(),
+            artist = 0xE6FFFFFF.toInt(),
+            sub = SUB_COLOR,
+            marker = 0x66FFFFFF.toInt(),
+            brand = BRAND_WHITE,
+            thumbNote = 0xCCFFFFFF.toInt(),
+            panelFill = 0x80000000.toInt(),
+            panelSheen = 0x14FFFFFF,
+            panelRim = 0x33FFFFFF,
+            panelBand = 0x1AFFFFFF,
+            lightBackdrop = false,
+        )
     }
 }
 
-private fun darkened(argb: Int, factor: Float = 0.82f): Int = Color.argb(
+/**
+ * The palette as a diagonal gradient. Dark ink keeps the palette nearly as
+ * drawn (0.94×); white ink darkens each stop in linear light to a luminance
+ * white type clears 4.5:1 against. Dithered, because a two-stop gradient at
+ * this size bands visibly on OLED panels without it.
+ */
+private fun backdropPaint(palette: PaletteColors?, w: Float, h: Float, ink: CardInk): Paint {
+    val stops = if (palette != null) {
+        intArrayOf(palette.c0, palette.c1, palette.c2, palette.c3)
+    } else {
+        intArrayOf(0xFF17141F.toInt(), 0xFF241E33.toInt())
+    }
+    val adjusted = IntArray(stops.size) { i ->
+        if (ink.lightBackdrop) {
+            darkened(stops[i], LIGHT_BACKDROP_FACTOR)
+        } else {
+            darkenToLuminance(stops[i], WHITE_INK_MAX_LUMINANCE)
+        }
+    }
+    return Paint(Paint.DITHER_FLAG).apply {
+        shader = LinearGradient(0f, 0f, w, h, adjusted, null, Shader.TileMode.CLAMP)
+    }
+}
+
+private fun darkened(argb: Int, factor: Float): Int = Color.argb(
     255,
     (Color.red(argb) * factor).roundToInt(),
     (Color.green(argb) * factor).roundToInt(),
     (Color.blue(argb) * factor).roundToInt(),
 )
+
+/** Relative luminance (WCAG) of [argb] — linear-light, 0 for black, 1 for white. */
+private fun relativeLuminance(argb: Int): Float {
+    fun linear(channel: Int): Float {
+        val c = channel / 255f
+        return if (c <= 0.04045f) c / 12.92f else ((c + 0.055f) / 1.055f).let { it * it }
+    }
+    return 0.2126f * linear(Color.red(argb)) +
+        0.7152f * linear(Color.green(argb)) +
+        0.0722f * linear(Color.blue(argb))
+}
+
+/** [argb] scaled in linear light so its luminance is at most [maxLuminance]; untouched when already darker. */
+private fun darkenToLuminance(argb: Int, maxLuminance: Float): Int {
+    val lum = relativeLuminance(argb)
+    if (lum <= maxLuminance || lum <= 0f) return Color.argb(255, Color.red(argb), Color.green(argb), Color.blue(argb))
+    val scale = maxLuminance / lum
+    fun unlinear(channel: Int): Int {
+        val c = channel / 255f
+        val linearC = if (c <= 0.04045f) c / 12.92f else ((c + 0.055f) / 1.055f).let { it * it }
+        val scaled = linearC * scale
+        val srgb = if (scaled <= 0.0031308f) scaled * 12.92f else 1.055f * scaled.let { it.powThird() } - 0.055f
+        return (srgb.coerceIn(0f, 1f) * 255f).roundToInt()
+    }
+    return Color.argb(255, unlinear(Color.red(argb)), unlinear(Color.green(argb)), unlinear(Color.blue(argb)))
+}
+
+/** Cube root without dragging in a math import for one call site. */
+private fun Float.powThird(): Float = kotlin.math.cbrt(toDouble()).toFloat()
 
 /**
  * Draws the card at a moment of the song. With no position this is the still
@@ -313,9 +513,14 @@ internal class LyricsCardPainter(
 
     private val basePaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
+    /** Grapheme boundaries per row text, cached: the overlay redraws every frame bucket. */
+    private val boundariesCache = mutableMapOf<String, IntArray>()
+
     /** The card at [positionMs] (track time; null for the still card), into [into] when given. */
     fun render(positionMs: Long?, into: Bitmap? = null): Bitmap {
-        val bitmap = into ?: createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val w = width.coerceAtLeast(1)
+        val h = height.coerceAtLeast(1)
+        val bitmap = into ?: createBitmap(w, h, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.TRANSPARENT)
         val canvas = Canvas(bitmap)
         drawOn(canvas, positionMs)
@@ -324,7 +529,14 @@ internal class LyricsCardPainter(
 
     /** Draws the card onto [canvas] at the card's own pixel size. */
     fun drawOn(canvas: Canvas, positionMs: Long?) {
-        canvas.drawBitmap(layout.base, 0f, 0f, basePaint)
+        // The overlay recycles its canvas bitmap when the export that owned
+        // this painter ends; a recycled base must never be drawn from. The
+        // backdrop alone stands in — the rows still draw over it.
+        if (!layout.base.isRecycled && layout.base.width > 0 && layout.base.height > 0) {
+            canvas.drawBitmap(layout.base, 0f, 0f, basePaint)
+        } else {
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), layout.backdrop)
+        }
         if (positionMs == null) {
             for (placed in layout.rows) {
                 canvas.drawText(placed.row.text, placed.x, placed.baseline, placed.row.paint)
@@ -386,13 +598,22 @@ internal class LyricsCardPainter(
         val row = placed.row
         val litInRow = litChars(line, trackMs, start, end) - row.start
         if (litInRow <= 0f) return
-        val whole = litInRow.toInt().coerceIn(0, row.text.length)
-        val frac = (litInRow - whole).coerceIn(0f, 1f)
         val paint = row.paint
-        val prefixW = if (whole > 0) paint.measureText(row.text, 0, whole) else 0f
-        val clipW = if (frac > 0f && whole < row.text.length) {
-            val nextW = paint.measureText(row.text, 0, whole + 1)
-            prefixW + frac * (nextW - prefixW)
+        // The lit boundary snaps to a whole grapheme: slicing mid-cluster
+        // (between a surrogate pair, inside an emoji ZWJ sequence, under a
+        // combining mark) draws tofu for a frame and measures a lie. The
+        // fraction then advances across that one cluster, so the reveal
+        // still lands mid-glyph without ever cutting it.
+        val boundaries = graphemeBoundaries(row.text)
+        val whole = litInRow.toInt().coerceIn(0, row.text.length)
+        val snapped = boundaries.lastOrNull { it <= whole } ?: 0
+        val next = boundaries.firstOrNull { it > snapped } ?: row.text.length
+        val prefixW = if (snapped > 0) paint.measureText(row.text, 0, snapped) else 0f
+        val clusterSpan = (next - snapped).coerceAtLeast(1)
+        val clusterFrac = ((litInRow - snapped) / clusterSpan).coerceIn(0f, 1f)
+        val clipW = if (clusterFrac > 0f && snapped < row.text.length) {
+            val clusterW = paint.measureText(row.text, snapped, next)
+            prefixW + clusterFrac * clusterW
         } else {
             prefixW
         }
@@ -421,25 +642,44 @@ internal class LyricsCardPainter(
         val timing = line.timing
         if (timing != null && timing.words.isNotEmpty()) {
             var chars = -timing.fullText.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0).toFloat()
+            // Provider timings are not always in order; only a non-decreasing
+            // count can be drawn, or the sweep would run backwards mid-line.
+            var best = chars
             for (word in timing.words) {
+                if (word.endTime <= word.startTime) continue
                 val len = word.word.length
                 when {
                     trackMs >= word.endTime -> chars += len
                     trackMs > word.startTime -> {
                         val span = (word.endTime - word.startTime).coerceAtLeast(1L)
                         chars += len * ((trackMs - word.startTime).toFloat() / span)
-                        break
                     }
 
-                    else -> break
+                    else -> Unit
                 }
+                if (chars > best) best = chars
             }
-            return chars.coerceIn(0f, line.text.length.toFloat())
+            return best.coerceIn(0f, line.text.length.toFloat())
         }
         val span = (end - start).coerceAtLeast(1L)
         val frac = ((trackMs - start).toFloat() / span).coerceIn(0f, 1f)
         return frac * line.text.length
     }
+
+    /** Character boundaries that never split a grapheme cluster, for [text] (cached). */
+    private fun graphemeBoundaries(text: String): IntArray =
+        boundariesCache.getOrPut(text) {
+            val iterator = BreakIterator.getCharacterInstance(Locale.ROOT)
+            iterator.setText(text)
+            val out = mutableListOf(0)
+            var boundary = iterator.next()
+            while (boundary != BreakIterator.DONE) {
+                out += boundary
+                boundary = iterator.next()
+            }
+            if (out.lastOrNull() != text.length) out += text.length
+            out.toIntArray()
+        }
 
     /** The gap marker's breathing while its stretch plays: a slow swell in and out, never a blink. */
     private fun gapPulse(trackMs: Long, start: Long): Float {
@@ -487,10 +727,15 @@ private class Plan(val rows: List<Row>, val ascent: Float, val width: Float, var
 }
 
 /**
- * The largest size on [ladder] whose rows still fit in [room], or the bottom
- * rung when none of them do. The bottom rung is a floor: under it the type
- * stops being worth sharing, so the frame grows instead of the type
- * shrinking — the picker's character budget keeps this unreachable in practice.
+ * The largest size on [ladder] whose rows still fit in [room].
+ *
+ * The ladder's bottom rung used to be a floor the frame gave way under —
+ * contents past it drew straight off the card. Now the guarantee runs the
+ * other way: if even the smallest rung overflows, trailing lines are set
+ * aside (rows keep their original line indices, so the timed drawing is
+ * untouched) until what remains fits. The picker's row budget keeps this a
+ * backstop; the frame's promise — nothing ever draws outside it — is kept
+ * either way.
  */
 private fun fittestPlan(
     type: CardFonts,
@@ -500,12 +745,24 @@ private fun fittestPlan(
     ladder: FloatArray,
     s: Float,
     top: Float,
+    ink: CardInk,
 ): Plan {
-    for (size in ladder) {
-        val plan = planAt(type, lines, size * s, width, s, top)
-        if (plan.content <= room) return plan
+    var current = lines
+    while (true) {
+        for (size in ladder) {
+            val plan = planAt(type, current, size * s, width, s, top, ink)
+            if (plan.content <= room) return plan
+        }
+        if (current.size <= 1) {
+            return planAt(type, current, ladder.last() * s, width, s, top, ink)
+        }
+        // Drop from the end: the last sung line first, then its gap marker if
+        // one is left trailing. A single overlong line at the smallest rung
+        // is allowed to be exactly as tall as it is — there is nothing left
+        // to set aside, and the card frame itself is the final backstop.
+        val trimmed = current.dropLast(1)
+        current = if (trimmed.lastOrNull()?.isGap == true && trimmed.size > 1) trimmed.dropLast(1) else trimmed
     }
-    return planAt(type, lines, ladder.last() * s, width, s, top)
 }
 
 /**
@@ -521,10 +778,11 @@ private fun planAt(
     width: Float,
     s: Float,
     top: Float,
+    ink: CardInk,
 ): Plan {
-    val primary = textPaint(type.outfit700, size, Color.WHITE, tracking = TRACKING)
+    val primary = textPaint(type.outfit700, size, ink.main, tracking = TRACKING)
     val subSize = (size * SUB_RATIO).coerceAtLeast(SUB_FLOOR * s)
-    val secondary = textPaint(type.manrope500, subSize, SUB_COLOR, tracking = SUB_TRACKING)
+    val secondary = textPaint(type.manrope500, subSize, ink.sub, tracking = SUB_TRACKING)
 
     fun paintFor(base: Paint, text: String, rtl: Boolean): Paint =
         if ((rtl || text.hasComplexScript()) && base.letterSpacing != 0f) {
@@ -539,7 +797,7 @@ private fun planAt(
         if (line.isGap) {
             // The skipped lines, as "(...)" — the conventional editorial mark
             // for an omission. Sits on the right edge when the passage is RTL.
-            val marker = textPaint(type.manrope500, size * 0.65f, 0x66FFFFFF.toInt())
+            val marker = textPaint(type.manrope500, size * 0.65f, ink.marker)
             val markerHeight = marker.descent() - marker.ascent()
             val gapRtl = lines.getOrNull(index - 1)?.text?.let(::isRtl)
                 ?: lines.getOrNull(index + 1)?.text?.let(::isRtl)
@@ -641,12 +899,21 @@ internal fun isRtl(text: String): Boolean {
     }
 }
 
-/** Whether a character belongs to a complex or joined Indic / Southeast Asian / Middle Eastern script. */
+/**
+ * Whether a character belongs to a script whose shaping breaks when a word
+ * is drawn in pieces — the joined Indic and Southeast Asian families, joiner
+ * controls, and astral characters (emoji, rare CJK). Hebrew and Arabic are
+ * deliberately absent: they shape correctly per word, and treating them as
+ * complex only cost them their tracking for the card's whole passage.
+ */
 private fun Char.isComplexScript(): Boolean =
-    this in '֐'..'᯿' || this in '\u1CD0'..'\u1CFF' || this in '\uA8E0'..'\uA8FF' || this in '\u200C'..'\u200D' ||
-        this.code in 0x0600..0x06FF || this.code in 0x0750..0x077F ||
-        this.code in 0x08A0..0x08FF || this.code in 0xFB50..0xFDFF ||
-        this.code in 0xFE70..0xFEFF
+    this.code in 0x0900..0x0DFF || // Indic families
+        this.code in 0x0E00..0x0FFF || // Thai, Lao, Tibetan
+        this.code in 0x1000..0x109F || // Myanmar
+        this.code in 0x1780..0x17FF || // Khmer
+        this.code in 0x1A00..0x1AAF || // Tai Tham and friends
+        this.code in 0x200C..0x200D || // ZWNJ / ZWJ
+        this.code in 0xD800..0xDFFF // astral surrogate halves
 
 private fun String.hasComplexScript(): Boolean = any { it.isComplexScript() }
 
@@ -681,7 +948,11 @@ private suspend fun loadCover(context: Context, url: String): Bitmap? {
         SingletonImageLoader.get(context).execute(request)
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) {
+    } catch (error: OutOfMemoryError) {
+        Log.w(TAG, "cover decode ran out of memory", error)
+        return null
+    } catch (error: Exception) {
+        Log.w(TAG, "cover decode failed", error)
         return null
     }
     val success = result as? SuccessResult ?: return null
@@ -696,6 +967,17 @@ private suspend fun loadCover(context: Context, url: String): Bitmap? {
 /** The monochrome soundwave glyph (transparent background), tinted white at draw time. */
 private fun loadGlyph(context: Context): Bitmap? =
     runCatching { BitmapFactory.decodeResource(context.resources, R.drawable.launcher_monochrome) }.getOrNull()
+
+/** The cropped glyph, decoded and scanned once per process — painters are made per preview. */
+@Volatile
+private var cachedGlyph: GlyphMark? = null
+
+private fun cachedGlyphMark(context: Context): GlyphMark? {
+    cachedGlyph?.let { return it }
+    val mark = glyphMark(loadGlyph(context))
+    cachedGlyph = mark
+    return mark
+}
 
 // ── Card geometry (1080-wide design basis; multiply by the scale) ─────────
 
@@ -738,8 +1020,8 @@ private const val SUB_LEAD = 25f / 20f
 private const val SUB_RATIO = 0.52f
 private val SUB_COLOR = 0x9EFFFFFF.toInt()
 
-/** The sizes tried, largest first. A ladder, not a search — and a floor, see [fittestPlan]. */
-private val FIT_LADDER = floatArrayOf(96f, 88f, 80f, 72f, 64f, 56f, 50f, 44f, 38f, 32f)
+/** The sizes tried, largest first. A ladder, not a search — with a hard fit below it, see [fittestPlan]. */
+private val FIT_LADDER = floatArrayOf(96f, 88f, 80f, 72f, 64f, 56f, 50f, 44f, 38f, 32f, 28f, 24f)
 
 // ── The story ──────────────────────────────────────────────────────────────
 
@@ -750,4 +1032,19 @@ private const val STORY_RADIUS = 44f
 private const val STORY_THUMB = 128f
 private const val STORY_BAND_PAD = 40f
 
-private val STORY_LADDER = floatArrayOf(60f, 56f, 52f, 48f, 44f, 40f, 36f, 32f)
+private val STORY_LADDER = floatArrayOf(60f, 56f, 52f, 48f, 44f, 40f, 36f, 32f, 28f, 24f)
+
+/** Visible glyph height beside the card header wordmark (the crop makes the box honest now). */
+private const val GLYPH_HEADER_H = 34f
+
+/** Visible glyph height beside the story credit brand. */
+private const val GLYPH_STORY_H = 24f
+
+/** A palette whose lightest stop is brighter than this takes dark ink instead of white. */
+private const val LIGHT_INK_MIN_LUMINANCE = 0.38f
+
+/** The luminance ceiling white type is darkened to — 4.5:1 against pure white. */
+private const val WHITE_INK_MAX_LUMINANCE = 0.16f
+
+/** How far a light backdrop is deepened under dark ink: a touch, for separation. */
+private const val LIGHT_BACKDROP_FACTOR = 0.94f

@@ -215,8 +215,9 @@
     <string name="replay_copy_artist_number_one">#1 ARTIST</string>
     <string tools:ignore="PluralsCandidate" name="replay_copy_minutes_together">%1$d minutes together</string>
     <string name="lyrics_share_title">Share lyrics</string>
-    <string name="lyrics_share_description">Pick the lines worth keeping. A card holds about five lines — that limit is what keeps the type readable.</string>
+    <string name="lyrics_share_description">Pick the lines worth keeping. The limit is what keeps the type readable.</string>
     <string name="lyrics_share_pick_limit">That line would make the card too long to read.</string>
+    <string name="lyrics_share_pick_status">%1$d lines · %2$d/%3$d</string>
     <string name="lyrics_share_story">Story</string>
     <string name="lyrics_share_card">Card</string>
     <string name="lyrics_share_show_logo">Show Trosic logo</string>
@@ -227,10 +228,16 @@
     <string name="lyrics_share_cancel">Cancel</string>
     <string name="lyrics_share_chooser">Share your lyrics</string>
     <string name="lyrics_share_your_card">Your lyrics card</string>
-    <string name="lyrics_share_couldnt_draw">Couldn\'t draw that picture. Try picking fewer lines.</string>
+    <string name="lyrics_share_couldnt_draw">Couldn\'t draw that picture. Try again — if it keeps happening, try fewer lines.</string>
+    <string name="lyrics_share_couldnt_save">Couldn\'t save it to your gallery. Try again, or share it instead.</string>
+    <string name="lyrics_share_couldnt_share">Couldn\'t open the share sheet for that file. Try saving it instead.</string>
+    <string name="lyrics_share_no_target">No app on this phone can receive that file.</string>
     <string name="lyrics_share_video">Video</string>
-    <string name="lyrics_share_couldnt_video">Couldn\'t make that video. Try picking fewer lines.</string>
+    <string name="lyrics_share_couldnt_video">Couldn\'t make that video. Try again — if it keeps happening, the still picture will work.</string>
     <string name="lyrics_share_video_meta">%1$s MB · %2$d s</string>
     <string name="lyrics_share_video_silent">Silent</string>
     <string name="lyrics_share_video_making">Making video · %1$d%%</string>
+    <string name="lyrics_share_video_preparing">Preparing the song…</string>
+    <string name="lyrics_share_video_no_sound">Made without sound — the song couldn\'t be included.</string>
+    <string name="lyrics_share_video_dropped">Left off %1$d line(s) to fit the one-minute clip.</string>
 </resources>
