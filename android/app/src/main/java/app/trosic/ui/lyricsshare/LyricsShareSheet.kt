@@ -313,10 +313,12 @@ internal fun LyricsShareSheet(
     // prepared with the plan's own clips (the same clipping the export
     // cuts), looping so the preview runs without a seek. Released when the
     // sheet leaves, restoring the song underneath as it goes.
-    LaunchedEffect(videoPlan, request.streamUri) {
+    LaunchedEffect(videoPlan, request.streamUri, mode) {
         val plan = videoPlan
         val uri = request.streamUri
-        if (plan == null || plan.silent || uri == null || previewPlayerFailed) return@LaunchedEffect
+        // Only Video previews sound: Story and Card step silently, so the
+        // player (and its stream) is not even created for them.
+        if (mode != ShareMode.VIDEO || plan == null || plan.silent || uri == null || previewPlayerFailed) return@LaunchedEffect
         val player = previewPlayer ?: ExoPlayer.Builder(context)
             .setMediaSourceFactory(
                 DeezerDataSource.Factory(context, resolverProvider = { DeezerStreaming.resolver })
