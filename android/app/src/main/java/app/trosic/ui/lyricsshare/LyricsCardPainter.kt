@@ -296,7 +296,7 @@ private fun glyphMark(bitmap: Bitmap?): GlyphMark? {
     while (y < bitmap.height) {
         var x = 0
         while (x < bitmap.width) {
-            if (Color.alpha(bitmap.getPixel(x, y)) > 0) {
+            if (Color.alpha(bitmap[x, y]) > 0) {
                 if (x < minX) minX = x
                 if (x > maxX) maxX = x
                 if (y < minY) minY = y

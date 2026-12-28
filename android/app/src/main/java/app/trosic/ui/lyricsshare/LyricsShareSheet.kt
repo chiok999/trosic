@@ -50,12 +50,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import app.trosic.R
 import app.trosic.ui.Radius
 import app.trosic.ui.Spacing
@@ -97,6 +100,11 @@ internal fun LyricsShareSheet(
     val chooserTitle = stringResource(R.string.lyrics_share_chooser)
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // The sheet may grow to most of the window — measured from the window
+    // itself, so a split screen or a foldable gets the same courtesy.
+    val maxSheetHeight = with(LocalDensity.current) {
+        (LocalWindowInfo.current.containerSize.height * 0.92f).roundToInt().toDp()
+    }
 
     // The story is what these are mostly made for, so it is where the sheet
     // opens; the sung clip and the card cut to its lines are one tap away.
@@ -325,7 +333,7 @@ internal fun LyricsShareSheet(
     ) {
         Column(
             Modifier.fillMaxWidth()
-                .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.92f).dp)
+                .heightIn(max = maxSheetHeight)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -724,8 +732,7 @@ private fun loadShowLogo(context: Context): Boolean =
     context.getSharedPreferences(SHARE_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SHOW_LOGO, true)
 
 private fun saveShowLogo(context: Context, value: Boolean) {
-    context.getSharedPreferences(SHARE_PREFS, Context.MODE_PRIVATE)
-        .edit()
-        .putBoolean(KEY_SHOW_LOGO, value)
-        .apply()
+    context.getSharedPreferences(SHARE_PREFS, Context.MODE_PRIVATE).edit {
+        putBoolean(KEY_SHOW_LOGO, value)
+    }
 }

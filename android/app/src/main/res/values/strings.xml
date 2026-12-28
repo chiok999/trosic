@@ -217,7 +217,7 @@
     <string name="lyrics_share_title">Share lyrics</string>
     <string name="lyrics_share_description">Pick the lines worth keeping. The limit is what keeps the type readable.</string>
     <string name="lyrics_share_pick_limit">That line would make the card too long to read.</string>
-    <string name="lyrics_share_pick_status">%1$d lines · %2$d/%3$d</string>
+    <string tools:ignore="PluralsCandidate" name="lyrics_share_pick_status">%1$d lines · %2$d/%3$d</string>
     <string name="lyrics_share_story">Story</string>
     <string name="lyrics_share_card">Card</string>
     <string name="lyrics_share_show_logo">Show Trosic logo</string>
@@ -239,5 +239,5 @@
     <string name="lyrics_share_video_making">Making video · %1$d%%</string>
     <string name="lyrics_share_video_preparing">Preparing the song…</string>
     <string name="lyrics_share_video_no_sound">Made without sound — the song couldn\'t be included.</string>
-    <string name="lyrics_share_video_dropped">Left off %1$d line(s) to fit the one-minute clip.</string>
+    <string tools:ignore="PluralsCandidate" name="lyrics_share_video_dropped">Left off %1$d line(s) to fit the one-minute clip.</string>
 </resources>

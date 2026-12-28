@@ -78,7 +78,7 @@ class LyricsShareDeviceTest {
             cardWidthPx = 360,
         ).render(null)
         // The backdrop stays the palette's own light…
-        val corner = relativeLuminance(bitmap.getPixel(4, 4))
+        val corner = relativeLuminance(bitmap[4, 4])
         assertTrue("corner luminance $corner should stay light", corner > 0.45f)
         // …and the words are dark against it, not white-on-paper.
         val darkest = extremumLuminance(bitmap, darkest = true)
@@ -159,7 +159,7 @@ class LyricsShareDeviceTest {
         val y1 = (bitmap.height * 0.78).toInt()
         for (y in y0 until y1 step 3) {
             for (x in 0 until bitmap.width step 3) {
-                val lum = relativeLuminance(bitmap.getPixel(x, y))
+                val lum = relativeLuminance(bitmap[x, y])
                 best = if (darkest) minOf(best, lum) else maxOf(best, lum)
             }
         }
