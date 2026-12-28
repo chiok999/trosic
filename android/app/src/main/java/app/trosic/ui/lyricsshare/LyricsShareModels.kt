@@ -115,6 +115,26 @@ internal const val SHARE_MAX_LINES = 6
  * A seconds count as a clock: `0:05`, `12:34`, or `1:01:01` past the hour.
  * For the untimed clip's start choice in the sheet.
  */
+/**
+ * [lines] trimmed to the song window [startMs]..[endMs]: sung lines whose
+ * window overlaps it survive, gap markers survive only between two kept
+ * lines (a marker with nothing after or before it would only confess to a
+ * skip nobody can see). A window that would empty the passage leaves it
+ * untouched — trimming everything is a picking decision, not an accident
+ * of a dragged handle.
+ */
+internal fun trimShareLines(lines: List<LyricsShareLine>, startMs: Long, endMs: Long): List<LyricsShareLine> {
+    val kept = lines.indices.filter { index ->
+        val line = lines[index]
+        !line.isGap && (line.endMs ?: Long.MAX_VALUE) > startMs && (line.startMs ?: 0L) < endMs
+    }
+    if (kept.isEmpty()) return lines
+    val first = kept.first()
+    val last = kept.last()
+    val keptSet = kept.toSet()
+    return lines.filterIndexed { index, line -> if (line.isGap) index in first..last else index in keptSet }
+}
+
 internal fun formatClock(totalSeconds: Long): String {
     val seconds = totalSeconds.coerceAtLeast(0L)
     val hours = seconds / 3_600L

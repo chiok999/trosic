@@ -88,6 +88,8 @@ internal suspend fun exportLyricsVideo(
     onPreparingAudio: () -> Unit = {},
     /** Where an untimed clip starts in the song, when the reader chose one (0 = silent). */
     untimedStartMs: Long = 0L,
+    /** The clip's length cap, lowered by the timeline's end handle for untimed clips. */
+    maxDurationMs: Long = MAX_CLIP_MS,
 ): Result<VideoExportOutcome> = withContext(Dispatchers.Default) {
     val tier = deviceVideoTier(context)
     val dir = File(context.cacheDir, SHARE_CACHE_DIR).apply { mkdirs() }
@@ -108,12 +110,12 @@ internal suspend fun exportLyricsVideo(
     }
     try {
         val scored = audioFile != null
-        val basePlan = buildVideoPlan(request.lines, tier, silent = !scored, untimedStartMs = untimedStartMs)
+        val basePlan = buildVideoPlan(request.lines, tier, silent = !scored, untimedStartMs = untimedStartMs, maxDurationMs = maxDurationMs)
             ?: return@withContext Result.failure(
                 ShareExportException(ShareFailure.ENCODE, IllegalStateException("nothing to play")),
             )
         val lowPlan = if (tier == VIDEO_TIER_HIGH) {
-            buildVideoPlan(request.lines, VIDEO_TIER_LOW, silent = !scored, untimedStartMs = untimedStartMs)
+            buildVideoPlan(request.lines, VIDEO_TIER_LOW, silent = !scored, untimedStartMs = untimedStartMs, maxDurationMs = maxDurationMs)
         } else {
             null
         }

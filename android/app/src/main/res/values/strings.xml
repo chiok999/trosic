@@ -217,13 +217,18 @@
     <string name="lyrics_share_title">Share lyrics</string>
     <string name="lyrics_share_description">Tap a line below to add or remove it. The limit is what keeps the type readable.</string>
     <string name="lyrics_share_lines_heading">Lines</string>
-    <string name="lyrics_share_start_at">Start at %1$s</string>
-    <string name="lyrics_share_start_note">Untimed lyrics can\'t follow the song exactly; starting later only moves where the clip begins.</string>
+    <string name="lyrics_share_trim_note">Drag the handles to choose where the clip begins and ends in the song.</string>
+    <string name="lyrics_share_trim_untimed_note">Untimed lyrics can\'t follow the song exactly; the handles only move the clip\'s window in the song.</string>
+    <string name="lyrics_share_trimmed_note">Lines outside the handles are left out.</string>
+    <string name="lyrics_share_trim_start">Clip start</string>
+    <string name="lyrics_share_trim_end">Clip end</string>
     <string name="lyrics_share_pick_limit">That line would make the card too long to read.</string>
     <plurals name="lyrics_share_pick_count">
         <item quantity="one">%1$d of %2$d line</item>
         <item quantity="other">%1$d of %2$d lines</item>
     </plurals>
+    <string name="lyrics_share_pause_preview">Pause preview</string>
+    <string name="lyrics_share_resume_preview">Resume preview</string>
     <string name="lyrics_share_look_poster">Poster</string>
     <string name="lyrics_share_look_glow">Glow</string>
     <string name="lyrics_share_look_vinyl">Vinyl</string>

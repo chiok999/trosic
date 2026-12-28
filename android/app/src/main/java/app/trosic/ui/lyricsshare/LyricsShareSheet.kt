@@ -15,6 +15,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -39,7 +43,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -61,7 +64,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -159,8 +165,34 @@ internal fun LyricsShareSheet(
     var mode by remember(request) { mutableStateOf(ShareMode.STORY) }
     /** How the passage is dressed; the request's look until the reader picks another. */
     var look by remember(request) { mutableStateOf(request.look) }
-    /** The request as dressed: what every painter and the export are handed. */
-    val lookRequest = remember(request, look) { request.copy(look = look) }
+    /** The trim window's start in song seconds (0 = the clip's own first moment); an untimed clip's start offset. */
+    var trimStartSec by remember(request) { mutableIntStateOf(0) }
+    /** The trim window's end in song seconds; 0 = automatic (the minute cap, or the song's remainder). */
+    var trimEndSec by remember(request) { mutableIntStateOf(0) }
+    /** Whether the live preview is playing; tapping the preview flips it. */
+    var previewPlaying by remember(request) { mutableStateOf(true) }
+    /** Timed lines trimmed to the window; untouched lines pass through as they are. */
+    val trimmedLines = remember(request, trimStartSec, trimEndSec) {
+        if (request.lines.any { it.timing != null } && (trimStartSec > 0 || trimEndSec > 0)) {
+            trimShareLines(
+                request.lines,
+                trimStartSec * 1_000L,
+                if (trimEndSec > 0) trimEndSec * 1_000L else Long.MAX_VALUE,
+            )
+        } else {
+            request.lines
+        }
+    }
+    /** The request as dressed and trimmed: what every painter, plan and export is handed. */
+    val lookRequest = remember(request, look, trimmedLines) { request.copy(look = look, lines = trimmedLines) }
+    /** How long an untimed clip may run: the end handle's span, never past the minute cap. */
+    val untimedCapMs = remember(trimStartSec, trimEndSec) {
+        if (trimEndSec > 0) {
+            ((trimEndSec - trimStartSec).coerceAtLeast(1) * 1_000L).coerceAtMost(MAX_CLIP_MS)
+        } else {
+            MAX_CLIP_MS
+        }
+    }
     var showLogo by remember(request) { mutableStateOf(loadShowLogo(context)) }
     var image by remember(request) { mutableStateOf<Bitmap?>(null) }
     var failure by remember(request) { mutableStateOf<ShareFailure?>(null) }
@@ -181,10 +213,6 @@ internal fun LyricsShareSheet(
     var previewAudioOn by remember(request) { mutableStateOf(false) }
     /** Set when the preview stream fails to open: the stepping clock takes over for this request. */
     var previewPlayerFailed by remember(request) { mutableStateOf(false) }
-    /** Committed start (seconds) for an untimed clip; 0 keeps it silent. */
-    var untimedStartSec by remember(request) { mutableIntStateOf(0) }
-    /** The start slider's dragging position, committed on release. */
-    var startDraft by remember(request) { mutableFloatStateOf(0f) }
     var resetKey by remember(request) { mutableStateOf<List<Any?>?>(null) }
 
     fun cancelExport() {
@@ -248,10 +276,10 @@ internal fun LyricsShareSheet(
     // drives the frames from its own position, so what is heard is what is
     // shown. While it sounds, the song underneath is paused and restored
     // the moment it goes quiet. A silent plan keeps the stepping clock.
-    LaunchedEffect(mode, busy, videoPlan, previewPlayer) {
+    LaunchedEffect(mode, busy, videoPlan, previewPlayer, previewPlaying) {
         val plan = videoPlan
         val player = previewPlayer
-        if (mode == ShareMode.VIDEO && !busy && player != null && plan != null && !plan.silent) {
+        if (mode == ShareMode.VIDEO && !busy && previewPlaying && player != null && plan != null && !plan.silent) {
             if (!previewAudioOn) {
                 previewAudioOn = true
                 onPreviewAudioStart()
@@ -269,10 +297,11 @@ internal fun LyricsShareSheet(
     }
 
     // The stepping clock for a silent preview: frames advance in ticks
-    // while Video shows and nothing is exporting (and no player sounds).
-    LaunchedEffect(mode, busy, videoPlan, previewPlayer) {
-        val sounding = mode == ShareMode.VIDEO && !busy && previewPlayer != null && videoPlan?.silent == false
-        if (mode == ShareMode.VIDEO && !busy && !sounding) {
+    // while the sheet shows a preview and nothing is exporting (and no
+    // player sounds) — in every mode, so Story and Card move too.
+    LaunchedEffect(mode, busy, videoPlan, previewPlayer, previewPlaying) {
+        val sounding = mode == ShareMode.VIDEO && !busy && previewPlaying && previewPlayer != null && videoPlan?.silent == false
+        if (!busy && !sounding && previewPlaying) {
             while (true) {
                 delay(VIDEO_PREVIEW_TICK_MS)
                 previewFrameMs += VIDEO_PREVIEW_TICK_MS
@@ -284,10 +313,12 @@ internal fun LyricsShareSheet(
     // prepared with the plan's own clips (the same clipping the export
     // cuts), looping so the preview runs without a seek. Released when the
     // sheet leaves, restoring the song underneath as it goes.
-    LaunchedEffect(videoPlan, request.streamUri) {
+    LaunchedEffect(videoPlan, request.streamUri, mode) {
         val plan = videoPlan
         val uri = request.streamUri
-        if (plan == null || plan.silent || uri == null || previewPlayerFailed) return@LaunchedEffect
+        // Only Video previews sound: Story and Card step silently, so the
+        // player (and its stream) is not even created for them.
+        if (mode != ShareMode.VIDEO || plan == null || plan.silent || uri == null || previewPlayerFailed) return@LaunchedEffect
         val player = previewPlayer ?: ExoPlayer.Builder(context)
             .setMediaSourceFactory(
                 DeezerDataSource.Factory(context, resolverProvider = { DeezerStreaming.resolver })
@@ -328,9 +359,9 @@ internal fun LyricsShareSheet(
         }
     }
 
-    val tickKey = if (mode == ShareMode.VIDEO) previewFrameMs else 0L
+    val tickKey = previewFrameMs
     LaunchedEffect(lookRequest, mode, showLogo, tickKey) {
-        val key = listOf(mode, showLogo, untimedStartSec, look)
+        val key = listOf(mode, showLogo, trimStartSec, trimEndSec, look)
         val wasReset = resetKey != key
         if (wasReset) {
             resetKey = key
@@ -343,54 +374,44 @@ internal fun LyricsShareSheet(
             previewPainter = null
         }
         try {
-            image = when (mode) {
-                ShareMode.STORY -> withContext(Dispatchers.Default) {
-                    lyricsCardPainter(context, lookRequest, story = true, showLogo = showLogo).render(null)
+            // One plan for every mode: Story and Card preview it live too —
+            // stepping silently through the same sweep Video would export —
+            // so the passage is always seen moving, and only the sound
+            // differs between modes. The stills Save/Share send are rendered
+            // fresh at full size on tap (see renderFullStill), never lifted
+            // from this capped-width performance.
+            val tier = deviceVideoTier(context)
+            val silent = lookRequest.streamUri == null ||
+                (lookRequest.lines.none { it.timing != null } && trimStartSec <= 0)
+            val plan = buildVideoPlan(
+                lookRequest.lines, tier, silent,
+                untimedStartMs = trimStartSec * 1_000L,
+                maxDurationMs = untimedCapMs,
+            )
+            if (wasReset) videoPlan = plan
+            image = if (plan == null) {
+                failure = ShareFailure.ENCODE
+                null
+            } else {
+                val timed = if (plan.timedLines === lookRequest.lines) {
+                    lookRequest
+                } else {
+                    lookRequest.copy(lines = plan.timedLines)
                 }
-
-                ShareMode.CARD -> withContext(Dispatchers.Default) {
-                    lyricsCardPainter(context, lookRequest, story = false, showLogo = showLogo).render(null)
-                }
-
-                ShareMode.VIDEO -> {
-                    // The preview is a frame from the destined clip — same
-                    // painter, same plan — at the sweep's current moment:
-                    // the player's own position while the preview sounds,
-                    // the stepping clock (looping with a held breath at
-                    // the end) while it is silent.
-                    val tier = deviceVideoTier(context)
-                    val silent = request.streamUri == null ||
-                        (request.lines.none { it.timing != null } && untimedStartSec <= 0)
-                    val plan = buildVideoPlan(
-                        request.lines, tier, silent,
-                        untimedStartMs = untimedStartSec * 1_000L,
-                    )
-                    if (wasReset) videoPlan = plan
-                    if (plan == null) {
-                        failure = ShareFailure.ENCODE
-                        null
-                    } else {
-                        val timed = if (plan.timedLines === lookRequest.lines) {
-                            lookRequest
-                        } else {
-                            lookRequest.copy(lines = plan.timedLines)
-                        }
-                        // The preview is drawn at most 720 wide however the
-                        // export tier sizes its frames: the sheet shows a
-                        // few hundred dp of it, and a 1080x1920 render every
-                        // tick would buy nothing visible.
-                        val painter = previewPainter ?: lyricsCardPainter(
-                            context = context,
-                            request = timed,
-                            story = true,
-                            showLogo = showLogo,
-                            cardWidthPx = minOf(tier.width, VIDEO_PREVIEW_WIDTH_PX),
-                        ).also { previewPainter = it }
-                        val loopMs = plan.durationMs + VIDEO_PREVIEW_HOLD_MS
-                        val at = plan.trackTimeAt(previewFrameMs % loopMs)
-                        withContext(Dispatchers.Default) { painter.render(at) }
-                    }
-                }
+                // The preview is drawn at most 720 wide however the export
+                // tier sizes its frames: the sheet shows a few hundred dp
+                // of it, and a 1080x1920 render every tick would buy
+                // nothing visible.
+                val painter = previewPainter ?: lyricsCardPainter(
+                    context = context,
+                    request = timed,
+                    story = mode != ShareMode.CARD,
+                    showLogo = showLogo,
+                    cardWidthPx = minOf(tier.width, VIDEO_PREVIEW_WIDTH_PX),
+                ).also { previewPainter = it }
+                val loopMs = plan.durationMs + VIDEO_PREVIEW_HOLD_MS
+                val at = plan.trackTimeAt(previewFrameMs % loopMs)
+                withContext(Dispatchers.Default) { painter.render(at) }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -419,7 +440,8 @@ internal fun LyricsShareSheet(
                         lookRequest,
                         showLogo,
                         onProgress = { p -> exportProgress = p },
-                        untimedStartMs = untimedStartSec * 1_000L,
+                        untimedStartMs = trimStartSec * 1_000L,
+                        maxDurationMs = untimedCapMs,
                         onPreparingAudio = {
                             preparingAudio = true
                             exportProgress = null
@@ -464,6 +486,17 @@ internal fun LyricsShareSheet(
                 }
             }
             exportJob = job
+        }
+    }
+
+    // The stills Save and Share send, rendered fresh at full size on tap:
+    // the preview is a live, capped-width performance of the same passage,
+    // and a mid-sweep frame at preview size is not what anyone meant to
+    // post. Reads mode/look/trim at call time, so it always renders the
+    // sheet as it stands when tapped.
+    val renderFullStill: suspend () -> Bitmap = {
+        withContext(Dispatchers.Default) {
+            lyricsCardPainter(context, lookRequest, story = mode != ShareMode.CARD, showLogo = showLogo).render(null)
         }
     }
 
@@ -584,13 +617,38 @@ internal fun LyricsShareSheet(
             val ratio = bitmap?.let { it.width.toFloat() / it.height } ?: (9f / 16f)
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (bitmap != null) {
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = stringResource(R.string.lyrics_share_your_card),
-                        modifier = Modifier.fillMaxWidth(0.92f).heightIn(max = 320.dp)
-                            .aspectRatio(ratio, matchHeightConstraintsFirst = true)
-                            .clip(RoundedCornerShape(18.dp)),
-                    )
+                    Box(
+                        Modifier.fillMaxWidth(0.92f).heightIn(max = 384.dp)
+                            .aspectRatio(ratio, matchHeightConstraintsFirst = true),
+                    ) {
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = stringResource(R.string.lyrics_share_your_card),
+                            modifier = Modifier.fillMaxSize()
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = stringResource(
+                                        if (previewPlaying) R.string.lyrics_share_pause_preview
+                                        else R.string.lyrics_share_resume_preview,
+                                    ),
+                                ) { previewPlaying = !previewPlaying },
+                        )
+                        // The preview is live: this chip says so, and what a
+                        // tap does — playing while it plays, a play mark when held.
+                        Box(
+                            Modifier.align(Alignment.BottomEnd).padding(10.dp).size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.45f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (previewPlaying) "❚❚" else "▶",
+                                style = TrosicType.settingSub,
+                                color = Color.White,
+                            )
+                        }
+                    }
                 } else {
                     Box(
                         Modifier.fillMaxWidth(0.92f).height(220.dp)
@@ -720,41 +778,52 @@ internal fun LyricsShareSheet(
                 }
             }
 
-            // Untimed lyrics have no clock to follow, so their clip is
-            // silent — unless the reader chooses where in the song it
-            // starts, which also lets the song sound from there. The sweep
-            // still only pretends to follow the words; the note says so.
-            if (mode == ShareMode.VIDEO && request.streamUri != null && trackDurationMs > 0L &&
-                request.lines.none { it.timing != null }
-            ) {
+            // The song timeline: where the clip sits in the track, with a
+            // handle at each end. For untimed lyrics the handles move the
+            // clip's window in the song (a start offset and a length cap,
+            // and the song sounds from there); for timed ones they trim
+            // the passage to the window. Commits cancel any export in
+            // flight, whose file was being made for the old window.
+            if (request.streamUri != null && trackDurationMs > 0L) {
+                val durationSec = (trackDurationMs / 1_000L).toInt()
+                val plan = videoPlan
+                val spanStartSec = when {
+                    trimStartSec > 0 -> trimStartSec
+                    plan != null -> ((plan.spans.firstOrNull()?.trackStartMs ?: 0L) / 1_000L).toInt()
+                    else -> ((lookRequest.lines.mapNotNull { it.startMs }.minOrNull() ?: 0L) / 1_000L).toInt()
+                }.coerceIn(0, durationSec)
+                val spanEndSec = when {
+                    trimEndSec > 0 -> trimEndSec
+                    plan != null -> ((plan.spans.lastOrNull()?.trackEndMs ?: 0L) / 1_000L).toInt()
+                    else -> ((lookRequest.lines.mapNotNull { it.endMs }.maxOrNull() ?: 0L) / 1_000L).toInt()
+                }.coerceIn(spanStartSec + 1, durationSec)
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = stringResource(
-                                R.string.lyrics_share_start_at,
-                                formatClock(startDraft.roundToLong()),
-                            ),
-                            style = TrosicType.settingSub,
-                            color = Color.White,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = formatClock(trackDurationMs / 1_000L),
-                            style = TrosicType.settingSub,
-                            color = Color.White.copy(alpha = 0.45f),
-                        )
-                    }
-                    Slider(
-                        value = startDraft,
-                        onValueChange = { startDraft = it },
-                        onValueChangeFinished = { untimedStartSec = startDraft.roundToInt() },
-                        valueRange = 0f..(trackDurationMs / 1_000L).toFloat(),
+                    ShareTimeline(
+                        durationSec = durationSec,
+                        initialStartSec = spanStartSec,
+                        initialEndSec = spanEndSec,
+                        onStartCommitted = { sec ->
+                            cancelExport()
+                            trimStartSec = sec
+                            if (trimEndSec > 0 && trimEndSec <= sec) trimEndSec = 0
+                        },
+                        onEndCommitted = { sec ->
+                            cancelExport()
+                            trimEndSec = if (sec >= durationSec) 0 else sec
+                        },
                     )
+                    val untimed = lookRequest.lines.none { it.timing != null }
                     Text(
-                        text = stringResource(R.string.lyrics_share_start_note),
+                        text = stringResource(
+                            when {
+                                untimed -> R.string.lyrics_share_trim_untimed_note
+                                trimStartSec > 0 || trimEndSec > 0 -> R.string.lyrics_share_trimmed_note
+                                else -> R.string.lyrics_share_trim_note
+                            },
+                        ),
                         style = TrosicType.settingSub,
                         color = Color.White.copy(alpha = 0.5f),
                     )
@@ -863,13 +932,14 @@ internal fun LyricsShareSheet(
                         if (mode == ShareMode.VIDEO) {
                             ensureSavePermission { startVideoExport(true) }
                         } else {
-                            val drawn = bitmap ?: return@ShareSheetButton
+                            if (bitmap == null) return@ShareSheetButton
                             ensureSavePermission {
                                 busy = true
                                 failure = null
                                 saved = false
                                 scope.launch {
                                     try {
+                                        val drawn = renderFullStill()
                                         saveCardToGallery(context, drawn, request.title).fold(
                                             onSuccess = { saved = true },
                                             onFailure = { error -> failWith(error, "save picture failed") },
@@ -898,11 +968,12 @@ internal fun LyricsShareSheet(
                         if (mode == ShareMode.VIDEO) {
                             startVideoExport(false)
                         } else {
-                            val drawn = bitmap ?: return@ShareSheetButton
+                            if (bitmap == null) return@ShareSheetButton
                             busy = true
                             failure = null
                             scope.launch {
                                 try {
+                                    val drawn = renderFullStill()
                                     val file = cacheCardForSharing(context, drawn).fold(
                                         onSuccess = { it },
                                         onFailure = { error ->
@@ -930,6 +1001,123 @@ internal fun LyricsShareSheet(
             }
         }
     }
+}
+
+/**
+ * The song timeline: the whole track as a bar with the clip's span lit
+ * inside it and a handle at each end, both draggable and committing on
+ * release. Drafts live here so a drag never rebuilds the plan mid-flight;
+ * they re-seed from [initialStartSec]/[initialEndSec] whenever the
+ * committed window moves.
+ */
+@Composable
+private fun ShareTimeline(
+    durationSec: Int,
+    initialStartSec: Int,
+    initialEndSec: Int,
+    onStartCommitted: (Int) -> Unit,
+    onEndCommitted: (Int) -> Unit,
+) {
+    var startDraft by remember(durationSec, initialStartSec, initialEndSec) {
+        mutableFloatStateOf(initialStartSec.toFloat())
+    }
+    var endDraft by remember(durationSec, initialStartSec, initialEndSec) {
+        mutableFloatStateOf(initialEndSec.toFloat())
+    }
+    var trackWidthPx by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    fun frac(sec: Float): Float =
+        if (durationSec > 0) (sec / durationSec).coerceIn(0f, 1f) else 0f
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = formatClock(startDraft.roundToLong()),
+                style = TrosicType.settingSub,
+                color = Color.White,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = formatClock(endDraft.roundToLong()),
+                style = TrosicType.settingSub,
+                color = Color.White.copy(alpha = 0.62f),
+            )
+        }
+        Box(
+            Modifier.fillMaxWidth().height(36.dp)
+                .onSizeChanged { trackWidthPx = it.width.toFloat() },
+        ) {
+            Box(
+                Modifier.align(Alignment.CenterStart).fillMaxWidth().height(4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.14f)),
+            )
+            Box(
+                Modifier.align(Alignment.CenterStart)
+                    .offset { IntOffset((frac(startDraft) * trackWidthPx).roundToInt(), 0) }
+                    .width(with(density) { ((frac(endDraft) - frac(startDraft)) * trackWidthPx).toDp() })
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(T.c.brandFill),
+            )
+            // Commits happen on release: a drag only moves the handles.
+            TimelineHandle(
+                modifier = Modifier.align(Alignment.CenterStart),
+                positionFrac = frac(startDraft),
+                trackWidthPx = trackWidthPx,
+                label = stringResource(R.string.lyrics_share_trim_start),
+                onDragEnd = { onStartCommitted(startDraft.roundToInt()) },
+            ) { delta ->
+                if (trackWidthPx > 0f) {
+                    startDraft = (startDraft + delta / trackWidthPx * durationSec)
+                        .coerceIn(0f, (endDraft - 1f).coerceAtLeast(0f))
+                }
+            }
+            TimelineHandle(
+                modifier = Modifier.align(Alignment.CenterStart),
+                positionFrac = frac(endDraft),
+                trackWidthPx = trackWidthPx,
+                label = stringResource(R.string.lyrics_share_trim_end),
+                onDragEnd = { onEndCommitted(endDraft.roundToInt()) },
+            ) { delta ->
+                if (trackWidthPx > 0f) {
+                    endDraft = (endDraft + delta / trackWidthPx * durationSec)
+                        .coerceIn(startDraft + 1f, durationSec.toFloat())
+                }
+            }
+        }
+    }
+}
+
+/** One trim handle: a brand-filled disc with a white rim, centred on its point of the track. */
+@Composable
+private fun TimelineHandle(
+    positionFrac: Float,
+    trackWidthPx: Float,
+    label: String,
+    onDragEnd: () -> Unit,
+    modifier: Modifier = Modifier,
+    onDrag: (Float) -> Unit,
+) {
+    val density = LocalDensity.current
+    val state = rememberDraggableState { delta -> onDrag(delta) }
+    Box(
+        modifier
+            .offset {
+                IntOffset(
+                    (positionFrac * trackWidthPx).roundToInt() - with(density) { 10.dp.roundToPx() },
+                    0,
+                )
+            }
+            .size(20.dp)
+            .clip(CircleShape)
+            .background(T.c.brandFill)
+            .border(2.dp, Color.White, CircleShape)
+            .semantics { contentDescription = label }
+            .draggable(state = state, orientation = Orientation.Horizontal, onDragStopped = { onDragEnd() }),
+    )
 }
 
 @Composable
