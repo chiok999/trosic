@@ -2,6 +2,7 @@ package app.trosic.ui.lyricsshare
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import androidx.test.platform.app.InstrumentationRegistry
@@ -71,12 +72,12 @@ class LyricsShareDeviceTest {
         bitmap.recycle()
     }
 
-    @Test fun storyRowsStayInsideThePanel() = runBlocking {
+    @Test fun storyRowsStayInsideTheirRegion() = runBlocking {
         // Every placed row's ink box — baseline ± its paint's ascent/descent,
-        // measured width from its x — must sit inside the panel the painter
+        // measured width from its x — must sit inside the region the painter
         // reports. The screenshot tests crop to the frame, which could hide
-        // a row painted past the panel edge; this asserts the geometry
-        // itself, at both ends of the line scale.
+        // a row painted past the frame's usable middle; this asserts the
+        // geometry itself, at both ends of the line scale.
         for (count in listOf(1, 6)) {
             val lines = (1..count).map { i ->
                 LyricsShareLine(
@@ -110,6 +111,85 @@ class LyricsShareDeviceTest {
                 )
             }
         }
+    }
+
+    @Test fun everyLookPaintsAFrameThatMoves() = runBlocking {
+        // Each look renders a still and a frame mid-song: neither may be
+        // blank, the two must differ (the drift, the lit states and the
+        // turning record are all following the song), and every placed row
+        // must sit inside the region that look reports.
+        val lines = (1..3).map { i ->
+            LyricsShareLine(
+                text = "A deliberately long line of lyric words number $i that should stress the frame edge",
+                subText = "echo $i",
+                startMs = i * 9_000L,
+                endMs = i * 9_000L + 4_000L,
+            )
+        }
+        for (look in ShareLook.entries) {
+            val painter = lyricsCardPainter(
+                context,
+                request(palette = null, lines = lines).copy(look = look),
+                story = true,
+                cardWidthPx = 360,
+            )
+            val still = painter.render(null)
+            val mid = painter.render(10_000L)
+            try {
+                assertTrue("$look still frame is not blank", frameHasInk(still))
+                assertTrue("$look frame moves with the song", framesDiffer(still, mid))
+            } finally {
+                still.recycle()
+                mid.recycle()
+            }
+            val rect = painter.contentRect ?: error("$look reports its region")
+            assertTrue("$look places rows", painter.placedRows.isNotEmpty())
+            for (placed in painter.placedRows) {
+                val paint = placed.row.paint
+                val top = placed.baseline + paint.ascent()
+                val bottom = placed.baseline + paint.descent()
+                val right = placed.x + paint.measureText(placed.row.text)
+                assertTrue(
+                    "$look row '${placed.row.text.take(24)}…' inside region " +
+                        "(top $top, bottom $bottom, x ${placed.x}, right $right; region $rect)",
+                    top >= rect.top - 1f && bottom <= rect.bottom + 1f &&
+                        placed.x >= rect.left - 1f && right <= rect.right + 1f,
+                )
+            }
+        }
+    }
+
+    /** True when a coarse grid of [bitmap] finds opaque pixels — the frame was painted, not left transparent. */
+    private fun frameHasInk(bitmap: Bitmap): Boolean {
+        var seen = 0
+        var x = 0
+        while (x < bitmap.width) {
+            var y = 0
+            while (y < bitmap.height) {
+                if (Color.alpha(bitmap.getPixel(x, y)) > 0) seen++
+                y += 17
+            }
+            x += 17
+        }
+        return seen > 4
+    }
+
+    /** True when more than one sampled pixel in a hundred changed between [first] and [second]. */
+    private fun framesDiffer(first: Bitmap, second: Bitmap): Boolean {
+        if (first.width != second.width || first.height != second.height) return true
+        var diff = 0
+        var total = 0
+        var x = 0
+        while (x < first.width) {
+            var y = 0
+            while (y < first.height) {
+                total++
+                if (first.getPixel(x, y) != second.getPixel(x, y)) diff++
+                y += 13
+            }
+            x += 13
+        }
+        return diff > total / 100
     }
 
     @Test fun aLightPaletteIsDrawnWithDarkInk() = runBlocking {
