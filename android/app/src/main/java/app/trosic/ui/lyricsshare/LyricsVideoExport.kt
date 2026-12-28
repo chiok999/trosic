@@ -10,7 +10,9 @@ import android.util.Log
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.audio.DefaultGainProvider
 import androidx.media3.effect.CanvasOverlay
+import androidx.media3.effect.GainProcessor
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
 import androidx.core.net.toUri
@@ -258,7 +260,7 @@ private fun buildComposition(
     val sequences = mutableListOf(EditedMediaItemSequence.withVideoFrom(listOf(imageItem)))
     if (withAudio && audioFile != null && plan.audioClips.isNotEmpty()) {
         val audioItems = plan.audioClips.mapIndexed { index, clip ->
-            EditedMediaItem.Builder(
+            val builder = EditedMediaItem.Builder(
                 MediaItem.Builder()
                     .setUri(Uri.fromFile(audioFile))
                     .setMediaId("lyrics-share-audio-$index")
@@ -269,9 +271,14 @@ private fun buildComposition(
                             .build(),
                     )
                     .build(),
-            )
-                .setRemoveVideo(true)
-                .build()
+            ).setRemoveVideo(true)
+            // The clip's edges fade instead of cutting: a short breath in at
+            // the very start, a longer settle at the very end. Stretches in
+            // between keep plain gain — their joins are already cuts in the
+            // song, and fading every one would pump the volume at each join.
+            audioFade(clip, fadeIn = index == 0, fadeOut = index == plan.audioClips.lastIndex)
+                ?.let { builder.setEffects(Effects(listOf(it), emptyList())) }
+            builder.build()
         }
         sequences += EditedMediaItemSequence.withAudioFrom(audioItems)
     }
@@ -365,6 +372,33 @@ private class LyricsOverlay(
         lastBucket = bucket
         painter.drawOn(canvas, plan.trackTimeAt(outMs))
     }
+}
+
+/** How fast the soundtrack breathes in at the clip's head, in microseconds. */
+private const val FADE_IN_US = 150_000L
+
+/** How long the soundtrack settles for at the clip's tail, in microseconds. */
+private const val FADE_OUT_US = 300_000L
+
+/**
+ * The fade processor for one audio stretch, or null when the stretch is
+ * neither the clip's head nor its tail. Fade lengths clamp to the stretch
+ * itself, so a one-breath clip still fades in without its out-fade starting
+ * before its in-fade has finished.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun audioFade(clip: AudioClip, fadeIn: Boolean, fadeOut: Boolean): GainProcessor? {
+    if (!fadeIn && !fadeOut) return null
+    val clipUs = (clip.trackEndMs - clip.trackStartMs) * 1_000L
+    if (clipUs <= 0L) return null
+    val inUs = if (fadeIn) minOf(FADE_IN_US, clipUs) else 0L
+    val outUs = if (fadeOut) minOf(FADE_OUT_US, clipUs - inUs) else 0L
+    if (inUs <= 0L && outUs <= 0L) return null
+    val gain = DefaultGainProvider.Builder(1f).apply {
+        if (inUs > 0L) addFadeAt(0L, inUs, DefaultGainProvider.FADE_IN_LINEAR)
+        if (outUs > 0L) addFadeAt(clipUs - outUs, outUs, DefaultGainProvider.FADE_OUT_LINEAR)
+    }.build()
+    return GainProcessor(gain)
 }
 
 /**
