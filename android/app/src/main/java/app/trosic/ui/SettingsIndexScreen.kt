@@ -30,6 +30,8 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -310,7 +312,7 @@ internal fun DownloadsSettingsContent(
     val scope = rememberCoroutineScope()
     var tracks by remember { mutableStateOf<List<SealedStreamCache.PinnedTrack>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
-    var refresh by remember { mutableStateOf(0) }
+    var refresh by remember { mutableIntStateOf(0) }
     LaunchedEffect(context, cacheSizeMb, refresh) {
         tracks = withContext(Dispatchers.IO) {
             runCatching {
@@ -859,7 +861,7 @@ private fun LyricsProviderSettingRow(
     onEnabled: (Boolean) -> Unit,
     onMove: (Int) -> Unit,
 ) {
-    var dragRemainder by remember(source) { mutableStateOf(0f) }
+    var dragRemainder by remember(source) { mutableFloatStateOf(0f) }
     val currentMove by rememberUpdatedState(onMove)
     val dragThreshold = with(LocalDensity.current) { 38.dp.toPx() }
     Row(

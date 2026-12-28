@@ -104,7 +104,7 @@ internal suspend fun exportLyricsVideo(
         (request.lines.any { it.timing != null } || untimedStartMs > 0L)
     val audioFile = if (wantsSong) {
         onPreparingAudio()
-        materializeAudio(context, request.streamUri!!, dir)
+        materializeAudio(context, request.streamUri, dir)
     } else {
         null
     }
@@ -348,14 +348,14 @@ private suspend fun runTransformer(
             // and started on the main looper, so the cancel goes there too.
             handler.post {
                 try {
-                    transformer?.cancel()
+                    transformer.cancel()
                 } catch (ignored: Throwable) {
                     // Already gone; nothing to unwind.
                 }
             }
         }
         handler.post(poll)
-        transformer?.start(composition, output.absolutePath)
+        transformer.start(composition, output.absolutePath)
     }
 }
 

@@ -161,7 +161,7 @@ fun LyricPlayer(
     var bottomRenderY by remember { mutableFloatStateOf(0f) }
     var interludeRenderY by remember { mutableFloatStateOf(0f) }
     var hasInitializedPositions by remember(groups) { mutableStateOf(false) }
-    var prevScrollToIndex by remember(groups) { mutableStateOf(-1) }
+    var prevScrollToIndex by remember(groups) { mutableIntStateOf(-1) }
     var prevInterludeAnchor by remember(groups) { mutableStateOf<Int?>(null) }
 
     BoxWithConstraints(

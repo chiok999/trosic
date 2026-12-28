@@ -35,6 +35,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -80,7 +81,7 @@ internal fun LocalMusicScreen(
     var selectedGroup by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
-    var sortMode by remember { mutableStateOf(0) }
+    var sortMode by remember { mutableIntStateOf(0) }
     var createPlaylist by remember { mutableStateOf(false) }
     LaunchedEffect(playlistRevision) { playlists = playlistStore.read() }
 
