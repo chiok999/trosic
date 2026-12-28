@@ -218,7 +218,7 @@
     <string name="lyrics_share_description">Tap a line below to add or remove it. The limit is what keeps the type readable.</string>
     <string name="lyrics_share_lines_heading">Lines</string>
     <string name="lyrics_share_start_at">Start at %1$s</string>
-    <string name="lyrics_share_start_note">Untimed lyrics can't follow the song exactly; starting later only moves where the clip begins.</string>
+    <string name="lyrics_share_start_note">Untimed lyrics can\'t follow the song exactly; starting later only moves where the clip begins.</string>
     <string name="lyrics_share_pick_limit">That line would make the card too long to read.</string>
     <plurals name="lyrics_share_pick_count">
         <item quantity="one">%1$d of %2$d line</item>
