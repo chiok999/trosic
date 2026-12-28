@@ -45,18 +45,19 @@ class LyricsVideoPlanTest {
             tier = VIDEO_TIER_HIGH,
             silent = false,
         )!!
-        // Sung 3s, four seconds of lead-in under the marker, sung 3s.
-        assertEquals(10_000L, plan.durationMs)
+        // Sung 3s, a quarter-second of lead-in, sung 3s. The interlude
+        // itself is not in the clip at all.
+        assertEquals(6_250L, plan.durationMs)
         assertEquals(
-            listOf(AudioClip(0, 3_000), AudioClip(16_000, 23_000)),
+            listOf(AudioClip(0, 3_000), AudioClip(19_750, 23_000)),
             plan.audioClips,
         )
-        // Mid-gap output time is mid-lead-in track time.
-        assertEquals(18_000L, plan.trackTimeAt(5_000))
-        assertEquals(21_000L, plan.trackTimeAt(8_000))
+        // Output time inside the second segment is lead-in track time.
+        assertEquals(21_750L, plan.trackTimeAt(5_000))
+        assertEquals(23_000L, plan.trackTimeAt(8_000))
     }
 
-    @Test fun aShortSkipKeepsTheMusicContinuous() {
+    @Test fun aShortSkipCutsToItsLeadIn() {
         val plan = buildVideoPlan(
             lines = listOf(
                 sung("a", 0, 4_000),
@@ -66,9 +67,11 @@ class LyricsVideoPlanTest {
             tier = VIDEO_TIER_HIGH,
             silent = false,
         )!!
-        assertEquals(11_000L, plan.durationMs)
-        // The skipped line's span is short enough to play straight through.
-        assertEquals(listOf(AudioClip(0, 11_000)), plan.audioClips)
+        // The skipped stretch is not heard at all, however short: the second
+        // segment opens a quarter-second before its line, nothing earlier.
+        assertEquals(7_750L, plan.durationMs)
+        assertEquals(listOf(AudioClip(0, 4_000), AudioClip(7_250, 11_000)), plan.audioClips)
+        assertEquals(9_250L, plan.trackTimeAt(6_000))
     }
 
     @Test fun theClipNeverRunsPastAMinute() {
@@ -84,9 +87,9 @@ class LyricsVideoPlanTest {
         }
         val plan = buildVideoPlan(lines, VIDEO_TIER_HIGH, silent = false)!!
         assertTrue(plan.durationMs <= MAX_CLIP_MS)
-        // 6 sung spans of 9s plus five gap allowances driven down to fit:
-        // 4s and 2s still overflow, 1s lands the minute.
-        assertEquals(59_000L, plan.durationMs)
+        // Six sung 9s lines with a quarter-second lead-in each (the first
+        // clamped at the track's start); the rests between them are gone.
+        assertEquals(55_250L, plan.durationMs)
     }
 
     @Test fun theSizeEstimateLandsOnTheTierBudget() {
@@ -122,11 +125,11 @@ class LyricsVideoPlanTest {
             }
         }
         val plan = buildVideoPlan(lines, VIDEO_TIER_LOW, silent = false)!!
-        assertEquals(59_000L, plan.durationMs)
+        assertEquals(55_250L, plan.durationMs)
         assertEquals(MIN_VIDEO_BITRATE_BPS, plan.videoBitrateBps)
     }
 
-    @Test fun untimedLinesGetEqualSlotsAndIdentityTime() {
+    @Test fun untimedLinesGetEqualSlots() {
         val lines = listOf(
             LyricsShareLine("a"),
             LyricsShareLine("", isGap = true),
@@ -140,8 +143,10 @@ class LyricsVideoPlanTest {
         assertEquals(5_000L, timed[2].startMs)
 
         val plan = buildVideoPlan(lines, VIDEO_TIER_LOW, silent = true)!!
-        assertEquals(11_000L, plan.durationMs)
-        assertEquals(7_500L, plan.trackTimeAt(7_500))
+        // Slots make segments like any other windows: the last two lines'
+        // lead-ins overlap the slots before them and merge into one run.
+        assertEquals(9_250L, plan.durationMs)
+        assertEquals(9_250L, plan.trackTimeAt(7_500))
     }
 
     @Test fun nothingSungMeansNoPlan() {
@@ -161,8 +166,9 @@ class LyricsVideoPlanTest {
             tier = VIDEO_TIER_HIGH,
             silent = false,
         )!!
-        assertEquals(10_000L, plan.trackTimeAt(0))
-        assertEquals(10_000L, plan.trackTimeAt(-5_000))
+        // The segment opens one lead-in before the line's stamp.
+        assertEquals(9_750L, plan.trackTimeAt(0))
+        assertEquals(9_750L, plan.trackTimeAt(-5_000))
         assertEquals(14_000L, plan.trackTimeAt(60_000))
     }
 
@@ -200,11 +206,11 @@ class LyricsVideoPlanTest {
         assertTrue(plan.spans.all { it.trackStartMs >= 0L })
     }
 
-    @Test fun gapLeadInNeverReachesBeforeTheTrack() {
+    @Test fun theLeadInNeverReachesBeforeTheTrack() {
         val plan = buildVideoPlan(
             lines = listOf(
                 gap(0, 5_000),
-                sung("b", 2_000, 5_000),
+                sung("b", 100, 5_000),
             ),
             tier = VIDEO_TIER_HIGH,
             silent = false,
@@ -227,6 +233,85 @@ class LyricsVideoPlanTest {
             silent = false,
         )!!
         assertEquals(listOf(AudioClip(0, 6_000)), plan.audioClips)
+    }
+
+
+    @Test fun skippedLinesAreNotHeard() {
+        // Six lines of 3s sung back to back; lines 1 and 5 are picked. The
+        // second segment must open just before line 5 — the tail of line 3
+        // and all of line 4 stay out of the audio, not just off the screen.
+        val plan = buildVideoPlan(
+            lines = listOf(
+                sung("one", 0, 3_000),
+                gap(3_000, 12_000),
+                sung("five", 12_000, 15_000),
+            ),
+            tier = VIDEO_TIER_HIGH,
+            silent = false,
+        )!!
+        assertEquals(listOf(AudioClip(0, 3_000), AudioClip(11_750, 15_000)), plan.audioClips)
+        assertEquals(6_250L, plan.durationMs)
+    }
+
+    @Test fun audioLengthEqualsVideoLength() {
+        // Two lines stamped on the same moment (a duet or echo): the ranges
+        // overlap completely and merge into one segment, so the soundtrack
+        // is exactly as long as the picture instead of half of it.
+        val plan = buildVideoPlan(
+            lines = listOf(
+                sung("lead", 10_000, 14_600),
+                sung("echo", 10_000, 14_600),
+            ),
+            tier = VIDEO_TIER_HIGH,
+            silent = false,
+        )!!
+        assertEquals(listOf(AudioClip(9_750, 14_600)), plan.audioClips)
+        assertEquals(4_850L, plan.durationMs)
+        assertEquals(1, plan.spans.size)
+        assertEquals(
+            plan.durationMs,
+            plan.audioClips.sumOf { it.trackEndMs - it.trackStartMs },
+        )
+    }
+
+    @Test fun theCapCutsASegmentAndCountsItsLostLines() {
+        val plan = buildVideoPlan(
+            lines = listOf(
+                sung("a", 0, 30_000),
+                gap(30_000, 40_000),
+                sung("b", 40_000, 70_000),
+                gap(70_000, 80_000),
+                sung("c", 80_000, 110_000),
+            ),
+            tier = VIDEO_TIER_HIGH,
+            silent = false,
+        )!!
+        assertEquals(MAX_CLIP_MS, plan.durationMs)
+        // The second segment is cut at the minute; the third never starts.
+        assertEquals(listOf(AudioClip(0, 30_000), AudioClip(39_750, 69_750)), plan.audioClips)
+        assertEquals(2, plan.droppedLineCount)
+    }
+
+
+    @Test fun anExactlyFullMinuteLeavesNothingForTheNextSegment() {
+        // Two 30s segments fill the minute to the millisecond; a third must
+        // be dropped outright, never kept as a zero-length clip.
+        val plan = buildVideoPlan(
+            lines = listOf(
+                sung("a", 0, 30_000),
+                gap(30_000, 40_000),
+                sung("b", 40_000, 69_750),
+                gap(69_750, 80_000),
+                sung("c", 80_000, 90_000),
+            ),
+            tier = VIDEO_TIER_HIGH,
+            silent = false,
+        )!!
+        assertEquals(MAX_CLIP_MS, plan.durationMs)
+        assertEquals(listOf(AudioClip(0, 30_000), AudioClip(39_750, 69_750)), plan.audioClips)
+        assertEquals(1, plan.droppedLineCount)
+        assertTrue(plan.audioClips.all { it.trackEndMs > it.trackStartMs })
+        assertTrue(plan.spans.all { it.outEndMs > it.outStartMs })
     }
 
     private fun sung(text: String, start: Long, end: Long) = LyricsShareLine(
