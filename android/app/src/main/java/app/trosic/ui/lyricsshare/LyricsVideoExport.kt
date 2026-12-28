@@ -271,7 +271,7 @@ private suspend fun runTransformer(
             .setEncoderFactory(encoderFactory)
             .setVideoMimeType(MimeTypes.VIDEO_H264)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
-            .setTransformationListener(listener)
+            .addListener(listener)
             .build()
         cont.invokeOnCancellation {
             handler.removeCallbacks(poll)
