@@ -273,20 +273,6 @@ object TrosicType {
     // DesignPlayer.kt. Both sit on the ladder (12 and 11).
     val playerTime = specText(Manrope, FontWeight.W600, 12.sp, features = "tnum")
     val playerToolLabel = specText(Manrope, FontWeight.W400, 11.sp, 16.5.sp)
-    // Lyrics do not trim their line box. Every other token in this file is fine with
-    // LineHeightStyle.Trim.Both, because a trimmed box is invisible for text that never
-    // overshoots its font metrics. Lyrics do overshoot: a "j" hook or a "g" tail descends past
-    // the descent metric, and trimming the leading above the ascent and below the descent clips
-    // exactly that overshoot. In 1.8.3 it severed the hook of a "j" in the first visible line,
-    // leaving a triangular dark sliver at the left edge - a stray mark with no obvious cause.
-    // Padding above and below the glyphs costs nothing here; a chopped descender is permanent.
-    val lyricLine = specText(Outfit, FontWeight.W700, 18.sp, 24.5.sp).copy(
-        platformStyle = PlatformTextStyle(includeFontPadding = false),
-        lineHeightStyle = LineHeightStyle(
-            alignment = LineHeightStyle.Alignment.Center,
-            trim = LineHeightStyle.Trim.None,
-        ),
-    )
     val sheetTitle = specText(Outfit, FontWeight.W800, 16.sp, spacing = (-0.32).sp)
     val settingTitle = specText(Manrope, FontWeight.W600, 14.sp, 20.5.sp)
     val settingSub = specText(Manrope, FontWeight.W400, 12.sp, 17.5.sp)

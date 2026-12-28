@@ -42,10 +42,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,7 +56,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,26 +82,14 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.media3.common.Player
-import app.trosic.core.lyrics.LyricsHit
-import app.trosic.core.lyrics.LyricsLine
-import app.trosic.core.lyrics.LyricsLookup
-import app.trosic.core.lyrics.LyricsPreferences
-import app.trosic.core.lyrics.activeLineAt
 import java.util.Locale
 import kotlin.math.pow
-import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /**
@@ -304,9 +287,6 @@ internal fun BoxScope.TrosicFullPlayer(
     visible: Boolean,
     snapshot: PlayerSnapshot,
     actions: PlayerActions?,
-    lyrics: LyricsLookup?,
-    lyricsPreferences: LyricsPreferences,
-    onOpenAmllLyrics: () -> Unit,
     liked: Boolean,
     onClose: () -> Unit,
     onLike: () -> Unit,
@@ -366,15 +346,6 @@ internal fun BoxScope.TrosicFullPlayer(
         } else {
             livePositionMs.coerceAtLeast(0L)
         }
-        val lyricState = rememberLyrics(
-            lookup = lyrics,
-            trackId = snapshot.nowPlaying.trackId,
-            title = snapshot.nowPlaying.title,
-            artist = snapshot.nowPlaying.subtitle.orEmpty(),
-            durationMs = snapshot.durationMs,
-            preferences = lyricsPreferences,
-        )
-        var showLyrics by remember(snapshot.nowPlaying.trackId) { mutableStateOf(false) }
         var seekFraction by remember(snapshot.nowPlaying.trackId) { mutableStateOf<Float?>(null) }
         // F3: the last 10% bucket a haptic fired in. Reset per drag; -1 means no bucket yet.
         var seekBucket by remember(snapshot.nowPlaying.trackId) { mutableStateOf(-1) }
@@ -390,11 +361,6 @@ internal fun BoxScope.TrosicFullPlayer(
         } else {
             elapsedMs
         }
-        val flipDegrees by animateFloatAsState(
-            targetValue = if (showLyrics) 180f else 0f,
-            animationSpec = tween(designMotionDuration(550), easing = CubicBezierEasing(.3f, .8f, .3f, 1f)),
-            label = "playerFlip",
-        )
         val density = LocalDensity.current
         val palette = lowerPalette()
         // 12 sp at every font scale. The old code shrank the timestamp to 10 sp specifically when
@@ -561,24 +527,18 @@ internal fun BoxScope.TrosicFullPlayer(
                 val coverSide = playerCoverSize(windowWidth)
                 val sizeModifier = Modifier.widthIn(max = coverSide).fillMaxWidth()
                     .aspectRatio(1f, matchHeightConstraintsFirst = true)
-                Box(
-                    sizeModifier.graphicsLayer {
-                        rotationY = flipDegrees
-                        cameraDistance = 12f * density.density
-                    },
-                ) {
+                Box(sizeModifier) {
                     Box(
                         Modifier.fillMaxSize()
                             .playerCoverSwipeGestures(
                                 trackId = currentId,
-                                enabled = active && flipDegrees <= 90f,
+                                enabled = active,
                                 thresholdPx = with(density) { PLAYER_COVER_SWIPE_THRESHOLD_DP.dp.toPx() },
                                 onPrevious = { latestPrevious.value() },
                                 onNext = { latestNext.value() },
                                 onMinimize = { latestMinimize.value() },
                             )
                             .graphicsLayer {
-                                alpha = if (flipDegrees <= 90f) 1f else 0f
                                 scaleX = breath
                                 scaleY = breath
                             }
@@ -603,20 +563,6 @@ internal fun BoxScope.TrosicFullPlayer(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    PlayerLyricsFace(
-                        state = lyricState,
-                        positionMs = elapsedMs,
-                        onSeek = { actions?.seekTo(it) },
-                        onOpenAmllLyrics = onOpenAmllLyrics,
-                        art = art,
-                        // Past 90 degrees the lyrics are the visible side and the artwork behind
-                        // is the one that must be inert.
-                        interactive = flipDegrees > 90f,
-                        modifier = Modifier.fillMaxSize().graphicsLayer {
-                            rotationY = 180f
-                            alpha = if (flipDegrees > 90f) 1f else 0f
-                        },
-                    )
                 }
             }
 
@@ -989,7 +935,7 @@ internal fun BoxScope.TrosicFullPlayer(
                 Modifier.fillMaxWidth().padding(top = Spacing.step18),
                 verticalAlignment = Alignment.Top,
             ) {
-                // White ink, per brief §4's player design, because these four sit on the cover wash
+                // White ink, per brief §4's player design, because these three sit on the cover wash
                 // rather than on the flat background they were designed for. Measured against it:
                 // palette.navy was 2.72:1 and palette.accent 1.27:1 on a bright cover, both below
                 // the 4.5:1 the brief requires. White on the washed background clears 4.5:1 for
@@ -999,13 +945,6 @@ internal fun BoxScope.TrosicFullPlayer(
                 // Active/inactive is carried by the label's weight and the dot-free accent rather
                 // than by a tint that cannot survive the background - the brief's own rule is that
                 // state must not rely on colour alone (:255).
-                LowerToolButton(
-                    label = "Lyrics",
-                    drawable = R.drawable.ic_np_lyrics,
-                    tint = if (showLyrics) T.c.t1 else onWashDim,
-                    modifier = Modifier.weight(1f),
-                    onClick = { showLyrics = !showLyrics },
-                )
                 LowerToolButton(
                     label = "Queue",
                     drawable = R.drawable.ic_np_queue,
@@ -1101,373 +1040,8 @@ private fun LowerToolButton(
     }
 }
 
-@Composable
-private fun PlayerLyricsFace(
-    state: LyricsUi,
-    positionMs: Long,
-    onSeek: (Long) -> Unit,
-    onOpenAmllLyrics: () -> Unit,
-    art: DesignArt,
-    // `modifier` stays first among the optional parameters: lint's ModifierParameter rule requires
-    // it ahead of any other defaulted parameter, and it was flagged when `interactive` went in
-    // before it.
-    modifier: Modifier = Modifier,
-    /**
-     * Whether this face is the one being shown.
-     *
-     * The card flip draws both faces inside one Box, and `graphicsLayer { alpha = 0f }` hides a
-     * face from the eye without removing it from hit testing. Because the lyrics face is declared
-     * second, it sat on top: every tap on the artwork landed on an invisible, mirrored lyric line
-     * and fired a seek to that line's timestamp. Disabling the lines and the list when the face is
-     * hidden is what makes the artwork inert again.
-     */
-    interactive: Boolean = true,
-) {
-    // Relative luminance of the frame colour (WCAG definition, sRGB), used to pick text
-    // colour with sufficient contrast on all 8 DESIGN_PALETTE colours.
-    fun Color.relativeLuminance(): Float {
-        fun lin(c: Float): Float =
-            if (c <= 0.03928f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
-        return 0.2126f * lin(red / 255f) + 0.7152f * lin(green / 255f) + 0.0722f * lin(blue / 255f)
-    }
-    val bgLum = art.color.relativeLuminance()
-    val activeTextColor = if (bgLum > 0.1791f) Color.Black else Color.White
-    val inactiveTextColor = activeTextColor.copy(alpha = 0.8f)
-    val cardColor = art.color
-    val uriHandler = LocalUriHandler.current
-    val attribution = (state as? LyricsUi.Ready)?.hit?.attribution
-    Column(
-        modifier.clip(RoundedCornerShape(Radius.hero)).background(cardColor).artCircle(art).padding(horizontal = Spacing.step22, vertical = Spacing.step26),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(bottom = Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("LYRICS", style = TrosicType.fullLabel, color = activeTextColor)
-            Spacer(Modifier.weight(1f))
-            Row(
-                Modifier.clip(RoundedCornerShape(Radius.control))
-                    .clickable(enabled = interactive, onClick = onOpenAmllLyrics)
-                    .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                Text("Full page", style = TrosicType.settingSub, color = activeTextColor)
-                TrosicIcon("right", size = 14.dp, tint = activeTextColor)
-            }
-        }
-        attribution?.let { credit ->
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = Spacing.xs),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                Text(
-                    "Source: ${credit.name}",
-                    style = TrosicType.settingSub,
-                    color = activeTextColor,
-                    modifier = Modifier.clickable(enabled = interactive) { uriHandler.openUri(credit.url) },
-                )
-                credit.contributorName?.let { name ->
-                    val url = credit.contributorUrl
-                    Text(
-                        "· ${if (url == null) name else "Contributor: $name"}",
-                        style = TrosicType.settingSub,
-                        color = activeTextColor,
-                        modifier = if (url == null) Modifier else Modifier.clickable(enabled = interactive) { uriHandler.openUri(url) },
-                    )
-                }
-            }
-        }
-        when (state) {
-            LyricsUi.Disabled -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Lyrics are turned off in Settings", style = TrosicType.settingSub, color = activeTextColor, textAlign = TextAlign.Center)
-            }
-            LyricsUi.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                // activeTextColor, not T.c.brand.
-                //
-                // The spinner sits on `cardColor`, which is the design palette's colour for this
-                // track - and the brand purple measures 1.23:1 on #A238FF and 1.75:1 on #4E8BFF.
-                // A loading indicator that disappears is worse than none: the screen looks stuck.
-                // activeTextColor is the same black-or-white this card already computed for its
-                // text, so the spinner can never be the one element that fails to show.
-                CircularProgressIndicator(
-                    Modifier.size(22.dp),
-                    color = activeTextColor,
-                    strokeWidth = 2.dp,
-                )
-            }
-            LyricsUi.None -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No lyrics found for this track", style = TrosicType.settingSub, color = activeTextColor, textAlign = TextAlign.Center)
-            }
-            is LyricsUi.Ready -> {
-                val hit = state.hit
-                when {
-                    hit.instrumental -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("This track is instrumental", style = TrosicType.settingSub, color = activeTextColor, textAlign = TextAlign.Center)
-                    }
-                    hit.synced -> SyncedPlayerLyrics(hit, positionMs, onSeek, activeTextColor, inactiveTextColor, cardColor, interactive)
-                    // The unsynced sheet has no taps, but it is still a vertical scroller sitting
-                    // over the artwork. While hidden it must not take the drag: that was the other
-                    // half of the same bug, and the first pass fixed only the synced path.
-                    else -> Column(
-                        Modifier.fillMaxSize()
-                            .then(if (interactive) Modifier.verticalScroll(rememberScrollState()) else Modifier),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.step14),
-                    ) {
-                        hit.plain.lines().forEach { line ->
-                            Text(line, style = TrosicType.lyricLine, color = inactiveTextColor)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SyncedPlayerLyrics(
-    hit: LyricsHit,
-    positionMs: Long,
-    onSeek: (Long) -> Unit,
-    activeTextColor: Color,
-    inactiveTextColor: Color,
-    fadeColor: Color,
-    interactive: Boolean,
-) {
-    val active = hit.activeLineAt(positionMs)
-    val listState = rememberLazyListState()
-    // Reduced motion means no animation anywhere, lyrics included. Every other animation in the
-    // app goes through designMotionDuration, which returns 0 when reduced; this scrolled fully
-    // animated regardless, which was the one place the preference was ignored.
-    val reduceMotion = LocalReduceMotion.current
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Half the card above and below, so the first and last lines can also reach the middle.
-        // Without it the list stops at the last line and the last lines can never be centred.
-        val inset = maxHeight / 2f
-        // The same padding in PIXELS. The scroll API speaks pixels: `viewportSize` and item sizes
-        // from `LazyListState.layoutInfo` are px, so the padding has to be px too before it enters
-        // the arithmetic. Converting here, once, is what stops the two units meeting again.
-        val insetPx = with(LocalDensity.current) { inset.toPx() }
-        // Scroll when the active index changes, and when the sheet itself changes.
-        //
-        // Keyed on `identity` - a value that differs for every new sheet - rather than on `hit`.
-        // `LyricsHit` is a data class, so two different tracks whose sheets happen to compare equal
-        // are indistinguishable by `==`, and keying on the object would restart the scroll on every
-        // recomposition that rebuilt an equal one. Keying on a monotone identity gets the intent
-        // exactly: a new sheet re-centres from the start, an equal one never does.
-        //
-        // Without that second key the scroll survives a track change whose first active index
-        // matches the previous track's, because `active` alone does not change - and the new
-        // sheet is then rendered at the old sheet's offset, with the live line off-centre. That is
-        // reachable by skipping tracks, which is exactly when nobody is looking for a layout bug.
-        // The padding is part of the key as well: it changes when the card resizes - a rotation,
-        // or a font-scale change big enough to move the card's height. The offset that centres a
-        // line is computed from the padding, so without this a resize leaves the line off-centre
-        // by half the height delta until the active index happens to change. The key is the pixel
-        // value, not the Dp: the padding can also move without its Dp changing, when the display
-        // density changes, and it is the pixel value the offset is actually built from.
-        val identity = remember(hit) { nextLyricSheetIdentity() }
-        LaunchedEffect(identity, active, insetPx) {
-            if (active < 0) return@LaunchedEffect
-            centerActiveLine(listState, active, animated = !reduceMotion, insetPx = insetPx)
-        }
-        // The card fades at its two edges, over the outer 12% at each end, leaving the middle 76%
-        // untouched so the lines above and below the active one keep their full colour.
-        //
-        // Declared BEFORE the list, so the text draws over the overlay. Declared after, the
-        // gradient sits on top of the lyrics and washes them out - which is what made every line
-        // but the active one unreadable in 1.8.4.
-        //
-        // At 12% of the card each, neither overlay can reach the centre where the active line
-        // sits, so even a line wrapped taller than one row is clear of both.
-        //
-        // pointerInput(Unit) {} because a Box with a background is hit-testable and would
-        // otherwise swallow taps meant for the lyrics drawn over it.
-        val fade = maxHeight * .12f
-        Box(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(fade).pointerInput(Unit) {}
-                .background(Brush.verticalGradient(listOf(fadeColor, fadeColor.copy(alpha = 0f)))),
-        )
-        Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(fade).pointerInput(Unit) {}
-                .background(Brush.verticalGradient(listOf(fadeColor.copy(alpha = 0f), fadeColor))),
-        )
-        LazyColumn(
-            state = listState,
-            // While hidden, the list must not consume a vertical drag meant for the artwork side:
-            // a scroll over the cover would otherwise move an invisible list.
-            userScrollEnabled = interactive,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = inset, bottom = inset),
-            verticalArrangement = Arrangement.spacedBy(Spacing.step18),
-        ) {
-            itemsIndexed(hit.lines) { index, line ->
-                // Exactly one index is active, and it comes only from the playback position
-                // compared against line timestamps - `active`, computed once above from
-                // `hit.activeLineAt(positionMs)`. Nothing about layout, measurement or scrolling
-                // participates in this decision.
-                val isActive = index == active
-                val color = when {
-                    // Active: dark, and word-highlighted. Inactive: grey, whether the line has been
-                    // sung or is still to come - a lyric sheet highlights what is being sung now,
-                    // not what has already gone past.
-                    isActive -> activeTextColor
-                    else -> inactiveTextColor
-                }
-                Text(
-                    // One Text per line, with words coloured individually when the provider gave
-                    // word timings. A single Text is what makes the highlight survive wrapping:
-                    // the spans index into one laid-out paragraph, so a word that begins on one row
-                    // and ends on the next is still a single span. Composing a line out of several
-                    // Text widgets would break at exactly that point.
-                    //
-                    // Only the active line is word-highlighted. On any other line the highlight
-                    // would be showing where the playback head has already passed, which is
-                    // precisely the noise that made every line look active.
-                    text = if (isActive) {
-                        line.highlighted(positionMs, activeTextColor)
-                    } else {
-                        AnnotatedString(line.text)
-                    },
-                    style = TrosicType.lyricLine,
-                    color = color,
-                    // A lyric wraps to as many rows as it needs. An ellipsis here hid the rest of
-                    // the line being sung, which is the one thing this screen exists for.
-                    softWrap = true,
-                    modifier = Modifier.fillMaxWidth().pressScale(.98f, { onSeek(line.startMs) }, enabled = interactive),
-                )
-            }
-        }
-    }
-}
-
-/**
- * A value that is different for every lyric sheet this process is shown.
- *
- * Used only as a composition key, so its value is never rendered and never compared beyond `==`.
- * A counter rather than `System.identityHashCode` or a timestamp: an int cannot collide the way a
- * hash can, and it does not depend on the clock, so two sheets created in the same millisecond are
- * still distinct.
+/** Draws the top-right shine circle on any surface that uses [art] as its frame colour.
  */
-/**
- * How long the centring waits for the active line to be measured before scrolling with the height
- * it has. Short on purpose: one or two frames is a layout pass, and anything longer would be a
- * stall the user can feel. It exists so a line that is never measured cannot hang the card.
- */
-private const val MEASURE_TIMEOUT_MS = 250L
-
-private val lyricSheetCounter = java.util.concurrent.atomic.AtomicInteger(0)
-
-private fun nextLyricSheetIdentity(): Int = lyricSheetCounter.incrementAndGet()
-
-/**
- * The active line with the words already sung drawn darker.
- *
- * Only ever called for the active line, and only does anything when the provider supplied word
- * timings; otherwise the line reads exactly as its own colour. That is deliberate - most sheets are
- * line-synced, and a line-synced sheet has no honest way to say which word is being sung, so the
- * line stays whole rather than having a boundary invented for it.
- *
- * Returns an AnnotatedString rather than composing several Text widgets, which is what keeps it
- * correct across a wrapped row: the spans index into one laid-out paragraph.
- */
-private fun LyricsLine.highlighted(positionMs: Long, sung: Color): AnnotatedString {
-    if (words.isEmpty()) return AnnotatedString(text)
-    return buildAnnotatedString {
-        words.forEachIndexed { index, word ->
-            if (positionMs >= word.startMs) {
-                withStyle(SpanStyle(color = sung)) { append(word.text) }
-            } else {
-                append(word.text)
-            }
-            // Providers usually keep their own separators inside the word text. When they do not,
-            // a space between words stops the line collapsing into one unreadable run.
-            if (index != words.lastIndex &&
-                !word.text.endsWith(" ") &&
-                !words[index + 1].text.startsWith(" ")
-            ) {
-                append(" ")
-            }
-        }
-    }
-}
-
-/**
- * Bring [index] to the vertical middle of the lyrics list.
- *
- * Model: with content padding `top = insetPx`, an item's top in viewport coordinates is
- * `insetPx - scrollOffset`, and a POSITIVE offset scrolls forward, which moves the item UP.
- *
- * To put the item's centre at the viewport centre its top must be at `(V - h) / 2`. That is
- * `(V - h) / 2 - insetPx` below where it would sit with no offset, so the offset needed is
- * `insetPx - (V - h) / 2`. Because the padding is half the viewport, that reduces to `h / 2`:
- * always positive, and proportional to the line's own height. A wrapped three-row line scrolls
- * half again as far as a two-row one, which is exactly right.
- *
- * EVERY quantity here is in PIXELS. `viewportSize` and item `size` are px, so the padding must be
- * px too - passing it as a Dp and reading `.value` mixes the two and the offset comes up short by
- * `insetPx - insetDp`, which at density 2 is half the padding. That was v1.8.6's shipped
- * behaviour: the formula was right and the units were not, so the line sat most of the way low
- * with the arithmetic looking correct on paper. The parameter is called `insetPx` for that reason.
- *
- * The height has to be the line's own measured height, not a fixed row height: a lyric that wraps
- * to three rows is three times as tall as its neighbour.
- */
-private suspend fun centerActiveLine(
-    state: LazyListState,
-    index: Int,
-    animated: Boolean,
-    insetPx: Float,
-) {
-    // Bounds first: a seek past either end of the sheet must land on the last or first line, not
-    // on an index the list does not have.
-    if (index < 0 || index >= state.layoutInfo.totalItemsCount) return
-
-    // Wait for the viewport rather than giving up on it. On the first frames after the sheet is
-    // shown `viewportSize` is 0, and returning here would leave the active line uncentred for as
-    // long as that track plays - this effect only re-runs when the active index changes, so there
-    // is no second chance. That is one mechanism behind a line sitting low in the card.
-    val viewport = snapshotFlow { state.layoutInfo.viewportSize.height }
-        .firstOrNull { it > 0 }
-        ?: return
-
-    // The height is usually NOT known yet: the target of a seek is outside the laid-out window,
-    // and LazyColumn only measures what is on screen. So scroll once with the best height there
-    // is - 0 if unknown - and then refine. That order matters. Waiting for the height before the
-    // first scroll cannot work, because the scroll is what brings the line into view in the first
-    // place; it would time out on every seek across more than a screenful and land the line half
-    // its height low, which is the bug this release exists to fix.
-    val known = state.layoutInfo.visibleItemsInfo
-        .firstOrNull { it.index == index }
-        ?.size
-        ?: 0
-    val offset = (insetPx - (viewport - known) / 2f).roundToInt()
-    if (animated) {
-        state.animateScrollToItem(index, offset)
-    } else {
-        state.scrollToItem(index, offset)
-    }
-
-    // Now it is on screen and measured, so the offset can be computed exactly. Refine only when
-    // that changes the answer: the first scroll is already correct whenever the height was known
-    // (ordinary playback, where the active line has been visible for a while), and a second
-    // animation for an unchanged offset is a visible double motion for nothing.
-    //
-    // The timeout is the loop breaker, not the expected path. If the line genuinely never gets a
-    // size - a zero-height line, or a layout that settles without it - the first scroll stands
-    // rather than leaving the card unresponsive.
-    val measured = withTimeoutOrNull(MEASURE_TIMEOUT_MS) {
-        snapshotFlow { state.layoutInfo.visibleItemsInfo }
-            .firstOrNull { items -> items.any { it.index == index && it.size > 0 } }
-            ?.firstOrNull { it.index == index }
-    } ?: return
-    val settled = (insetPx - (viewport - measured.size) / 2f).roundToInt()
-    if (settled == offset) return
-    if (animated) state.animateScrollToItem(index, settled) else state.scrollToItem(index, settled)
-}
-
-/** Draws the top-right shine circle on any surface that uses [art] as its frame colour. Used by
- * both the artwork box and the lyrics card so both frames match exactly. */
 internal fun Modifier.artCircle(art: DesignArt): Modifier = this.drawBehind {
     val diameter = size.width * .78f
     val circleX = size.width + size.width * .22f - diameter / 2f

@@ -22,9 +22,9 @@ import kotlinx.coroutines.flow.collect
  * track is an instrumental), and a second layer of state on top of it would be a second place for
  * them to disagree.
  *
- * The panel itself lives in DesignPlayer.kt as `PlayerLyricsFace`, which draws this state in the
- * design system. What used to be here was a second, Material-themed sheet - `LyricsPanel` plus
- * SyncedSheet, PlainSheet, SheetCaption and LyricsMessage - and nothing referenced any of them.
+ * The full-screen lyrics page (`AmllLyricsScreen`) draws this state. There is no second lyrics
+ * surface: the old mini-lyrics card that flipped over the player artwork was deleted with the
+ * `TrosicFullPlayer` generation it belonged to.
  */
 
 /** What the player has to draw. */

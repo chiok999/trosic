@@ -43,7 +43,7 @@ class PlayerCoverGestureTest {
             .filterNot { it.startsWith("//") || it.startsWith("*") || it.startsWith("/*") }
             .joinToString("\n")
         assertTrue(source.contains(".playerCoverSwipeGestures("))
-        assertTrue(source.contains("enabled = active && flipDegrees <= 90f"))
+        assertTrue(source.contains("enabled = active,"))
         assertTrue(source.contains("onPrevious = { latestPrevious.value() }"))
         assertTrue(source.contains("onNext = { latestNext.value() }"))
         assertTrue(source.contains("onMinimize = { latestMinimize.value() }"))
