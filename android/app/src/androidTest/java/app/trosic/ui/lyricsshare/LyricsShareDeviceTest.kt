@@ -77,13 +77,6 @@ class LyricsShareDeviceTest {
         // reports. The screenshot tests crop to the frame, which could hide
         // a row painted past the panel edge; this asserts the geometry
         // itself, at both ends of the line scale.
-        val probe = lyricsCardPainter(
-            context,
-            request(palette = null, lines = listOf(line("probe"))),
-            story = true,
-            cardWidthPx = 360,
-        )
-        val rect = probe.panelRect ?: error("story painter reports its panel")
         for (count in listOf(1, 6)) {
             val lines = (1..count).map { i ->
                 LyricsShareLine(
@@ -99,6 +92,10 @@ class LyricsShareDeviceTest {
                 story = true,
                 cardWidthPx = 360,
             )
+            // Each painter is checked against its own panel: the panel
+            // grows with the verse, so one painter's frame proves nothing
+            // about another's rows.
+            val rect = painter.panelRect ?: error("story painter reports its panel")
             assertTrue("rows placed for $count lines", painter.placedRows.isNotEmpty())
             for (placed in painter.placedRows) {
                 val paint = placed.row.paint
@@ -106,7 +103,7 @@ class LyricsShareDeviceTest {
                 val bottom = placed.baseline + paint.descent()
                 val right = placed.x + paint.measureText(placed.row.text)
                 assertTrue(
-                    "row '${placed.row.text.take(24)}…' inside panel " +
+                    "row '${placed.row.text.take(24)}…' ($count lines) inside panel " +
                         "(top $top, bottom $bottom, x ${placed.x}, right $right; panel $rect)",
                     top >= rect.top - 1f && bottom <= rect.bottom + 1f &&
                         placed.x >= rect.left - 1f && right <= rect.right + 1f,
