@@ -36,9 +36,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,8 +59,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import app.trosic.DeezerDataSource
+import app.trosic.DeezerStreaming
 import app.trosic.R
 import app.trosic.ui.Radius
 import app.trosic.ui.Spacing
@@ -74,6 +82,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val TAG = "LyricsShareSheet"
+
+/**
+ * One stretch of the song as a preview player item: the same clipping the
+ * export cuts. The clipping configuration is unstable API, hence the opt-in
+ * kept to this one builder.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun previewClipItem(uri: String, clip: AudioClip): MediaItem =
+    MediaItem.Builder()
+        .setUri(uri)
+        .setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionUs(clip.trackStartMs * 1_000L)
+                .setEndPositionUs(clip.trackEndMs * 1_000L)
+                .build(),
+        )
+        .build()
 
 /**
  * The picked lines, drawn, with the two things you can do to the picture.
@@ -95,6 +120,10 @@ private const val TAG = "LyricsShareSheet"
 internal fun LyricsShareSheet(
     request: LyricsShareRequest,
     onDismiss: () -> Unit,
+    /** The video preview is about to sound: pause the song underneath it. */
+    onPreviewAudioStart: () -> Unit = {},
+    /** The preview has gone quiet (mode changed, export started, sheet closing): restore the song. */
+    onPreviewAudioStop: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val chooserTitle = stringResource(R.string.lyrics_share_chooser)
@@ -121,7 +150,14 @@ internal fun LyricsShareSheet(
     var exportJob by remember(request) { mutableStateOf<Job?>(null) }
     var exportGeneration by remember(request) { mutableIntStateOf(0) }
     var previewPainter by remember(request) { mutableStateOf<LyricsCardPainter?>(null) }
-    var previewTick by remember(request) { mutableIntStateOf(0) }
+    /** Output-time moment the video preview frame shows: the player's position while it sounds, the stepping clock while it is silent. */
+    var previewFrameMs by remember(request) { mutableLongStateOf(0L) }
+    var previewPlayer by remember(request) { mutableStateOf<Player?>(null) }
+    /** The clips the preview player was prepared with, so returning to Video does not restart the song. */
+    var previewClips by remember(request) { mutableStateOf<List<AudioClip>?>(null) }
+    var previewAudioOn by remember(request) { mutableStateOf(false) }
+    /** Set when the preview stream fails to open: the stepping clock takes over for this request. */
+    var previewPlayerFailed by remember(request) { mutableStateOf(false) }
     var resetKey by remember(request) { mutableStateOf<Pair<ShareMode, Boolean>?>(null) }
 
     fun cancelExport() {
@@ -180,18 +216,92 @@ internal fun LyricsShareSheet(
         sweepLyricsShareCache(context)
     }
 
-    // The video preview plays: while Video is showing and nothing is
-    // exporting, the sweep's clock advances and the frame follows it.
-    LaunchedEffect(mode, busy) {
-        if (mode == ShareMode.VIDEO && !busy) {
+    // The video preview, sounding when it can: a small player built like
+    // the export's soundtrack — the same clips, the same stream factory —
+    // drives the frames from its own position, so what is heard is what is
+    // shown. While it sounds, the song underneath is paused and restored
+    // the moment it goes quiet. A silent plan keeps the stepping clock.
+    LaunchedEffect(mode, busy, videoPlan, previewPlayer) {
+        val plan = videoPlan
+        val player = previewPlayer
+        if (mode == ShareMode.VIDEO && !busy && player != null && plan != null && !plan.silent) {
+            if (!previewAudioOn) {
+                previewAudioOn = true
+                onPreviewAudioStart()
+                player.play()
+            }
+            while (true) {
+                previewFrameMs = player.currentPosition
+                delay(VIDEO_PREVIEW_FRAME_MS)
+            }
+        } else if (previewAudioOn) {
+            previewAudioOn = false
+            player?.pause()
+            onPreviewAudioStop()
+        }
+    }
+
+    // The stepping clock for a silent preview: frames advance in ticks
+    // while Video shows and nothing is exporting (and no player sounds).
+    LaunchedEffect(mode, busy, videoPlan, previewPlayer) {
+        val sounding = mode == ShareMode.VIDEO && !busy && previewPlayer != null && videoPlan?.silent == false
+        if (mode == ShareMode.VIDEO && !busy && !sounding) {
             while (true) {
                 delay(VIDEO_PREVIEW_TICK_MS)
-                previewTick++
+                previewFrameMs += VIDEO_PREVIEW_TICK_MS
             }
         }
     }
 
-    val tickKey = if (mode == ShareMode.VIDEO) previewTick else 0
+    // The preview player itself: created when a scored plan first stands,
+    // prepared with the plan's own clips (the same clipping the export
+    // cuts), looping so the preview runs without a seek. Released when the
+    // sheet leaves, restoring the song underneath as it goes.
+    LaunchedEffect(videoPlan, request.streamUri) {
+        val plan = videoPlan
+        val uri = request.streamUri
+        if (plan == null || plan.silent || uri == null || previewPlayerFailed) return@LaunchedEffect
+        val player = previewPlayer ?: ExoPlayer.Builder(context)
+            .setMediaSourceFactory(
+                DeezerDataSource.Factory(context, resolverProvider = { DeezerStreaming.resolver })
+                    .mediaSourceFactory(),
+            )
+            .build()
+            .also { created ->
+                previewPlayer = created
+                // A stream that will not open (an expired token, say) must
+                // not leave the preview frozen at the first frame with the
+                // song underneath still paused: fall back to stepping.
+                created.addListener(
+                    object : Player.Listener {
+                        override fun onPlayerError(error: PlaybackException) {
+                            Log.e(TAG, "preview player failed; stepping instead", error)
+                            previewPlayerFailed = true
+                            previewPlayer = null
+                        }
+                    },
+                )
+            }
+        if (previewClips != plan.audioClips) {
+            previewClips = plan.audioClips
+            player.setMediaItems(plan.audioClips.map { clip -> previewClipItem(uri, clip) })
+            player.repeatMode = Player.REPEAT_MODE_ALL
+            player.prepare()
+        }
+    }
+
+    DisposableEffect(previewPlayer) {
+        val player = previewPlayer
+        onDispose {
+            player?.release()
+            if (previewAudioOn) {
+                previewAudioOn = false
+                onPreviewAudioStop()
+            }
+        }
+    }
+
+    val tickKey = if (mode == ShareMode.VIDEO) previewFrameMs else 0L
     LaunchedEffect(request, mode, showLogo, tickKey) {
         val key = mode to showLogo
         val wasReset = resetKey != key
@@ -217,8 +327,10 @@ internal fun LyricsShareSheet(
 
                 ShareMode.VIDEO -> {
                     // The preview is a frame from the destined clip — same
-                    // painter, same plan — at the sweep's current moment,
-                    // looping with a held breath at the end.
+                    // painter, same plan — at the sweep's current moment:
+                    // the player's own position while the preview sounds,
+                    // the stepping clock (looping with a held breath at
+                    // the end) while it is silent.
                     val tier = deviceVideoTier(context)
                     val silent = request.streamUri == null || request.lines.none { it.timing != null }
                     val plan = buildVideoPlan(request.lines, tier, silent)
@@ -244,7 +356,7 @@ internal fun LyricsShareSheet(
                             cardWidthPx = minOf(tier.width, VIDEO_PREVIEW_WIDTH_PX),
                         ).also { previewPainter = it }
                         val loopMs = plan.durationMs + VIDEO_PREVIEW_HOLD_MS
-                        val at = plan.trackTimeAt((previewTick * VIDEO_PREVIEW_TICK_MS) % loopMs)
+                        val at = plan.trackTimeAt(previewFrameMs % loopMs)
                         withContext(Dispatchers.Default) { painter.render(at) }
                     }
                 }
@@ -727,6 +839,9 @@ private const val VIDEO_PREVIEW_WIDTH_PX = 720
 
 /** How often the video preview's clock advances between frames. */
 private const val VIDEO_PREVIEW_TICK_MS = 200L
+
+/** How often a sounding preview's frame follows the player's position. */
+private const val VIDEO_PREVIEW_FRAME_MS = 50L
 
 /** How long the video preview holds its last frame before looping. */
 private const val VIDEO_PREVIEW_HOLD_MS = 1_200L
