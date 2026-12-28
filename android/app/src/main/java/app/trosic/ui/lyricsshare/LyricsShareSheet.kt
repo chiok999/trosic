@@ -45,12 +45,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import app.trosic.R
 import app.trosic.ui.Radius
 import app.trosic.ui.Spacing
 import app.trosic.ui.T
 import app.trosic.ui.TrosicType
 import kotlinx.coroutines.CancellationException
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -321,7 +323,7 @@ private fun LogoSwitch(checked: Boolean) {
     ) {
         Box(
             Modifier.size(22.dp)
-                .offset(x = (20f * progress).dp)
+                .offset { IntOffset(x = (20f * progress * density).roundToInt(), y = 0) }
                 .clip(RoundedCornerShape(50))
                 .background(Color.White),
         )

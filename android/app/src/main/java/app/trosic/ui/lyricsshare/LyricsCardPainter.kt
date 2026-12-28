@@ -3,6 +3,9 @@ package app.trosic.ui.lyricsshare
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withTranslation
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -114,7 +117,7 @@ private fun layoutCard(
     val bodyBottom = headTop + plan.content
     val cardH = bodyBottom + GAP_BELOW_BODY * s + FOOTER_THUMB * s + FOOTER_PAD * s
 
-    val bitmap = Bitmap.createBitmap((CARD_W * s).roundToInt(), cardH.roundToInt(), Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap((CARD_W * s).roundToInt(), cardH.roundToInt(), Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), backdropPaint(request.palette, bitmap.width.toFloat(), bitmap.height.toFloat()))
 
@@ -165,7 +168,7 @@ private fun layoutStory(
 ): CardLayout {
     val height = MAX_CARD_H * s
     val width = CARD_W * s
-    val bitmap = Bitmap.createBitmap(width.roundToInt(), height.roundToInt(), Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(width.roundToInt(), height.roundToInt(), Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     canvas.drawRect(0f, 0f, width, height, backdropPaint(request.palette, width, height))
 
@@ -189,11 +192,10 @@ private fun layoutStory(
         color = 0x33FFFFFF
     }
     val bandTop = panel.bottom - bandH
-    canvas.save()
-    canvas.clipPath(Path().apply { addRoundRect(panel, STORY_RADIUS * s, STORY_RADIUS * s, Path.Direction.CW) })
-    fill.color = 0x1AFFFFFF
-    canvas.drawRect(panel.left, bandTop, panel.right, panel.bottom, fill)
-    canvas.restore()
+    canvas.withClip(Path().apply { addRoundRect(panel, STORY_RADIUS * s, STORY_RADIUS * s, Path.Direction.CW) }) {
+        fill.color = 0x1AFFFFFF
+        drawRect(panel.left, bandTop, panel.right, panel.bottom, fill)
+    }
     canvas.drawRoundRect(panel, STORY_RADIUS * s, STORY_RADIUS * s, rim)
 
     // The song, and under it the brand in place of a caption.
@@ -249,22 +251,20 @@ private fun drawGlyph(canvas: Canvas, glyph: Bitmap?, leftX: Float, baseline: Fl
 private fun drawThumb(canvas: Canvas, palette: PaletteColors?, cover: Bitmap?, x: Float, y: Float, size: Float) {
     val radius = size * 0.125f
     val rect = RectF(x, y, x + size, y + size)
-    canvas.save()
-    canvas.clipPath(Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) })
-    if (cover != null && cover.width > 0 && cover.height > 0) {
-        val scale = max(size / cover.width, size / cover.height)
-        val w = cover.width * scale
-        val h = cover.height * scale
-        val dst = RectF(x + (size - w) / 2f, y + (size - h) / 2f, x + (size + w) / 2f, y + (size + h) / 2f)
-        canvas.drawBitmap(cover, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
-    } else {
-        val paint = backdropPaint(palette, size, size)
-        canvas.save()
-        canvas.translate(x, y)
-        canvas.drawRect(0f, 0f, size, size, paint)
-        canvas.restore()
+    canvas.withClip(Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }) {
+        if (cover != null && cover.width > 0 && cover.height > 0) {
+            val scale = max(size / cover.width, size / cover.height)
+            val w = cover.width * scale
+            val h = cover.height * scale
+            val dst = RectF(x + (size - w) / 2f, y + (size - h) / 2f, x + (size + w) / 2f, y + (size + h) / 2f)
+            drawBitmap(cover, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+        } else {
+            val paint = backdropPaint(palette, size, size)
+            withTranslation(x, y) {
+                drawRect(0f, 0f, size, size, paint)
+            }
+        }
     }
-    canvas.restore()
 }
 
 /** The palette as a diagonal gradient, darkened so white type always reads on it. */
@@ -308,7 +308,7 @@ internal class LyricsCardPainter(
 
     /** The card at [positionMs] (track time; null for the still card), into [into] when given. */
     fun render(positionMs: Long?, into: Bitmap? = null): Bitmap {
-        val bitmap = into ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = into ?: createBitmap(width, height, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.TRANSPARENT)
         val canvas = Canvas(bitmap)
         drawOn(canvas, positionMs)

@@ -60,7 +60,11 @@ internal suspend fun saveCardToGallery(context: Context, bitmap: Bitmap, title: 
                     )
                     check(published == 1) { "not published" }
                 } catch (error: Throwable) {
-                    runCatching { resolver.delete(uri, null, null) }
+                    try {
+                        resolver.delete(uri, null, null)
+                    } catch (cleanupError: Throwable) {
+                        // Best effort: an unpublished row is swept by the media store.
+                    }
                     throw error
                 }
             } else {
