@@ -36,3 +36,26 @@ internal fun LyricsHit.toStageGroups(durationMs: Long): List<LyricGroup> = lines
         bgLine = background,
     )
 }
+
+/**
+ * Untimed lyrics as stage groups, for sharing: one group per non-blank line,
+ * carrying no timing at all (zero stamps, zero-span word). The share builder
+ * reads that absence honestly — no sing windows, no sweep — instead of the
+ * timed adapter inventing spans for lines that were never stamped, and the
+ * picture is the words in order, which is all an untimed lyric can offer.
+ */
+internal fun LyricsHit.toPlainStageGroups(): List<LyricGroup> =
+    plain.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .mapIndexed { index, text ->
+            LyricGroup(
+                index = index,
+                mainLine = StageLine(
+                    words = listOf(StageWord(0L, 0L, text)),
+                    startTime = 0L,
+                    endTime = 0L,
+                ),
+            )
+        }
+        .toList()

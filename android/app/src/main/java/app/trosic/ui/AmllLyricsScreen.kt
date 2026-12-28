@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.zIndex
@@ -121,6 +123,12 @@ internal fun AmllLyricsScreen(
     val durationMs = snapshot.durationMs.coerceAtLeast(0L)
     val currentHit = (state as? LyricsUi.Ready)?.hit
     val groups = remember(currentHit) { currentHit?.toStageGroups(durationMs).orEmpty() }
+    // Untimed lyrics are shareable too, as untimed groups: the picture is the
+    // words in order, with no pretended timing behind the sweep.
+    val plainGroups = remember(currentHit) {
+        if (currentHit == null || currentHit.instrumental) emptyList() else currentHit.toPlainStageGroups()
+    }
+    val shareGroups = if (groups.isNotEmpty()) groups else plainGroups
     val displayProgress = if (isScrubbing) scrubProgress else if (durationMs > 0L) {
         (framePositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
@@ -152,7 +160,7 @@ internal fun AmllLyricsScreen(
     val stageInk = Color(AmllColorUtilities.lyricInkColor(paletteColors, lyricSettings.rendererMode))
     var shareRequest by remember { mutableStateOf<LyricsShareRequest?>(null) }
     val lyricPicker = rememberLyricsPicker(
-        groups = groups,
+        groups = shareGroups,
         title = snapshot.nowPlaying.title,
         artist = snapshot.nowPlaying.subtitle.orEmpty(),
         artworkUrl = coverUrl,
@@ -160,6 +168,10 @@ internal fun AmllLyricsScreen(
         onCard = { shareRequest = it },
         streamUriProvider = {
             actions?.controller?.currentMediaItem?.localConfiguration?.uri?.toString()
+        },
+        trackKey = snapshot.nowPlaying.trackId,
+        currentMediaId = {
+            actions?.controller?.currentMediaItem?.mediaId
         },
     )
     BackHandler(enabled = lyricPicker.picking) { lyricPicker.cancel() }
@@ -307,7 +319,7 @@ internal fun AmllLyricsScreen(
                             )
                         }
                     }
-                    if (groups.isNotEmpty() && currentHit?.instrumental != true) {
+                    if (shareGroups.isNotEmpty() && currentHit?.instrumental != true) {
                         Spacer(Modifier.width(10.dp))
                         IconButton(
                             onClick = {
@@ -341,7 +353,14 @@ internal fun AmllLyricsScreen(
                     LyricsUi.None -> StageStatus("No lyrics found", "Try another provider or track from Lyrics settings.", stageInk)
                     is LyricsUi.Ready -> when {
                         state.hit.instrumental -> StageStatus("Instrumental", "This track has no vocal lyrics.", stageInk)
-                        groups.isEmpty() && state.hit.plain.isNotBlank() -> PlainLyricsStage(state.hit.plain, stageInk)
+                        groups.isEmpty() && state.hit.plain.isNotBlank() -> PlainLyricsStage(
+                            plain = state.hit.plain,
+                            ink = stageInk,
+                            picking = lyricPicker.picking,
+                            picks = lyricPicker.picks,
+                            onLineTap = { lyricPicker.toggle(it) },
+                            onLineLongPress = { lyricPicker.pick(it) },
+                        )
                         groups.isEmpty() -> StageStatus("No timed lyrics", "This result has no timed lines.", stageInk)
                         else -> LyricPlayer(
                             groups = groups,
@@ -429,6 +448,7 @@ internal fun AmllLyricsScreen(
                 shareEnabled = lyricPicker.picks.isNotEmpty(),
                 onCancel = { lyricPicker.cancel() },
                 onShare = { lyricPicker.share() },
+                status = lyricPicker.budgetLabel,
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .padding(horizontal = 20.dp).padding(bottom = Spacing.hero + Spacing.xl40), // clears the tab bar (96dp)
             )
@@ -468,13 +488,37 @@ private fun rememberAmllPalette(coverUrl: String?, enabled: Boolean, fallback: P
 }
 
 @Composable
-private fun PlainLyricsStage(plain: String, ink: Color) {
+private fun PlainLyricsStage(
+    plain: String,
+    ink: Color,
+    picking: Boolean = false,
+    picks: Set<Int> = emptySet(),
+    onLineTap: (Int) -> Unit = {},
+    onLineLongPress: (Int) -> Unit = {},
+) {
+    val lines = remember(plain) {
+        plain.lineSequence().map(String::trim).filter(String::isNotBlank).toList()
+    }
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        plain.lineSequence().map(String::trim).filter(String::isNotBlank).forEach { line ->
-            Text(line, color = ink.copy(alpha = .88f), style = TrosicType.lyricsPlainLine)
+        lines.forEachIndexed { index, line ->
+            val isPicked = index in picks
+            Text(
+                text = line,
+                color = ink.copy(alpha = if (isPicked) 1f else .88f),
+                style = TrosicType.lyricsPlainLine,
+                modifier = Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(Radius.control))
+                    .background(if (isPicked) ink.copy(alpha = 0.16f) else Color.Transparent)
+                    .combinedClickable(
+                        onClick = { onLineTap(index) },
+                        onLongClick = { onLineLongPress(index) },
+                    )
+                    .semantics { selected = isPicked }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
         }
     }
 }

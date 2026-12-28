@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.trosic.R
 import app.trosic.ui.T
+import app.trosic.ui.TrosicType
 import app.trosic.ui.amll.model.LyricGroup
 import app.trosic.ui.amll.model.PaletteColors
 
@@ -46,6 +47,8 @@ internal class LyricsPickerState(
     val picks: Set<Int>,
     /** Set when a tap would have pushed the selection past what one card holds. */
     val overBudget: Boolean,
+    /** "3 lines · 171/260" — how full the card already is, said before a tap is refused. */
+    val budgetLabel: String,
     /** Long-press on a line: start picking, or fold that line into the pick. */
     val pick: (Int) -> Unit,
     /** Tap while picking: add or drop that line. */
@@ -59,10 +62,10 @@ internal class LyricsPickerState(
 
 /**
  * The pick mode's state machine: the groups, what may be added to them, and
- * the request the chosen ones make. Adding is subject to
- * [SHARE_CARD_CHAR_BUDGET] across everything already chosen — the card draws
- * every line it is handed, so the pick is the only place a limit can sit
- * without dropping words afterwards.
+ * the request the chosen ones make. Adding is subject to [SHARE_ROW_BUDGET]
+ * across everything already chosen — the card draws every line it is handed,
+ * so the pick is the only place a limit can sit without dropping words
+ * afterwards.
  */
 @Composable
 internal fun rememberLyricsPicker(
@@ -74,6 +77,14 @@ internal fun rememberLyricsPicker(
     onCard: (LyricsShareRequest) -> Unit,
     /** The playing item's URI, read at share time for the video's soundtrack; null when unresolved. */
     streamUriProvider: () -> String? = { null },
+    /**
+     * Identity of the song the lines belong to. The selection resets when
+     * this changes (another track), and only then — a provider refresh that
+     * rebuilds the same song's lines must not wipe lines already chosen.
+     */
+    trackKey: String = "",
+    /** The playing item's identity, read when picking starts and again at share time. */
+    currentMediaId: () -> String? = { null },
 ): LyricsPickerState {
     val view = LocalView.current
     val context = LocalContext.current
@@ -86,31 +97,45 @@ internal fun rememberLyricsPicker(
     var picking by remember { mutableStateOf(false) }
     var picks by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var overBudget by remember { mutableStateOf(false) }
+    // Which item the picks were made against, so the video's soundtrack can
+    // only come from that item — never from whatever started playing since.
+    var picksForMediaId by remember { mutableStateOf<String?>(null) }
 
-    // The picks index into [groups], and the panel outlives changes to it —
-    // another track or a re-fetched verse would otherwise leave a stale set
-    // pointing at lines that are no longer there.
-    LaunchedEffect(groups) {
+    // A new song resets the selection; the same song re-fetched does not.
+    LaunchedEffect(trackKey) {
         picking = false
         picks = emptySet()
         overBudget = false
+        picksForMediaId = null
+    }
+    // Indices that fell off the end of a refreshed line list are dropped;
+    // everything still pointing at a real line survives the refresh.
+    LaunchedEffect(groups) {
+        picks = picks.filterTo(mutableSetOf()) { it in groups.indices }
     }
 
+    val usedRows = shareUsedRows(groups, picks)
+    val liveBudgetLabel = stringResource(
+        R.string.lyrics_share_pick_status,
+        picks.size,
+        usedRows,
+        SHARE_ROW_BUDGET,
+    )
+
     val toggle: (Int) -> Unit = { index ->
-        val text = groups.getOrNull(index)?.mainLine?.fullText?.trim()
         when {
             index in picks -> {
                 picks = picks - index
                 overBudget = false
             }
 
-            fitsOnCard(shareUsedChars(groups, picks), text) -> {
+            fitsOnCard(usedRows, picks.size, groups.getOrNull(index)) -> {
                 picks = picks + index
                 overBudget = false
             }
 
             // A line that will not fit says so and is simply not added. Nothing
-            // already picked is dropped; the bar stays honest without a counter.
+            // already picked is dropped; the bar's own readout said so first.
             else -> {
                 overBudget = true
                 Toast.makeText(context, cardFullMessage, Toast.LENGTH_SHORT).show()
@@ -119,18 +144,18 @@ internal fun rememberLyricsPicker(
     }
     // The only way in, so it has to open the mode *and* — once the mode is
     // open — behave exactly as a tap does. Otherwise the same press on the
-    // same line means one thing before and another after.
+    // same line means one thing before and another after. Entering pick mode
+    // keeps whatever was already chosen (a closed share sheet returns to the
+    // same selection); only Cancel clears it.
     val pick: (Int) -> Unit = { index ->
         if (picking) {
             toggle(index)
         } else {
             feelSelect()
             picking = true
-            picks = emptySet()
-            overBudget = false
-            // The first line goes through the same budget as the rest, so one
-            // very long line opens the mode with nothing chosen rather than
-            // opening it already too big to send.
+            if (picksForMediaId == null) {
+                picksForMediaId = runCatching { currentMediaId() }.getOrNull()
+            }
             toggle(index)
         }
     }
@@ -138,15 +163,18 @@ internal fun rememberLyricsPicker(
         picking = false
         picks = emptySet()
         overBudget = false
+        picksForMediaId = null
     }
-    // Header share button: the same mode a long-press opens, but with nothing
-    // preselected — the header names no line, so there is nothing to fold in.
+    // Header share button: the same mode a long-press opens, keeping any
+    // selection already made — the header names no line, so there is nothing
+    // to fold in, and nothing to throw away either.
     val beginPicking: () -> Unit = {
         if (!picking) {
             feelSelect()
             picking = true
-            picks = emptySet()
-            overBudget = false
+            if (picksForMediaId == null) {
+                picksForMediaId = runCatching { currentMediaId() }.getOrNull()
+            }
         }
     }
     val share: () -> Unit = {
@@ -154,6 +182,14 @@ internal fun rememberLyricsPicker(
         // An empty pick draws nothing worth sending, so it is simply left
         // alone rather than putting an empty card on screen to be dismissed.
         if (picked.isNotEmpty()) {
+            // The soundtrack must belong to the item the lines were picked
+            // from: if playback has moved on since, export silent instead of
+            // scoring this verse with somebody else's song.
+            val streamUri = if (runCatching { currentMediaId() }.getOrNull() == picksForMediaId) {
+                runCatching { streamUriProvider() }.getOrNull()
+            } else {
+                null
+            }
             onCard(
                 LyricsShareRequest(
                     title = title,
@@ -161,17 +197,21 @@ internal fun rememberLyricsPicker(
                     artworkUrl = artworkUrl,
                     palette = palette,
                     lines = picked,
-                    streamUri = runCatching { streamUriProvider() }.getOrNull(),
+                    streamUri = streamUri,
                 ),
             )
         }
-        cancel()
+        // Opening the sheet leaves pick mode but keeps the selection: closing
+        // the sheet returns to the same verse, still chosen, ready to adjust.
+        picking = false
+        overBudget = false
     }
 
     return LyricsPickerState(
         picking = picking,
         picks = picks,
         overBudget = overBudget,
+        budgetLabel = liveBudgetLabel,
         pick = pick,
         toggle = toggle,
         cancel = cancel,
@@ -181,11 +221,12 @@ internal fun rememberLyricsPicker(
 }
 
 /**
- * The floating bar while lines are being picked: Cancel, and Share.
+ * The floating bar while lines are being picked: Cancel, how full the card
+ * already is, and Share.
  *
  * A pill over the words, centred where no other floating control sits, in the
- * player's own dark glass. Nothing else — no count, no budget readout. What
- * has been chosen is already said by the rows themselves, which light up.
+ * player's own dark glass. The readout is said before a tap is refused, so
+ * the limit lands as a number the reader watched fill — not as a surprise.
  */
 @Composable
 internal fun LyricsPickBar(
@@ -193,6 +234,7 @@ internal fun LyricsPickBar(
     onCancel: () -> Unit,
     onShare: () -> Unit,
     modifier: Modifier = Modifier,
+    status: String = "",
 ) {
     Row(
         modifier = modifier
@@ -211,6 +253,13 @@ internal fun LyricsPickBar(
             modifier = Modifier.weight(1f),
             onClick = onCancel,
         )
+        if (status.isNotEmpty()) {
+            Text(
+                text = status,
+                color = Color.White.copy(alpha = 0.68f),
+                style = TrosicType.settingSub,
+            )
+        }
         PickBarButton(
             label = stringResource(R.string.lyrics_share_share),
             accent = true,

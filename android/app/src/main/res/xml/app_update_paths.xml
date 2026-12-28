@@ -3,6 +3,9 @@
     <cache-path name="app_updates" path="updates/" />
     <cache-path name="replay_share" path="replay-share/" />
     <cache-path name="replay26_share" path="replay26-share/" />
+    <!-- Lyrics-share renders (images and exported clips) live here; without this root every
+         share intent threw IllegalArgumentException and the sheet blamed the line count. -->
+    <cache-path name="lyrics_share" path="lyrics-share/" />
     <!-- A directory root, not the file itself: FileProvider derives the URI path by stripping
          the root and adding one separator. A root ending in crash.log makes that substring start
          one past the end ("length=37; index=38") and the share row fails. -->

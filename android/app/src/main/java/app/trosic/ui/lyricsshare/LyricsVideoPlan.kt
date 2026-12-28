@@ -59,13 +59,19 @@ internal data class PlanSpan(
 internal data class AudioClip(val trackStartMs: Long, val trackEndMs: Long)
 
 /**
- * Every line carrying a window: synced lines keep the ones [buildShareLines]
- * gave them; untimed lyrics get equal synthetic slots, line to line, so the
+ * Every line carrying a usable window: synced lines keep the ones
+ * [buildShareLines] gave them, but only when *every* sung line's window is
+ * usable — a single inverted or negative window would otherwise poison the
+ * span maths into negative track times and an empty plan. Untimed (or
+ * partly broken) lyrics get equal synthetic slots, line to line, so the
  * sweep and the spans are always reading the same clock.
  */
 internal fun timedShareLines(lines: List<LyricsShareLine>): List<LyricsShareLine> {
-    val synced = lines.any { it.startMs != null && it.endMs != null && !it.isGap }
-    if (synced) return lines
+    val sung = lines.filter { !it.isGap }
+    val allUsable = sung.isNotEmpty() && sung.all { line ->
+        line.startMs != null && line.endMs != null && line.endMs > line.startMs && line.startMs >= 0L
+    }
+    if (allUsable) return lines
     var at = 0L
     return lines.map { line ->
         val slot = if (line.isGap) UNSYNCED_GAP_SLOT_MS else UNSYNCED_LINE_SLOT_MS
@@ -85,6 +91,12 @@ internal class VideoPlan(
     val tier: VideoTier,
     val videoBitrateBps: Int,
     val audioBitrateBps: Int,
+    /**
+     * Sung lines the one-minute cap left out (cut short at the cap, or past
+     * it entirely). The sheet names them so a clipped verse is a told
+     * shortening, never a silent one.
+     */
+    val droppedLineCount: Int = 0,
 ) {
     val silent: Boolean get() = audioBitrateBps == 0
 
@@ -110,6 +122,10 @@ internal class VideoPlan(
  */
 internal fun buildVideoPlan(lines: List<LyricsShareLine>, tier: VideoTier, silent: Boolean): VideoPlan? {
     if (lines.none { !it.isGap && it.text.isNotBlank() }) return null
+    // H.264 wants even frame sides; the tiers are built even, and this keeps
+    // any future tier honest without a second thought at the encoder.
+    val evenTier = tier.copy(width = tier.width - tier.width % 2, height = tier.height - tier.height % 2)
+    if (evenTier.width <= 0 || evenTier.height <= 0) return null
     val timed = timedShareLines(lines)
     var cap = GAP_AUDIO_CAP_MS
     var built = syncedSpans(timed, cap)
@@ -117,21 +133,22 @@ internal fun buildVideoPlan(lines: List<LyricsShareLine>, tier: VideoTier, silen
         cap /= 2
         built = syncedSpans(timed, cap)
     }
-    val capped = capDuration(built.spans)
+    val (capped, dropped) = capDuration(built.spans)
     if (capped.isEmpty()) return null
     val durationMs = capped.last().outEndMs
     if (durationMs <= 0L) return null
 
     // Audio clips are the spans merged wherever the track runs continuously
     // through them — a picked run, a short rest between picks, the lead-in
-    // under a gap marker. A trimmed interlude breaks the run, and the next
-    // clip starts at its lead-in.
+    // under a gap marker — with a finger's width of tolerance for stamps
+    // that abut within a frame of each other. A trimmed interlude breaks
+    // the run, and the next clip starts at its lead-in.
     val clips = buildList {
         var current: AudioClip? = null
         for (span in capped) {
             val open = current
-            if (open != null && span.trackStartMs == open.trackEndMs) {
-                current = AudioClip(open.trackStartMs, span.trackEndMs)
+            if (open != null && span.trackStartMs <= open.trackEndMs + AUDIO_MERGE_TOLERANCE_MS) {
+                current = AudioClip(open.trackStartMs, maxOf(open.trackEndMs, span.trackEndMs))
             } else {
                 open?.let(::add)
                 current = AudioClip(span.trackStartMs, span.trackEndMs)
@@ -141,25 +158,29 @@ internal fun buildVideoPlan(lines: List<LyricsShareLine>, tier: VideoTier, silen
     }
 
     val durationSec = durationMs / 1_000.0
-    val audioBps = if (silent) 0 else tier.audioKbps * 1_000
+    val audioBps = if (silent) 0 else evenTier.audioKbps * 1_000
     val audioBytes = audioBps * durationSec / 8.0
-    val videoBps = (((tier.targetBytes - audioBytes) * 8.0) / durationSec)
+    val videoBps = (((evenTier.targetBytes - audioBytes) * 8.0) / durationSec)
         .toInt()
         .coerceIn(MIN_VIDEO_BITRATE_BPS, MAX_VIDEO_BITRATE_BPS)
-    return VideoPlan(timed, capped, clips, durationMs, tier, videoBps, audioBps)
+    return VideoPlan(timed, capped, clips, durationMs, evenTier, videoBps, audioBps, dropped)
 }
 
-private class BuiltSpans(val spans: List<PlanSpan>) {
-    val durationMs: Long get() = spans.lastOrNull()?.outEndMs ?: 0L
+private class BuiltSpans(val spans: List<TimedSpan>) {
+    val durationMs: Long get() = spans.lastOrNull()?.span?.outEndMs ?: 0L
 }
+
+/** One output span, still knowing which kind of line it came from. */
+private data class TimedSpan(val span: PlanSpan, val isGap: Boolean)
 
 /**
  * Spans from the lines' sing windows, with each gap marker's stretch capped
  * at [gapCapMs] of lead-in to the next sung line. Sung spans keep their full
- * windows — the words are the point; only the rests compress.
+ * windows — the words are the point; only the rests compress. A gap span
+ * never reaches before the track does: its lead-in is clamped at zero.
  */
 private fun syncedSpans(lines: List<LyricsShareLine>, gapCapMs: Long): BuiltSpans {
-    val spans = mutableListOf<PlanSpan>()
+    val spans = mutableListOf<TimedSpan>()
     var out = 0L
     lines.forEachIndexed { index, line ->
         val start = line.startMs
@@ -167,35 +188,47 @@ private fun syncedSpans(lines: List<LyricsShareLine>, gapCapMs: Long): BuiltSpan
         if (start == null || end == null || end <= start) return@forEachIndexed
         if (line.isGap) {
             val nextStart = lines.drop(index + 1).firstOrNull { !it.isGap }?.startMs ?: end
-            val slot = minOf(end - start, gapCapMs).coerceAtLeast(0L)
+            val slot = minOf(end - start, gapCapMs, nextStart).coerceAtLeast(0L)
             if (slot > 0L) {
-                spans += PlanSpan(out, out + slot, nextStart - slot, nextStart)
+                spans += TimedSpan(PlanSpan(out, out + slot, nextStart - slot, nextStart), isGap = true)
                 out += slot
             }
         } else {
-            spans += PlanSpan(out, out + (end - start), start, end)
+            spans += TimedSpan(PlanSpan(out, out + (end - start), start, end), isGap = false)
             out += end - start
         }
     }
     return BuiltSpans(spans)
 }
 
-/** The clip at [MAX_CLIP_MS]: spans past the cap are cut, never the sung head of one. */
-private fun capDuration(spans: List<PlanSpan>): List<PlanSpan> {
-    if (spans.isEmpty() || spans.last().outEndMs <= MAX_CLIP_MS) return spans
+/**
+ * The clip at [MAX_CLIP_MS]: spans past the cap are cut, never the sung head
+ * of one. Returns the kept spans and how many *sung* lines the cap cut into
+ * or dropped outright, so the sheet can say so instead of trimming silently.
+ */
+private fun capDuration(spans: List<TimedSpan>): Pair<List<PlanSpan>, Int> {
+    if (spans.isEmpty() || spans.last().span.outEndMs <= MAX_CLIP_MS) {
+        return spans.map { it.span } to 0
+    }
     val out = mutableListOf<PlanSpan>()
-    for (span in spans) {
-        if (span.outStartMs >= MAX_CLIP_MS) break
-        out += if (span.outEndMs > MAX_CLIP_MS) {
-            span.copy(
+    var dropped = 0
+    for (timed in spans) {
+        val span = timed.span
+        if (span.outStartMs >= MAX_CLIP_MS) {
+            if (!timed.isGap) dropped++
+            continue
+        }
+        if (span.outEndMs > MAX_CLIP_MS) {
+            if (!timed.isGap) dropped++
+            out += span.copy(
                 outEndMs = MAX_CLIP_MS,
                 trackEndMs = span.trackStartMs + (MAX_CLIP_MS - span.outStartMs),
             )
         } else {
-            span
+            out += span
         }
     }
-    return out
+    return out to dropped
 }
 
 /** Below this much total RAM the render drops a tier, whatever Android says. */
@@ -206,6 +239,9 @@ internal const val MAX_CLIP_MS = 60_000L
 
 /** Longest stretch of lead-in under one gap marker, in ms. */
 internal const val GAP_AUDIO_CAP_MS = 4_000L
+
+/** How far apart two stamps may sit and still count as one continuous stretch of song. */
+private const val AUDIO_MERGE_TOLERANCE_MS = 20L
 
 /** Slot a sung line gets with no timing to place it by. */
 private const val UNSYNCED_LINE_SLOT_MS = 3_000L
