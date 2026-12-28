@@ -373,6 +373,56 @@ class LyricsVideoPlanTest {
         assertTrue(plan.spans.all { it.outEndMs > it.outStartMs })
     }
 
+    @Test
+    fun trimKeepsOnlyLinesOverlappingTheWindow() {
+        val lines = listOf(
+            sung("a", 0, 4_000),
+            sung("b", 10_000, 14_000),
+            gap(14_000, 16_000),
+            sung("c", 20_000, 24_000),
+            sung("d", 40_000, 44_000),
+        )
+        val trimmed = trimShareLines(lines, 18_000L, 30_000L)
+        assertEquals(listOf("c"), trimmed.map { it.text })
+    }
+
+    @Test
+    fun trimKeepsGapMarkersBetweenKeptLinesOnly() {
+        val lines = listOf(
+            gap(0, 2_000),
+            sung("a", 10_000, 14_000),
+            gap(14_000, 16_000),
+            sung("b", 20_000, 24_000),
+            gap(24_000, 26_000),
+        )
+        val trimmed = trimShareLines(lines, 5_000L, 30_000L)
+        assertEquals(listOf("a", "", "b"), trimmed.map { it.text })
+        assertTrue(trimmed[1].isGap)
+    }
+
+    @Test
+    fun trimThatWouldEmptyThePassageLeavesItAlone() {
+        val lines = listOf(sung("a", 0, 4_000), sung("b", 10_000, 14_000))
+        assertEquals(lines, trimShareLines(lines, 50_000L, 60_000L))
+    }
+
+    @Test
+    fun aLowerDurationCapCutsTheClipShorter() {
+        val lines = listOf(
+            sung("a", 0, 10_000),
+            sung("b", 20_000, 30_000),
+            sung("c", 40_000, 50_000),
+        )
+        val full = buildVideoPlan(lines, VIDEO_TIER_HIGH, silent = true)!!
+        // Segment lengths: 10000 (pre-roll clamped at the track's head)
+        // + 10250 + 10250.
+        assertEquals(30_500L, full.durationMs)
+        val capped = buildVideoPlan(lines, VIDEO_TIER_HIGH, silent = true, maxDurationMs = 15_000L)!!
+        assertEquals(15_000L, capped.durationMs)
+        // The second line loses its tail to the cap; the third never starts.
+        assertEquals(2, capped.droppedLineCount)
+    }
+
     private fun sung(text: String, start: Long, end: Long) = LyricsShareLine(
         text = text,
         startMs = start,

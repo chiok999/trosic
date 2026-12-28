@@ -135,6 +135,8 @@ internal fun buildVideoPlan(
     silent: Boolean,
     /** Where an untimed clip's synthetic slots begin; timed lines ignore it. */
     untimedStartMs: Long = 0L,
+    /** The clip's length cap; the timeline's end handle lowers it for untimed clips. */
+    maxDurationMs: Long = MAX_CLIP_MS,
 ): VideoPlan? {
     if (lines.none { !it.isGap && it.text.isNotBlank() }) return null
     // H.264 wants even frame sides; the tiers are built even, and this keeps
@@ -160,11 +162,11 @@ internal fun buildVideoPlan(
         }
         val clip = segment.clip
         val length = clip.trackEndMs - clip.trackStartMs
-        if (outMs + length <= MAX_CLIP_MS) {
+        if (outMs + length <= maxDurationMs) {
             kept += clip
             outMs += length
         } else {
-            val allowance = MAX_CLIP_MS - outMs
+            val allowance = maxDurationMs - outMs
             if (allowance > 0L) {
                 val keptEnd = clip.trackStartMs + allowance
                 kept += AudioClip(clip.trackStartMs, keptEnd)
@@ -174,7 +176,7 @@ internal fun buildVideoPlan(
                 // is kept, and no zero-length clip is manufactured for it.
                 dropped += segment.lines.size
             }
-            outMs = MAX_CLIP_MS
+            outMs = maxDurationMs
             capped = true
         }
     }
