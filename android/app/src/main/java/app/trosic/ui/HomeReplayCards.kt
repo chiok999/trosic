@@ -189,7 +189,7 @@ private fun cardFill(kind: ReplayCardKind): Color = when (kind) {
     ReplayCardKind.TOP_ALBUM -> Color(0xFF3C4047)
 }
 
-private val CARD_SHAPE = RoundedCornerShape(18.dp)
+private val CARD_SHAPE = RoundedCornerShape(Radius.card)
 private val CARD_INK = Color(0xFFF5F5F7)
 
 /**
@@ -386,7 +386,7 @@ private fun SparklineAsset(bars: List<Float>) {
                 Modifier
                     .width(4.dp)
                     .fillMaxHeight(fraction.coerceIn(0.05f, 1f))
-                    .clip(RoundedCornerShape(50))
+                    .clip(RoundedCornerShape(Radius.full))
                     .background(
                         if (index == peak) Color.White else CARD_INK.copy(alpha = 0.9f),
                     ),
@@ -397,7 +397,7 @@ private fun SparklineAsset(bars: List<Float>) {
 
 @Composable
 private fun CoverAsset(url: String?, circle: Boolean) {
-    val shape = if (circle) CircleShape else RoundedCornerShape(10.dp)
+    val shape = if (circle) CircleShape else RoundedCornerShape(Radius.artwork)
     Box(
         Modifier
             .size(48.dp)
@@ -431,7 +431,7 @@ private fun CoverAsset(url: String?, circle: Boolean) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp)),
+                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(Radius.artwork)),
             )
         }
     }
@@ -442,7 +442,7 @@ private fun AlbumAsset(url: String?, fill: Color) {
     Box(
         Modifier
             .size(48.dp)
-            .clip(RoundedCornerShape(10.dp)),
+            .clip(RoundedCornerShape(Radius.artwork)),
         contentAlignment = Alignment.Center,
     ) {
         DesignCoverImage(url, Modifier.fillMaxSize()) {
@@ -450,7 +450,7 @@ private fun AlbumAsset(url: String?, fill: Color) {
                 Modifier
                     .fillMaxSize()
                     .background(Color.White.copy(alpha = 0.08f))
-                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(10.dp)),
+                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(Radius.artwork)),
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(Modifier.size(34.dp)) {
