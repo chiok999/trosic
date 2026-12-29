@@ -1,16 +1,18 @@
 package app.trosic.ui
+import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.RectF
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Rect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 
@@ -376,19 +378,22 @@ private fun SoundwaveGlyph(
         Box(modifier)
         return
     }
+    val paint = remember(color) {
+        Paint().apply {
+            colorFilter = PorterDuffColorFilter(color.toArgb(), PorterDuff.Mode.SRC_IN)
+        }
+    }
     Canvas(modifier.aspectRatio(mark.bounds.width().toFloat() / mark.bounds.height().coerceAtLeast(1))) {
-        drawImageRect(
-            image = mark.image,
-            srcOffset = IntOffset(mark.bounds.left, mark.bounds.top),
-            srcSize = IntSize(mark.bounds.width(), mark.bounds.height()),
-            dstOffset = IntOffset.Zero,
-            dstSize = IntSize(size.width.toInt(), size.height.toInt()),
-            colorFilter = ColorFilter.tint(color),
+        drawContext.canvas.nativeCanvas.drawBitmap(
+            mark.bitmap,
+            mark.bounds,
+            RectF(0f, 0f, size.width, size.height),
+            paint,
         )
     }
 }
 
-private class CardGlyphMark(val image: ImageBitmap, val bounds: Rect)
+private class CardGlyphMark(val bitmap: Bitmap, val bounds: Rect)
 
 /** Decoded and cropped once per process — every card face shares the one mark. */
 @Volatile
@@ -429,7 +434,7 @@ private fun cardGlyphMark(context: Context): CardGlyphMark? {
     } else {
         Rect(0, 0, bitmap.width, bitmap.height)
     }
-    return CardGlyphMark(bitmap.asImageBitmap(), bounds).also { cachedCardGlyph = it }
+    return CardGlyphMark(bitmap, bounds).also { cachedCardGlyph = it }
 }
 
 /** Seven weekday bars, 48x40dp: the busiest day in full white, the rest at 90%. */
