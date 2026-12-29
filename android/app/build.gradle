@@ -446,8 +446,19 @@ android {
         //                   cards (minutes, top song, top artist, top album)
         //                   auto-scrolling at the top of Home. Tapping a
         //                   card opens Replay on that chart, All time.
-        versionCode 179
-        versionName "1.10.128"
+        // 1.10.129          The wallet cards carry the real app logo — the
+        //                   launcher soundwave mark itself, cropped and
+        //                   tinted — after a hand-drawn copy curved its
+        //                   arc the wrong way (smile instead of the logo's
+        //                   dome) and missed the end dots. The row also
+        //                   auto-advances for as long as it is composed:
+        //                   the reduced-motion gate that silenced it on
+        //                   devices with system animations off is gone, a
+        //                   drag pauses the timer until the row settles,
+        //                   and a fresh history list can no longer restart
+        //                   the advance mid-count.
+        versionCode 180
+        versionName "1.10.129"
     }
 
     signingConfigs {
