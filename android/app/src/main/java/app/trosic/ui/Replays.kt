@@ -3,8 +3,8 @@ package app.trosic.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.BringIntoViewRequester
-import androidx.compose.foundation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -164,7 +164,7 @@ private fun rankArtistItems(records: List<ReplayListen>, text: ReplayText): List
                 name = name,
                 detail = "",
                 plays = matches.size,
-                minutes = matches.sumOf { it.second.durationSeconds.coerceAtLeast(0).toLong() } / 60L,
+                minutes = matches.sumOf { it.durationSeconds.coerceAtLeast(0).toLong() } / 60L,
                 artworkUrl = representative?.key,
                 artworkDescription = coverSource?.let {
                     text.format("artist_cover_accessibility", it.title, name)

@@ -1244,6 +1244,13 @@ internal fun TrosicDesignApp(
                                 )
                             } else when (val current = state) {
                                 is BrowseState.Home -> HomeDesignScreen(
+                                    sections = current.sections,
+                                    favoriteArtists = current.favoriteArtists,
+                                    onOpenFavoriteArtists = { presenter.showLibrary(LibrarySection.ARTISTS) },
+                                    onSeeAll = ::onSectionSeeAll,
+                                    onSearch = ::searchFor,
+                                    onOpenItem = ::openHomeItem,
+                                    onOpenSection = ::openSection,
                                     replayHistory = replayHistory,
                                     onOpenReplay = { landing ->
                                         replayLanding = landing
