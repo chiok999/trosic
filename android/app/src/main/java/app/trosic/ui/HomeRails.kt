@@ -183,7 +183,7 @@ internal fun railOpens(item: HomePageItem): Boolean = item.isOpenable
  * two cards, so three columns show six cards at once without shrinking a card below the row's
  * own `homeCardWidth` floor at the narrow end (see the test's arithmetic at 320-440 dp).
  * `docs/phase-d-plan.md` D2: the reference names the shape and gives no size, so this is derived
- * with the same live-width method as `chipWidthFor` rather than a fixed 390 dp guess.
+ * with a live-width method rather than a fixed 390 dp guess.
  */
 internal const val COMPACT_GRID_COLUMNS_VISIBLE = 3
 

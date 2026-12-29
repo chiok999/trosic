@@ -4,7 +4,6 @@ import android.animation.ValueAnimator
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,10 +66,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
@@ -80,7 +76,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -92,9 +87,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
-import androidx.media3.common.C
-import app.trosic.R
-import app.trosic.SealedStreamCache
 import app.trosic.SettingsPreferences
 import app.trosic.SleepTimer
 import app.trosic.TrosicSession
@@ -107,7 +99,6 @@ import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
 import app.trosic.core.deezer.BrowseTab
 import app.trosic.core.deezer.CreditRow
-import app.trosic.core.deezer.DeezerApiException
 import app.trosic.core.deezer.DeezerPublicGenre
 import app.trosic.core.deezer.DeezerPublicPodcast
 import app.trosic.core.deezer.DeezerPublicTrack
@@ -129,7 +120,6 @@ import app.trosic.core.deezer.Track
 import app.trosic.core.deezer.normalizationGain
 import app.trosic.core.lyrics.LyricsLookup
 import app.trosic.core.lyrics.LyricsPreferences
-import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -140,9 +130,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.roundToInt
-
 
 /**
  * The Library grid from the account the presenter already loaded.
@@ -279,10 +267,6 @@ internal fun TrosicDesignApp(
         }
     }
     var loadedLikedIds by remember { mutableStateOf(false) }
-    // Empty until the feed names a real mode. The old default was the literal "Flow", so an
-    // account whose Flow card is titled otherwise opened on a chip that did not exist in its own
-    // row, above a hero describing a mix that was never offered.
-    var homeMode by remember { mutableStateOf("") }
     var libraryFilter by remember { mutableStateOf("All") }
     var libraryQuery by remember { mutableStateOf("") }
     // "A–Z" is the one order this grid can actually produce; see LibraryDesignScreen.
@@ -299,6 +283,8 @@ internal fun TrosicDesignApp(
     var offlineLocalOpen by remember { mutableStateOf(false) }
     var offlineDownloadsOpen by remember { mutableStateOf(false) }
     var replayStoryOpen by remember { mutableStateOf(false) }
+    var replayStatsOpen by remember { mutableStateOf(false) }
+    var replayLanding by remember { mutableStateOf<ReplayLanding?>(null) }
     var replayResumePlayback by remember { mutableStateOf(false) }
     var offlineReturnTab by remember { mutableIntStateOf(2) }
     var offlineLocalInitialTab by remember { mutableIntStateOf(0) }
@@ -675,103 +661,6 @@ internal fun TrosicDesignApp(
         localFavouriteUris = updated
         store.writeLocalFavourites(updated)
         runHaptic()
-    }
-
-    /**
-     * Plays the mode that is selected, from that mode's own source.
-     *
-     * The prototype mapped "Workout", "Chill" and "Flow" to the *same* home-feed tracks while the
-     * hero promised three different mixes - so a mode label was a lie about what was playing.
-     * There are only three honest kinds of mode: a Flow config the server offered (fetch that
-     * config from `radio.getUserRadio`), the likes list, and the recorded listens.
-     */
-    fun playHomeMode() {
-        val home = state as? BrowseState.Home
-        // Same fallback the hero uses, so the button always plays what the title describes.
-        val mode = homeMode.takeIf { it.isNotBlank() }
-            ?: homeModeLabels(home?.sections.orEmpty()).firstOrNull().orEmpty()
-        when (mode) {
-            FAVOURITES_MODE -> {
-                val missing = likedIds.filter { it !in knownTracks }
-                if (missing.isNotEmpty()) {
-                    // On a cold start knownTracks is empty: the likes list only stores IDs, not
-                    // full Track objects. Resolve the missing ones the same way queue restore
-                    // does (api.track(id)), cache them, then play. The hero never falls back to
-                    // a different mix - if nothing resolves, say so honestly.
-                    toast("Loading your library…")
-                    // withContext(IO), not a bare launch: DeezerApi is a blocking
-                    // HttpURLConnection client and modeScope is Dispatchers.Main, so these calls
-                    // threw NetworkOnMainThreadException and `runCatching` turned that into
-                    // "You have not liked anything yet" - a feature that silently never worked.
-                    modeScope.launch(Dispatchers.IO) {
-                        val loaded = missing.mapNotNull { id ->
-                            runCatching { TrosicSession.api.track(id) }.getOrNull()
-                        }
-                        loaded.forEach { track ->
-                            track.id?.let { knownTracks[it] = track }
-                        }
-                        val tracks = likedIds.mapNotNull(knownTracks::get)
-                        withContext(Dispatchers.Main) {
-                            if (tracks.isNotEmpty()) playTrackList(tracks)
-                            else toast("You have not liked anything yet")
-                        }
-                    }
-                } else {
-                    val tracks = likedIds.mapNotNull(knownTracks::get)
-                    if (tracks.isNotEmpty()) playTrackList(tracks) else toast("You have not liked anything yet")
-                }
-            }
-            RECENT_MODE -> {
-                val missing = recentHistory.filter { it.id !in knownTracks }.map { it.id }
-                if (missing.isNotEmpty()) {
-                    toast("Loading your library…")
-                    modeScope.launch(Dispatchers.IO) {
-                        val loaded = missing.mapNotNull { id ->
-                            runCatching { TrosicSession.api.track(id) }.getOrNull()
-                        }
-                        loaded.forEach { track ->
-                            track.id?.let { knownTracks[it] = track }
-                        }
-                        val tracks = recentHistory.mapNotNull { knownTracks[it.id] }
-                        withContext(Dispatchers.Main) {
-                            if (tracks.isNotEmpty()) playTrackList(tracks)
-                            else toast("Nothing listened to yet")
-                        }
-                    }
-                } else {
-                    val tracks = recentHistory.mapNotNull { knownTracks[it.id] }
-                    if (tracks.isNotEmpty()) playTrackList(tracks) else toast("Nothing listened to yet")
-                }
-            }
-            else -> {
-                // A chip carries the config id of the Flow card it came from. Ask Deezer for that
-                // config instead of replaying whatever the home screen happens to hold. No match
-                // means no config: the chip never falls back to a different mix.
-                val config = flowItemFor(home?.sections.orEmpty(), mode)?.let(::flowConfigId)
-                if (config != null) {
-                    modeScope.launch(Dispatchers.IO) {
-                        try {
-                            val loaded = TrosicSession.api.flow(config)
-                            withContext(Dispatchers.Main) {
-                                if (loaded.isNotEmpty()) playTrackList(loaded)
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            withContext(Dispatchers.Main) {
-                                toast(e.message ?: e.javaClass.simpleName)
-                            }
-                        }
-                    }
-                } else {
-                    // The chip names a Flow card that is no longer in the feed (it refreshed under
-                    // the row). Playing *some other* Flow card here is the original bug: a button
-                    // labelled "Chill" starting a different mix. Say so and let the user pick
-                    // again, once the row has caught up with the feed.
-                    toast("That mix has changed - pick a mode again")
-                }
-            }
-        }
     }
 
     fun openHomeItem(item: HomePageItem) {
@@ -1355,26 +1244,18 @@ internal fun TrosicDesignApp(
                                 )
                             } else when (val current = state) {
                                 is BrowseState.Home -> HomeDesignScreen(
-                                    mode = homeMode,
                                     sections = current.sections,
                                     favoriteArtists = current.favoriteArtists,
                                     onOpenFavoriteArtists = { presenter.showLibrary(LibrarySection.ARTISTS) },
-                                    onMode = { homeMode = it },
-                                    onPlay = ::playHomeMode,
                                     onSeeAll = ::onSectionSeeAll,
                                     onSearch = ::searchFor,
                                     onOpenItem = ::openHomeItem,
                                     onOpenSection = ::openSection,
-                                    // Both figures come from the *same* set. The old pair counted every
-                                    // saved id but timed only the ones whose Track object happened to be
-                                    // known, and `knownTracks` fills in only when a screen carrying
-                                    // tracks has loaded - so a fresh session read "120 tracks · 0m",
-                                    // then rewrote itself after visiting Favourites. Rather than print
-                                    // a figure the app cannot vouch for, it prints neither until the
-                                    // durations are actually in hand.
-                                    likedTracks = likedIds.mapNotNull(knownTracks::get),
-                                    recentHistory = recentHistory,
-                                    playing = snapshot.playing && snapshot.hasItem,
+                                    replayHistory = replayHistory,
+                                    onOpenReplay = { landing ->
+                                        replayLanding = landing
+                                        replayStatsOpen = true
+                                    },
                                 )
                                 is BrowseState.Explore -> ExploreDesignScreen(
                                     state = current,
@@ -1898,15 +1779,29 @@ internal fun TrosicDesignApp(
                 hapticsEnabled = previewSettings.haptics,
             )
         }
+        if (replayStatsOpen) {
+            TrosicReplaySettingsPage(
+                onBack = { replayStatsOpen = false },
+                history = replayHistory,
+                onReset = {
+                    store.clearReplayHistory(replayScope)
+                    replayHistory = emptyList()
+                    toast("Replay data reset")
+                },
+                initialRange = ReplayRange.ALL_TIME,
+                landing = replayLanding,
+            )
+        }
     }
 
-    val canNavigateBack = replayStoryOpen || offlineMode || offlineLocalOpen || offlineDownloadsOpen || offlineAuthOpen ||
+    val canNavigateBack = replayStoryOpen || replayStatsOpen || offlineMode || offlineLocalOpen || offlineDownloadsOpen || offlineAuthOpen ||
         amllLyricsOpen || playerSettingsOpen || playerOpen || queueOpen || activeSheet != null || settingsPage ||
         searchState != null || state is BrowseState.Detail || state is BrowseState.PublicGenrePage ||
         state is BrowseState.Channel || state is BrowseState.ShowPage || state is BrowseState.SectionPage
     BackHandler(enabled = canNavigateBack) {
         when {
             replayStoryOpen -> closeReplayYearStory()
+            replayStatsOpen -> replayStatsOpen = false
             amllLyricsOpen -> amllLyricsOpen = false
             playerSettingsOpen -> playerSettingsOpen = false
             playerOpen -> { playerOpen = false; playerSettingsOpen = false }
@@ -2027,93 +1922,22 @@ internal fun LoadingScreen() {
 
 // ----------------------------------------------------------------------------- Home
 
-/**
- * The equal-width chip width for the home filter row, §11.
- *
- * The row reads as one selector regardless of how many modes the server sent: each track is
- * (available − (n−1)·8) / n wide, where available is the content column (the window capped at
- * 440 dp) minus the page gutter on both sides. The chip's 5 dp target slack is vertical only
- * (TrosicChip pads top and bottom, never sideways), so it never enters this width. The 34/44
- * geometry is TrosicChip's own.
- *
- * This is a pure function so the layout claim can be asserted on the JVM: at the reference's
- * 390 dp window the content column is 354 dp, so four chips are (354 − 3·8) / 4 = 82.5 dp —
- * §11's own number. At 320 dp with four chips each is 66 dp.
- */
-internal fun chipWidthFor(windowWidth: Dp, modesCount: Int): Dp {
-    val homeContentWidth = minOf(windowWidth, HOME_CONTENT_MAX_WIDTH)
-    val gutter = if (windowWidth <= 359.dp) HomeSpacing.gutterNarrow else HomeSpacing.gutter
-    val availableWidth = homeContentWidth - gutter * 2
-    val width = if (modesCount > 1) {
-        (availableWidth - HomeSpacing.gridGap * (modesCount - 1)) / modesCount
-    } else {
-        availableWidth
-    }
-    return width.coerceAtLeast(0.dp)
-}
-
-/**
- * Whether a complete label fits inside one §11 equal-width track.
- *
- * The equal tracks are the reference's selector look, drawn for four short labels. The row's
- * real labels come from the server (Flow titles) plus the two account chips, and "Recently
- * played" is about 100 dp of Manrope at the chip's own style plus the pill's 32 dp of horizontal
- * padding - it cannot fit an 82.5 dp track. Forcing it in truncates the chip to "Recently
- * play…", which is a bug rather than a selector. So the row draws equal tracks only when every
- * label fits its share and falls back to content-width chips otherwise; the LazyRow still
- * scrolls if those ever exceed the column. The label width is measured with a TextMeasurer at
- * TrosicType.moodLabel and the current density and font scale, so the decision is the one a
- * device would make.
- */
-internal fun chipLabelFits(trackWidth: Dp, labelWidth: Dp, horizontalPadding: Dp = Spacing.lg): Boolean =
-    labelWidth + horizontalPadding * 2 <= trackWidth
-
-
-
 @Composable
 private fun HomeDesignScreen(
-    mode: String,
     sections: List<HomePageSection>,
     favoriteArtists: List<Artist>,
     onOpenFavoriteArtists: () -> Unit,
-    onMode: (String) -> Unit,
-    onPlay: () -> Unit,
     onSeeAll: (String) -> Unit,
     onSearch: (String) -> Unit,
     onOpenItem: (HomePageItem) -> Unit,
     /** See all for one feed row: it carries its own target, so it opens that row's real list. */
     onOpenSection: (HomePageSection) -> Unit,
-    /**
-     * The two account lists, as the objects the hero's figure is computed from.
-     *
-     * Count and duration are both derived from these in one place, so a figure can never pair a
-     * count from one source with a duration from another.
-     */
-    likedTracks: List<Track> = emptyList(),
-    recentHistory: List<RecentListen> = emptyList(),
-    /** DZ4: the hero's DAILY MIX equaliser beats while music is playing. */
-    playing: Boolean = false,
+    /** Counted listens the Home wallet cards are dealt from (All time). */
+    replayHistory: List<ReplayListen> = emptyList(),
+    /** A wallet card was tapped: open Replay on that chart. */
+    onOpenReplay: (ReplayLanding) -> Unit = {},
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    // The chip row is the Flow configs Deezer actually offered, plus the two account lists that
-    // really exist. "Workout" and "Chill" used to be invented labels on this row and played the
-    // ordinary home feed; a chip now exists only if there is a config or a list behind it.
-    val modes = homeModeLabels(sections)
-    // One derived mode drives the chip highlight, the title, the stats line and the play button.
-    // Resolving the fallback in four separate places is how the hero came to describe a different
-    // mix than the one the Play button started.
-    val activeMode = mode.takeIf { it.isNotBlank() } ?: modes.firstOrNull().orEmpty()
-    // Counted from the lists themselves. A Flow batch is not loaded on this screen, so a Flow chip
-    // shows no figure at all rather than the prototype's invented "60 tracks · 3h 12m".
-    // Count and duration therefore always describe the same set - one object, one figure.
-    val heroStats = when (activeMode) {
-        FAVOURITES_MODE -> trackStats(likedTracks.size, likedTracks.sumOf { it.durationSeconds ?: 0 })
-        RECENT_MODE -> trackStats(recentHistory.size, recentHistory.sumOf { it.durationSeconds })
-        else -> null
-    }
-    // The same lookup the play button uses, so the title above the button and the audio under it
-    // always describe the same Flow card.
-    val heroFlowTitle = flowItemFor(sections, activeMode)?.let(::flowTitleOf)
     // Two cards plus a deliberate sliver of the third, derived from the window instead of fixed
     // at 168 dp. On a 360 dp phone that looked right by luck; on a 412 dp phone the fixed width
     // left the third card as a 20 dp edge, which reads as a rendering fault rather than as a
@@ -2128,25 +1952,10 @@ private fun HomeDesignScreen(
     // 440 dp centred column, and a card sized from the window would overflow it.
     val homeContentWidth = minOf(homeWindowWidth, HOME_CONTENT_MAX_WIDTH)
     val homeCardWidth = ((homeContentWidth - 40.dp - 12.dp) / 2.15f).coerceIn(140.dp, 200.dp)
-    // The hero's fan, from the active mode's own items - the most personal covers on the screen.
-    // A Flow chip usually has no loaded batch (it is fetched when played), so the Flow card's own
-    // cover is added as the fallback; it is the one real cover that mix has. Nothing invented, and
-    // if there is still nothing the hero draws its flat brand version.
-    val heroItemCovers = when (activeMode) {
-        FAVOURITES_MODE -> likedTracks.map { it.albumArt?.full }
-        RECENT_MODE -> recentHistory.map { it.artworkUrl }
-        else -> sections.asSequence()
-            .flatMap { it.items.asSequence() }
-            .filter { it.type == HomePageItemType.SMARTTRACKLIST || it.type == HomePageItemType.PLAYLIST }
-            .map { it.imageUrl }
-            .toList()
-    }
-    val heroFlowCover = if (activeMode != FAVOURITES_MODE && activeMode != RECENT_MODE) {
-        flowItemFor(sections, activeMode)?.imageUrl
-    } else {
-        null
-    }
-    val heroCoverArt = heroCovers(heroItemCovers + listOfNotNull(heroFlowCover))
+    // The wallet that replaced the hero: the four headline Replay facts as cards, dealt from
+    // the whole counted history and auto-scrolling; a tap opens Replay on that chart. No
+    // counted listens yet deals no cards, and Home simply starts at its feed.
+    val replayCards = remember(replayHistory) { replayHeroCards(replayHistory) }
 
     // Favorite artists come from Deezer's saved-artist profile tab, not from the Home editorial
     // feed. This preserves the complete saved list rather than relying on an editorial shelf.
@@ -2171,69 +1980,13 @@ private fun HomeDesignScreen(
             // after it has nothing left to cap. Written the other way round first - the cap did
             // nothing and a 900 dp window still drew a 900 dp Flow feature.
             Column(Modifier.widthIn(max = HOME_CONTENT_MAX_WIDTH).fillMaxWidth()) {
-                HomeHero(activeMode, onPlay, stats = heroStats, flowTitle = heroFlowTitle, covers = heroCoverArt, playing = playing)
-                // §6: the filter row follows the feature by 10 dp, measured to the *visible pill*.
-                // The chip's 5 dp target slack is vertical only (TrosicChip pads top and bottom),
-                // so the row's top padding is the gap minus that slack while its horizontal
-                // padding is the plain gutter: the first pill's left edge sits on the page gutter
-                // like every other section, which is the edge §6 insists on. Subtracting the
-                // slack from the horizontal padding too was the first cut's bug: it started the
-                // row 5 dp left of every other section and made the width 85 dp at 390 instead of
-                // §11's 82.5.
-                // §11: four equal-width tracks. Width per chip is the honest remainder after the
-                // gaps — (content − (n−1)·8) / n — so the row reads as one selector regardless of
-                // how many modes the server sent. TrosicChip fills its bounded slot, so the track
-                // is the pill and the 34/44 geometry is TrosicChip's own (shipped in 1.10.34):
-                // 34 dp visible pill, 44 dp target from the 5 dp vertical slack.
-                //
-                // The tracks are only equal-width when the real labels actually fit them. §11's
-                // four tracks are drawn for short names; this row carries the server's Flow
-                // titles plus "Favourites" and "Recently played", and the latter measures about
-                // 100 dp in the chip's own type before its 32 dp of pill padding - two and a half
-                // times an 82.5 dp track. Forcing it in truncates the chip the user needs to read,
-                // so the row falls back to content-width chips when any label would not fit; the
-                // LazyRow scrolls inherently then. Measured with the same TextStyle the chip
-                // draws with, at the current density and font scale, so a large-font user gets
-                // the scroll the C3 spec asks for rather than clipped text.
-                //
-                // C3: the row is a LazyRow, which already owns a horizontal scroll state — a
-                // second Modifier.horizontalScroll() on it is not applicable (it takes its own
-                // ScrollState and would fight the list's). With the equal-width formula the tracks
-                // fill the column exactly when they fit, so at normal widths the row does not need
-                // to scroll; it does so inherently if content ever exceeds the viewport.
-                val textMeasurer = rememberTextMeasurer()
-                val density = LocalDensity.current
-                val chipWidth = chipWidthFor(homeWindowWidth, modes.size)
-                val equalTracks = remember(modes, chipWidth, density, textMeasurer) {
-                    modes.all { label ->
-                        val labelWidth = with(density) {
-                            textMeasurer.measure(
-                                label,
-                                style = TrosicType.moodLabel,
-                                maxLines = 1,
-                                softWrap = false,
-                            ).size.width.toDp()
-                        }
-                        chipLabelFits(chipWidth, labelWidth)
-                    }
-                }
-                LazyRow(
-                    modifier = Modifier.padding(top = HomeSpacing.featureToFilters - HomeSpacing.chipTargetPad),
-                    contentPadding = PaddingValues(horizontal = gutter),
-                    horizontalArrangement = Arrangement.spacedBy(HomeSpacing.gridGap),
-                ) {
-                    // Keyed by the label, not the slot. The modes come from the server, so when the
-                    // set changes a positional key lets the selection flash on the wrong chip for a
-                    // frame while Compose reuses the slot.
-                    items(modes, key = { it }) { label ->
-                        if (equalTracks) {
-                            Box(modifier = Modifier.width(chipWidth)) {
-                                TrosicChip(label, selected = label == activeMode) { onMode(label) }
-                            }
-                        } else {
-                            TrosicChip(label, selected = label == activeMode) { onMode(label) }
-                        }
-                    }
+                if (replayCards.isNotEmpty()) {
+                    ReplayCardCarousel(
+                        cards = replayCards,
+                        contentPadding = PaddingValues(horizontal = gutter),
+                        onOpen = onOpenReplay,
+                        modifier = Modifier.padding(top = HomeSpacing.headerToFeature),
+                    )
                 }
             }
         }
@@ -2335,169 +2088,6 @@ private fun HomeDesignScreen(
         }
     }
 }
-
-/**
- * The Flow feature, per the approved handoff \u00a710.
- *
- * Replaces the earlier cover-wash hero. Three things changed and all three are the document's:
- *
- *  - the surface is a **flat charcoal** (`feature`), not a wash derived from the artwork. \u00a74
- *    forbids gradients on the page and says not to make text contrast depend on the artwork; a
- *    wash from the cover did exactly that, which is why the previous version needed
- *    `OnColourSurface` to rescue its ink.
- *  - the artwork is a **bounded stack of three covers** on the right, with the sizes \u00a710 gives,
- *    rather than a symmetric fan behind the text.
- *  - the text column is **reserved** at 138 dp and the copy breaks on two intentional lines, so no
- *    artwork can ever sit under a word.
- *
- * The section is still driven by real data: the covers are the active mode's own, and the title is
- * the mode's own name. Nothing here is hardcoded to match the reference's placeholder content.
- */
-@Composable
-private fun HomeHero(
-    mode: String,
-    onPlay: () -> Unit,
-    stats: String? = null,
-    flowTitle: String? = null,
-    /** Real covers for the stack, most personal first. Empty means no artwork zone. */
-    covers: List<String> = emptyList(),
-    /** DZ4: whether the shared equaliser glyph next to DAILY MIX beats. */
-    playing: Boolean = false,
-) {
-    // [mode] is already resolved to a real chip by the caller, so the feature never describes a
-    // mode that is not in the row below it.
-    val copy = homeModeCopy(mode = mode, stats = stats, flowTitle = flowTitle)
-    val stack = flowCoversFor(heroCovers(covers).size)
-    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
-    val gutter = if (windowWidth <= 359.dp) HomeSpacing.gutterNarrow else HomeSpacing.gutter
-
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().padding(horizontal = gutter).padding(top = HomeSpacing.headerToFeature),
-    ) {
-        // Captured here, at BoxWithConstraints scope. Reading `maxWidth` from inside the nested
-        // `if (stack.isNotEmpty())` below is a different implicit receiver, and the compiler
-        // rejects it - which is what CI reported the first time this was written.
-        val featureWidth = maxWidth.value
-        val sideBySide = flowFitsSideBySide(featureWidth)
-        val featureHeight = if (sideBySide) FLOW_FEATURE_HEIGHT_DP.dp else 268.dp
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(featureHeight)
-                .clip(RoundedCornerShape(Radius.feature))
-                .background(T.c.feature)
-                .border(1.dp, T.c.featureLine, RoundedCornerShape(Radius.feature)),
-        ) {
-            Column(
-                Modifier.fillMaxSize()
-                    .padding(horizontal = HomeSpacing.featureHorizontal)
-                    .padding(top = HomeSpacing.featureTop, bottom = HomeSpacing.featureBottom),
-            ) {
-                // The text band. A fixed width in the side-by-side arrangement so the artwork zone
-                // next to it is guaranteed the space the stack needs; full width when stacked.
-                Column(
-                    Modifier.then(if (sideBySide) Modifier.width(FLOW_TEXT_COLUMN_DP.dp) else Modifier.fillMaxWidth()),
-                ) {
-                    Text("MADE FOR YOU", style = TrosicType.flowEyebrow, color = T.c.onFeatureMuted, maxLines = 1)
-                    Text(
-                        copy.title,
-                        style = TrosicType.flowTitle,
-                        color = T.c.onFeature,
-                        modifier = Modifier.padding(top = HomeSpacing.headingToArt),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    // Two intentional lines, per §10 - "No text may run behind the artwork."
-                    Text(
-                        FLOW_SUPPORT_LINES[0],
-                        style = TrosicType.flowCopy,
-                        color = T.c.onFeature,
-                        modifier = Modifier.padding(top = HomeSpacing.headingToArt),
-                        maxLines = 1,
-                    )
-                    Text(FLOW_SUPPORT_LINES[1], style = TrosicType.flowCopy, color = T.c.onFeature, maxLines = 1)
-                }
-                Spacer(Modifier.weight(1f))
-                // Daily mix, bottom left: an equaliser glyph and a label, 6 dp apart.
-                // DZ4: the glyph is the shared equaliser motif — still bars until something is
-                // playing, beating while the transport is. It reports "music is playing", not
-                // "this card is playing": the home feed does not carry the queue's track ids.
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(HomeSpacing.featureGlyphGap)) {
-                    TrosicEqualizer(active = playing, heightDp = 16f, tint = T.c.brand)
-                    Text("DAILY MIX", style = TrosicType.flowEyebrow, color = T.c.onFeatureMuted, maxLines = 1)
-                    // Real figures when the app can compute them, in the slot that is already here.
-                    // The previous hero showed nothing at all until a batch was loaded, and rather
-                    // than lose that number this row carries it - still absent when it would be
-                    // invented, which is the rule from 1.10.25.
-                    copy.stats?.let { figure ->
-                        Text("·", style = TrosicType.flowEyebrow, color = T.c.onFeatureMuted, maxLines = 1)
-                        Text(figure, style = TrosicType.flowEyebrow, color = T.c.onFeatureMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-
-            // The artwork zone, right-aligned and vertically centred. Positioned in a Box so it can
-            // be a sibling of the text column rather than a child of it - which is what stops the
-            // text's padding from ever shifting the artwork.
-            if (stack.isNotEmpty()) {
-                val artZone = flowArtZone(featureWidth)
-                val scale = flowCoverScale(artZone)
-                Box(
-                    Modifier
-                        .align(if (sideBySide) Alignment.CenterEnd else Alignment.BottomEnd)
-                        .padding(end = if (sideBySide) Spacing.md else Spacing.lg)
-                        .width(artZone.dp)
-                        .height((FLOW_FEATURE_HEIGHT_DP * scale).dp),
-                ) {
-                    stack.forEachIndexed { index, cover ->
-                        val url = heroCovers(covers).getOrNull(index) ?: return@forEachIndexed
-                        Box(
-                            Modifier
-                                // Anchored by right edge, so the front cover (largest inset) sits
-                                // nearest the panel's centre and the back cover nearest its edge.
-                                .align(Alignment.CenterEnd)
-                                .padding(end = (cover.rightInsetDp * scale).dp)
-                                .size(width = (cover.widthDp * scale).dp, height = (cover.heightDp * scale).dp)
-                                .graphicsLayer { rotationZ = cover.rotationDegrees }
-                                .clip(RoundedCornerShape(Radius.artwork))
-                                .background(T.c.s3),
-                        ) {
-                            DesignCoverImage(url, Modifier.fillMaxSize(), fallback = {})
-                        }
-                    }
-                }
-            }
-
-            // The one saturated control on the screen. 42 dp visible inside a 44 dp target, 12 dp
-            // from the right and bottom edges, per §10.
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(HomeSpacing.featurePlayInset)
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .pressScale(.92f, onPlay),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier.size(FLOW_PLAY_DISC_DP.dp).clip(CircleShape).background(T.c.brand),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    TrosicIcon(
-                        "play",
-                        size = 20.dp,
-                        tint = T.c.onBrand,
-                        filled = true,
-                        // "Give the button an accessible name such as `Play Flow`" (§10).
-                        modifier = Modifier.offset(x = 1.dp),
-                        contentDescription = "Play ${copy.title}",
-                    )
-                }
-            }
-        }
-    }
-}
-
 
 @Composable
 private fun HomeCategoryGrid(

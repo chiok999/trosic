@@ -24,7 +24,6 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import app.trosic.R
@@ -253,6 +252,13 @@ object TrosicType {
     val replayDetail = specText(Manrope, FontWeight.W600, 20.sp, 24.sp)
     val replayRow = specText(Manrope, FontWeight.W700, 16.sp, 20.sp)
     val replayMeta = specText(Manrope, FontWeight.W500, 14.sp, 20.sp)
+    // The Home replay wallet cards: the supplied card-face spec — wordmark 700 at 12sp with
+    // +0.08em tracking, small tracked labels, the figure in the display face.
+    val replayCardWordmark = specText(Outfit, FontWeight.W700, 12.sp, spacing = 1.sp)
+    val replayCardLabel = specText(Manrope, FontWeight.W600, 11.sp, spacing = 1.1.sp)
+    val replayCardValue = specText(Outfit, FontWeight.W800, 24.sp, 28.sp, (-0.24).sp)
+    val replayCardDetail = specText(Manrope, FontWeight.W400, 12.sp, 16.sp)
+    val replayCardSince = specText(Manrope, FontWeight.W600, 11.sp, spacing = 1.sp)
     val replayLabel = specText(Manrope, FontWeight.W800, 11.sp, spacing = 0.sp)
     val chartTitle = specText(Manrope, FontWeight.W700, 14.sp, 20.5.sp)
     val rowSub = specText(Manrope, FontWeight.W400, 12.sp, 17.5.sp)

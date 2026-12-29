@@ -227,8 +227,7 @@ class FixtureGatewayTest {
 
     @Test
     fun `the flow row resolves to one playable config`() {
-        // The feature and the chips are built from this row; a Flow item with no id is dropped by
-        // homeModeLabels and the whole feature would describe a mode that is not in the row.
+        // The Home feed's Flow row; a Flow item with no id cannot be opened or played.
         val row = home().sections.first { it.title == "Made for you" }
         val flow = row.items.single()
         assertEquals(HomePageItemType.FLOW, flow.type)

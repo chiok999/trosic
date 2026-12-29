@@ -122,9 +122,10 @@ class MotionLanguageTest {
         // The player's NOW PLAYING line.
         val player = code("DesignPlayer.kt")
         assertTrue("the player draws the equaliser beside NOW PLAYING", player.contains("TrosicEqualizer(active = snapshot.playing"))
-        // The Flow card's DAILY MIX glyph.
+        // The hero is gone (the wallet cards replaced it), and with it the DAILY MIX glyph.
         val screens = source("DesignScreens.kt")
-        assertTrue("the Flow hero's glyph is the shared equaliser", screens.contains("TrosicEqualizer(active = playing"))
+        assertFalse("no DAILY MIX label remains on Home", screens.contains("DAILY MIX"))
+        assertFalse("the hero composable is deleted", screens.contains("private fun HomeHero("))
         assertFalse("the static music icon is no longer the glyph", screens.contains("TrosicIcon(\"music\""))
     }
 
@@ -159,15 +160,4 @@ class MotionLanguageTest {
         assertTrue("the helper is static under reduce-motion", components.contains("return skeletonAlpha(0f, reduceMotion = true)"))
     }
 
-    @Test
-    fun `the home hero's equaliser is only active while music plays`() {
-        val screens = code("DesignScreens.kt")
-        assertTrue(
-            "the screen passes the real playing state to the hero",
-            screens.contains("playing = snapshot.playing && snapshot.hasItem"),
-        )
-        val call = screens.substringAfter("private fun HomeDesignScreen(")
-            .substringBefore("private fun HomeHero(")
-        assertTrue("the hero receives the playing flag", call.contains("playing = playing"))
-    }
 }

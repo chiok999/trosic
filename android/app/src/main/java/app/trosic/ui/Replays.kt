@@ -3,6 +3,8 @@ package app.trosic.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +26,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,10 +59,15 @@ internal enum class ReplayRange(val labelRes: Int) {
     ALL_TIME(R.string.replay_range_all),
 }
 
+/** Which part of the Replay page a Home replay card opens it on. */
+internal enum class ReplayLanding { MINUTES, SONGS, ARTISTS, ALBUMS }
+
 internal data class ReplayRankedItem(
     val name: String,
     val detail: String,
     val plays: Int,
+    /** Listening minutes behind this rank — the Home cards' detail lines quote it. */
+    val minutes: Long = 0,
     val artworkUrl: String?,
     /** Accessible explanation when this is representative track art rather than an artist portrait. */
     val artworkDescription: String? = null,
@@ -156,6 +165,7 @@ private fun rankArtistItems(records: List<ReplayListen>, text: ReplayText): List
                 name = name,
                 detail = "",
                 plays = matches.size,
+                minutes = matches.sumOf { it.durationSeconds.coerceAtLeast(0).toLong() } / 60L,
                 artworkUrl = representative?.key,
                 artworkDescription = coverSource?.let {
                     text.format("artist_cover_accessibility", it.title, name)
@@ -181,6 +191,7 @@ private fun rankReplayItems(
             name = label,
             detail = matches.firstNotNullOfOrNull { detail(it).trim().takeIf(String::isNotBlank) }.orEmpty(),
             plays = matches.size,
+            minutes = matches.sumOf { it.durationSeconds.coerceAtLeast(0).toLong() } / 60L,
             artworkUrl = matches.firstNotNullOfOrNull(artwork),
         )
     }
@@ -192,12 +203,18 @@ internal fun TrosicReplaySettingsPage(
     onBack: () -> Unit,
     history: List<ReplayListen>,
     onReset: () -> Unit,
+    /** Cards open the page on All time — the range their figures were dealt from. */
+    initialRange: ReplayRange = ReplayRange.THIS_WEEK,
+    /** Section to bring into view on open (a Home card tap); null leaves the page at its top. */
+    landing: ReplayLanding? = null,
 ) {
-    var range by remember { mutableStateOf(ReplayRange.THIS_WEEK) }
+    var range by remember { mutableStateOf(initialRange) }
     val rangeLabel = stringResource(range.labelRes)
     val title = stringResource(R.string.replay_settings_title, rangeLabel)
     TrosicSettingsPage(title = title, onBack = onBack) {
-        ReplaysContent(history = history, range = range, onRange = { range = it }, onReset = onReset)
+        ReplaysContent(
+            history = history, range = range, onRange = { range = it }, onReset = onReset, landing = landing,
+        )
     }
 }
 
@@ -207,11 +224,29 @@ private fun ReplaysContent(
     range: ReplayRange,
     onRange: (ReplayRange) -> Unit,
     onReset: () -> Unit,
+    landing: ReplayLanding? = null,
 ) {
     val context = LocalContext.current
     val text = remember(context) { ReplayText.from(context) }
     var confirmReset by remember { mutableStateOf(false) }
     val summary = remember(history, range, text) { replaySummary(history, range, text = text) }
+    // A Home card tap lands the page on the chart the card summarises. bringIntoViewRequester
+    // works inside the settings page's own verticalScroll, so no scroll state has to be shared.
+    val minutesRequester = remember { BringIntoViewRequester() }
+    val songsRequester = remember { BringIntoViewRequester() }
+    val artistsRequester = remember { BringIntoViewRequester() }
+    val albumsRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(landing) {
+        val requester = when (landing) {
+            ReplayLanding.MINUTES -> minutesRequester
+            ReplayLanding.SONGS -> songsRequester
+            ReplayLanding.ARTISTS -> artistsRequester
+            ReplayLanding.ALBUMS -> albumsRequester
+            null -> null
+        } ?: return@LaunchedEffect
+        withFrameNanos { }
+        requester.bringIntoView()
+    }
     val resetDataLabel = stringResource(R.string.replay_reset_data)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         Row(
@@ -233,6 +268,7 @@ private fun ReplaysContent(
                 )
             }
         }
+        Box(Modifier.bringIntoViewRequester(minutesRequester)) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             ReplayMetric(stringResource(R.string.replay_copy_minutes_listened), summary.minutesListened.toString(), Modifier.weight(1f))
             ReplayMetric(stringResource(R.string.replay_metric_plays), summary.plays.toString(), Modifier.weight(1f))
@@ -240,6 +276,7 @@ private fun ReplaysContent(
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             ReplayMetric(stringResource(R.string.replay_metric_songs), summary.songs.toString(), Modifier.weight(1f))
             ReplayMetric(stringResource(R.string.replay_metric_artists), summary.artists.toString(), Modifier.weight(1f))
+        }
         }
         if (summary.plays == 0) {
             Text(
@@ -250,9 +287,9 @@ private fun ReplaysContent(
                 modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.md),
             )
         }
-        ReplayListSection(stringResource(R.string.replay_section_top_songs), summary.topSongs, stringResource(R.string.replay_empty_plays))
-        ReplayArtistSection(summary.topArtists)
-        ReplayListSection(stringResource(R.string.replay_section_top_albums), summary.topAlbums, stringResource(R.string.replay_empty_plays))
+        Box(Modifier.bringIntoViewRequester(songsRequester)) { ReplayListSection(stringResource(R.string.replay_section_top_songs), summary.topSongs, stringResource(R.string.replay_empty_plays)) }
+        Box(Modifier.bringIntoViewRequester(artistsRequester)) { ReplayArtistSection(summary.topArtists) }
+        Box(Modifier.bringIntoViewRequester(albumsRequester)) { ReplayListSection(stringResource(R.string.replay_section_top_albums), summary.topAlbums, stringResource(R.string.replay_empty_plays)) }
         ReplayListSection(
             stringResource(R.string.replay_section_top_genres),
             summary.topGenres,

@@ -157,6 +157,13 @@
     <string name="replay_range_month">This month</string>
     <string name="replay_range_year">This year</string>
     <string name="replay_range_all">All time</string>
+    <string name="replay_card_top_song">Top song</string>
+    <string name="replay_card_top_artist">Top artist</string>
+    <plurals name="replay_card_plays">
+        <item quantity="one">%1$d play</item>
+        <item quantity="other">%1$d plays</item>
+    </plurals>
+    <string name="replay_card_description">%1$s: %2$s, %3$s</string>
     <string name="replay_settings_title">Replay · %1$s</string>
     <string name="replay_metric_plays">Plays</string>
     <string name="replay_metric_songs">Songs</string>
