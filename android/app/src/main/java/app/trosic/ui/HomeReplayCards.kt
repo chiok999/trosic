@@ -1,4 +1,20 @@
 package app.trosic.ui
+import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.RectF
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.graphics.Rect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -31,9 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -194,7 +208,7 @@ private val CARD_INK = Color(0xFFF5F5F7)
 
 /**
  * The wallet row, auto-scrolling left to right and looping. Auto-advance pauses while the
- * row is being dragged or settling, and never runs under reduced motion. Cards that dealt
+ * row is being dragged or settling, then resumes from wherever it rests. Cards that dealt
  * out (a category with no listens) are simply absent, so the loop is over what is dealt.
  */
 @Composable
@@ -206,15 +220,30 @@ internal fun ReplayCardCarousel(
 ) {
     if (cards.isEmpty()) return
     val listState = rememberLazyListState()
-    val reduceMotion = LocalReduceMotion.current
-    val kinds = remember(cards) { cards.map { it.kind } }
-    LaunchedEffect(kinds, reduceMotion) {
-        if (cards.size < 2 || reduceMotion) return@LaunchedEffect
+    val currentCards by rememberUpdatedState(cards)
+    // Auto-advance for as long as the row is composed, on a stable key reading
+    // the latest dealt cards through updated state, so a fresh history list can
+    // never restart the timer. A drag pauses the advance until the row settles
+    // (snap included), then it resumes from wherever the row rests. Reduced
+    // motion deliberately does not gate this: with system animations off, the
+    // gate read true for good and silenced the row — the card turn is the
+    // headline the user asked for.
+    LaunchedEffect(Unit) {
         while (true) {
             delay(4_000L)
-            if (listState.isScrollInProgress) continue
-            val next = (listState.firstVisibleItemIndex + 1) % cards.size
-            listState.animateScrollToItem(next)
+            val size = currentCards.size
+            if (size < 2) continue
+            if (listState.isScrollInProgress) {
+                snapshotFlow { listState.isScrollInProgress }.first { !it }
+            }
+            val next = (listState.firstVisibleItemIndex + 1) % size
+            try {
+                listState.animateScrollToItem(next)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The dealt set changed mid-flight; the next tick recomputes.
+            }
         }
     }
     LazyRow(
@@ -331,43 +360,81 @@ private fun ReplayHeroCardView(
     }
 }
 
-/** The brand soundwave: seven rounded bars over a smile arc, drawn to the card spec. */
+/**
+ * The brand soundwave, drawn from the app's own launcher mark rather than a
+ * hand copy: six bars between two dots over the shallow dome arc, cropped to
+ * its bounds and tinted [color] — the same mark the lyric cards stamp. A drawn
+ * copy curved the arc the wrong way (smile instead of dome) and missed the end
+ * dots; the asset cannot drift from the icon the launcher shows.
+ */
 @Composable
 private fun SoundwaveGlyph(
     modifier: Modifier = Modifier,
     color: Color,
 ) {
-    val heights = floatArrayOf(0.42f, 0.72f, 1f, 0.82f, 0.98f, 0.68f, 0.38f)
-    Canvas(modifier.height(19.dp)) {
-        val barWidth = size.width * 0.09f
-        val gap = (size.width - barWidth * heights.size) / (heights.size - 1)
-        val maxHeight = size.height * 0.78f
-        val centerY = maxHeight / 2f + size.height * 0.06f
-        heights.forEachIndexed { index, fraction ->
-            val barHeight = maxHeight * fraction
-            val left = index * (barWidth + gap)
-            drawRoundRect(
-                color = color,
-                topLeft = androidx.compose.ui.geometry.Offset(left, centerY - barHeight / 2f),
-                size = androidx.compose.ui.geometry.Size(barWidth, barHeight),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
-            )
+    val context = LocalContext.current
+    val mark = remember(context) { cardGlyphMark(context) }
+    if (mark == null) {
+        Box(modifier)
+        return
+    }
+    val paint = remember(color) {
+        Paint().apply {
+            colorFilter = PorterDuffColorFilter(color.toArgb(), PorterDuff.Mode.SRC_IN)
         }
-        val arcWidth = size.width * 0.82f
-        val arcHeight = size.width * 0.34f
-        drawArc(
-            color = color,
-            startAngle = 20f,
-            sweepAngle = 140f,
-            useCenter = false,
-            topLeft = androidx.compose.ui.geometry.Offset(
-                (size.width - arcWidth) / 2f,
-                centerY,
-            ),
-            size = androidx.compose.ui.geometry.Size(arcWidth, arcHeight),
-            style = Stroke(width = size.width * 0.075f, cap = StrokeCap.Round),
+    }
+    Canvas(modifier.aspectRatio(mark.bounds.width().toFloat() / mark.bounds.height().coerceAtLeast(1))) {
+        drawContext.canvas.nativeCanvas.drawBitmap(
+            mark.bitmap,
+            mark.bounds,
+            RectF(0f, 0f, size.width, size.height),
+            paint,
         )
     }
+}
+
+private class CardGlyphMark(val bitmap: Bitmap, val bounds: Rect)
+
+/** Decoded and cropped once per process — every card face shares the one mark. */
+@Volatile
+private var cachedCardGlyph: CardGlyphMark? = null
+
+private fun cardGlyphMark(context: Context): CardGlyphMark? {
+    cachedCardGlyph?.let { return it }
+    val bitmap = runCatching {
+        BitmapFactory.decodeResource(context.resources, R.drawable.launcher_monochrome)
+    }.getOrNull() ?: return null
+    if (bitmap.width <= 0 || bitmap.height <= 0 || bitmap.isRecycled) return null
+    // One bulk read, then a stepped scan for the visible bounds (the lyric
+    // painter's glyphMark does the same): the crop is what lets a 432px icon
+    // asset sit at card size without shrinking the mark into its padding.
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    var minX = bitmap.width
+    var minY = bitmap.height
+    var maxX = -1
+    var maxY = -1
+    val step = 2
+    var y = 0
+    while (y < bitmap.height) {
+        var x = 0
+        while (x < bitmap.width) {
+            if ((pixels[y * bitmap.width + x] ushr 24) != 0) {
+                if (x < minX) minX = x
+                if (x > maxX) maxX = x
+                if (y < minY) minY = y
+                if (y > maxY) maxY = y
+            }
+            x += step
+        }
+        y += step
+    }
+    val bounds = if (maxX >= 0) {
+        Rect(minX, minY, maxX + step, maxY + step)
+    } else {
+        Rect(0, 0, bitmap.width, bitmap.height)
+    }
+    return CardGlyphMark(bitmap, bounds).also { cachedCardGlyph = it }
 }
 
 /** Seven weekday bars, 48x40dp: the busiest day in full white, the rest at 90%. */
