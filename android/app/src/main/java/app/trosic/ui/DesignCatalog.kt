@@ -113,10 +113,3 @@ private val DESIGN_PALETTE = listOf(
     DesignArt(Color(0xFFC7C9D6), light = true),
 )
 
-/**
- * The hero's copy for a mode, and the stats line above it.
- *
- * The prototype's version hardcoded "60 tracks · 3h 12m". Copy is now app-authored *description*
- * only, and the one factual line is supplied by the caller from real counts - or omitted.
- */
-internal data class HomeModeCopy(val kicker: String, val title: String, val description: String, val stats: String?)

@@ -441,8 +441,13 @@ android {
         //                   becomes Recap '26 (the year-round Replay stats
         //                   screen keeps its name). Display text only; the
         //                   restart control now reads "Restart".
-        versionCode 178
-        versionName "1.10.127"
+        // 1.10.128          Home's hero and mode chips are gone; in their
+        //                   place, the four headline Replay facts as wallet
+        //                   cards (minutes, top song, top artist, top album)
+        //                   auto-scrolling at the top of Home. Tapping a
+        //                   card opens Replay on that chart, All time.
+        versionCode 179
+        versionName "1.10.128"
     }
 
     signingConfigs {
