@@ -474,8 +474,12 @@ android {
         //                   sheet goes translucent over its gradient.
         //                   Wallet cards stay flat — physical cards on
         //                   the frosted page, per the approved spec.
-        versionCode 182
-        versionName "1.10.131"
+        // 1.10.132          Search joins the glass pages: the ambient
+        //                   wash backs both search roots (the idle
+        //                   placeholder and the results overlay), matching
+        //                   its already-glass field and pills.
+        versionCode 183
+        versionName "1.10.132"
     }
 
     signingConfigs {

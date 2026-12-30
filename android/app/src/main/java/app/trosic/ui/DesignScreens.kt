@@ -3389,7 +3389,7 @@ private fun SearchPlaceholder(onClose: () -> Unit) {
     // example), showing a blank page with a tab bar looked like a crash - say where you are and
     // offer the same back action the overlay's close button uses.
     Column(
-        Modifier.fillMaxSize().background(T.c.bg).padding(horizontal = Spacing.xxl),
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(T.c.ambientTop, T.c.ambientMid, T.c.bg))).padding(horizontal = Spacing.xxl),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -3478,7 +3478,7 @@ private fun SearchDesignOverlay(
     Column(
         // widthIn before fillMaxSize, the order the root content column uses: a fillMax modifier
         // pins the width to the parent's, so a widthIn after it has nothing left to cap.
-        Modifier.widthIn(max = contentWidth).fillMaxSize().background(T.c.bg)
+        Modifier.widthIn(max = contentWidth).fillMaxSize().background(Brush.verticalGradient(listOf(T.c.ambientTop, T.c.ambientMid, T.c.bg)))
             // safeDrawing, not statusBars: this is a full-screen surface, so it also has to clear a
             // display cutout - which is on a side in landscape, where status bars are zero.
             .windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
