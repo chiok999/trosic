@@ -1696,7 +1696,7 @@ private fun DownloadQualityRow(
             .clip(RoundedCornerShape(Radius.control))
             .background(if (pressed) T.c.s2 else Color.Transparent)
             .clickable(source, indication = null, onClick = onClick)
-            .padding(horizontal = Spacing.base, vertical = 13.dp),
+            .padding(horizontal = Spacing.base, vertical = Spacing.step14),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.step14),
     ) {
@@ -1707,7 +1707,6 @@ private fun DownloadQualityRow(
                 style = TrosicType.rowSub,
                 color = T.c.t3,
                 maxLines = 1,
-                modifier = Modifier.padding(top = 1.dp),
             )
         }
         if (selected) {

@@ -20,7 +20,7 @@ class DownloadPathsTest {
     @Test
     fun `path separators and filesystem-hostile characters are flattened`() {
         assertEquals(
-            "AC DC Back in Black",
+            "AC DC Back In Black",
             DownloadPaths.sanitizeSegment("AC/DC: Back*In?Black", "Unknown"),
         )
         assertEquals(

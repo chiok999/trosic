@@ -933,7 +933,7 @@ internal fun TrosicTrackRow(
                 Text(title, style = if (numbered != null) TrosicType.chartTitle else TrosicType.rowTitle, color = if (active) T.c.brand else T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (explicit) ExplicitBadge()
                 if (downloaded) {
-                    Spacer(Modifier.width(7.dp))
+                    Spacer(Modifier.width(Spacing.step6))
                     TrosicIcon("check", size = 14.dp, tint = T.c.t2, contentDescription = "Downloaded")
                 }
                 if (active && !removeAction) {
