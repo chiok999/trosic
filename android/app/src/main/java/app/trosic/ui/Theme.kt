@@ -66,6 +66,16 @@ data class TrosicColors(
     val coral: Color,
     val glass: Color,
     val glass2: Color,
+    /**
+     * Translucent card fill for glass surfaces — the player's glass groups, generalised:
+     * white at 8% over the ambient wash in dark, frosted white in light.
+     */
+    val glassFill: Color,
+    /** Edge for [glassFill] surfaces; stronger than [line] so the card silhouette reads over the wash. */
+    val glassHairline: Color,
+    /** Ambient wash stops behind translucent settings pages; the gradient settles into [bg]. */
+    val ambientTop: Color,
+    val ambientMid: Color,
     val shadow: Color,
     val scrim: Color,
     val artRing: Color,
@@ -114,6 +124,10 @@ private val DarkTokens = TrosicColors(
     coral = Color(0xFFFF6338),
     glass = Color(0xE00E0D12),
     glass2 = Color(0xF00E0D12),
+    glassFill = Color.White.copy(alpha = 0.08f),
+    glassHairline = Color.White.copy(alpha = 0.22f),
+    ambientTop = Color(0xFF2A1A45),
+    ambientMid = Color(0xFF1B1230),
     shadow = Color.Black.copy(alpha = 0.30f),
     scrim = Color.Black.copy(alpha = 0.62f),
     artRing = Color.White.copy(alpha = 0.10f),
@@ -154,6 +168,10 @@ private val LightTokens = TrosicColors(
     coral = Color(0xFFE94F2C),
     glass = Color(0xEBF9F9FC),
     glass2 = Color(0xF7F9F9FC),
+    glassFill = Color.White.copy(alpha = 0.55f),
+    glassHairline = Color(0x2414121E),
+    ambientTop = Color(0xFFDCD2F7),
+    ambientMid = Color(0xFFECE8FA),
     shadow = Color(0x241E192D),
     scrim = Color(0x6B15121C),
     artRing = Color(0x1F14121E),

@@ -1087,7 +1087,7 @@ internal fun TrosicDesignApp(
                     val destination = selectedSettingsDestination
                     val subpage = selectedSettingsSubpage
                     if (destination == null) {
-                        TrosicSettingsPage(onBack = { settingsPage = false }) {
+                        TrosicSettingsPage(onBack = { settingsPage = false }, translucentBackground = true, backgroundContent = { SettingsBackdrop() }) {
                             TrosicSettingsIndexScreen {
                                 selectedSettingsSubpage = null
                                 selectedSettingsDestination = it

@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -189,6 +190,20 @@ internal fun Modifier.fullScreenInputFence(): Modifier = pointerInput(Unit) {
     }
 }
 
+/**
+ * The ambient wash behind translucent settings pages: the player's cover gradient, slowed to
+ * a fixed brand wash. Static by design — settings are read, not watched — and it settles
+ * into the page colour at the foot, so a long page ends seamless instead of on a seam.
+ */
+@Composable
+internal fun SettingsBackdrop() {
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(T.c.ambientTop, T.c.ambientMid, T.c.bg)),
+        ),
+    )
+}
+
 @Composable
 internal fun TrosicSettingsPage(
     title: String = "Settings",
@@ -222,8 +237,8 @@ internal fun TrosicSettingsPage(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(T.c.s1)
-                            .border(1.dp, T.c.line, CircleShape),
+                            .background(T.c.glassFill)
+                            .border(1.dp, T.c.glassHairline, CircleShape),
                     ) {
                         androidx.compose.material3.Icon(IconBack, contentDescription = "Back", tint = T.c.t1)
                     }
