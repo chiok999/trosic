@@ -2306,7 +2306,6 @@ private fun GenreGridRows(genres: List<DesignGenre>, small: Boolean, onClick: (S
     }
 }
 
-@Composable
 /** The signed-out chart model carries ids, names and art - enough for the shared track sheet. */
 private fun DeezerPublicTrack.toDesignTrack(): Track = Track(
     id = id,
@@ -2320,6 +2319,7 @@ private fun DeezerPublicTrack.toDesignTrack(): Track = Track(
     albumArt = album?.let { ImageDetails(fullUrl = it.coverXl, thumbUrl = it.coverMedium) },
 )
 
+@Composable
 private fun PublicChartRow(track: DeezerPublicTrack, rank: Int, loading: Boolean, onTrackActions: (Track) -> Unit, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
@@ -3122,7 +3122,7 @@ private fun ArtistDesignScreen(
     }
 }
 
-/** Popular artist track row: rank, cover, title and artist, favourite action, and duration. */
+/** Popular artist track row: rank, cover, title and artist, duration, and the shared more-actions target. */
 @Composable
 internal fun ArtistPopularRow(
     index: Int,
@@ -3319,7 +3319,6 @@ private fun CircleIconButton(icon: String, description: String, onClick: () -> U
 
 // ----------------------------------------------------------------------------- Queue
 
-@Composable
 /**
  * A queued entry the UI never catalogued (restored after a cold start, say): the sheet
  * still needs a [Track] to show, and the metadata carries title, artist name and art.
@@ -3467,7 +3466,6 @@ private fun SearchDesignOverlay(
     onClearSearches: () -> Unit = {},
     /** A played track tapped from history; this is a play, not a search for its title. */
     onRecentTrack: (RecentListen) -> Unit = {},
-    onTrack
     onTrack: (Track) -> Unit,
     onTrackActions: (Track) -> Unit,
     onAlbum: (String) -> Unit,
@@ -4162,7 +4160,6 @@ private fun ShowDesignScreen(
 
 // ----------------------------------------------------------------------------- History sheet
 
-@Composable
 /** A history entry is a name, a duration and art; that is enough for the shared track sheet. */
 private fun RecentListen.toTrack(): Track = Track(
     id = id,
@@ -4172,6 +4169,7 @@ private fun RecentListen.toTrack(): Track = Track(
     albumArt = artworkUrl?.let { ImageDetails(fullUrl = it, thumbUrl = it) },
 )
 
+@Composable
 private fun HistorySheetContent(history: List<RecentListen>, onTrack: (String) -> Unit, onMore: (RecentListen) -> Unit) {
     if (history.isEmpty()) {
         Text("Your listening history will appear here.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.step22), textAlign = TextAlign.Center)
@@ -4192,5 +4190,4 @@ private fun HistorySheetContent(history: List<RecentListen>, onTrack: (String) -
             }
         }
     }
-}
 }
