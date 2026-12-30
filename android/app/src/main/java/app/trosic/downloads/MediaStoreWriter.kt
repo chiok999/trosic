@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.annotation.RequiresApi
+import androidx.core.net.toUri
 import java.io.File
 import java.io.IOException
 
@@ -70,7 +72,7 @@ internal object MediaStoreWriter {
     /** Deletes a published file by the URI string the registry kept for it. */
     fun delete(context: Context, uriString: String?) {
         if (uriString.isNullOrBlank()) return
-        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return
+        val uri = runCatching { uriString.toUri() }.getOrNull() ?: return
         runCatching {
             when (uri.scheme) {
                 "content" -> context.contentResolver.delete(uri, null, null)
@@ -79,6 +81,7 @@ internal object MediaStoreWriter {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun publishModern(
         context: Context,
         source: File,
