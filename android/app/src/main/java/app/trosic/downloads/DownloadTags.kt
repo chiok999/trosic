@@ -38,13 +38,14 @@ internal object DownloadTags {
             spec.trackNumber?.takeIf { it > 0 }?.let { set(FieldKey.TRACK, it.toString()) }
             set(FieldKey.YEAR, spec.year)
 
-            if (!coverBytes.isNullOrEmpty()) {
+            val cover = coverBytes
+            if (cover != null && cover.isNotEmpty()) {
                 runCatching {
                     val coverFile = File(file.parentFile, "trosic-cover-${spec.trackId}.jpg")
                     try {
-                        coverFile.writeBytes(coverBytes)
-                        val artwork = ArtworkFactory.getArtworkForFile(coverFile)
-                        target.setField(FieldKey.COVER_ART, artwork)
+                        coverFile.writeBytes(cover)
+                        val artwork = ArtworkFactory.createArtworkFromFile(coverFile)
+                        target.setField(artwork)
                     } finally {
                         coverFile.delete()
                     }

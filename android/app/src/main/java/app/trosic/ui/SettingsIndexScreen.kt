@@ -377,6 +377,7 @@ internal fun DownloadsSettingsContent(
                 )
             }
             activeDownloads.forEach { item ->
+                val pct = item.progress
                 SettingsCard {
                     SettingsCardHeading(
                         item.title?.takeIf { it.isNotBlank() } ?: "Track",
@@ -384,7 +385,7 @@ internal fun DownloadsSettingsContent(
                             item.artist?.takeIf { it.isNotBlank() },
                             when {
                                 item.state == DownloadState.FAILED -> item.error
-                                item.progress != null -> "${(item.progress * 100).toInt()}% \u00b7 ${formatStorageBytes(item.downloadedBytes)}"
+                                pct != null -> "${(pct * 100).toInt()}% \u00b7 ${formatStorageBytes(item.downloadedBytes)}"
                                 item.state == DownloadState.QUEUED -> "Queued"
                                 else -> formatStorageBytes(item.downloadedBytes)
                             },
