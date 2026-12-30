@@ -73,9 +73,7 @@ import app.trosic.core.deezer.Track
 
 internal sealed interface DesignSheet {
     data class Section(val key: String, val title: String) : DesignSheet
-    data class TrackActions(val track: Track) : DesignSheet
-    /** A queued entry. The screen resolves its current index when an action is chosen. */
-    data class QueueActions(val item: MediaItem) : DesignSheet
+    data class TrackActions(val track: Track, val queueItem: MediaItem? = null) : DesignSheet
     data object SleepTimer : DesignSheet
     /**
      * Who made a track. The rows are fetched when the sheet opens, because credits live only on
@@ -305,48 +303,6 @@ internal fun TrosicSleepTimerContent(onMinutes: (Int) -> Unit) {
 }
 
 @Composable
-internal fun TrosicQueueActionsContent(
-    onPlayNext: () -> Unit,
-    onMoveEarlier: () -> Unit,
-    onMoveLater: () -> Unit,
-    onRemove: () -> Unit,
-) {
-    Column(Modifier.fillMaxWidth().padding(bottom = Spacing.lg)) {
-        ActionSettingRow("play", "Play now", onClick = onPlayNext)
-        ActionSettingRow("arrow-up", "Move earlier", onClick = onMoveEarlier)
-        ActionSettingRow("next", "Move later", onClick = onMoveLater)
-        ActionSettingRow("x", "Remove from queue", danger = true, onClick = onRemove)
-    }
-}
-
-@Composable
-private fun ActionSettingRow(
-    icon: String,
-    label: String,
-    trailing: String? = null,
-    danger: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val tint = if (danger) T.c.danger else T.c.t2
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.control))
-            .background(if (pressed) T.c.s2 else Color.Transparent)
-            .clickable(source, indication = null, onClick = onClick)
-            .padding(horizontal = Spacing.base, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.step14),
-    ) {
-        TrosicIcon(icon, size = 20.dp, tint = tint)
-        Text(label, style = if (danger) TrosicType.action.copy(color = T.c.danger) else TrosicType.action, color = tint, modifier = Modifier.weight(1f), maxLines = 1)
-        trailing?.let { Text(it, style = TrosicType.settingSub, color = T.c.t3, maxLines = 1) }
-    }
-}
-
-@Composable
 internal fun TrosicTrackActionsContent(
     track: Track,
     liked: Boolean,
@@ -365,6 +321,11 @@ internal fun TrosicTrackActionsContent(
     /** Whether this row is at the top or the bottom, where one of the two moves is a no-op. */
     atFirst: Boolean = false,
     atLast: Boolean = false,
+    /** Queue management, offered only when the sheet was raised from the queue. */
+    onPlayNow: (() -> Unit)? = null,
+    onMoveEarlier: (() -> Unit)? = null,
+    onMoveLater: (() -> Unit)? = null,
+    onRemoveFromQueue: (() -> Unit)? = null,
 ) {
     val title = track.title.orEmpty()
     val artist = track.artistString.orEmpty()
@@ -405,6 +366,12 @@ internal fun TrosicTrackActionsContent(
             Text(why, style = TrosicType.rowSub, color = T.c.t3, modifier = Modifier.padding(top = Spacing.step10))
         }
     }
+    // Queue management rides along when the sheet was raised from the queue, in the same
+    // bottom cluster as the playlist moves: the track actions above stay identical everywhere.
+    onPlayNow?.let { TrackActionRow("play", "Play now", onClick = it) }
+    onMoveEarlier?.let { TrackActionRow("arrow-up", "Move earlier", onClick = it) }
+    onMoveLater?.let { TrackActionRow("next", "Move later", onClick = it) }
+    onRemoveFromQueue?.let { TrackActionRow("x", "Remove from queue", danger = true, onClick = it) }
 }
 
 /**
@@ -499,7 +466,7 @@ internal fun TrosicCreditsContent(
 internal enum class TrackAction { ToggleFavourite, AddToQueue, DownloadFile, PlayDownloaded, Share, GoToArtist, ViewCredits, MoveUp, MoveDown }
 
 @Composable
-private fun TrackActionRow(icon: String, label: String, onClick: () -> Unit) {
+private fun TrackActionRow(icon: String, label: String, danger: Boolean = false, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     Row(
@@ -512,8 +479,8 @@ private fun TrackActionRow(icon: String, label: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.step14),
     ) {
-        TrosicIcon(icon, size = 20.dp, tint = if (icon == "heart" && label.startsWith("Remove")) T.c.brand else T.c.t2, filled = icon == "heart" && label.startsWith("Remove"))
-        Text(label, style = TrosicType.action, color = T.c.t1, maxLines = 1)
+        TrosicIcon(icon, size = 20.dp, tint = if (danger) T.c.danger else if (icon == "heart" && label.startsWith("Remove")) T.c.brand else T.c.t2, filled = icon == "heart" && label.startsWith("Remove"))
+        Text(label, style = TrosicType.action, color = if (danger) T.c.danger else T.c.t1, maxLines = 1)
     }
 }
 

@@ -135,6 +135,7 @@ internal fun SearchResultsContent(
                         onAlbum = onAlbum,
                         onArtist = onArtist,
                         onPlaylist = onPlaylist,
+                        onTrackActions = onTrackActions,
                     )
                 }
             }
@@ -348,6 +349,7 @@ private fun SearchTopResult(
     onAlbum: (String) -> Unit,
     onArtist: (String) -> Unit,
     onPlaylist: (String) -> Unit,
+    onTrackActions: (Track) -> Unit,
 ) {
     val card: TopCard = when (hit) {
         is SearchRanking.Hit.Song -> TopCard(
@@ -356,6 +358,7 @@ private fun SearchTopResult(
             image = hit.track.albumArt?.full,
             circle = false,
             open = { onTrack(hit.track) },
+            more = { onTrackActions(hit.track) },
         )
 
         is SearchRanking.Hit.Performer -> TopCard(
@@ -390,6 +393,7 @@ private fun SearchTopResult(
         artSize = 64.dp,
         titleStyle = TrosicType.cardTitle,
         onClick = card.open,
+        onMore = card.more,
     )
 }
 
@@ -399,6 +403,7 @@ private data class TopCard(
     val image: String?,
     val circle: Boolean,
     val open: () -> Unit,
+    val more: (() -> Unit)? = null,
 )
 
 @Composable
@@ -450,6 +455,7 @@ private fun SearchArtRow(
     artSize: androidx.compose.ui.unit.Dp = 48.dp,
     titleStyle: androidx.compose.ui.text.TextStyle = TrosicType.rowTitle,
     onClick: () -> Unit,
+    onMore: (() -> Unit)? = null,
 ) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).pressNow(.97f, onClick)
@@ -471,6 +477,14 @@ private fun SearchArtRow(
             Text(title, style = titleStyle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotBlank()) {
                 Text(subtitle, style = TrosicType.rowSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        onMore?.let { more ->
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, more),
+                contentAlignment = Alignment.Center,
+            ) {
+                TrosicIcon("more", size = 16.dp, tint = T.c.t3, contentDescription = "More actions")
             }
         }
     }

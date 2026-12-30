@@ -107,6 +107,7 @@ import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.HomePageItem
 import app.trosic.core.deezer.HomePageItemType
 import app.trosic.core.deezer.HomePageSection
+import app.trosic.core.deezer.ImageDetails
 import app.trosic.core.deezer.LibrarySection
 import app.trosic.core.deezer.Playlist
 import app.trosic.core.deezer.ReleaseFilter
@@ -1246,7 +1247,7 @@ internal fun TrosicDesignApp(
                                             toast("Queue cleared")
                                         } else toast("Queue is already empty")
                                     },
-                                    onMore = { activeSheet = DesignSheet.QueueActions(it) },
+                                    onMore = { track, item -> activeSheet = DesignSheet.TrackActions(track, item) },
                                 )
                             } else when (val current = state) {
                                 is BrowseState.Home -> HomeDesignScreen(
@@ -1262,6 +1263,7 @@ internal fun TrosicDesignApp(
                                         replayLanding = landing
                                         replayStatsOpen = true
                                     },
+                                    onTrackActions = ::openTrackAction,
                                 )
                                 is BrowseState.Explore -> ExploreDesignScreen(
                                     state = current,
@@ -1291,13 +1293,14 @@ internal fun TrosicDesignApp(
                                     },
                                     onSearch = { presenter.showSearch() },
                                     onSeeAll = ::onSectionSeeAll,
+                                    onTrackActions = ::openTrackAction,
                                 )
                                 is BrowseState.Favourites -> FavouritesDesignScreen(
                                     state = current,
                                     activeId = snapshot.nowPlaying.trackId,
                                     onPlay = { shuffle -> playTrackList(current.tracks.filter { previewSettings.explicit || it.explicit != true }, shuffle) },
                                     onToggle = { track -> playTrack(track, current.tracks) },
-                                    onRemove = { track -> activeSheet = DesignSheet.TrackActions(track) },
+                                    onMore = ::openTrackAction,
                                     explicitAllowed = previewSettings.explicit,
                                     onExplore = { presenter.showExplore() },
                                     onArtist = presenter::openArtist,
@@ -1412,7 +1415,6 @@ internal fun TrosicDesignApp(
                                 is BrowseState.ArtistPage -> ArtistDesignScreen(
                                     state = current,
                                     activeId = snapshot.nowPlaying.trackId,
-                                    likedIds = likedIds,
                                     explicitAllowed = previewSettings.explicit,
                                     onBack = presenter::back,
                                     onPlay = { shuffle ->
@@ -1428,11 +1430,7 @@ internal fun TrosicDesignApp(
                                         )
                                     },
                                     onAlbum = { id -> presenter.openAlbum(id) },
-                                    onFavourite = { track ->
-                                        track.id?.takeIf(String::isNotBlank)?.let { id ->
-                                            setFavourite(id, id !in likedIds)
-                                        }
-                                    },
+                                    onTrackActions = ::openTrackAction,
                                     onPopularMore = presenter::togglePopular,
                                     onReleaseFilter = presenter::setReleaseFilter,
                                     onReleasesMore = presenter::loadMoreReleases,
@@ -1590,7 +1588,6 @@ internal fun TrosicDesignApp(
                     title = when (val sheet = activeSheet) {
                         is DesignSheet.Section -> sheet.title
                         is DesignSheet.TrackActions -> null
-                        is DesignSheet.QueueActions -> "Queue actions"
                         is DesignSheet.Credits -> "Credits"
                         DesignSheet.SleepTimer -> "Sleep timer"
                         null -> null
@@ -1616,6 +1613,7 @@ internal fun TrosicDesignApp(
                         is DesignSheet.Section -> if (sheet.key == "history") {
                             HistorySheetContent(
                                 history = recentHistory,
+                                onMore = { listen -> openTrackAction(listen.toTrack()) },
                                 onTrack = { id ->
                                     activeSheet = null
                                     scope.launch {
@@ -1696,6 +1694,18 @@ internal fun TrosicDesignApp(
                                 reorder = if (page != null && index >= 0) page.reorder else null,
                                 atFirst = index <= 0,
                                 atLast = index < 0 || index >= pageTracks.lastIndex,
+                                onPlayNow = sheet.queueItem?.let { item ->
+                                    { actions?.jumpTo(item); activeSheet = null }
+                                },
+                                onMoveEarlier = sheet.queueItem?.let { item ->
+                                    { actions?.move(item, -1); activeSheet = null }
+                                },
+                                onMoveLater = sheet.queueItem?.let { item ->
+                                    { actions?.move(item, 1); activeSheet = null }
+                                },
+                                onRemoveFromQueue = sheet.queueItem?.let { item ->
+                                    { actions?.remove(item); activeSheet = null }
+                                },
                             )
                         }
                         is DesignSheet.Credits -> TrosicCreditsContent(
@@ -1705,12 +1715,6 @@ internal fun TrosicDesignApp(
                                 activeSheet = null
                                 presenter.openArtist(id)
                             },
-                        )
-                        is DesignSheet.QueueActions -> TrosicQueueActionsContent(
-                            onPlayNext = { actions?.jumpTo(sheet.item); activeSheet = null },
-                            onMoveEarlier = { actions?.move(sheet.item, -1); activeSheet = null },
-                            onMoveLater = { actions?.move(sheet.item, 1); activeSheet = null },
-                            onRemove = { actions?.remove(sheet.item); activeSheet = null },
                         )
                         DesignSheet.SleepTimer -> TrosicSleepTimerContent { minutes ->
                             scheduleSleepTimer(minutes)
@@ -1946,6 +1950,7 @@ private fun HomeDesignScreen(
     replayHistory: List<ReplayListen> = emptyList(),
     /** A wallet card was tapped: open Replay on that chart. */
     onOpenReplay: (ReplayLanding) -> Unit = {},
+    onTrackActions: (Track) -> Unit,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // Two cards plus a deliberate sliver of the third, derived from the window instead of fixed
@@ -2077,7 +2082,7 @@ private fun HomeDesignScreen(
                     // D4: album-dominant rows draw 280x120 release cards.
                     RailPresentation.RELEASE_CARDS -> RailReleaseCards(railItems, onOpenItem, onSearch)
                     // D5: track-dominant rows draw numbered rows, not cards.
-                    RailPresentation.NUMBERED_ROWS -> RailNumberedRows(railItems, onOpenItem, onSearch)
+                    RailPresentation.NUMBERED_ROWS -> RailNumberedRows(railItems, onOpenItem, onSearch, onTrackActions)
                     // D6: show-dominant rows draw 140 dp podcast tiles.
                     RailPresentation.PODCAST_TILES -> RailPodcastTiles(railItems, onOpenItem, onSearch)
                 }
@@ -2148,6 +2153,7 @@ private fun ExploreDesignScreen(
     onOpenPodcast: (DeezerPublicPodcast) -> Unit,
     onSearch: () -> Unit,
     onSeeAll: (String) -> Unit,
+    onTrackActions: (Track) -> Unit,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val public = state.publicBrowse
@@ -2166,7 +2172,7 @@ private fun ExploreDesignScreen(
                 val tracks = public?.tracks.orEmpty().filter { explicitAllowed || it.explicitLyrics != true }.take(6)
                 if (tracks.isNotEmpty()) {
                     tracks.forEachIndexed { index, track ->
-                        PublicChartRow(track, track.position ?: index + 1, loading = track.id == resolvingId) { onPlayPublic(track) }
+                        PublicChartRow(track, track.position ?: index + 1, loading = track.id == resolvingId, onTrackActions = onTrackActions) { onPlayPublic(track) }
                     }
                 } else if (state.busy && public == null) {
                     // Nothing to show yet, and a fetch is in flight.
@@ -2301,7 +2307,20 @@ private fun GenreGridRows(genres: List<DesignGenre>, small: Boolean, onClick: (S
 }
 
 @Composable
-private fun PublicChartRow(track: DeezerPublicTrack, rank: Int, loading: Boolean, onClick: () -> Unit) {
+/** The signed-out chart model carries ids, names and art - enough for the shared track sheet. */
+private fun DeezerPublicTrack.toDesignTrack(): Track = Track(
+    id = id,
+    title = title,
+    album = album?.let {
+        Album(id = it.id, title = it.title, art = ImageDetails(fullUrl = it.coverXl, thumbUrl = it.coverMedium))
+    },
+    artists = listOfNotNull(artist?.let { Artist(id = it.id, name = it.name) }),
+    durationSeconds = durationValue?.takeIf { it > 0 },
+    explicit = explicitLyrics,
+    albumArt = album?.let { ImageDetails(fullUrl = it.coverXl, thumbUrl = it.coverMedium) },
+)
+
+private fun PublicChartRow(track: DeezerPublicTrack, rank: Int, loading: Boolean, onTrackActions: (Track) -> Unit, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
             TrosicTrackRow(
@@ -2312,6 +2331,7 @@ private fun PublicChartRow(track: DeezerPublicTrack, rank: Int, loading: Boolean
                 numbered = rank,
                 coverUrl = track.album?.coverXl ?: track.album?.coverMedium,
                 onClick = onClick,
+                onMore = { onTrackActions(track.toDesignTrack()) },
             )
         }
         if (loading) CircularProgressIndicator(Modifier.padding(end = Spacing.xl).size(16.dp), color = T.c.brand, strokeWidth = 2.dp)
@@ -2563,7 +2583,7 @@ private fun FavouritesDesignScreen(
     activeId: String,
     onPlay: (Boolean) -> Unit,
     onToggle: (Track) -> Unit,
-    onRemove: (Track) -> Unit,
+    onMore: (Track) -> Unit,
     explicitAllowed: Boolean,
     onExplore: () -> Unit,
     onArtist: (String) -> Unit,
@@ -2620,11 +2640,10 @@ private fun FavouritesDesignScreen(
                     explicit = track.explicit == true,
                     downloaded = track.id != null && track.id in downloadedIds,
                     active = track.id == activeId,
-                    removeAction = true,
                     coverUrl = track.albumArt?.full,
                     onArtist = track.artists.firstOrNull()?.id?.let { id -> { onArtist(id) } },
                     onClick = { onToggle(track) },
-                    onMore = { onRemove(track) },
+                    onMore = { onMore(track) },
                 )
             }
         }
@@ -2789,13 +2808,12 @@ private fun DetailDesignScreen(
 private fun ArtistDesignScreen(
     state: BrowseState.ArtistPage,
     activeId: String,
-    likedIds: Set<String>,
     explicitAllowed: Boolean,
     onBack: () -> Unit,
     onPlay: (Boolean) -> Unit,
     onTrack: (Track) -> Unit,
     onAlbum: (String) -> Unit,
-    onFavourite: (Track) -> Unit,
+    onTrackActions: (Track) -> Unit,
     onPopularMore: () -> Unit,
     onReleaseFilter: (ReleaseFilter) -> Unit,
     onReleasesMore: () -> Unit,
@@ -2970,9 +2988,8 @@ private fun ArtistDesignScreen(
                         index = index + 1,
                         track = track,
                         active = track.id == activeId,
-                        favourite = likedIds.contains(track.id),
                         onClick = { onTrack(track) },
-                        onFavourite = { onFavourite(track) },
+                        onMore = { onTrackActions(track) },
                     )
                 }
                 // Two states, and the button exists in both only when it can do something.
@@ -3111,9 +3128,8 @@ internal fun ArtistPopularRow(
     index: Int,
     track: Track,
     active: Boolean,
-    favourite: Boolean,
     onClick: () -> Unit,
-    onFavourite: () -> Unit,
+    onMore: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth()
@@ -3137,46 +3153,32 @@ internal fun ArtistPopularRow(
                 Box(Modifier.fillMaxSize().background(art.color))
             }
         }
-        Row(
-            Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.step6),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    track.title.orEmpty(),
-                    style = TrosicType.rowTitle,
-                    color = if (active) T.c.brand else T.c.t1,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    track.artistString.orEmpty(),
-                    style = TrosicType.rowSub,
-                    color = T.c.t3,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            // Keep the full-size hit target beside, not inside, the text column: its height must
-            // not stretch the title line and create a false gap before the artist name.
-            // Always render it so liking state never shifts the title or artist horizontally.
-            Box(
-                Modifier
-                    .size(52.dp)
-                    .pressScale(.88f, onFavourite),
-                contentAlignment = Alignment.Center,
-            ) {
-                TrosicIcon(
-                    "heart",
-                    size = 13.dp,
-                    tint = if (favourite) T.c.brand else T.c.t3,
-                    filled = favourite,
-                    contentDescription = if (favourite) "Remove from favourites" else "Add to favourites",
-                )
-            }
+        Column(Modifier.weight(1f)) {
+            Text(
+                track.title.orEmpty(),
+                style = TrosicType.rowTitle,
+                color = if (active) T.c.brand else T.c.t1,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                track.artistString.orEmpty(),
+                style = TrosicType.rowSub,
+                color = T.c.t3,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         Text(track.durationString.orEmpty(), style = TrosicType.duration, color = T.c.t3, maxLines = 1)
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .pressScale(.92f, onMore),
+            contentAlignment = Alignment.Center,
+        ) {
+            TrosicIcon("more", size = 16.dp, tint = T.c.t3, contentDescription = "More actions")
+        }
     }
 }
 
@@ -3318,12 +3320,29 @@ private fun CircleIconButton(icon: String, description: String, onClick: () -> U
 // ----------------------------------------------------------------------------- Queue
 
 @Composable
+/**
+ * A queued entry the UI never catalogued (restored after a cold start, say): the sheet
+ * still needs a [Track] to show, and the metadata carries title, artist name and art.
+ * The catalogue id is the mediaId for Deezer items; device files keep their content URI,
+ * which the sheet's catalogue actions refuse rather than mistarget.
+ */
+private fun MediaItem.queueFallbackTrack(): Track {
+    val metadata = mediaMetadata
+    return Track(
+        id = mediaId.takeIf { it.isNotBlank() },
+        title = metadata.title?.toString(),
+        artists = metadata.artist?.toString()?.takeIf { it.isNotBlank() }
+            ?.let { listOf(Artist(name = it)) } ?: emptyList(),
+        albumArt = metadata.artworkUri?.toString()?.let { ImageDetails(fullUrl = it, thumbUrl = it) },
+    )
+}
+
 private fun QueueScreen(
     snapshot: PlayerSnapshot,
     actions: PlayerActions?,
     knownTracks: Map<String, Track>,
     onClear: () -> Unit,
-    onMore: (MediaItem) -> Unit,
+    onMore: (Track, MediaItem?) -> Unit,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val upNext = (snapshot.queue.size - snapshot.currentIndex - 1).coerceAtLeast(0)
@@ -3350,6 +3369,8 @@ private fun QueueScreen(
             Column(Modifier.padding(top = Spacing.md)) {
                 Text("NOW PLAYING", style = TrosicType.queueTitle, color = T.c.t3, modifier = Modifier.padding(horizontal = Spacing.xl, vertical = Spacing.step10))
                 if (snapshot.hasItem) {
+                    val currentItem = snapshot.queue.getOrNull(snapshot.currentIndex)
+                    val currentTrack = currentItem?.let { knownTracks[it.mediaId] ?: it.queueFallbackTrack() }
                     TrosicTrackRow(
                         snapshot.nowPlaying.title,
                         snapshot.nowPlaying.subtitle.orEmpty(),
@@ -3357,7 +3378,7 @@ private fun QueueScreen(
                         active = true,
                         coverUrl = snapshot.nowPlaying.coverUrl,
                         onClick = { actions?.togglePlay() },
-                        onMore = null,
+                        onMore = currentTrack?.let { song -> { onMore(song, null) } },
                     )
                 } else {
                     Text("Nothing playing. Tap any track to start.", style = TrosicType.settingSub, color = T.c.t3, modifier = Modifier.padding(horizontal = Spacing.step22, vertical = Spacing.md))
@@ -3389,7 +3410,7 @@ private fun QueueScreen(
                     explicit = track?.explicit == true,
                     coverUrl = metadata.artworkUri?.toString(),
                     onClick = { actions.jumpTo(item) },
-                    onMore = { onMore(item) },
+                    onMore = { onMore(track ?: item.queueFallbackTrack(), item) },
                 )
             }
         }
@@ -4140,7 +4161,16 @@ private fun ShowDesignScreen(
 // ----------------------------------------------------------------------------- History sheet
 
 @Composable
-private fun HistorySheetContent(history: List<RecentListen>, onTrack: (String) -> Unit) {
+/** A history entry is a name, a duration and art; that is enough for the shared track sheet. */
+private fun RecentListen.toTrack(): Track = Track(
+    id = id,
+    title = title,
+    artists = listOf(Artist(name = artist)),
+    durationSeconds = durationSeconds,
+    albumArt = artworkUrl?.let { ImageDetails(fullUrl = it, thumbUrl = it) },
+)
+
+private fun HistorySheetContent(history: List<RecentListen>, onTrack: (String) -> Unit, onMore: (RecentListen) -> Unit) {
     if (history.isEmpty()) {
         Text("Your listening history will appear here.", style = TrosicType.emptyText, color = T.c.t3, modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.step22), textAlign = TextAlign.Center)
     } else {
@@ -4150,6 +4180,12 @@ private fun HistorySheetContent(history: List<RecentListen>, onTrack: (String) -
                 Column(Modifier.weight(1f)) {
                     Text(listen.title, style = TrosicType.rowTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(listen.artist, style = TrosicType.rowSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, { onMore(listen) }),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TrosicIcon("more", size = 16.dp, tint = T.c.t3, contentDescription = "More actions")
                 }
             }
         }

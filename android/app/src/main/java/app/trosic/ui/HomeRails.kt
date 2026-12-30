@@ -32,6 +32,7 @@ import app.trosic.core.deezer.HomePageItem
 import app.trosic.core.deezer.HomePageItemType
 import app.trosic.core.deezer.HomePageSection
 import app.trosic.core.deezer.HomePageSectionLayout
+import app.trosic.core.deezer.Track
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.trosic.downloads.DownloadRegistry
 import androidx.compose.runtime.getValue
@@ -566,6 +567,7 @@ internal fun RailNumberedRows(
     items: List<HomePageItem>,
     onOpen: (HomePageItem) -> Unit,
     onSearch: (String) -> Unit,
+    onTrackActions: (Track) -> Unit,
 ) {
     val titled = items.filter { it.title?.isNotBlank() == true }
     val downloadedIds by DownloadRegistry.downloadedIds.collectAsStateWithLifecycle()
@@ -582,6 +584,7 @@ internal fun RailNumberedRows(
                 numbered = chartRowNumber(index),
                 coverUrl = item.imageUrl,
                 onClick = { if (railOpens(item)) onOpen(item) else onSearch(title) },
+                onMore = track?.let { song -> { onTrackActions(song) } },
             )
         }
     }
