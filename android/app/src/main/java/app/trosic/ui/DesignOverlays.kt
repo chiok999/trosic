@@ -350,6 +350,10 @@ private fun ActionSettingRow(
 internal fun TrosicTrackActionsContent(
     track: Track,
     liked: Boolean,
+    /** This track already has a plain-file download in Music/Trosic. */
+    downloaded: Boolean = false,
+    /** A plain-file download for this track is queued or running. */
+    downloading: Boolean = false,
     onAction: (TrackAction) -> Unit,
     /**
      * The page's [Reorder] verdict for the playlist this track is being shown from, or null when
@@ -378,6 +382,13 @@ internal fun TrosicTrackActionsContent(
     TrackActionRow("heart", if (liked) "Remove from Favourites" else "Add to Favourites") { onAction(TrackAction.ToggleFavourite) }
     TrackActionRow("plus", "Add to queue") { onAction(TrackAction.AddToQueue) }
     TrackActionRow("dl", "Download for offline") { onAction(TrackAction.DownloadForOffline) }
+    if (downloaded) {
+        TrackActionRow("check", "Downloaded") { onAction(TrackAction.PlayDownloaded) }
+    } else if (downloading) {
+        TrackActionRow("dl", "Downloading…") { }
+    } else {
+        TrackActionRow("folder", "Download") { onAction(TrackAction.DownloadFile) }
+    }
     TrackActionRow("share", "Share") { onAction(TrackAction.Share) }
     TrackActionRow("user", "Go to artist") { onAction(TrackAction.GoToArtist) }
     // "list", not "info": trosicIconResource has no info glyph, and its fallback is the help
@@ -486,7 +497,7 @@ internal fun TrosicCreditsContent(
     }
 }
 
-internal enum class TrackAction { ToggleFavourite, AddToQueue, DownloadForOffline, Share, GoToArtist, ViewCredits, MoveUp, MoveDown }
+internal enum class TrackAction { ToggleFavourite, AddToQueue, DownloadForOffline, DownloadFile, PlayDownloaded, Share, GoToArtist, ViewCredits, MoveUp, MoveDown }
 
 @Composable
 private fun TrackActionRow(icon: String, label: String, onClick: () -> Unit) {

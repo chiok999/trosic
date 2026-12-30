@@ -83,6 +83,9 @@ object SettingsFile {
      */
     fun mobileQuality(json: String?): Int = quality(json, "mobileQuality", QUALITY_MP3_128)
 
+    /** The quality plain-file downloads are fetched at; its own setting, defaulting to FLAC. */
+    fun downloadQuality(json: String?): Int = quality(json, "downloadQuality", QUALITY_FLAC)
+
     /** The stream quality to ask for on wifi. MP3 320 when unset, as in the Dart. */
     fun wifiQuality(json: String?): Int = quality(json, "wifiQuality", QUALITY_MP3_320)
 
@@ -140,6 +143,9 @@ object SettingsFile {
 
     fun withMobileQuality(json: String?, quality: Int): String =
         withQuality(json, "mobileQuality", quality)
+
+    fun withDownloadQuality(json: String?, quality: Int): String =
+        withQuality(json, "downloadQuality", quality)
 
     /**
      * Store the theme in the existing Dart shape. `System` is `useSystemTheme=true`; Light and

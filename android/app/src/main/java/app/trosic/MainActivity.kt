@@ -80,6 +80,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import app.trosic.downloads.DownloadHub
 
 /**
  * The app. One activity, one Compose tree, talking to [PlaybackService] through a media3
@@ -205,6 +206,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Plain-file downloads: loads the registry so track menus, rows and playback
+        // know which tracks already live in Music/Trosic.
+        DownloadHub.init(applicationContext)
         // Written before anything that can fail, and deleted by the first frame below. If the
         // next launch finds it still here, the previous one died before it ever drew - which is
         // exactly the failure that reads as "it just closes" and leaves nothing to report.
@@ -330,6 +334,7 @@ class MainActivity : ComponentActivity() {
                             onMusicMode = ::changeMusicMode,
                             onTheme = ::saveTheme,
                             onCacheSizeMb = ::saveCacheSizeMb,
+                            onDownloadQuality = ::saveDownloadQuality,
                         )
                         if (connected == null && controllerError != null) {
                             Column(Modifier.align(Alignment.TopCenter).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -532,6 +537,13 @@ class MainActivity : ComponentActivity() {
     private fun saveMobileQuality(quality: Int) {
         uiScope.launch {
             val saved = withContext(Dispatchers.IO) { settings.saveMobileQuality(quality) }
+            if (saved) refreshUserSettings()
+        }
+    }
+
+    private fun saveDownloadQuality(quality: Int) {
+        uiScope.launch {
+            val saved = withContext(Dispatchers.IO) { settings.saveDownloadQuality(quality) }
             if (saved) refreshUserSettings()
         }
     }

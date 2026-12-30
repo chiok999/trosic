@@ -39,6 +39,9 @@ import app.trosic.core.deezer.SearchRanking
 import app.trosic.core.deezer.SearchResults
 import app.trosic.core.deezer.SearchSection
 import app.trosic.core.deezer.Track
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.trosic.downloads.DownloadRegistry
+import androidx.compose.runtime.getValue
 
 /**
  * The results half of the search overlay.
@@ -79,6 +82,7 @@ internal fun SearchResultsContent(
     onShow: (app.trosic.core.deezer.Show) -> Unit,
     onEpisode: (app.trosic.core.deezer.ShowEpisode) -> Unit,
 ) {
+    val downloadedIds by DownloadRegistry.downloadedIds.collectAsStateWithLifecycle()
     val tracks = results.tracks.filter { explicitAllowed || it.explicit != true }
     val safeBottom = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val top = SearchRanking.topResult(results, query)
@@ -174,6 +178,7 @@ internal fun SearchResultsContent(
                             artist = track.artistString.orEmpty(),
                             duration = track.durationString.orEmpty(),
                             explicit = track.explicit == true,
+                            downloaded = track.id != null && track.id in downloadedIds,
                             coverUrl = track.albumArt?.full,
                             onArtist = track.artists.firstOrNull()?.id?.let { id -> { onArtist(id) } },
                             onClick = { onTrack(track) },

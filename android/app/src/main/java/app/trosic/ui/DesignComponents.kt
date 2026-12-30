@@ -900,6 +900,8 @@ internal fun TrosicTrackRow(
     artist: String,
     duration: String,
     explicit: Boolean = false,
+    /** A finished plain-file download exists for this track. */
+    downloaded: Boolean = false,
     active: Boolean = false,
     numbered: Int? = null,
     removeAction: Boolean = false,
@@ -930,6 +932,10 @@ internal fun TrosicTrackRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = if (numbered != null) TrosicType.chartTitle else TrosicType.rowTitle, color = if (active) T.c.brand else T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (explicit) ExplicitBadge()
+                if (downloaded) {
+                    Spacer(Modifier.width(Spacing.step6))
+                    TrosicIcon("check", size = 14.dp, tint = T.c.t2, contentDescription = "Downloaded")
+                }
                 if (active && !removeAction) {
                     Spacer(Modifier.width(7.dp))
                     TrosicEqualizer(active = true)

@@ -24,6 +24,8 @@ import app.trosic.SealedStreamCache
 import app.trosic.core.deezer.Track
 import app.trosic.core.deezer.deezerStreamUri
 import app.trosic.core.stream.DeezerStreamUri
+import app.trosic.downloads.DownloadRegistry
+import app.trosic.downloads.DownloadedTrack
 
 /**
  * The seam between the Compose screens and the media3 session.
@@ -103,6 +105,23 @@ data class PlayerSnapshot(
  */
 fun mediaItemFor(track: Track, quality: Int = StreamQuality.value): MediaItem? {
     val id = track.id ?: return null
+    // A finished plain-file download plays from disk: cheaper than the network, and it is
+    // the file the listener chose to keep. The registry stays empty until the app has
+    // loaded it, so early calls simply fall through to the stream.
+    DownloadRegistry.localUriFor(id)?.let { local ->
+        return MediaItem.Builder()
+            .setMediaId(id)
+            .setUri(local)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artistString)
+                    .setAlbumTitle(track.album?.title)
+                    .setArtworkUri(track.albumArt?.full?.let { it.toUri() })
+                    .build(),
+            )
+            .build()
+    }
     // One rule for the whole app: when Deezer serves a FALLBACK record, its id derives the
     // Blowfish key and its tokens resolve the stream. Building the URI inline here used to pair
     // the original id with the fallback's tokens, which decrypted every fallback track into
@@ -140,6 +159,23 @@ internal fun localMediaItemDataFor(track: LocalTrack) = LocalMediaItemData(
     album = track.album,
     artworkUri = track.artworkUri,
 )
+
+/** A finished plain-file download, played by content URI like any other local file. */
+internal fun downloadedMediaItemFor(entry: DownloadedTrack): MediaItem? {
+    val uriString = entry.uriString.takeIf { it.isNotBlank() } ?: return null
+    return MediaItem.Builder()
+        .setMediaId(entry.trackId)
+        .setUri(uriString.toUri())
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(entry.title)
+                .setArtist(entry.artist)
+                .setAlbumTitle(entry.album)
+                .setArtworkUri(entry.artworkUrl?.let { it.toUri() })
+                .build(),
+        )
+        .build()
+}
 
 /** A local file stays a content:// item; it never passes through Deezer's stream resolver. */
 internal fun localMediaItemFor(track: LocalTrack): MediaItem {
@@ -195,6 +231,9 @@ class PlayerActions(
     fun saveForOffline(track: Track): com.google.common.util.concurrent.ListenableFuture<SessionResult>? {
         val item = mediaItemFor(track) ?: return null
         val uri = item.localConfiguration?.uri?.toString() ?: return null
+        // A content:// here means the track already lives in Music/Trosic as a plain file;
+        // pinning it would re-encrypt the local file into the vault for no benefit.
+        if (uri.startsWith("content://") || uri.startsWith("file://")) return null
         val args = Bundle().apply {
             putString(KEY_OFFLINE_URI, uri)
             putString(KEY_OFFLINE_TRACK_ID, track.id)

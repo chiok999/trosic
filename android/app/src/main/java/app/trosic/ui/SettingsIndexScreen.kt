@@ -78,6 +78,14 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.trosic.downloads.DownloadHub
+import app.trosic.downloads.DownloadRegistry
+import app.trosic.downloads.DownloadState
+import app.trosic.downloads.DownloadedTrack
 
 internal enum class SettingsIndexGroup {
     ACCOUNT,
@@ -219,6 +227,9 @@ internal fun TrosicSettingsDestinationPage(
     cacheSizeMb: Long = SettingsFile.CACHE_SIZE_NORMAL_MB,
     onCacheSizeMb: (Long) -> Unit = {},
     onPlayOffline: (SealedStreamCache.PinnedTrack) -> Unit = {},
+    downloadQuality: Int = SettingsFile.QUALITY_FLAC,
+    onDownloadQuality: (Int) -> Unit = {},
+    onPlayDownloaded: (DownloadedTrack) -> Unit = {},
 ) {
     when (destination) {
         SettingsDestination.REPLAYS -> TrosicReplaySettingsPage(
@@ -274,6 +285,9 @@ internal fun TrosicSettingsDestinationPage(
                 SettingsDestination.DOWNLOADS -> DownloadsSettingsContent(
                     cacheSizeMb = cacheSizeMb,
                     onPlayOffline = onPlayOffline,
+                    downloadQuality = downloadQuality,
+                    onDownloadQuality = onDownloadQuality,
+                    onPlayDownloaded = onPlayDownloaded,
                 )
                 SettingsDestination.LOCAL_MUSIC -> LocalMusicSettingsContent()
                 SettingsDestination.STORAGE -> StorageSettingsContent(
@@ -307,6 +321,9 @@ internal fun TrosicSettingsSubpagePage(
 internal fun DownloadsSettingsContent(
     cacheSizeMb: Long = SettingsFile.CACHE_SIZE_NORMAL_MB,
     onPlayOffline: (SealedStreamCache.PinnedTrack) -> Unit = {},
+    downloadQuality: Int = SettingsFile.QUALITY_FLAC,
+    onDownloadQuality: (Int) -> Unit = {},
+    onPlayDownloaded: (DownloadedTrack) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -321,7 +338,143 @@ internal fun DownloadsSettingsContent(
         }
         loaded = true
     }
+    val activeDownloads by DownloadHub.active.collectAsStateWithLifecycle()
+    val downloadedTracks by DownloadRegistry.entries.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        SettingsCard {
+            Column(
+                Modifier.fillMaxWidth().padding(Spacing.md),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                Text("Download quality", style = TrosicType.settingTitle, color = T.c.t1)
+                Text(
+                    "Plain audio files saved to Music/Trosic, tagged and playable in any player. Deezer serves what your account allows; a lower quality may come back.",
+                    style = TrosicType.settingSub,
+                    color = T.c.t2,
+                )
+                DownloadQualityRow(
+                    title = "FLAC",
+                    description = "Lossless \u00b7 the largest files",
+                    selected = downloadQuality == SettingsFile.QUALITY_FLAC,
+                ) { onDownloadQuality(SettingsFile.QUALITY_FLAC) }
+                DownloadQualityRow(
+                    title = "MP3 320 kbps",
+                    description = "High quality \u00b7 far smaller files",
+                    selected = downloadQuality == SettingsFile.QUALITY_MP3_320,
+                ) { onDownloadQuality(SettingsFile.QUALITY_MP3_320) }
+                DownloadQualityRow(
+                    title = "MP3 128 kbps",
+                    description = "Standard quality \u00b7 the smallest files",
+                    selected = downloadQuality == SettingsFile.QUALITY_MP3_128,
+                ) { onDownloadQuality(SettingsFile.QUALITY_MP3_128) }
+            }
+        }
+        if (activeDownloads.isNotEmpty()) {
+            SettingsCard {
+                SettingsCardHeading(
+                    "Downloading \u00b7 ${activeDownloads.size}",
+                    "Each file lands in Music/Trosic when its download finishes.",
+                )
+            }
+            activeDownloads.forEach { item ->
+                val pct = item.progress
+                SettingsCard {
+                    SettingsCardHeading(
+                        item.title?.takeIf { it.isNotBlank() } ?: "Track",
+                        listOfNotNull(
+                            item.artist?.takeIf { it.isNotBlank() },
+                            when {
+                                item.state == DownloadState.FAILED -> item.error
+                                pct != null -> "${(pct * 100).toInt()}% \u00b7 ${formatStorageBytes(item.downloadedBytes)}"
+                                item.state == DownloadState.QUEUED -> "Queued"
+                                else -> formatStorageBytes(item.downloadedBytes)
+                            },
+                        ).joinToString(" \u00b7 "),
+                    )
+                    if (item.state == DownloadState.DOWNLOADING) {
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .padding(horizontal = Spacing.md, vertical = Spacing.xs),
+                        ) {
+                            val pct = item.progress
+                            if (pct != null) {
+                                LinearProgressIndicator(progress = { pct }, modifier = Modifier.fillMaxWidth())
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                        SettingsCardDivider()
+                        SettingsActionRow(
+                            title = "Cancel download",
+                            description = "",
+                            onClick = { DownloadHub.cancel(item.trackId) },
+                            danger = true,
+                        )
+                    } else if (item.state == DownloadState.FAILED) {
+                        SettingsCardDivider()
+                        SettingsActionRow(
+                            title = "Retry download",
+                            description = "Try this download again.",
+                            onClick = { DownloadHub.retry(item.trackId) },
+                        )
+                        SettingsCardDivider()
+                        SettingsActionRow(
+                            title = "Remove",
+                            description = "",
+                            onClick = { DownloadHub.cancel(item.trackId) },
+                            danger = true,
+                        )
+                    } else {
+                        SettingsCardDivider()
+                        SettingsActionRow(
+                            title = "Cancel download",
+                            description = "",
+                            onClick = { DownloadHub.cancel(item.trackId) },
+                            danger = true,
+                        )
+                    }
+                }
+            }
+        }
+        SettingsCard {
+            SettingsCardHeading(
+                "Downloaded files \u00b7 ${downloadedTracks.size}",
+                "Plain audio files in Music/Trosic that any player can open.",
+            )
+        }
+        if (downloadedTracks.isEmpty()) {
+            SettingsCard {
+                SettingsCardHeading(
+                    "No downloads yet",
+                    "Open a track\u2019s options and choose Download.",
+                )
+            }
+        }
+        downloadedTracks.forEach { entry ->
+            SettingsCard {
+                SettingsCardHeading(
+                    entry.title?.takeIf { it.isNotBlank() } ?: "Track",
+                    listOfNotNull(
+                        entry.artist?.takeIf { it.isNotBlank() },
+                        entry.format?.let { downloadFormatLabel(it) },
+                        formatStorageBytes(entry.sizeBytes),
+                    ).joinToString(" \u00b7 "),
+                )
+                SettingsCardDivider()
+                SettingsActionRow(
+                    title = "Play",
+                    description = "Play this downloaded file.",
+                    onClick = { onPlayDownloaded(entry) },
+                )
+                SettingsCardDivider()
+                SettingsActionRow(
+                    title = "Delete download",
+                    description = "Remove the file from Music/Trosic.",
+                    onClick = { DownloadHub.deleteDownloaded(entry.trackId) },
+                    danger = true,
+                )
+            }
+        }
         SettingsCard {
             SettingsCardHeading(
                 if (!loaded) "Loading offline tracks…" else "Offline tracks · ${tracks.size}",
@@ -1525,4 +1678,46 @@ private fun DrawScope.drawSettingsGlyph(icon: SettingsIndexIcon, color: Color) {
         }
         else -> Unit
     }
+}
+
+
+@Composable
+private fun DownloadQualityRow(
+    title: String,
+    description: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Radius.control))
+            .background(if (pressed) T.c.s2 else Color.Transparent)
+            .clickable(source, indication = null, onClick = onClick)
+            .padding(horizontal = Spacing.base, vertical = Spacing.step14),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.step14),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = TrosicType.action, color = T.c.t1, maxLines = 1)
+            Text(
+                description,
+                style = TrosicType.rowSub,
+                color = T.c.t3,
+                maxLines = 1,
+            )
+        }
+        if (selected) {
+            TrosicIcon("check", size = 18.dp, tint = T.c.brand)
+        }
+    }
+}
+
+private fun downloadFormatLabel(format: String): String = when {
+    format.contains("FLAC", ignoreCase = true) -> "FLAC"
+    format.contains("320") -> "MP3 320 kbps"
+    format.contains("128") -> "MP3 128 kbps"
+    else -> format
 }
