@@ -1970,7 +1970,7 @@ private fun HomeDesignScreen(
     // column capped at 440 on tablets rather than stretched artwork.
     val gutter = if (homeWindowWidth <= 359.dp) HomeSpacing.gutterNarrow else HomeSpacing.gutter
     LazyColumn(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(T.c.ambientTop, T.c.ambientMid, T.c.bg))),
         horizontalAlignment = Alignment.CenterHorizontally,
         contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
     ) {
@@ -2115,8 +2115,8 @@ private fun HomeCategoryGrid(
 @Composable
 private fun HomeCategoryTile(title: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
-        modifier.heightIn(min = 72.dp).clip(RoundedCornerShape(Radius.card)).background(T.c.s1)
-            .border(1.dp, T.c.line, RoundedCornerShape(Radius.card)).pressScale(.97f, onClick).padding(horizontal = Spacing.step14, vertical = 13.dp),
+        modifier.heightIn(min = 72.dp).clip(RoundedCornerShape(Radius.card)).background(T.c.glassFill)
+            .border(1.dp, T.c.glassHairline, RoundedCornerShape(Radius.card)).pressScale(.97f, onClick).padding(horizontal = Spacing.step14, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(11.dp),
     ) {
@@ -2141,7 +2141,7 @@ private fun ExploreDesignScreen(
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val public = state.publicBrowse
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(T.c.ambientTop, T.c.ambientMid, T.c.bg))), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.lg)) {
                 Text("Explore", style = TrosicType.pageTitle, color = T.c.t1)
@@ -2268,7 +2268,7 @@ private fun ExploreDesignScreen(
 private fun FakeSearchButton(onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(top = Spacing.step14).heightIn(min = 38.dp).clip(RoundedCornerShape(Radius.full))
-            .background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(Radius.full)).pressScale(.97f, onClick)
+            .background(T.c.glassFill).border(1.dp, T.c.glassHairline, RoundedCornerShape(Radius.full)).pressScale(.97f, onClick)
             .padding(horizontal = Spacing.step14),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -2332,7 +2332,7 @@ private fun EmptyRail(message: String) {
 
 @Composable
 private fun DesignErrorBanner(message: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.sm).clip(RoundedCornerShape(Radius.control)).background(T.c.s1).padding(Spacing.md)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.sm).clip(RoundedCornerShape(Radius.control)).background(T.c.glassFill).padding(Spacing.md)) {
         Text(message, style = TrosicType.settingSub, color = T.c.danger)
     }
 }
@@ -2371,7 +2371,7 @@ private fun LibraryDesignScreen(
             else -> list
         }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(T.c.ambientTop, T.c.ambientMid, T.c.bg))), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
         if (busy && items.isEmpty()) item { LoadingInline() }
         item {
             Row(Modifier.fillMaxWidth().padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.lg), verticalAlignment = Alignment.CenterVertically) {
@@ -2392,7 +2392,7 @@ private fun LibraryDesignScreen(
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.step14, bottom = Spacing.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Row(
-                    Modifier.heightIn(min = 38.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.s1).border(1.dp, T.c.line, RoundedCornerShape(Radius.full)).pressScale(.96f, onSort).padding(horizontal = Spacing.step10, vertical = Spacing.step6),
+                    Modifier.heightIn(min = 38.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.glassFill).border(1.dp, T.c.glassHairline, RoundedCornerShape(Radius.full)).pressScale(.96f, onSort).padding(horizontal = Spacing.step10, vertical = Spacing.step6),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Spacing.step6),
                 ) {
@@ -2443,8 +2443,8 @@ private fun LibraryDesignScreen(
 @Composable
 private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.heightIn(min = 38.dp).widthIn(max = 220.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.s1)
-            .border(1.dp, T.c.line, RoundedCornerShape(Radius.full)).padding(horizontal = Spacing.step14),
+        modifier.heightIn(min = 38.dp).widthIn(max = 220.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.glassFill)
+            .border(1.dp, T.c.glassHairline, RoundedCornerShape(Radius.full)).padding(horizontal = Spacing.step14),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
@@ -2560,11 +2560,11 @@ private fun FavouritesDesignScreen(
 ) {
     val tracks = state.tracks.filter { explicitAllowed || it.explicit != true }
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
+    LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(T.c.ambientTop, T.c.ambientMid, T.c.bg))), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
         item {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.step18).clip(RoundedCornerShape(Radius.hero)).background(T.c.s1)
-                    .border(1.dp, T.c.line, RoundedCornerShape(Radius.hero)).padding(Spacing.step18),
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.step18).clip(RoundedCornerShape(Radius.hero)).background(T.c.glassFill)
+                    .border(1.dp, T.c.glassHairline, RoundedCornerShape(Radius.hero)).padding(Spacing.step18),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -2800,11 +2800,45 @@ private fun ArtistDesignScreen(
     // status bar with no scrim - white text under a white clock in light theme. Padding the list's
     // own top edge means the content starts below the bar and every row keeps clear of it as it
     // scrolls, which is the same thing TrosicHeader does for Home with a permanent header.
+    // The cover wash, as on album and playlist pages: the artist's own colour behind the
+    // header, settling into the page colour by 40% of the viewport. The header items are
+    // wrapped in OnColourSurface below so their ink survives light covers; the track list
+    // keeps the ordinary theme tokens.
+    val coverAccent = rememberCoverTint(artist?.picture?.full)
+    val baseRgb = with(T.c.bg) {
+        Rgb((red * 255).roundToInt(), (green * 255).roundToInt(), (blue * 255).roundToInt())
+    }
+    val headerTop = coverAccent?.let { accent ->
+        val dominant = with(accent) {
+            Rgb((red * 255).roundToInt(), (green * 255).roundToInt(), (blue * 255).roundToInt())
+        }
+        val wash = washColour(dominant, baseRgb)
+        Color(wash.r, wash.g, wash.b)
+    }
+    val headerColour by animateColorAsState(
+        targetValue = headerTop ?: T.c.bg,
+        animationSpec = tween(designMotionDuration(600), easing = LinearEasing),
+        label = "artistHeaderWash",
+    )
+    val sheet = T.c.bg
+    Box(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to headerColour,
+                    0.4f to sheet,
+                    1f to sheet,
+                ),
+                size = size,
+            )
+        }
+
     LazyColumn(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
         contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
     ) {
         item {
+            OnColourSurface {
             Row(
                 Modifier.fillMaxWidth()
                     .padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.md, bottom = Spacing.sm),
@@ -2815,8 +2849,10 @@ private fun ArtistDesignScreen(
                 Text(state.artist?.name?.uppercase() ?: "ARTIST", style = TrosicType.fullLabel, color = T.c.t3, maxLines = 1)
                 Spacer(Modifier.size(40.dp))
             }
+            }
         }
         item {
+            OnColourSurface {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = Spacing.xl),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
@@ -2863,11 +2899,13 @@ private fun ArtistDesignScreen(
                     }
                 }
             }
+            }
         }
         state.error?.let { error -> item { DesignErrorBanner(error) } }
         if (state.busy && artist == null) item { LoadingInline() }
         if (artist != null) {
             item {
+                OnColourSurface {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.lg, bottom = Spacing.xs),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.step10),
@@ -2875,6 +2913,7 @@ private fun ArtistDesignScreen(
                 ) {
                     TrosicButton("Play", icon = "play", solid = true, modifier = Modifier.weight(1f)) { onPlay(false) }
                     TrosicButton("Shuffle", icon = "shuffle", solid = false, modifier = Modifier.weight(1f)) { onPlay(true) }
+                }
                 }
             }
 
@@ -2886,7 +2925,7 @@ private fun ArtistDesignScreen(
                 item {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.step10)
-                            .clip(RoundedCornerShape(Radius.control)).background(T.c.s1)
+                            .clip(RoundedCornerShape(Radius.control)).background(T.c.glassFill)
                             .pressScale(.98f, onFavourites).padding(horizontal = Spacing.step14, vertical = Spacing.md),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Spacing.step10),
@@ -3049,6 +3088,7 @@ private fun ArtistDesignScreen(
             }
         }
     }
+    }
 }
 
 /** Popular artist track row: rank, cover, title and artist, favourite action, and duration. */
@@ -3063,7 +3103,7 @@ internal fun ArtistPopularRow(
 ) {
     Row(
         Modifier.fillMaxWidth()
-            .background(if (active) T.c.s1 else Color.Transparent)
+            .background(if (active) T.c.glassFill else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = Spacing.xl, vertical = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
@@ -3138,7 +3178,7 @@ internal fun ArtistPopularRow(
 private fun ReleaseChip(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(Radius.full))
-            .background(if (selected) T.c.t1 else T.c.s1)
+            .background(if (selected) T.c.t1 else T.c.glassFill)
             .pressScale(.95f, onClick)
             .padding(horizontal = Spacing.step14),
         contentAlignment = Alignment.Center,
@@ -3363,7 +3403,7 @@ private fun SearchPlaceholder(onClose: () -> Unit) {
             modifier = Modifier.padding(top = Spacing.step6),
         )
         Box(
-            Modifier.padding(top = Spacing.step18).clip(RoundedCornerShape(Radius.full)).background(T.c.s1)
+            Modifier.padding(top = Spacing.step18).clip(RoundedCornerShape(Radius.full)).background(T.c.glassFill)
                 .pressScale(.96f, onClose).padding(horizontal = Spacing.xl, vertical = Spacing.step10),
         ) {
             Text("Close search", style = TrosicType.chip, color = T.c.t1)
@@ -3445,8 +3485,8 @@ private fun SearchDesignOverlay(
     ) {
         Row(Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md, bottom = Spacing.step10), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.step10)) {
             Row(
-                Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.s1)
-                    .border(1.dp, T.c.line2, RoundedCornerShape(Radius.full)).padding(horizontal = Spacing.lg),
+                Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.glassFill)
+                    .border(1.dp, T.c.glassHairline, RoundedCornerShape(Radius.full)).padding(horizontal = Spacing.lg),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.step10),
             ) {
@@ -3831,7 +3871,7 @@ private fun SectionDesignScreen(
                 ) {
                     Row(
                         Modifier.pressScale(.95f, { onOrder() })
-                            .clip(RoundedCornerShape(Radius.full)).background(T.c.s1)
+                            .clip(RoundedCornerShape(Radius.full)).background(T.c.glassFill)
                             .padding(horizontal = Spacing.md, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -3885,7 +3925,7 @@ private fun SectionDesignScreen(
 private fun SectionChip(label: String, selected: Boolean, count: Int, onClick: () -> Unit) {
     Box(
         Modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(Radius.full))
-            .background(if (selected) T.c.t1 else T.c.s1)
+            .background(if (selected) T.c.t1 else T.c.glassFill)
             .pressScale(.95f, onClick)
             .padding(horizontal = Spacing.step14),
         contentAlignment = Alignment.Center,
