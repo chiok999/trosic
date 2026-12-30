@@ -465,8 +465,17 @@ android {
         //                   flat s1 surfaces. The shell's translucent mode
         //                   (built for this, never switched on) finally
         //                   has callers; the home tabs stay flat.
-        versionCode 181
-        versionName "1.10.130"
+        // 1.10.131          Glass reaches the browsing pages: Home,
+        //                   Explore, Library and Favourites draw over the
+        //                   settings ambient wash with glass cards, chips
+        //                   and search fields; the artist page gets its
+        //                   cover-colour wash (the album-detail pattern,
+        //                   OnColourSurface ink included) and the sign-in
+        //                   sheet goes translucent over its gradient.
+        //                   Wallet cards stay flat — physical cards on
+        //                   the frosted page, per the approved spec.
+        versionCode 182
+        versionName "1.10.131"
     }
 
     signingConfigs {

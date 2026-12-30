@@ -133,7 +133,7 @@ internal fun TrosicLandingScreen(
                 Modifier.fillMaxWidth()
                     .shadow(if (dark) 0.dp else 16.dp, RoundedCornerShape(topStart = Radius.hero, topEnd = Radius.hero))
                     .clip(RoundedCornerShape(topStart = Radius.hero, topEnd = Radius.hero))
-                    .background(palette.sheet)
+                    .background(palette.sheet.copy(alpha = if (dark) 0.78f else 0.82f))
                     .border(1.dp, palette.hairline, RoundedCornerShape(topStart = Radius.hero, topEnd = Radius.hero))
                     .navigationBarsPadding()
                     .padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 24.dp),
