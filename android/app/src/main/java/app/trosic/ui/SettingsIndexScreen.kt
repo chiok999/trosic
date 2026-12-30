@@ -494,7 +494,6 @@ private fun formatStorageBytes(bytes: Long): String = when {
 }
 
 @Composable
-@Composable
 internal fun StorageSettingsContent() {
     val context = LocalContext.current
     var usage by remember { mutableStateOf<PhaseFourStorageUsage?>(null) }

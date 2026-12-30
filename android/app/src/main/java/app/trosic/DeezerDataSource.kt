@@ -613,6 +613,16 @@ private class SchemeDispatchDataSource(
         override fun close() = Unit
     }
 
+    /** Turns the retrying byte source into an InputStream for tracks that are not encrypted. */
+    private class ByteSourceInputStream(private val source: ByteSource) : InputStream() {
+        private val one = ByteArray(1)
+
+        override fun read(): Int = read(one, 0, 1).let { if (it == -1) -1 else one[0].toInt() and 0xFF }
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+            if (length == 0) 0 else source.read(buffer, offset, length)
+        override fun close() = source.close()
+    }
+
     companion object {
         /** One browser identity for every Deezer host. */
         private const val USER_AGENT =
