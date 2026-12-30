@@ -131,6 +131,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Brush
 import kotlin.math.roundToInt
+import app.trosic.downloads.DownloadHub
+import app.trosic.downloads.DownloadRegistry
+import app.trosic.downloads.DownloadState
+import app.trosic.downloads.downloadSpecFor
 
 /**
  * The Library grid from the account the presenter already loaded.
@@ -209,8 +213,11 @@ internal fun TrosicDesignApp(
     onMusicMode: (MusicMode) -> Unit,
     onTheme: (SettingsTheme) -> Unit,
     onCacheSizeMb: (Long) -> Unit,
+    onDownloadQuality: (Int) -> Unit,
 ) {
     val state by presenter.state.collectAsStateWithLifecycle()
+    val downloadedIds by DownloadRegistry.downloadedIds.collectAsStateWithLifecycle()
+    val activeDownloads by DownloadHub.active.collectAsStateWithLifecycle()
     // Mode playback fetches its own Flow config, so it needs a scope that outlives a tap.
     val modeScope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -847,6 +854,33 @@ internal fun TrosicDesignApp(
                     toast(e.message ?: "Couldn't prepare this track for offline playback")
                 }
             }
+            TrackAction.DownloadFile -> scope.launch {
+                try {
+                    val playable = if (mediaItemFor(track) != null) track
+                        else presenter.resolvePlaybackTrack(track)
+                    val spec = downloadSpecFor(playable, settings.downloadQuality)
+                    if (spec == null) {
+                        toast("This track cannot be downloaded")
+                    } else {
+                        DownloadHub.init(context)
+                        val started = DownloadHub.enqueue(spec)
+                        toast(if (started) "Downloading" else "Already downloaded or downloading")
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    toast(e.message ?: "Couldn't start this download")
+                }
+            }
+            TrackAction.PlayDownloaded -> {
+                val item = mediaItemFor(track)
+                if (item != null && actions != null) {
+                    actions.playQueue(listOf(item), 0)
+                    playerOpen = true
+                } else {
+                    toast("This track cannot be played")
+                }
+            }
             TrackAction.Share -> shareTrack(context, track, ::toast)
             TrackAction.GoToArtist -> {
                 val artistId = track.artists.firstOrNull()?.id
@@ -1153,6 +1187,19 @@ internal fun TrosicDesignApp(
                             },
                             cacheSizeMb = settings.cacheSizeMb,
                             onCacheSizeMb = onCacheSizeMb,
+                            downloadQuality = settings.downloadQuality,
+                            onDownloadQuality = onDownloadQuality,
+                            onPlayDownloaded = { entry ->
+                                val item = downloadedMediaItemFor(entry)
+                                if (item != null && actions != null) {
+                                    actions.playQueue(listOf(item), 0)
+                                    settingsPage = false
+                                    selectedSettingsDestination = null
+                                    playerOpen = true
+                                } else {
+                                    toast("This track cannot be played")
+                                }
+                            },
                             onPlayOffline = { track ->
                                 if (actions == null) {
                                     toast("Playback service is unavailable")
@@ -1682,6 +1729,10 @@ internal fun TrosicDesignApp(
                             TrosicTrackActionsContent(
                                 track = sheet.track,
                                 liked = sheet.track.id in likedIds,
+                                downloaded = sheet.track.id != null && sheet.track.id in downloadedIds,
+                                downloading = activeDownloads.any {
+                                    it.trackId == sheet.track.id && it.state != DownloadState.FAILED
+                                },
                                 onAction = { handleTrackAction(sheet.track, it) },
                                 reorder = if (page != null && index >= 0) page.reorder else null,
                                 atFirst = index <= 0,
@@ -2558,6 +2609,7 @@ private fun FavouritesDesignScreen(
     onExplore: () -> Unit,
     onArtist: (String) -> Unit,
 ) {
+    val downloadedIds by DownloadRegistry.downloadedIds.collectAsStateWithLifecycle()
     val tracks = state.tracks.filter { explicitAllowed || it.explicit != true }
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(T.c.ambientTop, T.c.ambientMid, T.c.bg))), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
@@ -2607,6 +2659,7 @@ private fun FavouritesDesignScreen(
                     artist = track.artistString.orEmpty(),
                     duration = track.durationString.orEmpty(),
                     explicit = track.explicit == true,
+                    downloaded = track.id != null && track.id in downloadedIds,
                     active = track.id == activeId,
                     removeAction = true,
                     coverUrl = track.albumArt?.full,
@@ -2638,6 +2691,7 @@ private fun DetailDesignScreen(
     onArtist: (String) -> Unit,
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val downloadedIds by DownloadRegistry.downloadedIds.collectAsStateWithLifecycle()
     val tracks = state.tracks.filter { explicitAllowed || it.explicit != true }
 
     // Brief :55: "Album, playlist and artist page headers: a gradient behind the cover that fades
@@ -2759,6 +2813,7 @@ private fun DetailDesignScreen(
                 artist = track.artistString.orEmpty(),
                 duration = track.durationString.orEmpty(),
                 explicit = track.explicit == true,
+                downloaded = track.id != null && track.id in downloadedIds,
                 active = track.id == activeId,
                 coverUrl = track.albumArt?.full,
                 onArtist = track.artists.firstOrNull()?.id?.let { id -> { onArtist(id) } },

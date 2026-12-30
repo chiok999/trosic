@@ -185,6 +185,25 @@ class SettingsQualityTest {
     }
 
     @Test
+    fun `download quality defaults to flac and round trips by name`() {
+        assertEquals(9, SettingsFile.downloadQuality(null))
+        assertEquals(9, SettingsFile.downloadQuality("{}"))
+        assertEquals(3, SettingsFile.downloadQuality(SettingsFile.withDownloadQuality("{}", 3)))
+        assertEquals(1, SettingsFile.downloadQuality(SettingsFile.withDownloadQuality(null, 1)))
+        assertEquals(9, SettingsFile.downloadQuality("""{"downloadQuality":"BOGUS"}"""))
+    }
+
+    @Test
+    fun `writing the download quality preserves the rest of the document`() {
+        val json = """{"wifiQuality":"FLAC","arl":"secret"}"""
+        val updated = SettingsFile.withDownloadQuality(json, 3)
+
+        assertEquals(3, SettingsFile.downloadQuality(updated))
+        assertEquals(9, SettingsFile.wifiQuality(updated))
+        assertEquals("secret", SettingsFile.arl(updated))
+    }
+
+    @Test
     fun `a quality this build does not recognise falls back instead of guessing`() {
         assertEquals(3, SettingsFile.wifiQuality("""{"wifiQuality":"OPUS"}"""))
         assertEquals(1, SettingsFile.mobileQuality("""{"mobileQuality":3}"""))
