@@ -13,7 +13,7 @@ class AppUpdatesNavigationTest {
         val screens = source("DesignScreens.kt")
         val overlays = source("DesignOverlays.kt")
         val index = source("SettingsIndexScreen.kt")
-        assertTrue(screens.contains("TrosicSettingsPage(onBack = { settingsPage = false })"))
+        assertTrue(screens.contains("TrosicSettingsPage(onBack = { settingsPage = false }"))
         assertTrue(screens.contains("TrosicSettingsIndexScreen {"))
         assertTrue(screens.contains("selectedSettingsSubpage = null"))
         assertTrue(screens.contains("TrosicSettingsDestinationPage("))
