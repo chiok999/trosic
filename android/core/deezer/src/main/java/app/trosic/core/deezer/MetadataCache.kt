@@ -18,7 +18,6 @@ internal const val METADATA_CACHE_MAX_AGE_MS: Long = 3L * 24 * 60 * 60 * 1000L
 /** File name for the metadata snapshot, kept in cacheDir so the OS may reclaim it under pressure. */
 public const val METADATA_CACHE_FILE_NAME = "metadata.json"
 
-public const val LOW_STORAGE_THRESHOLD_BYTES: Long = 1L * 1024 * 1024 * 1024L
 
 /** A snapshot narrow enough to render a screen from before the network answers. */
 public data class MetadataSnapshot(

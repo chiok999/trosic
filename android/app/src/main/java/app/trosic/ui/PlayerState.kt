@@ -20,7 +20,6 @@ import androidx.media3.session.SessionResult
 import app.trosic.core.deezer.AutoLibrary
 import app.trosic.core.deezer.MusicMode
 import app.trosic.QueueStore
-import app.trosic.SealedStreamCache
 import app.trosic.core.deezer.Track
 import app.trosic.core.deezer.deezerStreamUri
 import app.trosic.core.stream.DeezerStreamUri
@@ -36,15 +35,8 @@ import app.trosic.downloads.DownloadedTrack
  * screens against a fake in tests later, the same way the browse presenter already is.
  */
 
-const val ACTION_SAVE_TRACK_OFFLINE = "app.trosic.saveTrackOffline"
-
 /** Device URIs are playback/cache identities, never catalogue ids for Deezer APIs. */
 internal fun isLocalMediaId(id: String): Boolean = id.startsWith("content://") || id.startsWith("file://")
-const val KEY_OFFLINE_URI = "offline_uri"
-const val KEY_OFFLINE_TRACK_ID = "offline_track_id"
-const val KEY_OFFLINE_TITLE = "offline_title"
-const val KEY_OFFLINE_ARTIST = "offline_artist"
-const val KEY_OFFLINE_MESSAGE = "offline_message"
 
 /**
  * The quality new `trosic-stream://` URIs are built with.
@@ -194,57 +186,11 @@ internal fun localMediaItemFor(track: LocalTrack): MediaItem {
         .build()
 }
 
-/** A sealed pinned Deezer item; its marker lets each mode's queue restore it without a catalog call. */
-fun offlineMediaItemFor(track: SealedStreamCache.PinnedTrack): MediaItem {
-    val uri = DeezerStreamUri(
-        quality = track.quality.takeIf { it in 1..9 } ?: 8,
-        trackId = track.id,
-        streamTrackId = track.id,
-        trackToken = "offline",
-        mediaVersion = "offline",
-        md5Origin = "offline",
-    )
-    return MediaItem.Builder()
-        .setMediaId(track.id)
-        .setUri(uri.toUriString())
-        .setMediaMetadata(
-            MediaMetadata.Builder()
-                .setTitle(track.title)
-                .setArtist(track.artist)
-                .setExtras(Bundle().apply { putString(QueueStore.EXTRA_OFFLINE_PIN, "true") })
-                .build(),
-        )
-        .build()
-}
-
 /** Everything a screen can ask of the session. */
 class PlayerActions(
     val controller: MediaController,
     private val musicMode: () -> MusicMode = { MusicMode.HYBRID },
 ) {
-
-    /** Play a vault entry without needing catalogue metadata or a network-backed lookup. */
-    fun playOffline(track: SealedStreamCache.PinnedTrack) {
-        if (musicMode().includesLocalMusic) playQueue(listOf(offlineMediaItemFor(track)), 0)
-    }
-
-    fun saveForOffline(track: Track): com.google.common.util.concurrent.ListenableFuture<SessionResult>? {
-        val item = mediaItemFor(track) ?: return null
-        val uri = item.localConfiguration?.uri?.toString() ?: return null
-        // A content:// here means the track already lives in Music/Trosic as a plain file;
-        // pinning it would re-encrypt the local file into the vault for no benefit.
-        if (uri.startsWith("content://") || uri.startsWith("file://")) return null
-        val args = Bundle().apply {
-            putString(KEY_OFFLINE_URI, uri)
-            putString(KEY_OFFLINE_TRACK_ID, track.id)
-            putString(KEY_OFFLINE_TITLE, track.title.orEmpty())
-            putString(KEY_OFFLINE_ARTIST, track.artistString.orEmpty())
-        }
-        return controller.sendCustomCommand(
-            SessionCommand(ACTION_SAVE_TRACK_OFFLINE, Bundle.EMPTY),
-            args,
-        )
-    }
 
     /** Play device files through Media3's ordinary content:// data source, never Deezer's resolver. */
     fun playLocalQueue(tracks: List<LocalTrack>, startIndex: Int) {
@@ -254,10 +200,8 @@ class PlayerActions(
     private fun allowedByMode(item: MediaItem): Boolean {
         val mode = musicMode()
         val uri = item.localConfiguration?.uri
-        val pinned = item.mediaMetadata.extras?.getString(QueueStore.EXTRA_OFFLINE_PIN) == "true"
         return when {
-            uri?.scheme == DeezerStreamUri.SCHEME ->
-                if (pinned) mode.includesLocalMusic else mode.allowsDeezerMusicNetwork
+            uri?.scheme == DeezerStreamUri.SCHEME -> mode.allowsDeezerMusicNetwork
             uri?.scheme == "content" || uri?.scheme == "file" -> mode.includesLocalMusic
             else -> mode.allowsDeezerMusicNetwork
         }

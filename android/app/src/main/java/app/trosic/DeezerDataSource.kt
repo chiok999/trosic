@@ -22,7 +22,6 @@ import app.trosic.core.stream.ChunkedDecryptingStream
 import app.trosic.core.stream.DeezerStreamUri
 import app.trosic.core.stream.SonoraStream
 import app.trosic.core.stream.StreamFailure
-import java.io.File
 import java.io.IOException
 import java.io.InputStream
 
@@ -221,9 +220,7 @@ private data class OpenedSource(
 class DeezerDataSource(
     private val httpFactory: HttpDataSource.Factory,
     private val resolver: StreamUrlResolver,
-    /** Sealed, pre-decryption cache. Null disables instant replay of recent tracks. */
-    private val vault: SealedStreamCache? = null,
-    /** Dynamic music-mode policy; Local Music may use a verified vault hit but never resolve/fetch. */
+    /** Dynamic music-mode policy; Local Music may never resolve/fetch a Deezer stream. */
     private val allowNetwork: () -> Boolean = { true },
 ) : DataSource {
 
@@ -248,26 +245,16 @@ class DeezerDataSource(
 
         listeners.forEach { it.onTransferInitializing(this, dataSpec, /* isNetwork = */ true) }
 
-        // A kept track plays with no network at all: the vault records the id the CDN served, and
-        // the decryption key is derived from that id and the fallback secret, which needs no
-        // session. Read and authenticate the entry before deciding whether this is a hit; a
-        // damaged entry is discarded and the normal resolver/cache path can fetch a replacement.
-        val vault = this.vault
-        val networkAllowed = allowNetwork()
-        val offline = vault?.let { cache ->
-            runCatching { OfflineLookup.hit(cache, parsed, requirePinned = !networkAllowed) }.getOrNull()
-        }
-        val offlineBytes = offline?.let { hit -> runCatching { vault.read(hit.file) }.getOrNull() }
-        val usableOffline = offline?.takeIf { offlineBytes != null }
-        if (usableOffline == null && !networkAllowed) {
+        // Local Music mode never resolves or fetches a Deezer stream. Tracks kept as plain
+        // files never reach this source at all: they play through the ordinary content://
+        // data source, so a trosic-stream:// URI here in that mode has no legal source.
+        if (!allowNetwork()) {
             throw DataSourceException(
-                IOException("This Deezer track is not saved for Local Music playback"),
+                IOException("Deezer playback is unavailable in this music mode"),
                 PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             )
         }
-        // Leave the index row until a replacement stream completes: remember() will preserve
-        // its pinned flag and title. If the network also fails, the next lookup drops the stale row.
-        val served = usableOffline?.stream ?: try {
+        val served = try {
             resolver.resolve(parsed)
         } catch (e: IOException) {
             throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
@@ -280,41 +267,11 @@ class DeezerDataSource(
         // 2048-byte block (or the real file tail) before deciding what bytes to expose.
         val upstreamLength = upstreamLengthFor(served.encrypted, dataSpec.length)
 
-        // A verified vault hit needs no socket. Otherwise, try the format-keyed playback cache
-        // before opening the CDN stream.
-        val cached = when {
-            usableOffline != null -> offlineBytes
-            served.encrypted && vault != null -> runCatching {
-                vault.read(vault.fileFor(parsed.trackId, served.format ?: StreamInfoLog.formatFor(served.quality)))
-            }.getOrNull()
-            else -> null
-        }
-
         // This is Sonora's ranged reader: one signed URL until the CDN refuses it, then a
         // bounded renewal, and every dropped read resumes at the first missing byte. It lives
         // below the player, so a hiccup never becomes a track change.
-        val network = if (cached == null) {
-            ResumingByteSource(parsed, served, upstreamPosition, upstreamLength, allowNetwork)
-        } else null
-        val sourceLength = when {
-            cached != null -> (cached.size - upstreamPosition).coerceAtLeast(0L)
-            else -> network?.open() ?: C.LENGTH_UNSET.toLong()
-        }
-
-        // Only a whole-file, from-the-start request may populate the cache. A seek is a fragment
-        // and must never become a "complete" entry that later plays short.
-        val cacheEntry = when {
-            // Reading through a verified offline hit needs no write; the entry already exists.
-            usableOffline != null -> null
-            cached == null && vault != null && served.encrypted -> runCatching {
-                vault.fileFor(parsed.trackId, served.format ?: StreamInfoLog.formatFor(served.quality))
-            }.getOrNull()
-            else -> null
-        }
-        val partial = cacheEntry?.let { File(it.parentFile, "${it.name}.${System.nanoTime()}.part") }
-        val cacheWriter = if (cached == null && vault != null && cacheEntry != null &&
-            upstreamPosition == 0L && dataSpec.length == C.LENGTH_UNSET.toLong()
-        ) partial else null
+        val network = ResumingByteSource(parsed, served, upstreamPosition, upstreamLength, allowNetwork)
+        val sourceLength = network.open()
 
         val available = when {
             dataSpec.length != C.LENGTH_UNSET.toLong() -> dataSpec.length
@@ -327,30 +284,15 @@ class DeezerDataSource(
         }
 
         stream = if (served.encrypted) {
-            val bytes: ByteSource = when {
-                cached != null -> ByteArrayByteSource(cached, upstreamPosition)
-                network != null && cacheWriter != null -> TeeByteSource(
-                    network, cacheWriter, vault!!, cacheEntry!!, served.effectiveTrackId,
-                    index = TeeByteSource.Kept(
-                        uiTrackId = parsed.trackId,
-                        format = served.format,
-                        // Offline matching is against the request setting carried by the URI
-                        // (including Auto=8), not the lower format Deezer may actually serve.
-                        quality = parsed.quality,
-                    ),
-                )
-                else -> network!!
-            }
             // The key belongs to the id Deezer actually served, not the one the UI asked for.
             ChunkedDecryptingStream(
-                bytes,
+                network,
                 DeezerCrypto.trackKey(served.effectiveTrackId),
                 alignment,
                 available,
             )
         } else {
-            cacheWriter?.delete()
-            ByteSourceInputStream(network!!)
+            ByteSourceInputStream(network)
         }
 
         uri = dataSpec.uri
@@ -586,33 +528,8 @@ class DeezerDataSource(
     class Factory(
         context: Context,
         private val resolverProvider: () -> StreamUrlResolver?,
-        private val vault: SealedStreamCache? = null,
-        /**
-         * The vault's budget, when this factory is the one opening it.
-         *
-         * Read at open time from the listener's cache setting, so a chosen limit actually limits
-         * the vault rather than the metadata tier.
-         */
-        private val vaultMaxBytes: Long? = null,
         private val allowNetwork: () -> Boolean = { true },
     ) : DataSource.Factory {
-        // Resolved lazily so the Android KeyStore is not touched on the main thread at
-        // construction time (and never in a JVM unit test that supplies its own cache).
-        //
-        // Null on failure, deliberately. The KeyStore can legitimately refuse on a device whose
-        // lock screen was removed, or where the key was invalidated - and that must cost the
-        // instant-replay cache, never playback itself. Before this, opening the vault threw out
-        // of the data source factory and every stream failed at once.
-        private val streamVault: SealedStreamCache? by lazy {
-            vault ?: runCatching {
-                if (vaultMaxBytes != null) {
-                    SealedStreamCache.get(context, vaultMaxBytes)
-                } else {
-                    SealedStreamCache.get(context)
-                }
-            }.getOrNull()
-        }
-
         private val httpFactory = DefaultHttpDataSource.Factory()
             .setConnectTimeoutMs(10_000)
             .setReadTimeoutMs(15_000)
@@ -628,7 +545,7 @@ class DeezerDataSource(
         private val ordinary = DefaultDataSource.Factory(context)
 
         private val deezer = DataSource.Factory {
-            resolverProvider()?.let { DeezerDataSource(httpFactory, it, streamVault, allowNetwork) }
+            resolverProvider()?.let { DeezerDataSource(httpFactory, it, allowNetwork) }
                 ?: UnresolvedDataSource()
         }
 
@@ -694,140 +611,6 @@ private class SchemeDispatchDataSource(
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int = C.RESULT_END_OF_INPUT
         override fun getUri(): Uri? = null
         override fun close() = Unit
-    }
-
-    /** Serves cached ciphertext from memory, starting at the aligned upstream position. */
-    private class ByteArrayByteSource(bytes: ByteArray, position: Long) : ByteSource {
-        private val data = bytes
-        private var cursor = position.coerceAtLeast(0L).coerceAtMost(data.size.toLong())
-
-        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-            if (length == 0) return 0
-            if (cursor >= data.size) return -1
-            val count = minOf(length.toLong(), data.size - cursor).toInt()
-            System.arraycopy(data, cursor.toInt(), buffer, offset, count)
-            cursor += count
-            return count
-        }
-
-        override fun close() = Unit
-    }
-
-    /**
-     * Tees the raw (still encrypted) bytes into a temporary file and seals it on a clean EOF.
-     * A paused or abandoned stream never becomes a cache entry: the temp file is deleted on
-     * close unless the upstream really reached the end.
-     *
-     * **The cache is an optimisation and must never be able to fail a stream.** Every file
-     * operation here is best-effort: a missing directory, a full disk, a revoked permission or
-     * a failed seal all degrade to "do not cache this track", and the bytes the player asked
-     * for still flow through untouched. This class used to open its temp file in a field
-     * initialiser with no guard, so a single `FileNotFoundException` (the vault directory did
-     * not exist on a fresh install) propagated out of `DataSource.open()` and *every* track
-     * failed - the whole app silent, for a feature that is purely an accelerator.
-     */
-    internal class TeeByteSource(
-        private val delegate: ByteSource,
-        private val partial: File,
-        private val vault: SealedStreamCache,
-        private val entry: File,
-        /** The id the CDN served; the decryption key is derived from it, so offline play needs it. */
-        private val trackId: String,
-        /** What the vault records so the next play can find this entry with no resolve. */
-        private val index: Kept? = null,
-    ) : ByteSource {
-
-        /** The two facts the index needs, filled in by the caller that knows them. */
-        data class Kept(
-            val uiTrackId: String,
-            val format: String?,
-            /** Requested URI quality, not the wire format quality Deezer selected. */
-            val quality: Int,
-        )
-        private var output: java.io.OutputStream? = runCatching {
-            partial.parentFile?.mkdirs()
-            partial.outputStream()
-        }.getOrNull()
-
-        private var complete = false
-
-        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-            val read = delegate.read(buffer, offset, length)
-            if (read > 0) {
-                // A write failure stops the tee, not the track: drop the partial and carry on
-                // reading from the network.
-                output?.let { sink ->
-                    try {
-                        sink.write(buffer, offset, read)
-                    } catch (_: IOException) {
-                        stopTee()
-                    }
-                }
-            }
-            if (read < 0 && !complete) {
-                complete = true
-                val sink = output
-                output = null
-                runCatching { sink?.close() }.exceptionOrNull()
-                if (sink != null) {
-                    val wrote = runCatching {
-                        vault.write(entry, partial, SealedStreamCache.Facts(effectiveId = trackId))
-                    }.isSuccess
-                    // Only index what was actually written: an index line for a failed write
-                    // would point at nothing, and the vault would drop it on the next lookup.
-                    if (wrote) {
-                        index?.let { kept ->
-                            runCatching {
-                                vault.remember(
-                                    trackId = kept.uiTrackId,
-                                    entry = entry,
-                                    effectiveId = trackId,
-                                    encrypted = true,
-                                    format = kept.format,
-                                    quality = kept.quality,
-                                )
-                            }.exceptionOrNull()
-                        }
-                    }
-                }
-                partial.delete()
-            }
-            return read
-        }
-
-        /** Abandons the copy; the delegate keeps streaming. */
-        private fun stopTee() {
-            val sink = output
-            output = null
-            try {
-                sink?.close()
-            } catch (_: Exception) {
-                // Best-effort teardown: the wrapped stream remains responsible for playback.
-            }
-            partial.delete()
-        }
-
-        override fun close() {
-            delegate.close()
-            val sink = output
-            output = null
-            try {
-                sink?.close()
-            } catch (_: Exception) {
-                // Closing a partially cached copy must not interrupt closing the delegate.
-            }
-            if (!complete) partial.delete()
-        }
-    }
-
-    /** Turns the retrying byte source into an InputStream for tracks that are not encrypted. */
-    private class ByteSourceInputStream(private val source: ByteSource) : InputStream() {
-        private val one = ByteArray(1)
-
-        override fun read(): Int = read(one, 0, 1).let { if (it == -1) -1 else one[0].toInt() and 0xFF }
-        override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
-            if (length == 0) 0 else source.read(buffer, offset, length)
-        override fun close() = source.close()
     }
 
     companion object {

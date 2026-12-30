@@ -212,7 +212,6 @@ internal fun TrosicDesignApp(
     onMobileQuality: (Int) -> Unit,
     onMusicMode: (MusicMode) -> Unit,
     onTheme: (SettingsTheme) -> Unit,
-    onCacheSizeMb: (Long) -> Unit,
     onDownloadQuality: (Int) -> Unit,
 ) {
     val state by presenter.state.collectAsStateWithLifecycle()
@@ -830,30 +829,6 @@ internal fun TrosicDesignApp(
                     toast(e.message ?: e.javaClass.simpleName)
                 }
             }
-            TrackAction.DownloadForOffline -> scope.launch {
-                try {
-                    val playable = if (mediaItemFor(track) != null) track
-                        else presenter.resolvePlaybackTrack(track)
-                    val future = actions?.saveForOffline(playable)
-                    if (future == null) {
-                        toast("This track cannot be saved for offline playback")
-                    } else {
-                        future.addListener({
-                            val result = runCatching { future.get() }.getOrNull()
-                            val message = result?.extras?.getString(KEY_OFFLINE_MESSAGE)
-                            if (result?.resultCode == SessionResult.RESULT_SUCCESS) {
-                                toast(message ?: "Saved for offline")
-                            } else {
-                                toast(message ?: "Couldn't save this track for offline playback")
-                            }
-                        }, ContextCompat.getMainExecutor(context))
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    toast(e.message ?: "Couldn't prepare this track for offline playback")
-                }
-            }
             TrackAction.DownloadFile -> scope.launch {
                 try {
                     val playable = if (mediaItemFor(track) != null) track
@@ -1103,10 +1078,6 @@ internal fun TrosicDesignApp(
                             actions?.playLocalQueue(tracks, start)
                             playerOpen = true
                         },
-                        onPlayDeezerOffline = { track ->
-                            actions?.playOffline(track)
-                            playerOpen = true
-                        },
                         onBackFromLocal = {
                             offlineLocalOpen = false
                             offlineDownloadsOpen = false
@@ -1185,8 +1156,6 @@ internal fun TrosicDesignApp(
                                 replayHistory = emptyList()
                                 toast("Replay data reset")
                             },
-                            cacheSizeMb = settings.cacheSizeMb,
-                            onCacheSizeMb = onCacheSizeMb,
                             downloadQuality = settings.downloadQuality,
                             onDownloadQuality = onDownloadQuality,
                             onPlayDownloaded = { entry ->
@@ -1198,16 +1167,6 @@ internal fun TrosicDesignApp(
                                     playerOpen = true
                                 } else {
                                     toast("This track cannot be played")
-                                }
-                            },
-                            onPlayOffline = { track ->
-                                if (actions == null) {
-                                    toast("Playback service is unavailable")
-                                } else {
-                                    actions.playOffline(track)
-                                    settingsPage = false
-                                    selectedSettingsDestination = null
-                                    playerOpen = true
                                 }
                             },
                             onSignOut = {

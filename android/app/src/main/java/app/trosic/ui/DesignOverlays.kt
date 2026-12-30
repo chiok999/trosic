@@ -381,7 +381,6 @@ internal fun TrosicTrackActionsContent(
     }
     TrackActionRow("heart", if (liked) "Remove from Favourites" else "Add to Favourites") { onAction(TrackAction.ToggleFavourite) }
     TrackActionRow("plus", "Add to queue") { onAction(TrackAction.AddToQueue) }
-    TrackActionRow("dl", "Download for offline") { onAction(TrackAction.DownloadForOffline) }
     if (downloaded) {
         TrackActionRow("check", "Downloaded") { onAction(TrackAction.PlayDownloaded) }
     } else if (downloading) {
@@ -497,7 +496,7 @@ internal fun TrosicCreditsContent(
     }
 }
 
-internal enum class TrackAction { ToggleFavourite, AddToQueue, DownloadForOffline, DownloadFile, PlayDownloaded, Share, GoToArtist, ViewCredits, MoveUp, MoveDown }
+internal enum class TrackAction { ToggleFavourite, AddToQueue, DownloadFile, PlayDownloaded, Share, GoToArtist, ViewCredits, MoveUp, MoveDown }
 
 @Composable
 private fun TrackActionRow(icon: String, label: String, onClick: () -> Unit) {

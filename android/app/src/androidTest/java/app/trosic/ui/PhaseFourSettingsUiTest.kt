@@ -47,19 +47,16 @@ class PhaseFourSettingsUiTest {
     }
 
     @Test
-    fun storagePageShowsCacheLimitReadoutsAndDisabledClearActions() {
+    fun storagePageShowsMetadataReadoutAndDisabledClearActions() {
         compose.setContent {
             TrosicTheme(theme = SettingsTheme.DARK) {
                 TrosicSettingsPage(title = "Storage", onBack = {}) {
-                    StorageSettingsContent(cacheSizeMb = 200L, onCacheSizeMb = {})
+                    StorageSettingsContent()
                 }
             }
         }
 
         listOf(
-            "Song cache limit",
-            "200 MB",
-            "Audio cache and offline saves",
             "Metadata cache",
             "Clear song cache",
             "Clear image cache",

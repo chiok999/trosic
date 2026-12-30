@@ -65,7 +65,6 @@ import androidx.compose.material3.rememberSliderState
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import app.trosic.BuildConfig
-import app.trosic.SealedStreamCache
 import app.trosic.core.deezer.FamilyProfile
 import app.trosic.core.deezer.METADATA_CACHE_FILE_NAME
 import app.trosic.core.deezer.SettingsFile
@@ -128,7 +127,7 @@ internal enum class SettingsDestination(
     ),
     DOWNLOADS(
         "Downloads", SettingsIndexGroup.LIBRARY, SettingsIndexIcon.DOWNLOADS,
-        listOf("download for offline", "offline tracks", "saved tracks", "remove download", "encrypted audio"),
+        listOf("downloads", "download", "download quality", "flac", "mp3", "remove download", "delete download"),
     ),
     LOCAL_MUSIC(
         "Local music", SettingsIndexGroup.LIBRARY, SettingsIndexIcon.LOCAL_MUSIC,
@@ -136,7 +135,7 @@ internal enum class SettingsDestination(
     ),
     STORAGE(
         "Storage", SettingsIndexGroup.LIBRARY, SettingsIndexIcon.STORAGE,
-        listOf("song cache limit", "kept tracks", "metadata cache", "clear song cache", "clear image cache", "album artwork"),
+        listOf("metadata cache", "clear song cache", "clear image cache", "album artwork"),
     ),
     REPLAYS(
         "Replays", SettingsIndexGroup.LIBRARY, SettingsIndexIcon.REPLAYS,
@@ -224,9 +223,6 @@ internal fun TrosicSettingsDestinationPage(
     onSignOut: () -> Unit,
     replayHistory: List<ReplayListen> = emptyList(),
     onResetReplayData: () -> Unit = {},
-    cacheSizeMb: Long = SettingsFile.CACHE_SIZE_NORMAL_MB,
-    onCacheSizeMb: (Long) -> Unit = {},
-    onPlayOffline: (SealedStreamCache.PinnedTrack) -> Unit = {},
     downloadQuality: Int = SettingsFile.QUALITY_FLAC,
     onDownloadQuality: (Int) -> Unit = {},
     onPlayDownloaded: (DownloadedTrack) -> Unit = {},
@@ -283,17 +279,12 @@ internal fun TrosicSettingsDestinationPage(
                     onMobileQuality = onMobileQuality,
                 )
                 SettingsDestination.DOWNLOADS -> DownloadsSettingsContent(
-                    cacheSizeMb = cacheSizeMb,
-                    onPlayOffline = onPlayOffline,
                     downloadQuality = downloadQuality,
                     onDownloadQuality = onDownloadQuality,
                     onPlayDownloaded = onPlayDownloaded,
                 )
                 SettingsDestination.LOCAL_MUSIC -> LocalMusicSettingsContent()
-                SettingsDestination.STORAGE -> StorageSettingsContent(
-                    cacheSizeMb = cacheSizeMb,
-                    onCacheSizeMb = onCacheSizeMb,
-                )
+                SettingsDestination.STORAGE -> StorageSettingsContent()
                 SettingsDestination.IMPORT -> ImportSettingsContent()
                 SettingsDestination.LANGUAGE -> LanguageSettingsContent()
                 SettingsDestination.ABOUT -> AboutSettingsContent()
@@ -319,25 +310,10 @@ internal fun TrosicSettingsSubpagePage(
 
 @Composable
 internal fun DownloadsSettingsContent(
-    cacheSizeMb: Long = SettingsFile.CACHE_SIZE_NORMAL_MB,
-    onPlayOffline: (SealedStreamCache.PinnedTrack) -> Unit = {},
     downloadQuality: Int = SettingsFile.QUALITY_FLAC,
     onDownloadQuality: (Int) -> Unit = {},
     onPlayDownloaded: (DownloadedTrack) -> Unit = {},
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var tracks by remember { mutableStateOf<List<SealedStreamCache.PinnedTrack>>(emptyList()) }
-    var loaded by remember { mutableStateOf(false) }
-    var refresh by remember { mutableIntStateOf(0) }
-    LaunchedEffect(context, cacheSizeMb, refresh) {
-        tracks = withContext(Dispatchers.IO) {
-            runCatching {
-                SealedStreamCache.get(context, cacheSizeMb * 1024L * 1024L).pinnedTracks()
-            }.getOrDefault(emptyList())
-        }
-        loaded = true
-    }
     val activeDownloads by DownloadHub.active.collectAsStateWithLifecycle()
     val downloadedTracks by DownloadRegistry.entries.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
@@ -475,46 +451,8 @@ internal fun DownloadsSettingsContent(
                 )
             }
         }
-        SettingsCard {
-            SettingsCardHeading(
-                if (!loaded) "Loading offline tracks…" else "Offline tracks · ${tracks.size}",
-                "Saved inside Trosic as encrypted, app-private audio. These tracks are playable offline in Trosic; they are not exported audio files.",
-            )
-        }
-        if (tracks.isEmpty() && loaded) {
-            SettingsCard {
-                SettingsCardHeading("No offline tracks yet", "Open a track’s options and choose Download for offline.")
-            }
-        }
-        tracks.forEach { track ->
-            SettingsCard {
-                SettingsCardHeading(
-                    track.title,
-                    listOf(track.artist, formatStorageBytes(track.fileSize)).filter(String::isNotBlank).joinToString(" · "),
-                )
-                SettingsCardDivider()
-                SettingsActionRow(
-                    title = "Play offline",
-                    description = "Play this saved track without a network connection.",
-                    onClick = { onPlayOffline(track) },
-                )
-                SettingsCardDivider()
-                SettingsActionRow(
-                    title = "Remove download",
-                    description = "",
-                    onClick = {
-                        scope.launch {
-                            withContext(Dispatchers.IO) {
-                                SealedStreamCache.get(context, cacheSizeMb * 1024L * 1024L).removePinned(track.id)
-                            }
-                            refresh++
-                        }
-                    },
-                    danger = true,
-                )
-            }
-        }
     }
+
 }
 
 @Composable
@@ -539,18 +477,12 @@ internal fun LocalMusicSettingsContent() {
 }
 
 private data class PhaseFourStorageUsage(
-    val cachedAudioEntries: Int,
-    val cachedAudioBytes: Long,
     val metadataBytes: Long,
 )
 
 private fun phaseFourStorageUsage(context: android.content.Context): PhaseFourStorageUsage {
-    val entries = File(context.filesDir, "stream-vault").listFiles().orEmpty()
-        .filter { it.isFile && !it.name.startsWith(".") && !it.name.endsWith(".part") && !it.name.endsWith(".tmp") }
     val metadata = File(context.cacheDir, METADATA_CACHE_FILE_NAME)
     return PhaseFourStorageUsage(
-        cachedAudioEntries = entries.size,
-        cachedAudioBytes = entries.sumOf(File::length),
         metadataBytes = metadata.takeIf(File::isFile)?.length() ?: 0L,
     )
 }
@@ -562,52 +494,18 @@ private fun formatStorageBytes(bytes: Long): String = when {
 }
 
 @Composable
-internal fun StorageSettingsContent(
-    cacheSizeMb: Long,
-    onCacheSizeMb: (Long) -> Unit,
-) {
+@Composable
+internal fun StorageSettingsContent() {
     val context = LocalContext.current
     var usage by remember { mutableStateOf<PhaseFourStorageUsage?>(null) }
     LaunchedEffect(context) {
         usage = withContext(Dispatchers.IO) { phaseFourStorageUsage(context) }
     }
-    val sliderState = rememberSliderState(
-        value = cacheSizeMb.toFloat().coerceIn(50f, 512f),
-        trackRange = 50f..512f,
-    )
-    LaunchedEffect(cacheSizeMb) {
-        sliderState.value = cacheSizeMb.toFloat().coerceIn(50f, 512f)
-    }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         SettingsCard {
-            Column(
-                Modifier.fillMaxWidth().padding(Spacing.md),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                Text("Song cache limit", style = TrosicType.settingTitle, color = T.c.t1)
-                Text("${sliderState.value.roundToInt()} MB", style = TrosicType.settingSub, color = T.c.t2)
-                Slider(
-                    state = sliderState,
-                    onValueChange = { sliderState.value = it },
-                    onValueChangeFinished = { onCacheSizeMb(sliderState.value.roundToInt().toLong()) },
-                )
-                Text(
-                    "Sets the automatic encrypted playback-cache limit. The running playback service may keep its current limit until it restarts.",
-                    style = TrosicType.settingSub,
-                    color = T.c.t3,
-                )
-            }
-        }
-        SettingsCard {
-            SettingsCardHeading(
-                "Audio cache and offline saves",
-                usage?.let { "${it.cachedAudioEntries} entries · ${formatStorageBytes(it.cachedAudioBytes)}. Saved tracks stay encrypted inside Trosic." }
-                    ?: "Reading cache size…",
-            )
-            SettingsCardDivider()
             SettingsCardHeading(
                 "Metadata cache",
-                usage?.let { formatStorageBytes(it.metadataBytes) } ?: "Reading cache size…",
+                usage?.let { formatStorageBytes(it.metadataBytes) } ?: "Reading cache size\u2026",
             )
         }
         SettingsCard {
@@ -618,7 +516,7 @@ internal fun StorageSettingsContent(
     }
 }
 
-@Composable
+
 private fun SettingsPlannedRow(title: String, description: String) {
     SettingsCardHeading(title, "Not wired up yet · $description")
 }

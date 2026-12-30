@@ -42,7 +42,6 @@ import app.trosic.core.deezer.BrowsePresenter
 import app.trosic.core.deezer.BrowseState
 import app.trosic.core.deezer.DeezerApi
 import app.trosic.core.deezer.DeezerLinkType
-import app.trosic.core.deezer.LOW_STORAGE_THRESHOLD_BYTES
 import app.trosic.core.deezer.METADATA_CACHE_FILE_NAME
 import app.trosic.core.deezer.MetadataCache
 import app.trosic.core.deezer.MusicMode
@@ -209,6 +208,10 @@ class MainActivity : ComponentActivity() {
         // Plain-file downloads: loads the registry so track menus, rows and playback
         // know which tracks already live in Music/Trosic.
         DownloadHub.init(applicationContext)
+        // The sealed stream vault was deleted with Download for offline; reclaim its space once.
+        uiScope.launch(Dispatchers.IO) {
+            runCatching { java.io.File(filesDir, "stream-vault").deleteRecursively() }
+        }
         // Written before anything that can fail, and deleted by the first frame below. If the
         // next launch finds it still here, the previous one died before it ever drew - which is
         // exactly the failure that reads as "it just closes" and leaves nothing to report.
@@ -333,7 +336,6 @@ class MainActivity : ComponentActivity() {
                             onMobileQuality = ::saveMobileQuality,
                             onMusicMode = ::changeMusicMode,
                             onTheme = ::saveTheme,
-                            onCacheSizeMb = ::saveCacheSizeMb,
                             onDownloadQuality = ::saveDownloadQuality,
                         )
                         if (connected == null && controllerError != null) {
@@ -450,11 +452,6 @@ class MainActivity : ComponentActivity() {
         // read, per hop) left the player empty with nothing on screen to explain it.
         val restored = withContext(Dispatchers.IO) {
             withTimeoutOrNull(QUEUE_RESTORE_TIMEOUT_MS) {
-                val pinned = if (mode.includesLocalMusic) {
-                    runCatching {
-                        SealedStreamCache.get(this@MainActivity).pinnedTracks().associateBy { it.id }
-                    }.getOrDefault(emptyMap())
-                } else emptyMap()
                 var authorized = false
                 if (mode.allowsDeezerMusicNetwork) {
                     settings.arl?.let { arl ->
@@ -472,7 +469,7 @@ class MainActivity : ComponentActivity() {
                     )
                     null
                 } else {
-                    ModeQueueResolver.restore(saved, mode, pinned) { id ->
+                    ModeQueueResolver.restore(saved, mode) { id ->
                         if (!authorized) {
                             null
                         } else {
@@ -516,14 +513,7 @@ class MainActivity : ComponentActivity() {
         val (preferences, streamQuality) = withContext(Dispatchers.IO) {
             settings.readPreferences() to settings.streamQuality
         }
-        // When free storage is under 1 GB, force Low cache tier regardless of the user's
-        // saved choice - a near-full device can't afford a 200 MB metadata cache.
-        val cacheMb = if (cacheDir.freeSpace < LOW_STORAGE_THRESHOLD_BYTES) {
-            SettingsFile.CACHE_SIZE_LOW_MB
-        } else {
-            preferences.cacheSizeMb
-        }
-        userSettings = preferences.copy(cacheSizeMb = cacheMb)
+        userSettings = preferences
         StreamQuality.value = streamQuality
     }
 
@@ -578,13 +568,6 @@ class MainActivity : ComponentActivity() {
     private fun saveTheme(theme: SettingsTheme) {
         uiScope.launch {
             val saved = withContext(Dispatchers.IO) { settings.saveTheme(theme) }
-            if (saved) refreshUserSettings()
-        }
-    }
-
-    private fun saveCacheSizeMb(mb: Long) {
-        uiScope.launch {
-            val saved = withContext(Dispatchers.IO) { settings.saveCacheSizeMb(mb) }
             if (saved) refreshUserSettings()
         }
     }

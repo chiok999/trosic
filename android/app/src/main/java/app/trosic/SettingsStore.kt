@@ -17,8 +17,6 @@ data class SettingsPreferences(
     val wifiQuality: Int = SettingsFile.QUALITY_MP3_320,
     val mobileQuality: Int = SettingsFile.QUALITY_MP3_128,
     val theme: SettingsTheme = SettingsTheme.DARK,
-    /** The metadata cache size tier: 50 MB Low or 200 MB Normal. */
-    val cacheSizeMb: Long = SettingsFile.CACHE_SIZE_NORMAL_MB,
     /** Quality for plain-file downloads into Music/Trosic. */
     val downloadQuality: Int = SettingsFile.QUALITY_FLAC,
     val musicMode: MusicMode = MusicMode.DEFAULT,
@@ -54,7 +52,6 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
             wifiQuality = SettingsFile.wifiQuality(json),
             mobileQuality = SettingsFile.mobileQuality(json),
             theme = SettingsFile.themeMode(json),
-            cacheSizeMb = SettingsFile.cacheSizeMb(json),
             downloadQuality = SettingsFile.downloadQuality(json),
             musicMode = SettingsFile.musicMode(json),
         )
@@ -69,10 +66,6 @@ class SettingsStore(private val dir: File, private val context: Context? = null)
 
     fun saveTheme(theme: SettingsTheme): Boolean =
         updateDocument { SettingsFile.withThemeMode(it, theme) }
-
-    /** Change only the cache-size tier, preserving the rest of the shared document. */
-    fun saveCacheSizeMb(mb: Long): Boolean =
-        updateDocument { SettingsFile.withCacheSizeMb(it, mb) }
 
     /** Change only the download-quality key, preserving the rest of the shared document. */
     fun saveDownloadQuality(quality: Int): Boolean =
