@@ -3337,6 +3337,7 @@ private fun MediaItem.queueFallbackTrack(): Track {
     )
 }
 
+@Composable
 private fun QueueScreen(
     snapshot: PlayerSnapshot,
     actions: PlayerActions?,
@@ -3466,6 +3467,7 @@ private fun SearchDesignOverlay(
     onClearSearches: () -> Unit = {},
     /** A played track tapped from history; this is a play, not a search for its title. */
     onRecentTrack: (RecentListen) -> Unit = {},
+    onTrack
     onTrack: (Track) -> Unit,
     onTrackActions: (Track) -> Unit,
     onAlbum: (String) -> Unit,
@@ -4190,4 +4192,5 @@ private fun HistorySheetContent(history: List<RecentListen>, onTrack: (String) -
             }
         }
     }
+}
 }
