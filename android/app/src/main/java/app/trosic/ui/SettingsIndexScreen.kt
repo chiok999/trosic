@@ -515,7 +515,7 @@ internal fun StorageSettingsContent() {
     }
 }
 
-
+@Composable
 private fun SettingsPlannedRow(title: String, description: String) {
     SettingsCardHeading(title, "Not wired up yet · $description")
 }
