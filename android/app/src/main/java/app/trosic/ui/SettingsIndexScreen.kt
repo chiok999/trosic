@@ -227,7 +227,7 @@ internal fun TrosicSettingsDestinationPage(
             onReset = onResetReplayData,
         )
         SettingsDestination.APP_UPDATES -> AppUpdatesScreen(onBack = onBack)
-        else -> TrosicSettingsPage(title = destination.title, onBack = onBack) {
+        else -> TrosicSettingsPage(title = destination.title, onBack = onBack, translucentBackground = true, backgroundContent = { SettingsBackdrop() }) {
             when (destination) {
                 SettingsDestination.PLAYBACK -> PlaybackSettingsContent(
                     preview = preview,
@@ -295,7 +295,7 @@ internal fun TrosicSettingsSubpagePage(
     preview: PreviewSettings = PreviewSettings(),
     onPreview: (PreviewSettings) -> Unit = {},
 ) {
-    TrosicSettingsPage(title = subpage.title, onBack = onBack) {
+    TrosicSettingsPage(title = subpage.title, onBack = onBack, translucentBackground = true, backgroundContent = { SettingsBackdrop() }) {
         when (subpage) {
             SettingsSubpage.APP_ICONS -> AppIconPickerContent()
             SettingsSubpage.LYRICS_PROVIDERS -> LyricsProvidersContent(preview, onPreview)
@@ -1163,8 +1163,8 @@ internal fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(T.c.s1)
-            .border(1.dp, T.c.line, shape),
+            .background(T.c.glassFill)
+            .border(1.dp, T.c.glassHairline, shape),
         content = content,
     )
 }
@@ -1335,8 +1335,8 @@ private fun SettingsSearchField(
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(Radius.control))
-            .background(T.c.s1)
-            .border(1.dp, T.c.line, RoundedCornerShape(Radius.control))
+            .background(T.c.glassFill)
+            .border(1.dp, T.c.glassHairline, RoundedCornerShape(Radius.control))
             .padding(horizontal = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
@@ -1380,8 +1380,8 @@ private fun SettingsIndexCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(T.c.s1)
-            .border(1.dp, T.c.line, shape),
+            .background(T.c.glassFill)
+            .border(1.dp, T.c.glassHairline, shape),
     ) {
         rows.forEachIndexed { index, destination ->
             SettingsIndexRow(destination = destination, onClick = { onOpen(destination) })

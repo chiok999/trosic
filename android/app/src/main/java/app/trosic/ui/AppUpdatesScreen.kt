@@ -1,4 +1,5 @@
 package app.trosic.ui
+import androidx.compose.foundation.layout.Box
 
 import androidx.core.net.toUri
 import android.content.Intent
@@ -91,10 +92,12 @@ internal fun AppUpdatesScreen(onBack: () -> Unit) {
     val apk = currentRelease?.apkFor(Build.SUPPORTED_ABIS.toList())
 
     CompositionLocalProvider(LocalContentColor provides T.c.t1) {
-    Column(
+    Box(Modifier.fillMaxSize()) {
+        SettingsBackdrop()
+        Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(T.c.bg)
+            .background(T.c.bg.copy(alpha = 0.42f))
             .fullScreenInputFence()
             // This screen replaces the whole app, including the header that normally carries the
             // status-bar inset - so without this the back arrow and title drew under the clock and
@@ -230,6 +233,7 @@ internal fun AppUpdatesScreen(onBack: () -> Unit) {
         ) {
             Text(if (release == null) "Check for updates" else "Check again", style = TrosicType.ghostButton)
         }
+    }
     }
     }
 }

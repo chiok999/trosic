@@ -457,8 +457,16 @@ android {
         //                   drag pauses the timer until the row settles,
         //                   and a fresh history list can no longer restart
         //                   the advance mid-count.
-        versionCode 180
-        versionName "1.10.129"
+        // 1.10.130          Settings goes glass, in the player-settings
+        //                   style: a fixed ambient brand wash behind the
+        //                   whole settings family — index, every subpage,
+        //                   Replay stats, App updates — with translucent
+        //                   glass cards and hairline edges in place of the
+        //                   flat s1 surfaces. The shell's translucent mode
+        //                   (built for this, never switched on) finally
+        //                   has callers; the home tabs stay flat.
+        versionCode 181
+        versionName "1.10.130"
     }
 
     signingConfigs {

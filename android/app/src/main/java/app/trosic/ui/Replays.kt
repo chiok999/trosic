@@ -211,7 +211,7 @@ internal fun TrosicReplaySettingsPage(
     var range by remember { mutableStateOf(initialRange) }
     val rangeLabel = stringResource(range.labelRes)
     val title = stringResource(R.string.replay_settings_title, rangeLabel)
-    TrosicSettingsPage(title = title, onBack = onBack) {
+    TrosicSettingsPage(title = title, onBack = onBack, translucentBackground = true, backgroundContent = { SettingsBackdrop() }) {
         ReplaysContent(
             history = history, range = range, onRange = { range = it }, onReset = onReset, landing = landing,
         )
@@ -261,8 +261,8 @@ private fun ReplaysContent(
                     color = if (selected) T.c.onBrand else T.c.t2,
                     modifier = Modifier
                         .clip(RoundedCornerShape(Radius.full))
-                        .background(if (selected) T.c.brandFill else T.c.s1)
-                        .border(1.dp, if (selected) T.c.brandFill else T.c.line, RoundedCornerShape(Radius.full))
+                        .background(if (selected) T.c.brandFill else T.c.glassFill)
+                        .border(1.dp, if (selected) T.c.brandFill else T.c.glassHairline, RoundedCornerShape(Radius.full))
                         .selectable(selected = selected, role = Role.RadioButton, onClick = { onRange(choice) })
                         .padding(horizontal = Spacing.md, vertical = Spacing.sm),
                 )
@@ -338,8 +338,8 @@ private fun ReplayMetric(label: String, value: String, modifier: Modifier = Modi
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(Radius.card))
-            .background(T.c.s1)
-            .border(1.dp, T.c.line, RoundedCornerShape(Radius.card))
+            .background(T.c.glassFill)
+            .border(1.dp, T.c.glassHairline, RoundedCornerShape(Radius.card))
             .padding(Spacing.md),
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
