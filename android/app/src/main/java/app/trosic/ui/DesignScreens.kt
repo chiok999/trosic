@@ -3088,6 +3088,7 @@ private fun ArtistDesignScreen(
             }
         }
     }
+    }
 }
 
 /** Popular artist track row: rank, cover, title and artist, favourite action, and duration. */
@@ -3288,7 +3289,6 @@ private fun totalDuration(tracks: List<Track>): String {
         val hours = seconds / 3600
         val minutes = (seconds % 3600) / 60
         if (hours > 0) "$hours h ${minutes} min" else "$minutes min"
-    }
     }
 }
 
