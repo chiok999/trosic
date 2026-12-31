@@ -114,7 +114,7 @@ class LibraryAuditStep5Test {
     @Test
     fun `chips announce selection and the sort pill announces itself`() {
         assertTrue(components.contains("selected = chipSelected"))
-        assertTrue(screens.contains("\"Sort order: $sort\""))
+        assertTrue(screens.contains("\"Sort order: \$sort\""))
     }
 
     @Test
