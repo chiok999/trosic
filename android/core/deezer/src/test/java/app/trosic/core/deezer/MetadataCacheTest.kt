@@ -93,4 +93,29 @@ class MetadataCacheTest {
 
         assertEquals("Kept", loaded?.libraryAlbums?.single()?.title)
     }
+
+    @Test
+    fun `library favourite dates survive a round trip for recently added sorting`() {
+        val cache = MetadataCache(tempFile())
+        cache.save(
+            MetadataSnapshot(
+                libraryAlbums = listOf(
+                    CachedAlbum(id = "1", title = "A", artist = null, imageUrl = null, fans = null, favoriteDate = "2024-03-01"),
+                ),
+                libraryArtists = listOf(
+                    CachedArtist(id = "2", name = "B", imageUrl = null, fans = null, favoriteDate = "2023-01-02"),
+                ),
+                libraryPlaylists = listOf(
+                    CachedPlaylist(id = "3", title = "C", imageUrl = null, trackCount = 4, favoriteDate = "2025-06-07"),
+                ),
+                savedAt = System.currentTimeMillis(),
+            ),
+        )
+
+        val loaded = cache.load()
+
+        assertEquals("2024-03-01", loaded?.libraryAlbums?.single()?.favoriteDate)
+        assertEquals("2023-01-02", loaded?.libraryArtists?.single()?.favoriteDate)
+        assertEquals("2025-06-07", loaded?.libraryPlaylists?.single()?.favoriteDate)
+    }
 }

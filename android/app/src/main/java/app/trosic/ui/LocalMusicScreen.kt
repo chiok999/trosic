@@ -68,6 +68,7 @@ internal fun LocalMusicScreen(
     hasPermission: Boolean,
     initialTab: Int = 0,
     playlistRevision: Int = 0,
+    initialPlaylistId: String? = null,
     onBack: () -> Unit,
     onSettings: () -> Unit,
     onRequestPermission: () -> Unit,
@@ -78,7 +79,7 @@ internal fun LocalMusicScreen(
     val playlistStore = remember(context) { DevicePlaylistStore(context) }
     var playlists by remember(playlistStore) { mutableStateOf(playlistStore.read()) }
     var selectedTab by remember(initialTab) { mutableStateOf(LocalLibraryTab.entries[initialTab.coerceIn(0, LocalLibraryTab.entries.lastIndex)]) }
-    var selectedGroup by remember { mutableStateOf<String?>(null) }
+    var selectedGroup by remember(initialPlaylistId) { mutableStateOf(initialPlaylistId) }
     var query by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
     var sortMode by remember { mutableIntStateOf(0) }
@@ -287,7 +288,7 @@ internal fun LocalMusicScreen(
 }
 
 @Composable
-private fun CreatePlaylistDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
+internal fun CreatePlaylistDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
     val name = rememberTextFieldState()
     val canCreate = name.text.toString().isNotBlank()
     AlertDialog(

@@ -144,6 +144,13 @@ sealed interface BrowseState {
         val busy: Boolean = false,
         val error: String? = null,
         val removingTrackIds: Set<String> = emptySet(),
+        /**
+         * Which tab this page belongs to. Opened from the Library grid's Favourite tracks card
+         * it is a pushed page (LIBRARY, so Back returns there); opened from the Favourites tab
+         * it is that tab itself. Without this the two were indistinguishable and Back from the
+         * card's page fell through to Home - or closed the app when no home was cached.
+         */
+        val originTab: BrowseTab = BrowseTab.FAVOURITES,
     ) : BrowseState
 
     data class PublicGenrePage(
@@ -642,6 +649,10 @@ class BrowsePresenter(
         channelCache.clear()
         stack.clear()
         libraryCache.clear()
+        // Same leak class as the profile switch: the in-memory cache went, the disk snapshot
+        // stayed - and a different account signing in on this device would render this
+        // account's library from it on the first cold visit.
+        clearLibraryDiskCache()
         lastSearch = null
         // The private favourite-id set belongs to the account that was signed in. It survived
         // sign-out, so the next account's first `loadHome()` wrote this account's ids into the
@@ -1211,24 +1222,33 @@ class BrowsePresenter(
     }
 
     /** The standalone Favourites tab; it reads Deezer's loved-tracks playlist, never local mock data. */
-    fun showFavourites() {
+    fun showFavourites(fromLibraryCard: Boolean = false) {
         cancelPublicBrowseRequests()
         cancelSearchRequest()
-        stack.clear()
+        // From the Library grid's Favourite tracks card this is a pushed page, not a tab
+        // switch: the Library goes on the stack first, so Back returns to it (M13). A tab tap
+        // still resets the stack as before. The guard keeps a double-tap from stacking the
+        // Favourites page under itself.
+        val originTab = if (fromLibraryCard) BrowseTab.LIBRARY else BrowseTab.FAVOURITES
+        if (fromLibraryCard) {
+            if (_state.value is BrowseState.Library) stack.addLast(_state.value)
+        } else {
+            stack.clear()
+        }
         cancelNavigation()
         val generation = ++favouritesGeneration
         val cached = favourites
-        _state.value = cached?.copy(busy = true, error = null, removingTrackIds = emptySet())
-            ?: BrowseState.Favourites(busy = true)
+        _state.value = cached?.copy(busy = true, error = null, removingTrackIds = emptySet(), originTab = originTab)
+            ?: BrowseState.Favourites(busy = true, originTab = originTab)
         favouritesJob?.cancel()
         favouritesJob = scope.launch {
             try {
                 val playlistId = api.favoritesPlaylistId
                 val next = if (playlistId.isNullOrBlank()) {
-                    BrowseState.Favourites(error = "This account has no favourites playlist.")
+                    BrowseState.Favourites(error = "This account has no favourites playlist.", originTab = originTab)
                 } else {
                     val playlist = api.fullPlaylist(playlistId)
-                    BrowseState.Favourites(tracks = playlist.tracks, totalTracks = playlist.trackCount)
+                    BrowseState.Favourites(tracks = playlist.tracks, totalTracks = playlist.trackCount, originTab = originTab)
                 }
                 if (generation != favouritesGeneration) return@launch
                 favourites = next
@@ -1255,6 +1275,7 @@ class BrowsePresenter(
                     tracks = previous?.tracks.orEmpty(),
                     totalTracks = previous?.totalTracks,
                     error = describe(e),
+                    originTab = originTab,
                 )
                 favourites = next
                 _state.value = next
@@ -1394,6 +1415,28 @@ class BrowsePresenter(
         LibrarySection.PLAYLISTS -> "playlists"
     }
 
+    /**
+     * Wipes the library lists (and favourite ids) from the disk snapshot, leaving home cached.
+     * Used when the account those lists belong to goes away - a family-profile switch or a
+     * sign-out - so the next account never renders them from [loadLibrarySections]' restore.
+     */
+    private fun clearLibraryDiskCache() {
+        val cache = metadataCache ?: return
+        scope.launch {
+            withContext(io) {
+                cache.update { current ->
+                    (current ?: MetadataSnapshot()).copy(
+                        libraryTracks = emptyList(),
+                        libraryAlbums = emptyList(),
+                        libraryArtists = emptyList(),
+                        libraryPlaylists = emptyList(),
+                        favouriteIds = emptyList(),
+                    )
+                }
+            }
+        }
+    }
+
     /** Persists the library lists into the shared snapshot without disturbing home/favourites. */
     private fun saveLibraryDiskCache(library: BrowseState.Library) {
         val cache = metadataCache ?: return
@@ -1426,6 +1469,7 @@ class BrowsePresenter(
         artist = artists.firstOrNull()?.name,
         imageUrl = art?.fullUrl,
         fans = fans,
+        favoriteDate = favoriteDate,
     )
 
     private fun Artist.toCachedArtist(): CachedArtist = CachedArtist(
@@ -1433,6 +1477,7 @@ class BrowsePresenter(
         name = name,
         imageUrl = picture?.fullUrl,
         fans = fans,
+        favoriteDate = favoriteDate,
     )
 
     private fun Playlist.toCachedPlaylist(): CachedPlaylist = CachedPlaylist(
@@ -1440,6 +1485,7 @@ class BrowsePresenter(
         title = title,
         imageUrl = image?.fullUrl,
         trackCount = trackCount,
+        favoriteDate = favoriteDate,
     )
 
     /** Loved-track ids shared by the custom player controls and the account's favourites page. */
@@ -1587,6 +1633,40 @@ class BrowsePresenter(
      */
     suspend fun setPlaylistSaved(id: String, saved: Boolean): Boolean = runCatching {
         if (saved) api.addPlaylist(id) else api.removePlaylist(id)
+        true
+    }.getOrDefault(false)
+
+    /**
+     * Persist an artist library change, returning false when Deezer refused it. Mirrors
+     * [setAlbumSaved]: an artist goes through `artist.addFavorite` / `artist.deleteFavorite`,
+     * never the playlist path.
+     */
+    suspend fun setArtistSaved(id: String, saved: Boolean): Boolean = runCatching {
+        if (saved) api.addFavoriteArtist(id) else api.removeArtist(id)
+        true
+    }.getOrDefault(false)
+
+    /**
+     * Renames a playlist the account owns, returning false when Deezer refused it. The current
+     * playlist is read first so its description and visibility survive: `playlist.update` writes
+     * the whole row, and sending an empty description or the default status would silently
+     * blank the one and unshare the other.
+     */
+    suspend fun renamePlaylist(id: String, title: String): Boolean = runCatching {
+        val clean = title.trim()
+        if (clean.isEmpty()) return@runCatching false
+        val current = api.playlist(id)
+        api.updatePlaylist(id, clean, current.description.orEmpty(), current.status ?: 1)
+        true
+    }.getOrDefault(false)
+
+    /**
+     * Deletes a playlist the account owns, returning false when Deezer refused it. Distinct
+     * from [setPlaylistSaved]'s removal (`playlist.deleteFavorite`): delete is the destructive
+     * `playlist.delete`, offered only for playlists the account created.
+     */
+    suspend fun deleteOwnPlaylist(id: String): Boolean = runCatching {
+        api.deletePlaylist(id)
         true
     }.getOrDefault(false)
 
@@ -2184,6 +2264,14 @@ class BrowsePresenter(
     suspend fun selectFamilyProfile(id: String): String? = try {
         api.switchProfile(id)
         settings.saveFamilyProfile(id)
+        // The previous member's library must not survive the switch (M11): not in memory, where
+        // showLibrary would serve it until the reload landed - or keep it if a visit was
+        // interrupted - and not in the disk snapshot a cold start restores. The home writer
+        // only ever writes sections, never library lists, so nothing refills them from this
+        // member's data until their own Library visit does.
+        libraryCache.clear()
+        libraryLoadedAtMs = 0L
+        clearLibraryDiskCache()
         loadHome()
         null
     } catch (e: Exception) {
@@ -2229,7 +2317,7 @@ class BrowsePresenter(
         is BrowseState.Detail -> state.originTab
         is BrowseState.ArtistPage -> state.originTab
         is BrowseState.Library -> BrowseTab.LIBRARY
-        is BrowseState.Favourites -> BrowseTab.FAVOURITES
+        is BrowseState.Favourites -> state.originTab
         is BrowseState.Home, is BrowseState.Loading, is BrowseState.SignedOut, BrowseState.SavedAccountOffline -> BrowseTab.HOME
     }
 

@@ -15,6 +15,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -76,6 +77,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.zIndex
@@ -187,6 +189,8 @@ internal fun Modifier.pressScale(
     scale: Float,
     onClick: () -> Unit,
     enabled: Boolean = true,
+    /** Null keeps the plain clickable; set where a long-press menu hangs off the press. */
+    onLongClick: (() -> Unit)? = null,
 ): Modifier {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -198,14 +202,23 @@ internal fun Modifier.pressScale(
         ),
         label = "trosicPressScale",
     )
-    return this
-        .graphicsLayer { scaleX = currentScale; scaleY = currentScale }
-        .clickable(
+    val scaled = this.graphicsLayer { scaleX = currentScale; scaleY = currentScale }
+    return if (onLongClick != null) {
+        scaled.combinedClickable(
+            interactionSource = source,
+            indication = null,
+            enabled = enabled,
+            onClick = onClick,
+            onLongClick = onLongClick,
+        )
+    } else {
+        scaled.clickable(
             interactionSource = source,
             indication = null,
             enabled = enabled,
             onClick = onClick,
         )
+    }
 }
 
 /**
@@ -724,6 +737,9 @@ internal fun TrosicChip(label: String, selected: Boolean = false, onClick: () ->
     // change size if a theme ever gives the selected state a stroke (§11 forbids the dimension
     // change, not the idea of a stroke).
     val stroke = if (selected) Color.Transparent else T.c.line
+    // Aliased and receiver-qualified below: the parameter is also named `selected`, and inside
+    // the semantics block it shadows the semantics property of the same name.
+    val chipSelected = selected
     Box(Modifier.padding(vertical = HomeSpacing.chipTargetPad)) {
         Box(
             modifier = Modifier
@@ -732,6 +748,7 @@ internal fun TrosicChip(label: String, selected: Boolean = false, onClick: () ->
                 .clip(shape)
                 .background(if (selected) T.c.selectedFilter else T.c.s1)
                 .border(1.dp, stroke, shape)
+                .semantics { this.selected = chipSelected }
                 .pressScale(.96f, onClick)
                 .padding(horizontal = Spacing.lg),
             contentAlignment = Alignment.Center,
@@ -795,6 +812,8 @@ internal fun TrosicCard(
     coverUrl: String? = null,
     /** False where tapping the card only opens it: the pressed play badge must not promise playback. */
     showPressPlay: Boolean = true,
+    /** Set where a long-press menu hangs off the card (the Library grid's tiles). */
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val art = designArt(title, seed)
@@ -807,7 +826,17 @@ internal fun TrosicCard(
     )
     val coverPadding = when { large -> 14.dp; else -> 12.dp }
     val coverStyle = when { large -> TrosicType.coverNameLarge; small -> TrosicType.coverNameSmall; else -> TrosicType.coverName }
-    Column(Modifier.width(width).clickable(source, indication = null, onClick = onClick)) {
+    val clickModifier = if (onLongClick != null) {
+        Modifier.combinedClickable(
+            interactionSource = source,
+            indication = null,
+            onClick = onClick,
+            onLongClick = onLongClick,
+        )
+    } else {
+        Modifier.clickable(source, indication = null, onClick = onClick)
+    }
+    Column(Modifier.width(width).then(clickModifier)) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
