@@ -92,6 +92,11 @@ internal fun BoxScope.OfflineExperienceScreen(
     var playlists by remember { mutableStateOf(DevicePlaylistStore(context).read()) }
     var playlistRevision by remember { mutableIntStateOf(0) }
     val playlistStore = remember(context) { DevicePlaylistStore(context) }
+    var localInitialPlaylistId by remember { mutableStateOf<String?>(null) }
+    // Re-read when the revision moves (a create from the Library page's tile) or when
+    // returning from Local music, whose own creates write the same store without ever
+    // touching this screen's state.
+    val devicePlaylists = remember(playlistRevision, localMusicOpen) { playlistStore.read() }
     val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasPermission = granted && LocalMusicRepository.hasPermission(context)
     }
@@ -129,8 +134,9 @@ internal fun BoxScope.OfflineExperienceScreen(
                         onConnectDeezer = onConnectDeezer,
                         hasPermission = hasPermission,
                         initialTab = localInitialTab,
+                        initialPlaylistId = localInitialPlaylistId,
                         playlistRevision = playlistRevision,
-                        onBack = onBackFromLocal,
+                        onBack = { localInitialPlaylistId = null; onBackFromLocal() },
                         onSettings = onSettings,
                         onRequestPermission = { permissionRequest.launch(LocalMusicRepository.permission()) },
                         onTrackPlay = onPlayLocal,
@@ -176,12 +182,23 @@ internal fun BoxScope.OfflineExperienceScreen(
                         localOnly = localOnly,
                         signedIn = signedIn,
                         tracks = tracks,
+                        playlists = devicePlaylists,
+                        hasPermission = hasPermission,
+                        scanning = permissionBusy,
                         history = if (localOnly) localRecentHistory else recentHistory,
                         onSettings = onSettings,
                         onConnectDeezer = onConnectDeezer,
                         onLocal = onOpenLocalMusic,
                         onPlaylists = onOpenLocalPlaylists,
                         onPlayLocal = onPlayLocal,
+                        onCreateDevicePlaylist = { name ->
+                            playlistStore.create(name)
+                            playlistRevision++
+                        },
+                        onOpenDevicePlaylist = { id ->
+                            localInitialPlaylistId = id
+                            onOpenLocalPlaylists()
+                        },
                     )
                     selectedTab == 1 -> OfflinePlaceholderPage(
                         title = "Explore",
@@ -444,14 +461,20 @@ private fun BoxScope.OfflineLibraryPage(
     localOnly: Boolean,
     signedIn: Boolean,
     tracks: List<LocalTrack>,
+    playlists: List<DevicePlaylist>,
+    hasPermission: Boolean,
+    scanning: Boolean,
     history: List<RecentListen>,
     onSettings: () -> Unit,
     onConnectDeezer: () -> Unit,
     onLocal: () -> Unit,
     onPlaylists: () -> Unit,
     onPlayLocal: (List<LocalTrack>, Int) -> Unit,
+    onCreateDevicePlaylist: (String) -> Unit,
+    onOpenDevicePlaylist: (String) -> Unit,
 ) {
     var showHistory by remember { mutableStateOf(false) }
+    var showCreate by remember { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = LocalBottomInset.current + 14.dp),
@@ -466,7 +489,16 @@ private fun BoxScope.OfflineLibraryPage(
                 RoundTool("user", "Settings", onClick = onSettings)
             }
         }
-        item { OfflineLibraryRow("folder", "Local music", "${tracks.size} audio files on this device", onLocal) }
+        // Until audio access is granted the count misleads in both directions (item 9): "0
+        // audio files" reads as an empty device, not a permission still waiting. Name the
+        // state instead - permission, scanning, or the real count.
+        val localSubtitle = when {
+            !hasPermission -> "Allow access to see the music on this device"
+            scanning -> "Looking for music on this device…"
+            tracks.size == 1 -> "1 audio file on this device"
+            else -> "${tracks.size} audio files on this device"
+        }
+        item { OfflineLibraryRow("folder", "Local music", localSubtitle, onLocal) }
         item {
             Text(
                 if (localOnly) "Playlists on this device" else "Playlists",
@@ -475,14 +507,35 @@ private fun BoxScope.OfflineLibraryPage(
                 color = T.c.t1,
             )
         }
+        // The device playlists themselves (item 8): this heading used to be followed by two
+        // tiles and no list, so the playlists on this device were invisible from here.
+        items(playlists, key = { it.id }) { playlist ->
+            OfflineLibraryRow(
+                "music",
+                playlist.name,
+                if (playlist.trackUris.size == 1) "1 track" else "${playlist.trackUris.size} tracks",
+                onClick = { onOpenDevicePlaylist(playlist.id) },
+            )
+        }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LibraryTile("＋", "New playlist", Modifier.weight(1f), onClick = onPlaylists)
+                // Creates for real (L1): the dialog writes the playlist and the list above
+                // refreshes off the store revision. This tile used to only open the tab.
+                LibraryTile("＋", "New playlist", Modifier.weight(1f), onClick = { showCreate = true })
                 if (!localOnly) {
                     LibraryTile("♥♪", if (signedIn) "Deezer playlists" else "Connect to Deezer", Modifier.weight(1f), onClick = if (signedIn) onPlaylists else onConnectDeezer)
                 }
             }
         }
+    }
+    if (showCreate) {
+        CreatePlaylistDialog(
+            onDismiss = { showCreate = false },
+            onCreate = { name ->
+                onCreateDevicePlaylist(name)
+                showCreate = false
+            },
+        )
     }
     TrosicBottomSheet(
         visible = showHistory,
@@ -520,8 +573,10 @@ private fun OfflineLibraryRow(icon: String, title: String, subtitle: String, onC
 
 @Composable
 private fun LibraryTile(label: String, title: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    // A minimum height, not a fixed one: at large font sizes a fixed 122 dp clipped the title
+    // mid-word (L7).
     Column(
-        modifier.height(122.dp).clip(RoundedCornerShape(Radius.card)).background(T.c.s1).clickable(onClick = onClick)
+        modifier.heightIn(min = 122.dp).clip(RoundedCornerShape(Radius.card)).background(T.c.s1).clickable(onClick = onClick)
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -765,7 +820,7 @@ private fun ProfileButton(onClick: () -> Unit) {
 }
 
 @Composable
-private fun SheetActionRow(icon: String, title: String, subtitle: String, onClick: () -> Unit) {
+internal fun SheetActionRow(icon: String, title: String, subtitle: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -773,7 +828,9 @@ private fun SheetActionRow(icon: String, title: String, subtitle: String, onClic
         TrosicIcon(icon, size = 20.dp, tint = T.c.t1)
         Column(Modifier.padding(start = 14.dp)) {
             Text(title, style = TrosicType.rowTitle, color = T.c.t1)
-            Text(subtitle, style = TrosicType.rowSub, color = T.c.t3)
+            if (subtitle.isNotEmpty()) {
+                Text(subtitle, style = TrosicType.rowSub, color = T.c.t3)
+            }
         }
     }
 }

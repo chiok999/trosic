@@ -134,6 +134,7 @@ public data class CachedAlbum(
     public val artist: String?,
     public val imageUrl: String?,
     public val fans: Int?,
+    public val favoriteDate: String? = null,
 ) {
     /** Rebuilds a minimal [Album] from the cached values. */
     public fun toAlbum(): Album {
@@ -143,6 +144,7 @@ public data class CachedAlbum(
             artists = artist?.let { listOf(Artist(name = artist)) } ?: emptyList(),
             art = imageUrl?.let { ImageDetails(fullUrl = imageUrl) },
             fans = fans,
+            favoriteDate = favoriteDate,
         )
     }
 }
@@ -153,6 +155,7 @@ public data class CachedArtist(
     public val name: String?,
     public val imageUrl: String?,
     public val fans: Int?,
+    public val favoriteDate: String? = null,
 ) {
     /** Rebuilds a minimal [Artist] from the cached values. */
     public fun toArtist(): Artist {
@@ -161,6 +164,7 @@ public data class CachedArtist(
             name = name,
             picture = imageUrl?.let { ImageDetails(fullUrl = imageUrl) },
             fans = fans,
+            favoriteDate = favoriteDate,
         )
     }
 }
@@ -171,6 +175,7 @@ public data class CachedPlaylist(
     public val title: String?,
     public val imageUrl: String?,
     public val trackCount: Int?,
+    public val favoriteDate: String? = null,
 ) {
     /** Rebuilds a minimal [Playlist] from the cached values. */
     public fun toPlaylist(): Playlist {
@@ -179,6 +184,7 @@ public data class CachedPlaylist(
             title = title,
             image = imageUrl?.let { ImageDetails(fullUrl = imageUrl) },
             trackCount = trackCount,
+            favoriteDate = favoriteDate,
         )
     }
 }
@@ -316,6 +322,7 @@ public class MetadataCache(private val file: File) {
                 artist = optString(obj, "ar")?.takeIf { it.isNotEmpty() },
                 imageUrl = optString(obj, "im")?.takeIf { it.isNotEmpty() },
                 fans = optInt(obj, "fa")?.takeIf { it > 0 },
+                favoriteDate = optString(obj, "fd")?.takeIf { it.isNotEmpty() },
             )
         }
 
@@ -327,6 +334,7 @@ public class MetadataCache(private val file: File) {
                 name = optString(obj, "ti")?.takeIf { it.isNotEmpty() },
                 imageUrl = optString(obj, "im")?.takeIf { it.isNotEmpty() },
                 fans = optInt(obj, "fa")?.takeIf { it > 0 },
+                favoriteDate = optString(obj, "fd")?.takeIf { it.isNotEmpty() },
             )
         }
 
@@ -338,6 +346,7 @@ public class MetadataCache(private val file: File) {
                 title = optString(obj, "ti")?.takeIf { it.isNotEmpty() },
                 imageUrl = optString(obj, "im")?.takeIf { it.isNotEmpty() },
                 trackCount = optInt(obj, "tc")?.takeIf { it > 0 },
+                favoriteDate = optString(obj, "fd")?.takeIf { it.isNotEmpty() },
             )
         }
 
@@ -407,6 +416,7 @@ public class MetadataCache(private val file: File) {
             a.artist?.let { obj.addProperty("ar", it) }
             a.imageUrl?.let { obj.addProperty("im", it) }
             a.fans?.let { obj.addProperty("fa", it) }
+            a.favoriteDate?.let { obj.addProperty("fd", it) }
             arr.add(obj)
         }
         return arr
@@ -420,6 +430,7 @@ public class MetadataCache(private val file: File) {
             a.name?.let { obj.addProperty("ti", it) }
             a.imageUrl?.let { obj.addProperty("im", it) }
             a.fans?.let { obj.addProperty("fa", it) }
+            a.favoriteDate?.let { obj.addProperty("fd", it) }
             arr.add(obj)
         }
         return arr
@@ -433,6 +444,7 @@ public class MetadataCache(private val file: File) {
             p.title?.let { obj.addProperty("ti", it) }
             p.imageUrl?.let { obj.addProperty("im", it) }
             p.trackCount?.let { obj.addProperty("tc", it) }
+            p.favoriteDate?.let { obj.addProperty("fd", it) }
             arr.add(obj)
         }
         return arr

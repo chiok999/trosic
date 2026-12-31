@@ -39,6 +39,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -147,11 +152,22 @@ import app.trosic.downloads.downloadSpecFor
  * them were in this account. Loved tracks get their own card, and albums/artists/playlists carry
  * a typed id so tapping them opens the real detail screen instead of searching a title.
  */
-private fun libraryItems(state: BrowseState.Library): List<DesignLibraryItem> = buildList {
+private fun libraryItems(state: BrowseState.Library, downloadedCount: Int? = null): List<DesignLibraryItem> = buildList {
     add(
+        // PEACH, so the tile draws its music icon in a ring instead of a colour block with the
+        // title printed on the artwork and again underneath (L2). The note is the real
+        // downloaded count from the downloads registry, not a standing promise: this tile is
+        // the Library's Downloads entry (item 3), and downloads are local files, so it opens
+        // the same device-music page the count describes.
         DesignLibraryItem(
-            "local:all", "On this device", "Local music", "Available offline",
-            "", DesignLibraryItem.Kind.EDITORIAL, "music",
+            "local:all", "Downloads", "On this device",
+            when {
+                downloadedCount == null -> "Songs on this device"
+                downloadedCount == 0 -> "No downloads yet"
+                downloadedCount == 1 -> "1 downloaded track"
+                else -> "$downloadedCount downloaded tracks"
+            },
+            "", DesignLibraryItem.Kind.PEACH, "music",
         ),
     )
     add(
@@ -169,6 +185,7 @@ private fun libraryItems(state: BrowseState.Library): List<DesignLibraryItem> = 
                 "Albums", DesignLibraryItem.Kind.EDITORIAL,
                 // A tile-sized cover, not the 140px thumbnail upscaled threefold.
                 imageUrl = album.art?.customUrl("600", "600") ?: album.art?.full,
+                favoriteDate = album.favoriteDate,
             ),
         )
     }
@@ -180,6 +197,8 @@ private fun libraryItems(state: BrowseState.Library): List<DesignLibraryItem> = 
                 playlist.trackCount?.let { if (it == 1) "1 track" else "$it tracks" }.orEmpty(),
                 "Playlists", DesignLibraryItem.Kind.EDITORIAL,
                 imageUrl = playlist.image?.customUrl("600", "600") ?: playlist.image?.full,
+                favoriteDate = playlist.favoriteDate,
+                ownerName = playlist.user?.name?.takeIf { it.isNotEmpty() },
             ),
         )
     }
@@ -196,6 +215,7 @@ internal fun libraryArtistItems(artists: List<Artist>): List<DesignLibraryItem> 
             itemId, artist.name.orEmpty(), "",
             artist.fans?.let { formatFans(it) }.orEmpty(), "Artists", DesignLibraryItem.Kind.ARTIST,
             imageUrl = artist.picture?.customUrl("600", "600") ?: artist.picture?.full,
+            favoriteDate = artist.favoriteDate,
         )
     }
 
@@ -278,8 +298,13 @@ internal fun TrosicDesignApp(
     var loadedLikedIds by remember { mutableStateOf(false) }
     var libraryFilter by remember { mutableStateOf("All") }
     var libraryQuery by remember { mutableStateOf("") }
-    // "A–Z" is the one order this grid can actually produce; see LibraryDesignScreen.
+    // The sort cycle itself lives at the Library call site below; orders are defined in
+    // LibraryDesignScreen, where the data each one needs is visible.
     var librarySort by remember { mutableStateOf("A–Z") }
+    var playlistNamePrompt by remember { mutableStateOf(false) }
+    var libraryMenuItem by remember { mutableStateOf<DesignLibraryItem?>(null) }
+    var renamePlaylistItem by remember { mutableStateOf<DesignLibraryItem?>(null) }
+    var deletePlaylistItem by remember { mutableStateOf<DesignLibraryItem?>(null) }
     var queueOpen by remember { mutableStateOf(false) }
     var playerOpen by remember { mutableStateOf(false) }
     var playerSettingsOpen by remember { mutableStateOf(false) }
@@ -941,9 +966,11 @@ internal fun TrosicDesignApp(
             item.id.startsWith("artist:") -> presenter.openArtist(item.id.removePrefix("artist:"))
             item.id.startsWith("playlist:") -> presenter.openPlaylist(item.id.removePrefix("playlist:"))
             else -> when (item.id) {
-                "history" -> onSectionSeeAll("history")
-                "favourite-tracks" -> presenter.showFavourites()
-                "top-tracks" -> onSectionSeeAll("charts")
+                // No item is ever built with a "history" or "top-tracks" id, so those branches
+                // were unreachable and are gone (L6). The card's page is pushed, not a tab
+                // switch, so Back returns to the Library (M13) - where Play/Shuffle already
+                // live on the page it opens.
+                "favourite-tracks" -> presenter.showFavourites(fromLibraryCard = true)
                 "local:all" -> {
                     offlineMode = true
                     returnToOnlineLibrary = true
@@ -957,10 +984,32 @@ internal fun TrosicDesignApp(
         }
     }
 
+    fun removeLibraryGridItem(item: DesignLibraryItem) {
+        val section = when {
+            item.id.startsWith("album:") -> LibrarySection.ALBUMS
+            item.id.startsWith("artist:") -> LibrarySection.ARTISTS
+            else -> LibrarySection.PLAYLISTS
+        }
+        val bareId = item.id.substringAfter(":", "")
+        scope.launch {
+            val removed = when {
+                item.id.startsWith("album:") -> presenter.setAlbumSaved(bareId, false)
+                item.id.startsWith("artist:") -> presenter.setArtistSaved(bareId, false)
+                else -> presenter.setPlaylistSaved(bareId, false)
+            }
+            if (removed) {
+                toast("Removed from your library")
+                presenter.loadLibraryAll(section, force = true)
+            } else {
+                toast("Could not remove it")
+            }
+        }
+    }
+
     val selectedTab = when (val currentState = state) {
         is BrowseState.Explore -> 1
         is BrowseState.Library -> 2
-        is BrowseState.Favourites -> 3
+        is BrowseState.Favourites -> currentState.originTab.index
         is BrowseState.Search -> currentState.originTab.index
         is BrowseState.PublicGenrePage -> currentState.originTab.index
         is BrowseState.Channel -> currentState.originTab.index
@@ -1175,6 +1224,11 @@ internal fun TrosicDesignApp(
                                 loadedLikedIds = false
                                 likedIds = emptySet()
                                 store.writeFavourites(emptySet())
+                                // Listening history on disk is not account-scoped, so it goes
+                                // with the sign-out too (M12) - Replay records already key off
+                                // the account scope and need nothing here.
+                                store.clearHistory()
+                                recentHistory = emptyList()
                                 presenter.signOut()
                             },
                         )
@@ -1301,7 +1355,8 @@ internal fun TrosicDesignApp(
                                     onExplore = { presenter.showExplore() },
                                     onArtist = presenter::openArtist,
                                 )
-                                is BrowseState.Library -> LibraryDesignScreen(
+                                is BrowseState.Library -> {
+                                LibraryDesignScreen(
                                     // Every other screen renders `state.error`; this one used to
                                     // receive nothing, so a failed library load showed a single
                                     // "Favourite tracks - 0 tracks" card and no explanation.
@@ -1310,7 +1365,7 @@ internal fun TrosicDesignApp(
                                     sectionErrors = current.sectionErrors,
                                     hasContent = current.tracks.isNotEmpty() || current.albums.isNotEmpty() ||
                                         current.artists.isNotEmpty() || current.playlists.isNotEmpty(),
-                                    items = remember(current) { libraryItems(current) },
+                                    items = remember(current, downloadedIds.size) { libraryItems(current, downloadedIds.size) },
                                     filter = libraryFilter,
                                     query = libraryQuery,
                                     sort = librarySort,
@@ -1319,30 +1374,111 @@ internal fun TrosicDesignApp(
                                     onSort = {
                                         librarySort = when (librarySort) {
                                             "A–Z" -> "Z–A"
+                                            "Z–A" -> "Recently added"
                                             else -> "A–Z"
                                         }
                                     },
-                                    // The gateway call existed and was tested; only the door was
-                                    // missing, and it said "coming soon". Creating one reloads every
-                                    // library section from the gateway (showLibrary would rebuild a
-                                    // single-section state and strand the others empty) and lands on
-                                    // Playlists, so the new playlist is there when the sheet closes.
-                                    onCreate = {
-                                        scope.launch {
-                                            val created = presenter.createPlaylist("New playlist")
-                                            if (created != null) {
-                                                toast("Playlist created")
-                                                presenter.loadLibraryAll(LibrarySection.PLAYLISTS)
-                                            } else {
-                                                toast("Could not create the playlist")
-                                            }
-                                        }
-                                    },
+                                    // The + asks for a name first (item 4): one tap used to write a
+                                    // literal "New playlist" to the real account, and repeated taps
+                                    // stacked duplicates. Confirming reloads every section from the
+                                    // gateway (showLibrary would rebuild a single-section state and
+                                    // strand the others empty) lands on Playlists, so the new
+                                    // playlist is there when the sheet closes.
+                                    onCreate = { playlistNamePrompt = true },
                                     onItem = ::openLibraryItem,
                                     likedCount = likedIds.size,
                                     tracks = current.tracks,
                                     onPlayTrack = { track -> playTrackList(listOf(track), false) },
+                                    onRefresh = { presenter.loadLibraryAll(current.section, force = true) },
+                                    onItemLongPress = { libraryMenuItem = it },
                                 )
+                                    if (playlistNamePrompt) {
+                                        AccountPlaylistNameDialog(
+                                            onDismiss = { playlistNamePrompt = false },
+                                            onCreate = { name ->
+                                                playlistNamePrompt = false
+                                                scope.launch {
+                                                    val created = presenter.createPlaylist(name)
+                                                    if (created != null) {
+                                                        toast("Playlist created")
+                                                        presenter.loadLibraryAll(LibrarySection.PLAYLISTS, force = true)
+                                                    } else {
+                                                        toast("Could not create the playlist")
+                                                    }
+                                                }
+                                            },
+                                        )
+                                    }
+                                    val menuTarget = libraryMenuItem
+                                    if (menuTarget != null) {
+                                        // Owned playlists can be renamed or deleted; anything else in the library can only
+                                        // be removed from it. Ownership is the creator username the gateway hands back.
+                                        val owned = menuTarget.id.startsWith("playlist:") &&
+                                            !menuTarget.ownerName.isNullOrEmpty() &&
+                                            menuTarget.ownerName == TrosicSession.api.userName
+                                        TrosicBottomSheet(visible = true, title = menuTarget.title, onDismiss = { libraryMenuItem = null }) {
+                                            if (owned) {
+                                                SheetActionRow("list", "Rename playlist", "") {
+                                                    libraryMenuItem = null
+                                                    renamePlaylistItem = menuTarget
+                                                }
+                                                SheetActionRow("close", "Delete playlist", "") {
+                                                    libraryMenuItem = null
+                                                    deletePlaylistItem = menuTarget
+                                                }
+                                            } else {
+                                                SheetActionRow("close", "Remove from library", "") {
+                                                    libraryMenuItem = null
+                                                    removeLibraryGridItem(menuTarget)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (renamePlaylistItem != null) {
+                                        val target = renamePlaylistItem!!
+                                        AccountPlaylistRenameDialog(
+                                            currentTitle = target.title,
+                                            onDismiss = { renamePlaylistItem = null },
+                                            onRename = { name ->
+                                                renamePlaylistItem = null
+                                                scope.launch {
+                                                    val renamed = presenter.renamePlaylist(target.id.removePrefix("playlist:"), name)
+                                                    if (renamed) {
+                                                        toast("Playlist renamed")
+                                                        presenter.loadLibraryAll(LibrarySection.PLAYLISTS, force = true)
+                                                    } else {
+                                                        toast("Could not rename the playlist")
+                                                    }
+                                                }
+                                            },
+                                        )
+                                    }
+                                    if (deletePlaylistItem != null) {
+                                        val target = deletePlaylistItem!!
+                                        AlertDialog(
+                                            onDismissRequest = { deletePlaylistItem = null },
+                                            title = { Text("Delete playlist?") },
+                                            text = { Text("\"${target.title}\" will be deleted from your account. This cannot be undone.") },
+                                            confirmButton = {
+                                                TextButton(onClick = {
+                                                    deletePlaylistItem = null
+                                                    scope.launch {
+                                                        val deleted = presenter.deleteOwnPlaylist(target.id.removePrefix("playlist:"))
+                                                        if (deleted) {
+                                                            toast("Playlist deleted")
+                                                            presenter.loadLibraryAll(LibrarySection.PLAYLISTS, force = true)
+                                                        } else {
+                                                            toast("Could not delete the playlist")
+                                                        }
+                                                    }
+                                                }) { Text("Delete", color = T.c.danger) }
+                                            },
+                                            dismissButton = {
+                                                TextButton(onClick = { deletePlaylistItem = null }) { Text("Cancel") }
+                                            },
+                                        )
+                                    }
+                                }
                                 is BrowseState.Detail -> DetailDesignScreen(
                                     state = current,
                                     activeId = snapshot.nowPlaying.trackId,
@@ -1815,7 +1951,10 @@ internal fun TrosicDesignApp(
         amllLyricsOpen || playerSettingsOpen || playerOpen || queueOpen || activeSheet != null || settingsPage ||
         searchState != null || state is BrowseState.Detail || state is BrowseState.PublicGenrePage ||
         state is BrowseState.Channel || state is BrowseState.ShowPage || state is BrowseState.SectionPage ||
-        state is BrowseState.ArtistPage
+        state is BrowseState.ArtistPage ||
+        // Favourites pushed from the Library card: Back pops to the Library. The Favourites
+        // tab's own page stays a root, where Back exits as before.
+        (state is BrowseState.Favourites && state.originTab == BrowseTab.LIBRARY)
     BackHandler(enabled = canNavigateBack) {
         when {
             replayStoryOpen -> closeReplayYearStory()
@@ -2364,9 +2503,14 @@ private fun EmptyRail(message: String) {
 }
 
 @Composable
-private fun DesignErrorBanner(message: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.sm).clip(RoundedCornerShape(Radius.control)).background(T.c.glassFill).padding(Spacing.md)) {
-        Text(message, style = TrosicType.settingSub, color = T.c.danger)
+private fun DesignErrorBanner(message: String, onRetry: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.sm).clip(RoundedCornerShape(Radius.control)).background(T.c.glassFill).padding(Spacing.md), verticalAlignment = Alignment.CenterVertically) {
+        Text(message, style = TrosicType.settingSub, color = T.c.danger, modifier = Modifier.weight(1f))
+        if (onRetry != null) {
+            Box(Modifier.clip(CircleShape).pressScale(.92f, onRetry).padding(horizontal = Spacing.sm, vertical = Spacing.xs), contentAlignment = Alignment.Center) {
+                Text("Retry", style = TrosicType.sortButton, color = T.c.brand)
+            }
+        }
     }
 }
 
@@ -2393,6 +2537,8 @@ private fun LibraryDesignScreen(
     likedCount: Int,
     tracks: List<Track> = emptyList(),
     onPlayTrack: (Track) -> Unit = {},
+    onRefresh: () -> Unit = {},
+    onItemLongPress: (DesignLibraryItem) -> Unit = {},
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // Memoised: this runs per keystroke, and filtering + sorting a full library every time is
@@ -2400,8 +2546,9 @@ private fun LibraryDesignScreen(
     // and "Favourite tracks" through A-Z moved the doors around inside the room. Search matches
     // title and creator only: the note carries fan counts and release years, so searching
     // "fans" or "20" used to match metadata nobody typed. Sorting goes through a Collator so
-    // accented titles file under their base letter ("Édith" with the E's, not after Zaz). Only
-    // orderings the data can back are offered - no timestamps exist for "recently added".
+    // accented titles file under their base letter ("Édith" with the E's, not after Zaz).
+    // "Recently added" sorts on DATE_FAVORITE, which saved albums, artists and playlists all
+    // carry now; entries without a date keep their library order at the end of it.
     val visible = remember(items, filter, query, sort) {
         val needle = query.trim()
         val filtered = items.filter { item ->
@@ -2414,6 +2561,7 @@ private fun LibraryDesignScreen(
         val sorted = when (sort) {
             "A–Z" -> content.sortedWith { left, right -> collator.compare(left.title, right.title) }
             "Z–A" -> content.sortedWith { left, right -> collator.compare(right.title, left.title) }
+            "Recently added" -> content.sortedByDescending { it.favoriteDate ?: "" }
             else -> content
         }
         pinned + sorted
@@ -2434,6 +2582,11 @@ private fun LibraryDesignScreen(
     // restores it, and changing filter/query/sort starts a fresh list at the top instead of
     // landing halfway down a different result set.
     val listState = rememberSaveable(filter, query, sort, saver = LazyListState.Saver) { LazyListState() }
+    // Pull to refresh forces a reload of all four sections; the error banners' Retry button
+    // below is the same call for when the failure is on screen instead of under the finger.
+    // A cold load with nothing cached shows LoadingInline instead, so the indicator only
+    // counts as "refreshing" once there is content worth refreshing.
+    PullToRefreshBox(isRefreshing = busy && hasContent, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(T.c.ambientTop, T.c.ambientMid, T.c.bg))), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
         // The built-in shortcut cards are in `items` from the first frame, so "no items" never
         // happened and a cold load looked exactly like an empty library. Key the indicator on
@@ -2454,7 +2607,7 @@ private fun LibraryDesignScreen(
                 }
             }
         }
-        error?.let { message -> item { DesignErrorBanner(message) } }
+        error?.let { message -> item { DesignErrorBanner(message, onRetry = onRefresh) } }
         if (error == null && sectionErrors.isNotEmpty()) {
             val labels = sectionErrors.keys.map { failedSection ->
                 when (failedSection) {
@@ -2464,16 +2617,16 @@ private fun LibraryDesignScreen(
                     LibrarySection.PLAYLISTS -> "playlists"
                 }
             }
-            item { DesignErrorBanner("Couldn't load your ${labels.joinToString(", ")} right now. Tap the Library tab to try again.") }
+            item { DesignErrorBanner("Couldn't load your ${labels.joinToString(", ")} right now.", onRetry = onRefresh) }
         }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.step14, bottom = Spacing.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Row(
-                    Modifier.heightIn(min = 38.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.glassFill).border(1.dp, T.c.glassHairline, RoundedCornerShape(Radius.full)).pressScale(.96f, onSort).padding(horizontal = Spacing.step10, vertical = Spacing.step6),
+                    Modifier.heightIn(min = 38.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.glassFill).border(1.dp, T.c.glassHairline, RoundedCornerShape(Radius.full)).semantics { contentDescription = "Sort order: $sort" }.pressScale(.96f, onSort).padding(horizontal = Spacing.step10, vertical = Spacing.step6),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Spacing.step6),
                 ) {
-                    TrosicIcon(if (sort == "Z–A") "down" else "arrow-up", size = 13.dp, tint = T.c.t2)
+                    TrosicIcon(when (sort) { "Z–A" -> "down"; "Recently added" -> "clock"; else -> "arrow-up" }, size = 13.dp, tint = T.c.t2)
                     Text(sort, style = TrosicType.sortButton, color = T.c.t2, maxLines = 1)
                 }
                 LibrarySearchField(query, onQuery, Modifier.weight(1f))
@@ -2532,6 +2685,11 @@ private fun LibraryDesignScreen(
                             rowIndex * 2 + column,
                             likedCount,
                             Modifier.weight(1f),
+                            // Long-press opens the item's menu; the two shortcut tiles have
+                            // nothing to rename or remove, so they long-press to nothing.
+                            onLongPress = if (
+                                item.id.startsWith("album:") || item.id.startsWith("artist:") || item.id.startsWith("playlist:")
+                            ) ({ onItemLongPress(item) }) else null,
                         ) { onItem(item) }
                     }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -2540,10 +2698,23 @@ private fun LibraryDesignScreen(
             }
         }
     }
+    }
 }
 
 @Composable
 private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier) {
+    // The field is seeded once from `value`, the caller's current filter, so coming back to this
+    // screen shows the query that is actually filtering. After that the field owns the text and
+    // only reports outward; the comparison reads the caller's latest copy through
+    // `rememberUpdatedState`, and the effect is keyed on the field state alone, so an edit
+    // echoing back through `value` never re-triggers it. The clear button edits the field the
+    // way typing would - through its own state - which the collector then reports as "".
+    val state = rememberTextFieldState(initialText = value)
+    val currentValue by rememberUpdatedState(value)
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect { if (it != currentValue) onValue(it) }
+    }
     Row(
         modifier.heightIn(min = 38.dp).widthIn(max = 220.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.glassFill)
             .border(1.dp, T.c.glassHairline, RoundedCornerShape(Radius.full)).padding(horizontal = Spacing.step14),
@@ -2553,28 +2724,84 @@ private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifie
         TrosicIcon("search", size = 16.dp, tint = T.c.t3)
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text("Search your library", style = TrosicType.searchHint, color = T.c.t3, maxLines = 1)
-            // The field is seeded once from `value`, the caller's current filter, so coming
-            // back to this screen shows the query that is actually filtering. After that the
-            // field owns the text and only reports outward; the comparison reads the caller's
-            // latest copy through `rememberUpdatedState`, and the effect is keyed on the field
-            // state alone, so an edit echoing back through `value` never re-triggers it.
-            val state = rememberTextFieldState(initialText = value)
-            val currentValue by rememberUpdatedState(value)
-            LaunchedEffect(state) {
-                snapshotFlow { state.text.toString() }.collect { if (it != currentValue) onValue(it) }
-            }
             BasicTextField(
                 state = state,
                 lineLimits = TextFieldLineLimits.SingleLine,
                 textStyle = TrosicType.searchHint.copy(color = T.c.t1),
+                // The default cursor is black, invisible on this field in dark theme (L4).
+                cursorBrush = SolidColor(T.c.brand),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+        if (state.text.isNotEmpty()) {
+            Box(
+                Modifier.size(28.dp).clip(CircleShape).clickable { state.edit { replace(0, length, "") } },
+                contentAlignment = Alignment.Center,
+            ) {
+                TrosicIcon("close", size = 13.dp, tint = T.c.t3, contentDescription = "Clear search")
+            }
         }
     }
 }
 
 @Composable
-private fun LibraryCard(item: DesignLibraryItem, seed: Int, likedCount: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun AccountPlaylistNameDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
+    val name = rememberTextFieldState()
+    val canCreate = name.text.toString().isNotBlank()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New playlist") },
+        text = {
+            Box(Modifier.fillMaxWidth().padding(vertical = Spacing.step10)) {
+                if (name.text.isEmpty()) Text("Playlist name", color = T.c.t3, style = TrosicType.searchHint)
+                BasicTextField(
+                    state = name,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = TrosicType.searchBody.copy(color = T.c.t1),
+                    cursorBrush = SolidColor(T.c.brand),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onCreate(name.text.toString()) }, enabled = canCreate) { Text("Create") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun AccountPlaylistRenameDialog(currentTitle: String, onDismiss: () -> Unit, onRename: (String) -> Unit) {
+    // Seeded once, at creation, from the title it was opened with - the same sanctioned shape
+    // as the two search fields (TextFieldOwnershipTest). It is never written again.
+    val name = rememberTextFieldState(initialText = currentTitle)
+    val trimmed = name.text.toString().trim()
+    val canRename = trimmed.isNotEmpty() && trimmed != currentTitle.trim()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename playlist") },
+        text = {
+            Box(Modifier.fillMaxWidth().padding(vertical = Spacing.step10)) {
+                BasicTextField(
+                    state = name,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = TrosicType.searchBody.copy(color = T.c.t1),
+                    cursorBrush = SolidColor(T.c.brand),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onRename(name.text.toString()) }, enabled = canRename) { Text("Rename") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun LibraryCard(item: DesignLibraryItem, seed: Int, likedCount: Int, modifier: Modifier = Modifier, onLongPress: (() -> Unit)? = null, onClick: () -> Unit) {
     BoxWithConstraints(modifier) {
         val cardWidth = maxWidth
         // A single click owner per card: the whole Column gets pressScale for non-editorial
@@ -2582,7 +2809,7 @@ private fun LibraryCard(item: DesignLibraryItem, seed: Int, likedCount: Int, mod
         // plus inner pressScale - that made tapping the artwork fire onItem twice.
         Column(
             Modifier.fillMaxWidth()
-                .then(if (item.kind == DesignLibraryItem.Kind.EDITORIAL) Modifier else Modifier.pressScale(.97f, onClick))
+                .then(if (item.kind == DesignLibraryItem.Kind.EDITORIAL) Modifier else Modifier.pressScale(.97f, onClick, onLongClick = onLongPress))
         ) {
             when (item.kind) {
                 DesignLibraryItem.Kind.PEACH -> {
@@ -2630,6 +2857,7 @@ private fun LibraryCard(item: DesignLibraryItem, seed: Int, likedCount: Int, mod
                     coverUrl = item.imageUrl,
                     // Tapping opens the page; nothing plays. No play badge promising otherwise.
                     showPressPlay = false,
+                    onLongClick = onLongPress,
                     onClick = onClick,
                 )
             }

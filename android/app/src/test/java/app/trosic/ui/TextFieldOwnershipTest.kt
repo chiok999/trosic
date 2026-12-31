@@ -20,7 +20,9 @@ import java.io.File
  * remaining mirror. Two things follow, and both are checked below:
  *
  *  - a field is created **once**; `rememberTextFieldState()` starts it empty, and the two
- *    search fields may pass `initialText =` to seed it from the caller's current query.
+ *    search fields - plus the playlist rename editor - may pass `initialText =` to seed it
+ *    once, at creation, from the value it was opened with (the caller's query, the current
+ *    playlist title).
  *    `remember` applies a seed exactly once, at creation, so it cannot overwrite typing -
  *    what overwrites typing is re-creating the field or writing into it afterwards, and both
  *    stay forbidden below,
@@ -51,8 +53,10 @@ class TextFieldOwnershipTest {
         // seeding cannot overwrite typing - that takes re-creation or a write-back, both pinned
         // elsewhere in this file. The two search fields seed from the caller's current query so
         // a recreated field (reopen, rotation) shows the text that is actually filtering instead
-        // of an empty box over stale results. Any other seeded field is a new outside input to
-        // an editor and has to argue its way in.
+        // of an empty box over stale results. The playlist rename editor seeds the same way,
+        // once, from the title it was opened with - an editor that opens empty would force a
+        // retype of the whole name. Any further seeded field is a new outside input to an
+        // editor and has to argue its way in here, with the count below.
         val pattern = Regex("""rememberTextFieldState\s*\(([^)]*)\)""")
         val seeded = mutableListOf<String>()
         for (file in sources()) {
@@ -66,9 +70,10 @@ class TextFieldOwnershipTest {
         }
 
         assertTrue(
-            "expected exactly the two search fields seeded once from the caller query, found " +
-                "$seeded. Create fields empty, or seed only via initialText at creation.",
-            seeded.size == 2 && seeded.all { it.contains("initialText =") },
+            "expected exactly the two search fields and the playlist rename editor seeded " +
+                "once via initialText, found $seeded. Create fields empty, or seed only via " +
+                "initialText at creation.",
+            seeded.size == 3 && seeded.all { it.contains("initialText =") },
         )
     }
 

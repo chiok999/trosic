@@ -55,6 +55,10 @@ internal data class DesignLibraryItem(
      * looked unfinished next to the others purely because the field was missing.
      */
     val imageUrl: String? = null,
+    /** When the account saved this album, artist or playlist, for the "Recently added" sort. */
+    val favoriteDate: String? = null,
+    /** Playlists only: the creator's username, so the grid can offer rename/delete only on owned ones. */
+    val ownerName: String? = null,
 ) {
     enum class Kind { PEACH, FAVOURITE, ARTIST, EDITORIAL }
 }

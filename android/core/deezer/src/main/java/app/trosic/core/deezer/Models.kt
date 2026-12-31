@@ -399,6 +399,10 @@ data class Playlist(
     val fans: Int? = null,
     val library: Boolean? = null,
     val description: String? = null,
+    /** When the account saved this playlist, for the Library's "Recently added" sort. */
+    val favoriteDate: String? = null,
+    /** Gateway visibility flag, preserved across a rename so renaming never unshares. */
+    val status: Int? = null,
 ) {
     /** `h:mm:ss` - playlists are long enough that hours matter, unlike tracks and albums. */
     val durationString: String
@@ -421,6 +425,8 @@ data class Playlist(
                 fans = json.optInt("NB_FAN"),
                 durationSeconds = json.optInt("DURATION") ?: 0,
                 description = json.optString("DESCRIPTION"),
+                favoriteDate = json.optString("DATE_FAVORITE"),
+                status = json.optInt("STATUS"),
                 user = User(
                     id = json.optString("PARENT_USER_ID"),
                     name = json.optString("PARENT_USERNAME") ?: "",
