@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -149,21 +151,24 @@ private fun libraryItems(state: BrowseState.Library): List<DesignLibraryItem> = 
     add(
         DesignLibraryItem(
             "local:all", "On this device", "Local music", "Available offline",
-            "On device", DesignLibraryItem.Kind.EDITORIAL, "music",
+            "", DesignLibraryItem.Kind.EDITORIAL, "music",
         ),
     )
     add(
         DesignLibraryItem(
             "favourite-tracks", "Favourite tracks", "", "${state.tracks.size} tracks",
-            "Personal", DesignLibraryItem.Kind.FAVOURITE, "heart",
+            "", DesignLibraryItem.Kind.FAVOURITE, "heart",
         ),
     )
     state.albums.filter { !it.id.isNullOrEmpty() }.forEach { album: Album ->
         add(
             DesignLibraryItem(
                 "album:${album.id}", album.title.orEmpty(), album.artistString.orEmpty(),
-                album.releaseDate.orEmpty(), "Added", DesignLibraryItem.Kind.EDITORIAL,
-                imageUrl = album.art?.thumb ?: album.art?.full,
+                // The year, not the raw "2019-03-29" the gateway hands over.
+                album.releaseDate?.take(4)?.takeIf { year -> year.all(Char::isDigit) }.orEmpty(),
+                "Albums", DesignLibraryItem.Kind.EDITORIAL,
+                // A tile-sized cover, not the 140px thumbnail upscaled threefold.
+                imageUrl = album.art?.customUrl("600", "600") ?: album.art?.full,
             ),
         )
     }
@@ -172,13 +177,9 @@ private fun libraryItems(state: BrowseState.Library): List<DesignLibraryItem> = 
         add(
             DesignLibraryItem(
                 "playlist:${playlist.id}", playlist.title.orEmpty(), playlist.user?.name.orEmpty(),
-                playlist.trackCount?.let { "$it tracks" }.orEmpty(),
-                // A playlist in *this* account's library is the user's own, not something the
-                // editorial surface suggested. Filing it under "Added" showed the same chip for
-                // a saved album and a playlist the user built, so the filter split the account's
-                // own content across two categories that mean the same thing to the user.
-                "Personal", DesignLibraryItem.Kind.EDITORIAL,
-                imageUrl = playlist.image?.thumb ?: playlist.image?.full,
+                playlist.trackCount?.let { if (it == 1) "1 track" else "$it tracks" }.orEmpty(),
+                "Playlists", DesignLibraryItem.Kind.EDITORIAL,
+                imageUrl = playlist.image?.customUrl("600", "600") ?: playlist.image?.full,
             ),
         )
     }
@@ -193,8 +194,8 @@ internal fun libraryArtistItems(artists: List<Artist>): List<DesignLibraryItem> 
         val itemId = artist.id?.takeIf(String::isNotBlank)?.let { "artist:$it" } ?: "artist-search:$index"
         DesignLibraryItem(
             itemId, artist.name.orEmpty(), "",
-            artist.fans?.let { "$it fans" }.orEmpty(), "Other", DesignLibraryItem.Kind.ARTIST,
-            imageUrl = artist.picture?.thumb ?: artist.picture?.full,
+            artist.fans?.let { formatFans(it) }.orEmpty(), "Artists", DesignLibraryItem.Kind.ARTIST,
+            imageUrl = artist.picture?.customUrl("600", "600") ?: artist.picture?.full,
         )
     }
 
@@ -1309,7 +1310,7 @@ internal fun TrosicDesignApp(
                                     sectionErrors = current.sectionErrors,
                                     hasContent = current.tracks.isNotEmpty() || current.albums.isNotEmpty() ||
                                         current.artists.isNotEmpty() || current.playlists.isNotEmpty(),
-                                    items = libraryItems(current),
+                                    items = remember(current) { libraryItems(current) },
                                     filter = libraryFilter,
                                     query = libraryQuery,
                                     sort = librarySort,
@@ -1339,6 +1340,8 @@ internal fun TrosicDesignApp(
                                     },
                                     onItem = ::openLibraryItem,
                                     likedCount = likedIds.size,
+                                    tracks = current.tracks,
+                                    onPlayTrack = { track -> playTrackList(listOf(track), false) },
                                 )
                                 is BrowseState.Detail -> DetailDesignScreen(
                                     state = current,
@@ -2367,7 +2370,8 @@ private fun DesignErrorBanner(message: String) {
     }
 }
 
-private fun formatFans(fans: Int): String = java.text.NumberFormat.getIntegerInstance().format(fans) + " fans"
+private fun formatFans(fans: Int): String =
+    if (fans == 1) "1 fan" else java.text.NumberFormat.getIntegerInstance().format(fans) + " fans"
 
 // ----------------------------------------------------------------------------- Library
 
@@ -2387,23 +2391,50 @@ private fun LibraryDesignScreen(
     onCreate: (() -> Unit)?,
     onItem: (DesignLibraryItem) -> Unit,
     likedCount: Int,
+    tracks: List<Track> = emptyList(),
+    onPlayTrack: (Track) -> Unit = {},
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val visible = items.filter { item ->
-        (filter == "All" || item.category == filter) &&
-            (query.isBlank() || "${item.title} ${item.creator} ${item.note}".contains(query.trim(), ignoreCase = true))
-    }.let { list ->
-        // Only orderings the data can actually back. "Recently played" was a passthrough (it
-        // returned the list unchanged) and "Recently added" was literally `reversed()`, so both
-        // promised a chronology nothing supplies: DesignLibraryItem carries no timestamp, and only
-        // the favourites list is ever loaded. A sort the app cannot compute is not offered.
-        when (sort) {
-            "A–Z" -> list.sortedBy { it.title.lowercase() }
-            "Z–A" -> list.sortedByDescending { it.title.lowercase() }
-            else -> list
+    // Memoised: this runs per keystroke, and filtering + sorting a full library every time is
+    // the jank. The shortcuts stay pinned above the sorted content - putting "On this device"
+    // and "Favourite tracks" through A-Z moved the doors around inside the room. Search matches
+    // title and creator only: the note carries fan counts and release years, so searching
+    // "fans" or "20" used to match metadata nobody typed. Sorting goes through a Collator so
+    // accented titles file under their base letter ("Édith" with the E's, not after Zaz). Only
+    // orderings the data can back are offered - no timestamps exist for "recently added".
+    val visible = remember(items, filter, query, sort) {
+        val needle = query.trim()
+        val filtered = items.filter { item ->
+            (filter == "All" || item.category == filter) &&
+                (needle.isEmpty() || item.title.contains(needle, ignoreCase = true) || item.creator.contains(needle, ignoreCase = true))
+        }
+        val pinned = filtered.filter { it.kind == DesignLibraryItem.Kind.PEACH || it.kind == DesignLibraryItem.Kind.FAVOURITE }
+        val content = filtered.filter { it.kind != DesignLibraryItem.Kind.PEACH && it.kind != DesignLibraryItem.Kind.FAVOURITE }
+        val collator = java.text.Collator.getInstance(java.util.Locale.getDefault())
+        val sorted = when (sort) {
+            "A–Z" -> content.sortedWith { left, right -> collator.compare(left.title, right.title) }
+            "Z–A" -> content.sortedWith { left, right -> collator.compare(right.title, left.title) }
+            else -> content
+        }
+        pinned + sorted
+    }
+    val contentCount = visible.count { it.kind != DesignLibraryItem.Kind.PEACH && it.kind != DesignLibraryItem.Kind.FAVOURITE }
+    // Songs the query matches, from the favourites list the tab already loads. The box says
+    // "Search your library"; until now favourite tracks were loaded only to be counted, so a
+    // song could not be searched at all.
+    val matchingTracks = remember(tracks, query) {
+        val needle = query.trim()
+        if (needle.isEmpty()) emptyList()
+        else tracks.filter { track ->
+            track.title?.contains(needle, ignoreCase = true) == true ||
+                track.artists.any { it.name?.contains(needle, ignoreCase = true) == true }
         }
     }
-    LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(T.c.ambientTop, T.c.ambientMid, T.c.bg))), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
+    // Keyed by the view inputs: opening a detail saves the scroll under these keys, Back
+    // restores it, and changing filter/query/sort starts a fresh list at the top instead of
+    // landing halfway down a different result set.
+    val listState = rememberSaveable(filter, query, sort, saver = LazyListState.Saver) { LazyListState() }
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(T.c.ambientTop, T.c.ambientMid, T.c.bg))), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
         // The built-in shortcut cards are in `items` from the first frame, so "no items" never
         // happened and a cold load looked exactly like an empty library. Key the indicator on
         // real content instead: cached sections rendering mid-refresh stay indicator-free.
@@ -2414,7 +2445,7 @@ private fun LibraryDesignScreen(
                     // The tab loads LibrarySection.TRACKS; its content is the favourites list, so
                     // calling the page "Playlists" described something it has never shown.
                     Text("Library", style = TrosicType.pageTitle, color = T.c.t1)
-                    Text(visible.size.toString(), style = TrosicType.libraryCount, color = T.c.t3, modifier = Modifier.padding(start = Spacing.sm))
+                    Text(contentCount.toString(), style = TrosicType.libraryCount, color = T.c.t3, modifier = Modifier.padding(start = Spacing.sm))
                 }
                 if (onCreate != null) {
                     Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, onCreate), contentAlignment = Alignment.Center) {
@@ -2450,20 +2481,45 @@ private fun LibraryDesignScreen(
         }
         item {
             LazyRow(contentPadding = PaddingValues(start = Spacing.xl, end = Spacing.xl, top = Spacing.xs, bottom = 0.dp), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                // Only chips that can match something. The Library tab calls showLibrary(TRACKS),
-                // and the presenter loads one section per call, so albums/artists/playlists are
-                // always empty here and "Added"/"Other" could only ever show an empty grid. They
-                // return with the loading fix, not before. Derived rather than hardcoded so the
-                // two cannot drift again.
-                itemsIndexed(items.map { it.category }.distinct().let { listOf("All") + it }) { index, label ->
+                // The real sections, in a fixed order, that can match something. The shortcuts
+                // carry an empty category and live only under "All" - they are doors, not content,
+                // so they get no chip. (They were filed as "On device"/"Personal" next to albums
+                // labelled "Added" and artists "Other", which described nothing a user would tap.)
+                val present = items.map { it.category }.filter { it.isNotEmpty() }.distinct()
+                val chipLabels = listOf("All") +
+                    listOf("Albums", "Artists", "Playlists").filter { it in present } +
+                    present.filterNot { it == "Albums" || it == "Artists" || it == "Playlists" }
+                itemsIndexed(chipLabels, key = { _, label -> label }) { _, label ->
                     TrosicChip(label, selected = label == filter) { onFilter(label) }
                 }
             }
         }
-        if (visible.isEmpty()) {
+        if (matchingTracks.isNotEmpty()) {
+            item {
+                Text(
+                    "Songs",
+                    Modifier.padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.lg, bottom = Spacing.sm),
+                    style = TrosicType.sectionTitle,
+                    color = T.c.t1,
+                )
+            }
+            itemsIndexed(matchingTracks, key = { index, track -> track.id ?: "track-$index" }) { _, track ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { onPlayTrack(track) }.padding(horizontal = Spacing.xl, vertical = Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(track.title.orEmpty(), style = TrosicType.rowTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(track.artists.mapNotNull { it.name }.joinToString(", "), style = TrosicType.rowSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    TrosicIcon("play", size = 18.dp, tint = T.c.t3)
+                }
+            }
+        }
+        if (visible.isEmpty() && matchingTracks.isEmpty()) {
             item { Text("Nothing here yet.", style = TrosicType.emptyText, color = T.c.t3, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.xxl, vertical = Spacing.step48)) }
         } else {
-            itemsIndexed(visible.chunked(2)) { rowIndex, row ->
+            itemsIndexed(visible.chunked(2), key = { _, row -> row.joinToString(",") { it.id } }) { rowIndex, row ->
                 Row(Modifier.fillMaxWidth().padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.step14), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                     // The second argument is a palette *seed*, not a position: TrosicCard adds it
                     // to the title's own hash to pick a colour. It used to be `items.indexOf(item)`,
@@ -2542,7 +2598,7 @@ private fun LibraryCard(item: DesignLibraryItem, seed: Int, likedCount: Int, mod
                     }
                 }
                 DesignLibraryItem.Kind.ARTIST -> {
-                    val avatarSize = minOf(cardWidth, 112.dp)
+                    val avatarSize = cardWidth
                     val art = designArt(item.title, seed)
                     Box(
                         Modifier.fillMaxWidth().aspectRatio(1f),
@@ -2572,18 +2628,28 @@ private fun LibraryCard(item: DesignLibraryItem, seed: Int, likedCount: Int, mod
                     // Without this every library tile was a generated colour block even when the
                     // account's own album, artist or playlist had a real cover on the gateway.
                     coverUrl = item.imageUrl,
+                    // Tapping opens the page; nothing plays. No play badge promising otherwise.
+                    showPressPlay = false,
                     onClick = onClick,
                 )
             }
             if (item.kind != DesignLibraryItem.Kind.EDITORIAL) {
+                // Artists are centred under their full-width circle; the square-art cards keep
+                // the left-aligned text their artwork uses. An empty creator renders nothing
+                // at all - it used to leave a blank line pushing the note down.
+                val centered = item.kind == DesignLibraryItem.Kind.ARTIST
+                val textAlign = if (centered) TextAlign.Center else TextAlign.Start
+                val textModifier = if (centered) Modifier.fillMaxWidth() else Modifier
                 Column(Modifier.fillMaxWidth().padding(top = 9.dp)) {
-                    Text(item.title, style = TrosicType.libraryTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(item.creator, style = TrosicType.librarySub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(item.title, style = TrosicType.libraryTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = textModifier, textAlign = textAlign)
+                    if (item.creator.isNotEmpty()) {
+                        Text(item.creator, style = TrosicType.librarySub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = textModifier, textAlign = textAlign)
+                    }
                     val note = when (item.id) {
                         "favourite-tracks" -> "$likedCount ${if (likedCount == 1) "track" else "tracks"}"
                         else -> item.note
                     }
-                    if (note.isNotEmpty()) Text(note, style = TrosicType.libraryNote, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Spacing.base))
+                    if (note.isNotEmpty()) Text(note, style = TrosicType.libraryNote, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = textModifier.padding(top = Spacing.base), textAlign = textAlign)
                 }
             }
         }

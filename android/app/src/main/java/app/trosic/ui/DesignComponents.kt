@@ -793,6 +793,8 @@ internal fun TrosicCard(
     explicit: Boolean = false,
     note: String? = null,
     coverUrl: String? = null,
+    /** False where tapping the card only opens it: the pressed play badge must not promise playback. */
+    showPressPlay: Boolean = true,
     onClick: () -> Unit,
 ) {
     val art = designArt(title, seed)
@@ -835,7 +837,7 @@ internal fun TrosicCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (pressed) {
+            if (pressed && showPressPlay) {
                 Box(
                     Modifier.align(Alignment.BottomEnd).padding(Spacing.step10).size(34.dp).clip(CircleShape).background(Color.White.copy(alpha = .94f)),
                     contentAlignment = Alignment.Center,
