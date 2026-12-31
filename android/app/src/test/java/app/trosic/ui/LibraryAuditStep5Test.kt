@@ -44,7 +44,7 @@ class LibraryAuditStep5Test {
     @Test
     fun `favourite tracks from the card is a pushed page`() {
         assertTrue(screens.contains("showFavourites(fromLibraryCard = true)"))
-        assertTrue(screens.contains("state is BrowseState.Favourites && state.originTab == BrowseTab.LIBRARY"))
+        assertTrue(screens.contains("favouritesState.originTab == BrowseTab.LIBRARY"))
         assertTrue(presenter.contains("stack.addLast(_state.value)"))
         assertTrue(presenter.contains("val originTab: BrowseTab = BrowseTab.FAVOURITES"))
         assertFalse(screens.substringAfter("fun openLibraryItem").contains("\"top-tracks\""))
@@ -113,7 +113,7 @@ class LibraryAuditStep5Test {
 
     @Test
     fun `chips announce selection and the sort pill announces itself`() {
-        assertTrue(components.contains("selected = selected"))
+        assertTrue(components.contains("selected = chipSelected"))
         assertTrue(screens.contains("\"Sort order: $sort\""))
     }
 
