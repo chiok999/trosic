@@ -22,22 +22,26 @@ class SearchRegressionTest {
      *  - the field reports its text outward and nothing writes back into it,
      *  - the surface keeps imePadding.
      *
-     * The middle point used to be the opposite: the field was created from `state.query`, to
-     * "avoid fighting trimmed echoes". There is no echo to fight -
-     * `BrowsePresenter.search` stores the query it was handed, untrimmed, so `state.query` always
-     * equals what the field just sent. What the seeding did do was write into a TextFieldState
-     * from outside the field while a composition had that text snapshotted, which is the crash
-     * described in TextFieldOwnershipTest. One direction only is both safe and sufficient.
+     * The middle point used to be the opposite: the field was created empty and never seeded.
+     * That lost the query on recreation - reopening search (or rotating) built a fresh field
+     * while `state.query` still held the old text, so the box was empty over results for a
+     * query the user could not see. The field now seeds once from `state.query` at creation:
+     * `remember` applies it a single time, so it cannot fight the echo of the user's own
+     * keystrokes (`BrowsePresenter.search` stores the query untrimmed, and later values are
+     * ignored by the remembered state), and nothing ever writes into the field afterwards -
+     * the write-back, not the seed, was the crash described in TextFieldOwnershipTest.
      */
     @Test fun `search input keeps the field as the only owner of its text`() {
         val overlay = player.substringAfter("private fun SearchDesignOverlay(")
             .substringBefore("private fun SearchResultRow(")
-        assertTrue(overlay.contains("val searchField = rememberTextFieldState()"))
+        assertTrue(overlay.contains("val searchField = rememberTextFieldState(initialText = query)"))
+        assertTrue(overlay.contains("val currentQuery by rememberUpdatedState(query)"))
         assertTrue(overlay.contains("snapshotFlow { searchField.text.toString() }"))
+        assertTrue(overlay.contains("if (it != currentQuery) onQuery(it)"))
         assertTrue(overlay.contains("imePadding()"))
         assertFalse(overlay.contains("key(externalQueryKey)"))
         assertFalse(
-            "the field must not be seeded back from state - see TextFieldOwnershipTest",
+            "the field must not be written back into from outside - see TextFieldOwnershipTest",
             overlay.contains("setTextAndPlaceCursorAtEnd"),
         )
     }

@@ -1472,7 +1472,10 @@ class DeezerApi(
             "playlist.create",
             json("title" to title, "description" to description, "songs" to songs, "status" to status),
         ).walk("results")
-        return results?.let { if (it.isJsonPrimitive) it.asString else it.toString() }.orEmpty()
+        // A refusal comes back as an empty object (or an error block), never a bare id.
+        // Echoing it back through toString() made a failed create look like a playlist
+        // whose id is literally "{}", which the presenter then reported as success.
+        return if (results != null && results.isJsonPrimitive) results.asString else ""
     }
 
     suspend fun updatePlaylist(id: String, title: String, description: String, status: Int = 1) {

@@ -883,6 +883,15 @@ class DeezerApiTest {
     }
 
     @Test
+    fun `a refused playlist create comes back empty, not an object echo`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults("{}")
+
+        assertEquals("", api.createPlaylist("Mix"))
+    }
+
+    @Test
     fun `favourite ids come back as a list, or null when Deezer omits the block`() = runTest {
         val http = FakeHttp()
         val api = api(http)
