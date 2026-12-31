@@ -440,7 +440,7 @@ private fun OfflineFeatureCard(
 }
 
 @Composable
-private fun OfflineLibraryPage(
+private fun BoxScope.OfflineLibraryPage(
     localOnly: Boolean,
     signedIn: Boolean,
     tracks: List<LocalTrack>,
