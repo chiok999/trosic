@@ -23,7 +23,7 @@ class ArtistPopularRowTest {
     @Test
     fun titleAndArtistAreTightCenteredAndTheOtherRowFieldsRemain() {
         val played = AtomicInteger()
-        val favourited = AtomicInteger()
+        val opened = AtomicInteger()
         compose.setContent {
             TrosicTheme(theme = SettingsTheme.DARK) {
                 ArtistPopularRow(
@@ -36,9 +36,8 @@ class ArtistPopularRowTest {
                         durationSeconds = 225,
                     ),
                     active = false,
-                    favourite = false,
                     onClick = { played.incrementAndGet() },
-                    onFavourite = { favourited.incrementAndGet() },
+                    onMore = { opened.incrementAndGet() },
                 )
             }
         }
@@ -52,12 +51,12 @@ class ArtistPopularRowTest {
             abs(artistBounds.top - titleBounds.bottom) <= 1f,
         )
 
-        val heart = compose.onNodeWithContentDescription("Add to favourites", useUnmergedTree = true)
-        val heartBounds = heart.fetchSemanticsNode().boundsInRoot
+        val more = compose.onNodeWithContentDescription("More actions", useUnmergedTree = true)
+        val moreBounds = more.fetchSemanticsNode().boundsInRoot
         val textCenter = (titleBounds.top + artistBounds.bottom) / 2f
         assertTrue(
-            "the two-line label should be vertically centered beside the heart and cover",
-            abs(heartBounds.center.y - textCenter) <= 1f,
+            "the two-line label should be vertically centered beside the more-actions target and cover",
+            abs(moreBounds.center.y - textCenter) <= 1f,
         )
 
         assertEquals(
@@ -67,9 +66,9 @@ class ArtistPopularRowTest {
         )
         compose.onNodeWithText("4", useUnmergedTree = true).fetchSemanticsNode()
         compose.onNodeWithText("3:45", useUnmergedTree = true).fetchSemanticsNode()
-        heart.performClick()
+        more.performClick()
         compose.runOnIdle {
-            assertEquals(1, favourited.get())
+            assertEquals(1, opened.get())
             assertEquals(0, played.get())
         }
         title.performClick()

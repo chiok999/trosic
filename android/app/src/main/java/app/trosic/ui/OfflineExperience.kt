@@ -51,7 +51,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import app.trosic.R
-import app.trosic.SealedStreamCache
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -85,14 +84,12 @@ internal fun BoxScope.OfflineExperienceScreen(
     onConnectDeezer: () -> Unit,
     onSettings: () -> Unit,
     onPlayLocal: (List<LocalTrack>, Int) -> Unit,
-    onPlayDeezerOffline: (SealedStreamCache.PinnedTrack) -> Unit,
     onBackFromLocal: () -> Unit,
     hapticsEnabled: Boolean = true,
 ) {
     val context = LocalContext.current
     var hasPermission by remember { mutableStateOf(LocalMusicRepository.hasPermission(context)) }
     var tracks by remember { mutableStateOf<List<LocalTrack>>(emptyList()) }
-    var savedTracks by remember { mutableStateOf<List<SealedStreamCache.PinnedTrack>>(emptyList()) }
     var permissionBusy by remember { mutableStateOf(false) }
     var selectedTrack by remember { mutableStateOf<LocalTrack?>(null) }
     var showPlaylistPicker by remember { mutableStateOf(false) }
@@ -112,12 +109,6 @@ internal fun BoxScope.OfflineExperienceScreen(
         tracks = withContext(Dispatchers.IO) { LocalMusicRepository.scan(context) }
         permissionBusy = false
     }
-    LaunchedEffect(context, localOnly) {
-        savedTracks = if (localOnly) emptyList() else withContext(Dispatchers.IO) {
-            runCatching { SealedStreamCache.get(context).pinnedTracks() }.getOrDefault(emptyList())
-        }
-    }
-
     val localTrackUris = remember(tracks) { tracks.mapTo(mutableSetOf()) { it.uri } }
     val localRecentHistory = remember(recentHistory, localTrackUris) {
         recentHistory.filter { it.id in localTrackUris }
@@ -148,12 +139,6 @@ internal fun BoxScope.OfflineExperienceScreen(
                         onRequestPermission = { permissionRequest.launch(LocalMusicRepository.permission()) },
                         onTrackPlay = onPlayLocal,
                         onTrackActions = { selectedTrack = it; playlists = playlistStore.read(); showPlaylistPicker = false },
-                    )
-                    downloadsOpen && !localOnly -> DeezerDownloadsPage(
-                        tracks = savedTracks,
-                        onBack = onBackFromLocal,
-                        onLocalMusic = onOpenLocalMusic,
-                        onPlay = onPlayDeezerOffline,
                     )
                     localOnly && selectedTab == 1 -> LocalExplorePage(
                         tracks = tracks,
@@ -806,30 +791,6 @@ private fun OfflinePlaceholderPage(title: String, description: String, action: S
         Text(title, style = TrosicType.pageTitleHero, color = T.c.t1)
         Text(description, Modifier.padding(top = 12.dp), style = TrosicType.heroDescription, color = T.c.t2, textAlign = TextAlign.Center)
         Text(action, Modifier.padding(top = 22.dp).clip(CircleShape).background(T.c.brand).clickable(onClick = onAction).padding(horizontal = 22.dp, vertical = Spacing.step14), style = TrosicType.solidButton, color = T.c.onBrand)
-    }
-}
-
-@Composable
-private fun DeezerDownloadsPage(
-    tracks: List<SealedStreamCache.PinnedTrack>,
-    onBack: () -> Unit,
-    onLocalMusic: () -> Unit,
-    onPlay: (SealedStreamCache.PinnedTrack) -> Unit,
-) {
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            RoundTool("back", "Back", onBack)
-            Text("Deezer downloads", Modifier.padding(start = 12.dp), style = TrosicType.pageTitle, color = T.c.t1)
-        }
-        if (tracks.isEmpty()) {
-            OfflinePlaceholderPage("No Deezer downloads", "Saved Deezer streams are separate from the music files stored on this device.", "Local music", onLocalMusic)
-        } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = LocalBottomInset.current + 12.dp)) {
-                items(tracks, key = { it.id }) { track ->
-                    OfflineLibraryRow("download", track.title, "${track.artist} · saved in Trosic", { onPlay(track) })
-                }
-            }
-        }
     }
 }
 

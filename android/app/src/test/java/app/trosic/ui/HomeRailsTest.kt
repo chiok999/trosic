@@ -304,7 +304,7 @@ class HomeRailsTest {
         )
         assertTrue(
             "the numbered rows branch must draw RailNumberedRows",
-            site.contains("RailPresentation.NUMBERED_ROWS -> RailNumberedRows(railItems, onOpenItem, onSearch)"),
+            site.contains("RailPresentation.NUMBERED_ROWS -> RailNumberedRows(railItems, onOpenItem, onSearch, onTrackActions)"),
         )
         assertTrue(
             "the podcast tiles branch must draw RailPodcastTiles",
@@ -446,6 +446,8 @@ class HomeRailsTest {
         assertTrue(rail.contains("explicit = track?.explicit == true"))
         assertTrue(rail.contains("coverUrl = item.imageUrl"))
         assertTrue("the click is the shared rule", rail.contains("if (railOpens(item)) onOpen(item) else onSearch(title)"))
+        assertTrue("song rows carry the shared more-actions target", rail.contains("onMore = track?.let"))
+        assertTrue("the rail is threaded the track-actions opener", rail.contains("onTrackActions: (Track) -> Unit"))
         assertFalse("no artist target: the feed does not guarantee an artist id", rail.contains("onArtist"))
         assertFalse("no cap on the row count (O2)", rail.contains(".take("))
         assertFalse("no chart label is hardcoded", rail.contains("Charts"))

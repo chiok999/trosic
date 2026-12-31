@@ -54,7 +54,7 @@ class SettingsIndexTest {
         assertEquals(listOf(SettingsDestination.LYRICS), settingsDestinationsMatching("lyrics providers"))
         assertTrue(settingsDestinationsMatching("crossfade").isEmpty())
         assertEquals(listOf(SettingsDestination.LOCAL_MUSIC), settingsDestinationsMatching("All audio folders"))
-        assertEquals(listOf(SettingsDestination.DOWNLOADS), settingsDestinationsMatching("offline tracks"))
+        assertEquals(listOf(SettingsDestination.DOWNLOADS), settingsDestinationsMatching("download quality"))
         assertEquals(listOf(SettingsDestination.DOWNLOADS), settingsDestinationsMatching("remove download"))
         assertEquals(listOf(SettingsDestination.ACCOUNT), settingsDestinationsMatching("Local Music mode"))
         assertEquals(listOf(SettingsDestination.ACCOUNT), settingsDestinationsMatching("online"))

@@ -57,12 +57,7 @@ class QueueStore(
     }
 
     companion object {
-        const val EXTRA_OFFLINE_PIN = "trosicOfflinePin"
-
         fun isDeviceFileId(id: String): Boolean = id.startsWith("content://") || id.startsWith("file://")
-
-        fun isPinnedOfflineEntry(entry: QueueEntry): Boolean =
-            (entry.extras as? JsonObject)?.get(EXTRA_OFFLINE_PIN)?.asString == "true"
 
         /**
          * The queue as it is right now.

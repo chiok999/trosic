@@ -11,7 +11,7 @@ class PhaseFourSettingsUiTest {
     val compose = createComposeRule()
 
     @Test
-    fun downloadsPageExplainsTheEncryptedOfflineLibrary() {
+    fun downloadsPageExplainsPlainFileDownloads() {
         compose.setContent {
             TrosicTheme(theme = SettingsTheme.DARK) {
                 TrosicSettingsPage(title = "Downloads", onBack = {}) {
@@ -21,8 +21,9 @@ class PhaseFourSettingsUiTest {
         }
 
         listOf(
-            "Saved inside Trosic as encrypted, app-private audio.",
-            "not exported audio files",
+            "Download quality",
+            "Plain audio files saved to Music/Trosic",
+            "FLAC",
         ).forEach { compose.onNodeWithText(it, substring = true).assertExists() }
     }
 
@@ -47,19 +48,16 @@ class PhaseFourSettingsUiTest {
     }
 
     @Test
-    fun storagePageShowsCacheLimitReadoutsAndDisabledClearActions() {
+    fun storagePageShowsMetadataReadoutAndDisabledClearActions() {
         compose.setContent {
             TrosicTheme(theme = SettingsTheme.DARK) {
                 TrosicSettingsPage(title = "Storage", onBack = {}) {
-                    StorageSettingsContent(cacheSizeMb = 200L, onCacheSizeMb = {})
+                    StorageSettingsContent()
                 }
             }
         }
 
         listOf(
-            "Song cache limit",
-            "200 MB",
-            "Audio cache and offline saves",
             "Metadata cache",
             "Clear song cache",
             "Clear image cache",
