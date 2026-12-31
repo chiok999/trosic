@@ -19,8 +19,11 @@ import java.io.File
  * `onValue(` or `onQuery(`, which is exactly the shape of an outward report *and* of the
  * remaining mirror. Two things follow, and both are checked below:
  *
- *  - a field may be created **empty**; a `rememberTextFieldState(x)` is a seed, and a seed is
- *    what lets an outside value overwrite what the user is typing,
+ *  - a field is created **once**; `rememberTextFieldState()` starts it empty, and the two
+ *    search fields may pass `initialText =` to seed it from the caller's current query.
+ *    `remember` applies a seed exactly once, at creation, so it cannot overwrite typing -
+ *    what overwrites typing is re-creating the field or writing into it afterwards, and both
+ *    stay forbidden below,
  *  - reporting outward is allowed, and that is the only thing a collector next to a field may do.
  *
  * It also checks the negative-padding rule the repo already has a test for: that test's pattern
@@ -43,21 +46,29 @@ class TextFieldOwnershipTest {
     }
 
     @Test
-    fun `no text field is seeded from outside state`() {
-        // Empty creation only. A seed means the caller's value is an input to the editor, so the
-        // field and the caller both own the text - the crash, and the fight while typing.
-        val pattern = Regex("""rememberTextFieldState\s*\(\s*[^)\s]""")
-        val offenders = sources().flatMap { file ->
-            pattern.findAll(file.readText()).map { match ->
-                val line = file.readText().substring(0, match.range.first).count { it == '\n' } + 1
-                "${file.name}:$line"
+    fun `text fields are created empty, or seeded once from the caller query`() {
+        // `remember` applies an initial value exactly once, when the field state is created, so
+        // seeding cannot overwrite typing - that takes re-creation or a write-back, both pinned
+        // elsewhere in this file. The two search fields seed from the caller's current query so
+        // a recreated field (reopen, rotation) shows the text that is actually filtering instead
+        // of an empty box over stale results. Any other seeded field is a new outside input to
+        // an editor and has to argue its way in.
+        val pattern = Regex("""rememberTextFieldState\s*\(([^)]*)\)""")
+        val seeded = mutableListOf<String>()
+        for (file in sources()) {
+            val text = file.readText()
+            for (match in pattern.findAll(text)) {
+                val arg = match.groupValues[1].trim()
+                if (arg.isEmpty()) continue
+                val line = text.substring(0, match.range.first).count { it == '\n' } + 1
+                seeded += "${file.name}:$line = rememberTextFieldState($arg)"
             }
-        }.toList()
+        }
 
         assertTrue(
-            "a text field is being created from an outside value at $offenders. " +
-                "Create it empty and read it at the point of use.",
-            offenders.isEmpty(),
+            "expected exactly the two search fields seeded once from the caller query, found " +
+                "$seeded. Create fields empty, or seed only via initialText at creation.",
+            seeded.size == 2 && seeded.all { it.contains("initialText =") },
         )
     }
 
