@@ -802,14 +802,23 @@ internal fun TrosicDesignApp(
         }
     }
 
-    fun openTrackAction(track: Track) {
+    fun openTrackAction(track: Track, hideFavourite: Boolean = false) {
         // The sheet is anchored to the bottom of the window and had no IME inset, so opening it
         // from a search result with the keyboard up put the whole sheet behind the keyboard -
         // only the scrim showed. The sheet now carries imePadding too; hiding the keyboard first
         // is what makes the common case (tap a result's menu) land where the user is looking.
         keyboard?.hide()
-        activeSheet = DesignSheet.TrackActions(track)
+        activeSheet = DesignSheet.TrackActions(track, hideFavourite = hideFavourite)
         runHaptic()
+    }
+
+    /** The player's ⋯: the shared sheet for the current track. The Favourites row is
+     *  hidden because the player's own heart sits beside the button that opens it. */
+    fun openPlayerTrackActions() {
+        val track = knownTracks[snapshot.nowPlaying.trackId]
+            ?: snapshot.queue.getOrNull(snapshot.currentIndex)?.queueFallbackTrack()
+            ?: return
+        openTrackAction(track, hideFavourite = true)
     }
 
     fun handleTrackAction(track: Track, action: TrackAction) {
@@ -1691,6 +1700,7 @@ internal fun TrosicDesignApp(
                                     it.trackId == sheet.track.id && it.state != DownloadState.FAILED
                                 },
                                 onAction = { handleTrackAction(sheet.track, it) },
+                                hideFavourite = sheet.hideFavourite,
                                 reorder = if (page != null && index >= 0) page.reorder else null,
                                 atFirst = index <= 0,
                                 atLast = index < 0 || index >= pageTracks.lastIndex,
@@ -1766,6 +1776,7 @@ internal fun TrosicDesignApp(
                             presenter.openArtist(id)
                         },
                         onShare = { shareNowPlaying(context, snapshot, ::toast) },
+                        onMore = ::openPlayerTrackActions,
                         onOpenPlayerSettings = { playerSettingsOpen = true },
                         onSleepTimer = { activeSheet = DesignSheet.SleepTimer },
                     )

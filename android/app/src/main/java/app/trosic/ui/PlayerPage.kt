@@ -123,6 +123,7 @@ internal fun TrosicPlayerPage(
     onClose: () -> Unit,
     onLyrics: () -> Unit,
     onFavorite: () -> Unit,
+    onMore: () -> Unit,
     artistId: String?,
     onArtistTap: (String) -> Unit,
     onShare: () -> Unit,
@@ -238,7 +239,7 @@ internal fun TrosicPlayerPage(
                     )
                     Spacer(Modifier.height(if (compact) 16.dp else 20.dp))
                     Spacer(Modifier.weight(.7f))
-                    PlayerSongInfo(snapshot, liked, colors, artistId, onArtistTap, onFavorite, { panel = PlayerPanel.Artwork }, Modifier.width(contentWidth))
+                    PlayerSongInfo(snapshot, liked, colors, artistId, onArtistTap, onFavorite, onMore, Modifier.width(contentWidth))
                     Spacer(Modifier.height(if (compact) 4.dp else 10.dp))
                     Spacer(Modifier.weight(.25f))
                     PlayerSeekBar(
@@ -305,7 +306,7 @@ internal fun TrosicPlayerPage(
                             modifier = Modifier.weight(.9f).aspectRatio(1f),
                         )
                         Column(Modifier.weight(1.1f).fillMaxHeight().padding(bottom = 8.dp), verticalArrangement = Arrangement.SpaceEvenly) {
-                            PlayerSongInfo(snapshot, liked, colors, artistId, onArtistTap, onFavorite, { panel = PlayerPanel.Artwork }, Modifier.fillMaxWidth())
+                            PlayerSongInfo(snapshot, liked, colors, artistId, onArtistTap, onFavorite, onMore, Modifier.fillMaxWidth())
                             PlayerSeekBar(
                                 title = snapshot.nowPlaying.title.ifBlank { "current track" },
                                 elapsedMs = position,

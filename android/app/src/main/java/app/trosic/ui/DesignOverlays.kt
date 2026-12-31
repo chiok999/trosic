@@ -73,7 +73,7 @@ import app.trosic.core.deezer.Track
 
 internal sealed interface DesignSheet {
     data class Section(val key: String, val title: String) : DesignSheet
-    data class TrackActions(val track: Track, val queueItem: MediaItem? = null) : DesignSheet
+    data class TrackActions(val track: Track, val queueItem: MediaItem? = null, val hideFavourite: Boolean = false) : DesignSheet
     data object SleepTimer : DesignSheet
     /**
      * Who made a track. The rows are fetched when the sheet opens, because credits live only on
@@ -310,6 +310,8 @@ internal fun TrosicTrackActionsContent(
     downloaded: Boolean = false,
     /** A plain-file download for this track is queued or running. */
     downloading: Boolean = false,
+    /** The player hides this row: its own heart sits beside the button that opened the sheet. */
+    hideFavourite: Boolean = false,
     onAction: (TrackAction) -> Unit,
     /**
      * The page's [Reorder] verdict for the playlist this track is being shown from, or null when
@@ -340,7 +342,7 @@ internal fun TrosicTrackActionsContent(
             Text(artist, style = TrosicType.rowSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
         }
     }
-    TrackActionRow("heart", if (liked) "Remove from Favourites" else "Add to Favourites") { onAction(TrackAction.ToggleFavourite) }
+    if (!hideFavourite) TrackActionRow("heart", if (liked) "Remove from Favourites" else "Add to Favourites") { onAction(TrackAction.ToggleFavourite) }
     TrackActionRow("plus", "Add to queue") { onAction(TrackAction.AddToQueue) }
     if (downloaded) {
         TrackActionRow("check", "Downloaded") { onAction(TrackAction.PlayDownloaded) }
