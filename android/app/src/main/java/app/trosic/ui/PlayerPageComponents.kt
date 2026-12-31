@@ -420,6 +420,21 @@ internal fun PlayerFavoriteButton(liked: Boolean, colors: PlayerChromeColors, on
 }
 
 @Composable
+internal fun PlayerMoreButton(colors: PlayerChromeColors, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) .90f else 1f, tween(90), label = "Player more press")
+    Box(
+        Modifier.size(48.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape)
+            .clickable(interactionSource = interaction, indication = ripple(color = colors.ink), role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Track and artwork options" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Rounded.MoreHoriz, contentDescription = null, modifier = Modifier.size(24.dp), tint = colors.ink)
+    }
+}
+
+@Composable
 internal fun PlayerEqualizer(playing: Boolean, animate: Boolean, color: Color, modifier: Modifier = Modifier) {
     val bases = listOf(.48f, .86f, .62f, .74f)
     if (!playing || !animate) {

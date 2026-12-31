@@ -47,11 +47,11 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.AlertDialog
@@ -218,7 +218,7 @@ internal fun TrosicPlayerPage(
                         colors = colors,
                         animateLevels = snapshot.playing && !reducedMotion && isResumed,
                         onClose = onClose,
-                        onOptions = { panel = PlayerPanel.Artwork },
+                        onSettings = onOpenPlayerSettings,
                         modifier = Modifier.padding(horizontal = side - Spacing.step5),
                     )
                     Spacer(Modifier.height(10.dp))
@@ -238,7 +238,7 @@ internal fun TrosicPlayerPage(
                     )
                     Spacer(Modifier.height(if (compact) 16.dp else 20.dp))
                     Spacer(Modifier.weight(.7f))
-                    PlayerSongInfo(snapshot, liked, colors, artistId, onArtistTap, onFavorite, Modifier.width(contentWidth))
+                    PlayerSongInfo(snapshot, liked, colors, artistId, onArtistTap, onFavorite, { panel = PlayerPanel.Artwork }, Modifier.width(contentWidth))
                     Spacer(Modifier.height(if (compact) 4.dp else 10.dp))
                     Spacer(Modifier.weight(.25f))
                     PlayerSeekBar(
@@ -283,7 +283,7 @@ internal fun TrosicPlayerPage(
                         colors = colors,
                         animateLevels = snapshot.playing && !reducedMotion && isResumed,
                         onClose = onClose,
-                        onOptions = { panel = PlayerPanel.Artwork },
+                        onSettings = onOpenPlayerSettings,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(
@@ -305,7 +305,7 @@ internal fun TrosicPlayerPage(
                             modifier = Modifier.weight(.9f).aspectRatio(1f),
                         )
                         Column(Modifier.weight(1.1f).fillMaxHeight().padding(bottom = 8.dp), verticalArrangement = Arrangement.SpaceEvenly) {
-                            PlayerSongInfo(snapshot, liked, colors, artistId, onArtistTap, onFavorite, Modifier.fillMaxWidth())
+                            PlayerSongInfo(snapshot, liked, colors, artistId, onArtistTap, onFavorite, { panel = PlayerPanel.Artwork }, Modifier.fillMaxWidth())
                             PlayerSeekBar(
                                 title = snapshot.nowPlaying.title.ifBlank { "current track" },
                                 elapsedMs = position,
@@ -413,7 +413,7 @@ private fun PlayerHeader(
     colors: PlayerChromeColors,
     animateLevels: Boolean,
     onClose: () -> Unit,
-    onOptions: () -> Unit,
+    onSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -433,7 +433,7 @@ private fun PlayerHeader(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        PlayerHeaderButton(Icons.Rounded.MoreHoriz, "Track and artwork options", colors, onOptions)
+        PlayerHeaderButton(Icons.Outlined.Settings, "Player settings", colors, onSettings)
     }
 }
 
@@ -569,6 +569,7 @@ private fun PlayerSongInfo(
     artistId: String?,
     onArtistTap: (String) -> Unit,
     onFavorite: () -> Unit,
+    onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -591,6 +592,7 @@ private fun PlayerSongInfo(
             snapshot.error?.let { Text(it, Modifier.padding(top = Spacing.step5), style = TrosicType.rowSub, color = Color(0xFFFF9DAA), maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
         PlayerFavoriteButton(liked, colors, onFavorite)
+        PlayerMoreButton(colors, onMore)
     }
 }
 
