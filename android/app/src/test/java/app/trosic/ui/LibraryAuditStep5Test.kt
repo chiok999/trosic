@@ -47,7 +47,12 @@ class LibraryAuditStep5Test {
         assertTrue(screens.contains("favouritesState.originTab == BrowseTab.LIBRARY"))
         assertTrue(presenter.contains("stack.addLast(_state.value)"))
         assertTrue(presenter.contains("val originTab: BrowseTab = BrowseTab.FAVOURITES"))
-        assertFalse(screens.substringAfter("fun openLibraryItem").contains("\"top-tracks\""))
+        // The dead branch's exact shape, not the bare word: the comment above it legitimately
+        // names the id it removed.
+        assertFalse(
+            screens.substringAfter("fun openLibraryItem").substringBefore("fun removeLibraryGridItem")
+                .contains("\"top-tracks\" ->"),
+        )
     }
 
     @Test
