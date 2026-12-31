@@ -54,10 +54,8 @@ import app.trosic.R
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.Calendar
 
 private val Midnight = Color(0xFF0C1F3F)
-private val Slate = Color(0xFFE9EDF3)
 
 /** The signed-out home/library and the local detail page share one offline navigation shell. */
 @Composable
@@ -67,7 +65,6 @@ internal fun BoxScope.OfflineExperienceScreen(
     onToggleLocalFavourite: (String) -> Unit,
     selectedTab: Int,
     localMusicOpen: Boolean,
-    downloadsOpen: Boolean,
     localInitialTab: Int = 0,
     signedIn: Boolean,
     actions: PlayerActions?,
@@ -80,7 +77,6 @@ internal fun BoxScope.OfflineExperienceScreen(
     onTabSelect: (Int) -> Unit,
     onOpenLocalMusic: () -> Unit,
     onOpenLocalPlaylists: () -> Unit,
-    onOpenDownloads: () -> Unit,
     onConnectDeezer: () -> Unit,
     onSettings: () -> Unit,
     onPlayLocal: (List<LocalTrack>, Int) -> Unit,
@@ -122,7 +118,7 @@ internal fun BoxScope.OfflineExperienceScreen(
     val localFavouriteTracks = remember(tracks, localFavouriteUris) {
         tracks.filter { it.uri in localFavouriteUris }
     }
-    val localTab = if (localMusicOpen || downloadsOpen) 2 else selectedTab
+    val localTab = if (localMusicOpen) 2 else selectedTab
     Box(Modifier.fillMaxSize().background(T.c.bg)) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -174,7 +170,6 @@ internal fun BoxScope.OfflineExperienceScreen(
                         onConnectDeezer = onConnectDeezer,
                         onSettings = onSettings,
                         onLocal = onOpenLocalMusic,
-                        onDownloads = onOpenDownloads,
                         onPlayLocal = onPlayLocal,
                     )
                     selectedTab == 2 -> OfflineLibraryPage(
@@ -185,8 +180,8 @@ internal fun BoxScope.OfflineExperienceScreen(
                         onSettings = onSettings,
                         onConnectDeezer = onConnectDeezer,
                         onLocal = onOpenLocalMusic,
-                        onDownloads = onOpenDownloads,
                         onPlaylists = onOpenLocalPlaylists,
+                        onPlayLocal = onPlayLocal,
                     )
                     selectedTab == 1 -> OfflinePlaceholderPage(
                         title = "Explore",
@@ -198,12 +193,12 @@ internal fun BoxScope.OfflineExperienceScreen(
                         title = "Favourites",
                         description = "Your Deezer favourites appear after you connect an account.",
                         action = if (signedIn) "Open Deezer library" else "Connect Deezer",
-                        onAction = if (signedIn) onOpenDownloads else onConnectDeezer,
+                        onAction = if (signedIn) ({ onTabSelect(2) }) else onConnectDeezer,
                     )
                 }
             }
             TrosicTabBar(localTab) { index ->
-                if (localMusicOpen || downloadsOpen) onBackFromLocal()
+                if (localMusicOpen) onBackFromLocal()
                 onTabSelect(index)
             }
         }
@@ -279,7 +274,6 @@ private fun OfflineHomePage(
     onConnectDeezer: () -> Unit,
     onSettings: () -> Unit,
     onLocal: () -> Unit,
-    onDownloads: () -> Unit,
     replayYear: Int?,
     onOpenReplay: () -> Unit,
     onPlayLocal: (List<LocalTrack>, Int) -> Unit,
@@ -373,9 +367,6 @@ private fun OfflineHomePage(
                         onClick = { if (recentlyAdded.isNotEmpty()) onPlayLocal(recentlyAdded, 0) else onLocal() },
                     )
                 }
-                if (!localOnly) item {
-                    OfflineFeatureCard("Downloads", "Deezer offline saves", "download", listOf(Color(0xFF23174D), Color(0xFF337594)), onClick = onDownloads)
-                }
                 item {
                     OfflineFeatureCard("Folders", "Browse device music", "folder", listOf(Color(0xFF13243C), Color(0xFF1C718C)), onClick = onLocal)
                 }
@@ -457,11 +448,10 @@ private fun OfflineLibraryPage(
     onSettings: () -> Unit,
     onConnectDeezer: () -> Unit,
     onLocal: () -> Unit,
-    onDownloads: () -> Unit,
     onPlaylists: () -> Unit,
+    onPlayLocal: (List<LocalTrack>, Int) -> Unit,
 ) {
-    val minutes = history.sumOf { it.durationSeconds.coerceAtLeast(0) } / 60
-    val topListen = history.firstOrNull()
+    var showHistory by remember { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = LocalBottomInset.current + 14.dp),
@@ -472,33 +462,10 @@ private fun OfflineLibraryPage(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Library", Modifier.weight(1f), style = TrosicType.pageTitleHero, color = T.c.t1)
-                RoundTool("clock", "Listening history", onClick = onLocal)
+                RoundTool("clock", "Listening history", onClick = { showHistory = true })
                 RoundTool("user", "Settings", onClick = onSettings)
             }
         }
-        item {
-            LazyRow(contentPadding = PaddingValues(start = 18.dp, end = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                item {
-                    ListeningStatsCard(
-                        metric = minutes.toString(), label = "MINUTES LISTENED",
-                        top = "YOUR LISTENING EXPERIENCE", plays = "${history.size} plays · All time",
-                    )
-                }
-                item {
-                    ListeningStatsCard(
-                        metric = topListen?.title ?: "—", label = "TOP SONG",
-                        top = "YOUR LISTENING EXPERIENCE", plays = "${history.size} plays · All time",
-                    )
-                }
-                item {
-                    ListeningStatsCard(
-                        metric = topListen?.artist ?: "—", label = "TOP ARTIST",
-                        top = "YOUR LISTENING EXPERIENCE", plays = "${history.size} plays · All time",
-                    )
-                }
-            }
-        }
-        if (!localOnly) item { OfflineLibraryRow("download", "Downloads", "Deezer offline saves", onDownloads) }
         item { OfflineLibraryRow("folder", "Local music", "${tracks.size} audio files on this device", onLocal) }
         item {
             Text(
@@ -517,31 +484,20 @@ private fun OfflineLibraryPage(
             }
         }
     }
-}
-
-@Composable
-private fun ListeningStatsCard(metric: String, label: String, top: String, plays: String) {
-    Column(
-        Modifier.width(318.dp).height(170.dp).clip(RoundedCornerShape(Radius.hero))
-            .background(Brush.linearGradient(listOf(Color(0xFF101A36), Color(0xFF082F45))))
-            .border(1.dp, Color(0xFF38BDE3).copy(alpha = .75f), RoundedCornerShape(Radius.hero))
-            .padding(16.dp),
+    TrosicBottomSheet(
+        visible = showHistory,
+        title = "Listening history",
+        onDismiss = { showHistory = false },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(top, Modifier.weight(1f), style = TrosicType.settingSub, color = Color.White.copy(alpha = .72f), maxLines = 1)
-            TrosicIcon("music", size = 21.dp, tint = Color.White)
-        }
-        Text(metric, Modifier.padding(top = 10.dp), style = TrosicType.pageTitleHero, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(label, style = TrosicType.settingSub, color = Color.White.copy(alpha = .75f))
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.Bottom) {
-            Column(Modifier.weight(1f)) {
-                Text("TROSIC LISTENER", style = TrosicType.chip, color = Color.White)
-                Text(plays, style = TrosicType.settingSub, color = Color.White.copy(alpha = .75f), maxLines = 1)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text("MEMBER SINCE", style = TrosicType.chip, color = Color.White.copy(alpha = .66f))
-                val now = Calendar.getInstance()
-                Text("${now.get(Calendar.MONTH) + 1}/${now.get(Calendar.YEAR) % 100}", style = TrosicType.settingSub, color = Color.White)
+        if (history.isEmpty()) {
+            Text("Nothing played yet on this device.", Modifier.padding(20.dp), style = TrosicType.heroDescription, color = T.c.t2)
+        } else {
+            history.forEach { listen ->
+                val track = tracks.firstOrNull { it.uri == listen.id }
+                SheetActionRow("clock", listen.title, listen.artist) {
+                    if (track != null) onPlayLocal(listOf(track), 0)
+                    showHistory = false
+                }
             }
         }
     }
@@ -565,12 +521,12 @@ private fun OfflineLibraryRow(icon: String, title: String, subtitle: String, onC
 @Composable
 private fun LibraryTile(label: String, title: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
-        modifier.height(122.dp).clip(RoundedCornerShape(Radius.card)).background(Slate).clickable(onClick = onClick)
+        modifier.height(122.dp).clip(RoundedCornerShape(Radius.card)).background(T.c.s1).clickable(onClick = onClick)
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(label, style = TrosicType.pageTitleHero, color = Midnight)
+        Text(label, style = TrosicType.pageTitleHero, color = T.c.t1)
         Text(title, style = TrosicType.rowTitle, color = T.c.t1, textAlign = TextAlign.Center, maxLines = 2)
     }
 }

@@ -1220,7 +1220,7 @@ class BrowsePresenter(
     }
 
     /** Loads every library section at once so the filter chips show real content instead of only tracks. */
-    fun loadLibraryAll() {
+    fun loadLibraryAll(section: LibrarySection = LibrarySection.TRACKS) {
         cancelPublicBrowseRequests()
         cancelSearchRequest()
         favouritesJob?.cancel()
@@ -1228,17 +1228,18 @@ class BrowsePresenter(
         cancelNavigation()
         val generation = navigationGeneration
         stack.clear()
-        _state.value = BrowseState.Library(section = LibrarySection.TRACKS, busy = true)
+        _state.value = libraryCache[LibrarySection.TRACKS]?.copy(section = section, busy = true)
+            ?: BrowseState.Library(section = section, busy = true)
         navigationJob = scope.launch {
             try {
                 val id = api.favoritesPlaylistId
                 if (id.isNullOrEmpty()) {
                     val next = BrowseState.Library(
-                        section = LibrarySection.TRACKS,
+                        section = section,
                         error = "This account has no favourites playlist.",
                     )
                     if (generation != navigationGeneration) return@launch
-                    libraryCache[LibrarySection.TRACKS] = next
+                    libraryCache[LibrarySection.TRACKS] = next.copy(section = LibrarySection.TRACKS)
                     _state.value = next
                     return@launch
                 }
@@ -1248,7 +1249,7 @@ class BrowsePresenter(
                     val artists = async { api.getArtists() }
                     val playlists = async { api.getPlaylists() }
                     BrowseState.Library(
-                        section = LibrarySection.TRACKS,
+                        section = section,
                         tracks = tracks.await(),
                         albums = albums.await(),
                         artists = artists.await(),
@@ -1256,13 +1257,13 @@ class BrowsePresenter(
                     )
                 }
                 if (generation != navigationGeneration) return@launch
-                libraryCache[LibrarySection.TRACKS] = next
+                libraryCache[LibrarySection.TRACKS] = next.copy(section = LibrarySection.TRACKS)
                 _state.value = next
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (generation != navigationGeneration) return@launch
-                _state.value = BrowseState.Library(section = LibrarySection.TRACKS, error = describe(e))
+                _state.value = BrowseState.Library(section = section, error = describe(e))
             }
         }
     }

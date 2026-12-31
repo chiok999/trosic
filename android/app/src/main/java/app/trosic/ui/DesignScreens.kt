@@ -56,6 +56,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -288,7 +289,6 @@ internal fun TrosicDesignApp(
     var offlineAuthOpen by remember { mutableStateOf(false) }
     var offlineTab by remember { mutableIntStateOf(0) }
     var offlineLocalOpen by remember { mutableStateOf(false) }
-    var offlineDownloadsOpen by remember { mutableStateOf(false) }
     var replayStoryOpen by remember { mutableStateOf(false) }
     var replayStatsOpen by remember { mutableStateOf(false) }
     var replayLanding by remember { mutableStateOf<ReplayLanding?>(null) }
@@ -411,14 +411,12 @@ internal fun TrosicDesignApp(
             selectedSettingsDestination = null
             selectedSettingsSubpage = null
             offlineLocalOpen = false
-            offlineDownloadsOpen = false
             returnToOnlineLibrary = false
             offlineTab = 0
         }
         if (settings.musicMode == MusicMode.LOCAL_MUSIC) {
             offlineMode = true
             offlineLocalOpen = false
-            offlineDownloadsOpen = false
             offlineTab = 0
         } else {
             offlineMode = false
@@ -430,7 +428,6 @@ internal fun TrosicDesignApp(
             if (settings.musicMode != MusicMode.LOCAL_MUSIC) {
                 offlineMode = false
                 offlineLocalOpen = false
-                offlineDownloadsOpen = false
                 returnToOnlineLibrary = false
             }
         }
@@ -1031,7 +1028,6 @@ internal fun TrosicDesignApp(
                         onToggleLocalFavourite = ::toggleLocalFavourite,
                         selectedTab = offlineTab,
                         localMusicOpen = offlineLocalOpen,
-                        downloadsOpen = offlineDownloadsOpen,
                         localInitialTab = offlineLocalInitialTab,
                         signedIn = offlineAccountUiSignedIn,
                         actions = actions,
@@ -1050,7 +1046,6 @@ internal fun TrosicDesignApp(
                         hapticsEnabled = previewSettings.haptics,
                         onTabSelect = { index ->
                             offlineLocalOpen = false
-                            offlineDownloadsOpen = false
                             offlineTab = index
                             if (signedIn && !settings.musicMode.isLocalOnly) {
                                 offlineMode = false
@@ -1062,20 +1057,12 @@ internal fun TrosicDesignApp(
                             offlineReturnTab = offlineTab
                             offlineLocalInitialTab = 0
                             offlineLocalOpen = true
-                            offlineDownloadsOpen = false
                             offlineTab = 2
                         },
                         onOpenLocalPlaylists = {
                             offlineReturnTab = offlineTab
                             offlineLocalInitialTab = 3
                             offlineLocalOpen = true
-                            offlineDownloadsOpen = false
-                            offlineTab = 2
-                        },
-                        onOpenDownloads = {
-                            offlineReturnTab = offlineTab
-                            offlineDownloadsOpen = true
-                            offlineLocalOpen = false
                             offlineTab = 2
                         },
                         onConnectDeezer = { offlineAuthOpen = true },
@@ -1090,7 +1077,6 @@ internal fun TrosicDesignApp(
                         },
                         onBackFromLocal = {
                             offlineLocalOpen = false
-                            offlineDownloadsOpen = false
                             offlineTab = offlineReturnTab
                             if (returnToOnlineLibrary) {
                                 offlineMode = false
@@ -1333,16 +1319,16 @@ internal fun TrosicDesignApp(
                                         }
                                     },
                                     // The gateway call existed and was tested; only the door was
-                                    // missing, and it said "coming soon". Creating one reopens the
-                                    // Playlists section, which is the app's own reload: the library
-                                    // state is rebuilt from the gateway, so the new playlist is
-                                    // there when the sheet closes.
+                                    // missing, and it said "coming soon". Creating one reloads every
+                                    // library section from the gateway (showLibrary would rebuild a
+                                    // single-section state and strand the others empty) and lands on
+                                    // Playlists, so the new playlist is there when the sheet closes.
                                     onCreate = {
                                         scope.launch {
                                             val created = presenter.createPlaylist("New playlist")
                                             if (created != null) {
                                                 toast("Playlist created")
-                                                presenter.showLibrary(LibrarySection.PLAYLISTS)
+                                                presenter.loadLibraryAll(LibrarySection.PLAYLISTS)
                                             } else {
                                                 toast("Could not create the playlist")
                                             }
@@ -1819,10 +1805,11 @@ internal fun TrosicDesignApp(
         }
     }
 
-    val canNavigateBack = replayStoryOpen || replayStatsOpen || offlineMode || offlineLocalOpen || offlineDownloadsOpen || offlineAuthOpen ||
+    val canNavigateBack = replayStoryOpen || replayStatsOpen || offlineMode || offlineLocalOpen || offlineAuthOpen ||
         amllLyricsOpen || playerSettingsOpen || playerOpen || queueOpen || activeSheet != null || settingsPage ||
         searchState != null || state is BrowseState.Detail || state is BrowseState.PublicGenrePage ||
-        state is BrowseState.Channel || state is BrowseState.ShowPage || state is BrowseState.SectionPage
+        state is BrowseState.Channel || state is BrowseState.ShowPage || state is BrowseState.SectionPage ||
+        state is BrowseState.ArtistPage
     BackHandler(enabled = canNavigateBack) {
         when {
             replayStoryOpen -> closeReplayYearStory()
@@ -1831,9 +1818,8 @@ internal fun TrosicDesignApp(
             playerSettingsOpen -> playerSettingsOpen = false
             playerOpen -> { playerOpen = false; playerSettingsOpen = false }
             activeSheet != null -> activeSheet = null
-            offlineLocalOpen || offlineDownloadsOpen -> {
+            offlineLocalOpen -> {
                 offlineLocalOpen = false
-                offlineDownloadsOpen = false
                 offlineTab = offlineReturnTab
                 if (returnToOnlineLibrary) {
                     offlineMode = false
@@ -2469,7 +2455,7 @@ private fun LibraryDesignScreen(
                         LibraryCard(
                             item,
                             rowIndex * 2 + column,
-                            visible.size,
+                            likedCount,
                             Modifier.weight(1f),
                         ) { onItem(item) }
                     }
@@ -2492,16 +2478,15 @@ private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifie
         TrosicIcon("search", size = 16.dp, tint = T.c.t3)
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text("Search your library", style = TrosicType.searchHint, color = T.c.t3, maxLines = 1)
-            // The editor owns what is typed; the caller only filters with it.
-            //
-            // This used to seed the field from `value`, and a `snapshotFlow` collector then
-            // mirrored every edit back out as `onValue`. The seed is gone. What is left is the
-            // outward half only, which is not a second owner of anything: it reports text the
-            // field already has, and `value` is the caller's copy of the result, never an input
-            // this field reads back.
-            val state = rememberTextFieldState()
+            // The field is seeded once from `value`, the caller's current filter, so coming
+            // back to this screen shows the query that is actually filtering. After that the
+            // field owns the text and only reports outward; the comparison reads the caller's
+            // latest copy through `rememberUpdatedState`, and the effect is keyed on the field
+            // state alone, so an edit echoing back through `value` never re-triggers it.
+            val state = rememberTextFieldState(initialText = value)
+            val currentValue by rememberUpdatedState(value)
             LaunchedEffect(state) {
-                snapshotFlow { state.text.toString() }.collect { if (it != value) onValue(it) }
+                snapshotFlow { state.text.toString() }.collect { if (it != currentValue) onValue(it) }
             }
             BasicTextField(
                 state = state,
@@ -3495,19 +3480,15 @@ private fun SearchDesignOverlay(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
-    // The text lives in the field's own TextFieldState: the value/onValueChange overload is
-    // deprecated, and the new one owns the selection as well. The field is created empty and
-    // `state.query` is only what the results are searched with - one direction, no seeding.
-    val searchField = rememberTextFieldState()
     val query = state.query
-    // One direction only: the field reports what was typed, and nothing writes back into it.
-    //
-    // The reverse direction used to re-seed the field from `state.query`, which made the user's
-    // own keystroke bounce back into the editor they were typing in - and, like the sign-in
-    // field, wrote into a state object the current composition had already snapshotted. The
-    // seeding is gone; `state.query` still drives the search, it just no longer drives the field.
+    // The field's own TextFieldState owns the text (the value/onValueChange overload is
+    // deprecated, and the new one owns the selection as well). It is seeded once from
+    // `state.query` so reopening search shows the active query; after that it only reports
+    // outward, compared against the latest query through `rememberUpdatedState`.
+    val searchField = rememberTextFieldState(initialText = query)
+    val currentQuery by rememberUpdatedState(query)
     LaunchedEffect(searchField) {
-        snapshotFlow { searchField.text.toString() }.collect { if (it != query) onQuery(it) }
+        snapshotFlow { searchField.text.toString() }.collect { if (it != currentQuery) onQuery(it) }
     }
     var chip by remember { mutableStateOf(SearchSection.ALL) }
     val results = state.results
