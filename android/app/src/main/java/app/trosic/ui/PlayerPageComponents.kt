@@ -428,7 +428,7 @@ internal fun PlayerMoreButton(colors: PlayerChromeColors, onClick: () -> Unit) {
     Box(
         Modifier.size(48.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape)
             .clickable(interactionSource = interaction, indication = ripple(color = colors.ink), role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Track and artwork options" },
+            .semantics { contentDescription = "Track actions" },
         contentAlignment = Alignment.Center,
     ) {
         Icon(Icons.Rounded.MoreHoriz, contentDescription = null, modifier = Modifier.size(24.dp), tint = colors.ink)
