@@ -39,7 +39,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -1947,6 +1946,7 @@ internal fun TrosicDesignApp(
         }
     }
 
+    val favouritesState = state as? BrowseState.Favourites
     val canNavigateBack = replayStoryOpen || replayStatsOpen || offlineMode || offlineLocalOpen || offlineAuthOpen ||
         amllLyricsOpen || playerSettingsOpen || playerOpen || queueOpen || activeSheet != null || settingsPage ||
         searchState != null || state is BrowseState.Detail || state is BrowseState.PublicGenrePage ||
@@ -1954,7 +1954,7 @@ internal fun TrosicDesignApp(
         state is BrowseState.ArtistPage ||
         // Favourites pushed from the Library card: Back pops to the Library. The Favourites
         // tab's own page stays a root, where Back exits as before.
-        (state is BrowseState.Favourites && state.originTab == BrowseTab.LIBRARY)
+        (favouritesState != null && favouritesState.originTab == BrowseTab.LIBRARY)
     BackHandler(enabled = canNavigateBack) {
         when {
             replayStoryOpen -> closeReplayYearStory()
@@ -2731,7 +2731,7 @@ private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifie
                 // The default cursor is black, invisible on this field in dark theme (L4).
                 cursorBrush = SolidColor(T.c.brand),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                onKeyboardAction = { keyboard?.hide() },
                 modifier = Modifier.fillMaxWidth(),
             )
         }

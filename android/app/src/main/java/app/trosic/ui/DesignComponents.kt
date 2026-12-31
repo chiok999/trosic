@@ -737,6 +737,9 @@ internal fun TrosicChip(label: String, selected: Boolean = false, onClick: () ->
     // change size if a theme ever gives the selected state a stroke (§11 forbids the dimension
     // change, not the idea of a stroke).
     val stroke = if (selected) Color.Transparent else T.c.line
+    // Aliased: inside the semantics block, plain `selected = selected` would try to assign
+    // the parameter (a val) instead of the semantics property.
+    val chipSelected = selected
     Box(Modifier.padding(vertical = HomeSpacing.chipTargetPad)) {
         Box(
             modifier = Modifier
@@ -745,7 +748,7 @@ internal fun TrosicChip(label: String, selected: Boolean = false, onClick: () ->
                 .clip(shape)
                 .background(if (selected) T.c.selectedFilter else T.c.s1)
                 .border(1.dp, stroke, shape)
-                .semantics { selected = selected }
+                .semantics { selected = chipSelected }
                 .pressScale(.96f, onClick)
                 .padding(horizontal = Spacing.lg),
             contentAlignment = Alignment.Center,
