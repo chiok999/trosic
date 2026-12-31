@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -416,6 +417,21 @@ internal fun PlayerFavoriteButton(liked: Boolean, colors: PlayerChromeColors, on
     ) {
         Icon(if (liked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder, contentDescription = null,
             modifier = Modifier.size(24.dp), tint = if (liked) colors.liked else colors.ink)
+    }
+}
+
+@Composable
+internal fun PlayerMoreButton(colors: PlayerChromeColors, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) .90f else 1f, tween(90), label = "Player more press")
+    Box(
+        Modifier.size(48.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape)
+            .clickable(interactionSource = interaction, indication = ripple(color = colors.ink), role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Track and artwork options" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Rounded.MoreHoriz, contentDescription = null, modifier = Modifier.size(24.dp), tint = colors.ink)
     }
 }
 
