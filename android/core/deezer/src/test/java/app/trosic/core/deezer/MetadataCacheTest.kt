@@ -59,4 +59,38 @@ class MetadataCacheTest {
         assertEquals(listOf("1", "2"), read.favouriteIds)
         assertFalse("the snapshot the presenter writes must be usable immediately", read.isStale)
     }
+
+    @Test
+    fun `update merges into the current snapshot instead of replacing untouched parts`() {
+        val cache = MetadataCache(tempFile())
+        cache.save(
+            MetadataSnapshot(
+                homeSections = listOf(CachedHomeSection(title = "Mixes", layout = "grid", pagePath = null)),
+                savedAt = System.currentTimeMillis(),
+            ),
+        )
+
+        cache.update { current ->
+            (current ?: MetadataSnapshot()).copy(
+                libraryAlbums = listOf(CachedAlbum(id = "1", title = "Kept", artist = null, imageUrl = null, fans = null)),
+                savedAt = System.currentTimeMillis(),
+            )
+        }
+
+        val loaded = cache.load()
+        assertEquals("Mixes", loaded?.homeSections?.single()?.title)
+        assertEquals("Kept", loaded?.libraryAlbums?.single()?.title)
+    }
+
+    @Test
+    fun `a snapshot without a home block still reads its library`() {
+        val file = tempFile()
+        file.writeText(
+            """{"library":{"albums":[{"i":"1","ti":"Kept"}]},"savedAt":${System.currentTimeMillis()}}""",
+        )
+
+        val loaded = MetadataCache(file).load()
+
+        assertEquals("Kept", loaded?.libraryAlbums?.single()?.title)
+    }
 }

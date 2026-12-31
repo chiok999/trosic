@@ -19,6 +19,9 @@ import java.net.URLEncoder
 
 private const val SEARCH_DEBOUNCE_MS = 250L
 
+/** How long a loaded library is trusted before the tab refetches: a minute. */
+private const val LIBRARY_FRESH_MS = 60_000L
+
 /**
  * How many of an artist's top tracks the page holds.
  *
@@ -318,6 +321,8 @@ sealed interface BrowseState {
         val playlists: List<Playlist> = emptyList(),
         val busy: Boolean = false,
         val error: String? = null,
+        /** Per-section failures from a whole-library load; sections that loaded stay usable. */
+        val sectionErrors: Map<LibrarySection, String> = emptyMap(),
     ) : BrowseState
 }
 
@@ -424,6 +429,19 @@ class BrowsePresenter(
 
     /** What each library tab last showed, so switching tabs does not blank the screen. */
     private val libraryCache = mutableMapOf<LibrarySection, BrowseState.Library>()
+
+    /** When the library last finished loading from the gateway; drives the freshness window. */
+    private var libraryLoadedAtMs: Long = 0L
+
+    private data class SectionResults(
+        val tracks: Result<List<Track>>,
+        val albums: Result<List<Album>>,
+        val artists: Result<List<Artist>>,
+        val playlists: Result<List<Playlist>>,
+    )
+
+    private val BrowseState.Library.hasAnyContent: Boolean
+        get() = tracks.isNotEmpty() || albums.isNotEmpty() || artists.isNotEmpty() || playlists.isNotEmpty()
 
     /** The last search that finished, so returning to the tab does not refetch it. */
     private var lastSearch: BrowseState.Search? = null
@@ -1136,19 +1154,20 @@ class BrowsePresenter(
             ?: BrowseState.Library(section = section, busy = true)
         // Fall back to disk cache before hitting the network - shows instantly, then
         // the background load below replaces it with fresh data.
-        loadLibraryFromDiskCache(section)
+        loadLibraryFromDiskCache(section, generation)
         navigationJob = scope.launch {
             try {
                 val next = when (section) {
                     LibrarySection.TRACKS -> {
                         val id = api.favoritesPlaylistId
                         if (id.isNullOrEmpty()) {
-                            BrowseState.Library(
+                            val previous = libraryCache[section] ?: BrowseState.Library(section = section)
+                            previous.copy(
                                 section = section,
                                 error = "This account has no favourites playlist.",
                             )
                         } else {
-                            BrowseState.Library(section = section, tracks = api.playlist(id).tracks)
+                            BrowseState.Library(section = section, tracks = api.fullPlaylist(id).tracks)
                         }
                     }
 
@@ -1163,12 +1182,30 @@ class BrowsePresenter(
                 }
                 if (generation != navigationGeneration) return@launch
                 libraryCache[section] = next
+                // Keep the whole-library cache current too: whichever door loaded a section,
+                // the Library tab should open on it instead of starting cold.
+                val full = libraryCache[LibrarySection.TRACKS] ?: BrowseState.Library(section = LibrarySection.TRACKS)
+                val merged = when (section) {
+                    LibrarySection.TRACKS -> full.copy(tracks = next.tracks, sectionErrors = full.sectionErrors - section)
+                    LibrarySection.ALBUMS -> full.copy(albums = next.albums, sectionErrors = full.sectionErrors - section)
+                    LibrarySection.ARTISTS -> full.copy(artists = next.artists, sectionErrors = full.sectionErrors - section)
+                    LibrarySection.PLAYLISTS -> full.copy(playlists = next.playlists, sectionErrors = full.sectionErrors - section)
+                }
+                libraryCache[LibrarySection.TRACKS] = merged
+                saveLibraryDiskCache(merged)
                 _state.value = next
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (generation != navigationGeneration) return@launch
-                _state.value = BrowseState.Library(section = section, error = describe(e))
+                // A refused refresh keeps the list that was on screen: replacing it with an
+                // empty error state is how a blip reads as "my library was deleted".
+                val previous = libraryCache[section] ?: BrowseState.Library(section = section)
+                _state.value = previous.copy(
+                    section = section,
+                    busy = false,
+                    error = librarySectionError(section),
+                )
             }
         }
     }
@@ -1197,11 +1234,17 @@ class BrowsePresenter(
                 favourites = next
                 favouriteIds.clear()
                 favouriteIds += next.tracks.mapNotNull { it.id }.filter { it.isNotBlank() }
-                libraryCache[LibrarySection.TRACKS] = BrowseState.Library(
-                    section = LibrarySection.TRACKS,
+                val full = libraryCache[LibrarySection.TRACKS] ?: BrowseState.Library(section = LibrarySection.TRACKS)
+                val merged = full.copy(
                     tracks = next.tracks,
-                    error = next.error,
+                    sectionErrors = if (next.error != null) {
+                        full.sectionErrors + (LibrarySection.TRACKS to next.error)
+                    } else {
+                        full.sectionErrors - LibrarySection.TRACKS
+                    },
                 )
+                libraryCache[LibrarySection.TRACKS] = merged
+                saveLibraryDiskCache(merged)
                 _state.value = next
             } catch (e: CancellationException) {
                 throw e
@@ -1219,8 +1262,18 @@ class BrowsePresenter(
         }
     }
 
-    /** Loads every library section at once so the filter chips show real content instead of only tracks. */
-    fun loadLibraryAll(section: LibrarySection = LibrarySection.TRACKS) {
+    /**
+     * Loads every library section at once so the filter chips show real content.
+     *
+     * A visit used to blank the page and refetch all four sections: the busy state ignored the
+     * cache this function itself writes, and a single failed request discarded the other three
+     * (an account with no favourites playlist id got none of albums/artists/playlists at all).
+     * Now a fresh-enough clean cache answers instantly, a stale one renders while it refreshes,
+     * sections load independently with each failure named in
+     * [BrowseState.Library.sectionErrors] and the previous lists kept on screen, and a cold
+     * start falls back to the disk snapshot before the network answers.
+     */
+    fun loadLibraryAll(section: LibrarySection = LibrarySection.TRACKS, force: Boolean = false) {
         cancelPublicBrowseRequests()
         cancelSearchRequest()
         favouritesJob?.cancel()
@@ -1228,45 +1281,166 @@ class BrowsePresenter(
         cancelNavigation()
         val generation = navigationGeneration
         stack.clear()
-        _state.value = libraryCache[LibrarySection.TRACKS]?.copy(section = section, busy = true)
+        val cached = libraryCache[LibrarySection.TRACKS]
+        // Inside the freshness window with nothing outstanding, a tab tap is a no-op: the page
+        // already shows this data. A recorded section error skips the window so the tap retries
+        // it, and `force` is how a just-created playlist punches through.
+        if (!force && cached != null && !cached.busy && cached.sectionErrors.isEmpty() &&
+            System.currentTimeMillis() - libraryLoadedAtMs < LIBRARY_FRESH_MS
+        ) {
+            _state.value = cached.copy(section = section)
+            return
+        }
+        _state.value = cached?.copy(section = section, busy = true, error = null)
             ?: BrowseState.Library(section = section, busy = true)
-        navigationJob = scope.launch {
-            try {
-                val id = api.favoritesPlaylistId
-                if (id.isNullOrEmpty()) {
-                    val next = BrowseState.Library(
-                        section = section,
-                        error = "This account has no favourites playlist.",
-                    )
-                    if (generation != navigationGeneration) return@launch
-                    libraryCache[LibrarySection.TRACKS] = next.copy(section = LibrarySection.TRACKS)
-                    _state.value = next
-                    return@launch
+        startLibraryLoad(section, generation)
+    }
+
+    /**
+     * Launches the four-section load. Split from [loadLibraryAll] so `back()` can restart a
+     * load that search cancelled without clearing the navigation stack a second time.
+     */
+    private fun startLibraryLoad(section: LibrarySection, generation: Int) {
+        navigationJob = scope.launch { loadLibrarySections(section, generation) }
+    }
+
+    private suspend fun loadLibrarySections(section: LibrarySection, generation: Int) {
+        // Cold start with nothing in memory: the disk snapshot draws the page while the
+        // gateway answers, instead of a blank grid. The presenter only ever wrote empty
+        // library lists there (see the home-load writer), so this fallback never fired.
+        var previous = libraryCache[LibrarySection.TRACKS]
+        if (previous == null || !previous.hasAnyContent) {
+            val disk = withContext(io) { metadataCache?.load() }?.takeIf { !it.isStale }
+            val diskLibrary = disk?.let {
+                BrowseState.Library(
+                    section = LibrarySection.TRACKS,
+                    tracks = it.libraryTracks.map { cached -> cached.toTrack() },
+                    albums = it.libraryAlbums.map { cached -> cached.toAlbum() },
+                    artists = it.libraryArtists.map { cached -> cached.toArtist() },
+                    playlists = it.libraryPlaylists.map { cached -> cached.toPlaylist() },
+                )
+            }
+            if (diskLibrary != null && diskLibrary.hasAnyContent) {
+                previous = diskLibrary
+                libraryCache[LibrarySection.TRACKS] = diskLibrary
+                if (generation == navigationGeneration) {
+                    _state.value = diskLibrary.copy(section = section, busy = true)
                 }
-                val next = coroutineScope {
-                    val tracks = async { api.playlist(id).tracks }
-                    val albums = async { api.getAlbums() }
-                    val artists = async { api.getArtists() }
-                    val playlists = async { api.getPlaylists() }
-                    BrowseState.Library(
-                        section = section,
-                        tracks = tracks.await(),
-                        albums = albums.await(),
-                        artists = artists.await(),
-                        playlists = playlists.await(),
+            }
+        }
+        val known = previous ?: BrowseState.Library(section = LibrarySection.TRACKS)
+        val results = coroutineScope {
+            val tracks = async { sectionResult { favouritesTracks() } }
+            val albums = async { sectionResult { api.getAlbums() } }
+            val artists = async { sectionResult { api.getArtists() } }
+            val playlists = async { sectionResult { api.getPlaylists() } }
+            SectionResults(tracks.await(), albums.await(), artists.await(), playlists.await())
+        }
+        if (generation != navigationGeneration) return
+        val errors = mutableMapOf<LibrarySection, String>()
+        fun <T> pick(result: Result<List<T>>, failureSection: LibrarySection, fallback: List<T>): List<T> =
+            result.fold(
+                onSuccess = { it },
+                onFailure = {
+                    errors[failureSection] = librarySectionError(failureSection)
+                    fallback
+                },
+            )
+        val next = BrowseState.Library(
+            section = section,
+            tracks = pick(results.tracks, LibrarySection.TRACKS, known.tracks),
+            albums = pick(results.albums, LibrarySection.ALBUMS, known.albums),
+            artists = pick(results.artists, LibrarySection.ARTISTS, known.artists),
+            playlists = pick(results.playlists, LibrarySection.PLAYLISTS, known.playlists),
+            sectionErrors = errors,
+        )
+        libraryLoadedAtMs = System.currentTimeMillis()
+        libraryCache[LibrarySection.TRACKS] = next.copy(section = LibrarySection.TRACKS)
+        _state.value = next
+        saveLibraryDiskCache(next)
+    }
+
+    /** A section load that reports failure as a value: one section refusing must not cancel
+     * the other three, which a throwing `async` in a `coroutineScope` would do. */
+    private suspend fun <T> sectionResult(block: suspend () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    /** The loved-tracks list, whole. A missing favourites playlist fails this section only;
+     * it is not a reason to skip albums, artists and playlists as well. */
+    private suspend fun favouritesTracks(): List<Track> {
+        val id = api.favoritesPlaylistId
+        if (id.isNullOrEmpty()) throw DeezerApiException("no favourites playlist")
+        return api.fullPlaylist(id).tracks
+    }
+
+    /** The user-facing sentence for a section that would not load. The gateway's own message
+     * is for logs; the raw text is what a failed load used to put on screen verbatim. */
+    private fun librarySectionError(section: LibrarySection): String =
+        if (section == LibrarySection.TRACKS && api.favoritesPlaylistId.isNullOrEmpty()) {
+            "This account has no favourites playlist."
+        } else {
+            "Couldn't load your ${librarySectionLabel(section)} right now."
+        }
+
+    private fun librarySectionLabel(section: LibrarySection): String = when (section) {
+        LibrarySection.TRACKS -> "favourite tracks"
+        LibrarySection.ALBUMS -> "albums"
+        LibrarySection.ARTISTS -> "artists"
+        LibrarySection.PLAYLISTS -> "playlists"
+    }
+
+    /** Persists the library lists into the shared snapshot without disturbing home/favourites. */
+    private fun saveLibraryDiskCache(library: BrowseState.Library) {
+        val cache = metadataCache ?: return
+        scope.launch {
+            withContext(io) {
+                cache.update { current ->
+                    (current ?: MetadataSnapshot()).copy(
+                        libraryTracks = library.tracks.map { it.toCachedTrack() },
+                        libraryAlbums = library.albums.map { it.toCachedAlbum() },
+                        libraryArtists = library.artists.map { it.toCachedArtist() },
+                        libraryPlaylists = library.playlists.map { it.toCachedPlaylist() },
+                        savedAt = System.currentTimeMillis(),
                     )
                 }
-                if (generation != navigationGeneration) return@launch
-                libraryCache[LibrarySection.TRACKS] = next.copy(section = LibrarySection.TRACKS)
-                _state.value = next
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (generation != navigationGeneration) return@launch
-                _state.value = BrowseState.Library(section = section, error = describe(e))
             }
         }
     }
+
+    private fun Track.toCachedTrack(): CachedTrack = CachedTrack(
+        id = id,
+        title = title,
+        artist = artists.firstOrNull()?.name,
+        imageUrl = albumArt?.fullUrl,
+        durationSeconds = durationSeconds,
+    )
+
+    private fun Album.toCachedAlbum(): CachedAlbum = CachedAlbum(
+        id = id,
+        title = title,
+        artist = artists.firstOrNull()?.name,
+        imageUrl = art?.fullUrl,
+        fans = fans,
+    )
+
+    private fun Artist.toCachedArtist(): CachedArtist = CachedArtist(
+        id = id,
+        name = name,
+        imageUrl = picture?.fullUrl,
+        fans = fans,
+    )
+
+    private fun Playlist.toCachedPlaylist(): CachedPlaylist = CachedPlaylist(
+        id = id,
+        title = title,
+        imageUrl = image?.fullUrl,
+        trackCount = trackCount,
+    )
 
     /** Loved-track ids shared by the custom player controls and the account's favourites page. */
     suspend fun favouriteTrackIds(): Set<String> = withContext(io) {
@@ -1350,13 +1524,20 @@ class BrowsePresenter(
         }
         cancelNavigation()
         val previous = stack.removeLastOrNull()
-        _state.value = when {
+        val restored = when {
             previous != null -> previous
             home != null -> home!!
             // Back pressed while the first home load is still in flight is not a sign-out:
             // there simply is nowhere to go back to yet.
             current is BrowseState.Loading -> current
             else -> BrowseState.SignedOut()
+        }
+        _state.value = restored
+        // Opening search over a still-loading library cancels its load (showSearch) and stacks
+        // the busy page; landing back on it would spin forever. Restart the load it lost -
+        // without loadLibraryAll's stack clear, which would eat the rest of the back history.
+        if (restored is BrowseState.Library && restored.busy) {
+            startLibraryLoad(restored.section, navigationGeneration)
         }
     }
 
@@ -1816,6 +1997,12 @@ class BrowsePresenter(
             _state.value = next
             // Persist the fresh home page to disk so the next cold start shows it instantly.
             metadataCache?.let { cache ->
+                // The library lists used to be written as emptyList() here, on every home load:
+                // the disk library was wiped as a side effect of opening Home, and the reader
+                // downstream could never find anything. Persist what is known, and fall back to
+                // what is already on disk.
+                val knownLibrary = libraryCache[LibrarySection.TRACKS]
+                val savedLibrary = cache.load()
                 val snapshot = MetadataSnapshot(
                     homeSections = next.sections.map { section ->
                         CachedHomeSection(
@@ -1851,10 +2038,10 @@ class BrowsePresenter(
                             },
                         )
                     },
-                    libraryTracks = emptyList(),
-                    libraryAlbums = emptyList(),
-                    libraryArtists = emptyList(),
-                    libraryPlaylists = emptyList(),
+                    libraryTracks = knownLibrary?.tracks?.map { it.toCachedTrack() } ?: savedLibrary?.libraryTracks.orEmpty(),
+                    libraryAlbums = knownLibrary?.albums?.map { it.toCachedAlbum() } ?: savedLibrary?.libraryAlbums.orEmpty(),
+                    libraryArtists = knownLibrary?.artists?.map { it.toCachedArtist() } ?: savedLibrary?.libraryArtists.orEmpty(),
+                    libraryPlaylists = knownLibrary?.playlists?.map { it.toCachedPlaylist() } ?: savedLibrary?.libraryPlaylists.orEmpty(),
                     favouriteIds = favouriteIds.toList(),
                     // Without this the field keeps its default 0, `isStale` compares now against
                     // the epoch, and every read is "stale" - so the instant-on cache this whole
@@ -1893,11 +2080,13 @@ class BrowsePresenter(
     }
 
     /** Show the last library list from disk cache for [section], if any. No network call. Runs on the IO dispatcher. */
-    private fun loadLibraryFromDiskCache(section: LibrarySection) {
+    private fun loadLibraryFromDiskCache(section: LibrarySection, generation: Int) {
         metadataCache?.let { cache ->
             scope.launch {
                 val snapshot = withContext(io) { cache.load() } ?: return@launch
                 if (snapshot.isStale) return@launch
+                // A refresh that already landed wins over the disk copy arriving late.
+                if (generation != navigationGeneration) return@launch
                 when (section) {
                     LibrarySection.TRACKS -> {
                         val cached = snapshot.libraryTracks.map { it.toTrack() }

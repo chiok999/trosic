@@ -1294,6 +1294,222 @@ class BrowsePresenterTest {
         assertEquals(2, library(presenter.state.value).albums.size)
     }
 
+    private fun tracksPage(): String =
+        """{"DATA":{"PLAYLIST_ID":"777","NB_SONG":1},"SONGS":{"total":1,"data":[{"SNG_ID":"1","SNG_TITLE":"Loved"}]}}"""
+
+    private fun artistsPage(): String =
+        """{"TAB":{"artists":{"data":[{"ART_ID":"27","ART_NAME":"Daft Punk"}]}}}"""
+
+    private fun playlistsPage(): String =
+        """{"TAB":{"playlists":{"data":[{"PLAYLIST_ID":"900","TITLE":"Mix"}]}}}"""
+
+    private fun emptyAlbumsPage(): String = """{"TAB":{"albums":{"data":[]}}}"""
+
+    private fun emptyPlaylistsPage(): String = """{"TAB":{"playlists":{"data":[]}}}"""
+
+    /** One successful answer per section request, in request order, tab pages terminated. */
+    private fun enqueueLibraryPages(http: FakeHttp, albums: String = profileAlbums("Discovery")) {
+        http.enqueueResults(tracksPage())
+        http.enqueueResults(albums)
+        http.enqueueResults(emptyAlbumsPage())
+        http.enqueueResults(artistsPage())
+        http.enqueueResults(savedArtistsResults)
+        http.enqueueResults(playlistsPage())
+        http.enqueueResults(emptyPlaylistsPage())
+    }
+
+    @Test
+    fun `the Library tab loads every section and reports no failures`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        enqueueLibraryPages(http)
+
+        presenter.loadLibraryAll()
+        advanceUntilIdle()
+
+        val loaded = library(presenter.state.value)
+        assertFalse(loaded.busy)
+        assertEquals("Loved", loaded.tracks.single().title)
+        assertEquals("Discovery", loaded.albums.single().title)
+        assertEquals("Daft Punk", loaded.artists.single().name)
+        assertEquals("Mix", loaded.playlists.single().title)
+        assertTrue(loaded.sectionErrors.isEmpty())
+        assertEquals(null, loaded.error)
+    }
+
+    @Test
+    fun `one failing library section keeps the others and names itself`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        http.enqueueResults(tracksPage())
+        http.enqueueResults("{}", """{"QUOTA_EXCEEDED":1}""")
+        http.enqueueResults(artistsPage())
+        http.enqueueResults(savedArtistsResults)
+        http.enqueueResults(playlistsPage())
+        http.enqueueResults(emptyPlaylistsPage())
+
+        presenter.loadLibraryAll()
+        advanceUntilIdle()
+
+        val loaded = library(presenter.state.value)
+        assertEquals("Loved", loaded.tracks.single().title)
+        assertTrue(loaded.albums.isEmpty())
+        assertEquals("Daft Punk", loaded.artists.single().name)
+        assertEquals("Mix", loaded.playlists.single().title)
+        assertEquals(setOf(LibrarySection.ALBUMS), loaded.sectionErrors.keys)
+        assertEquals("Couldn't load your albums right now.", loaded.sectionErrors[LibrarySection.ALBUMS])
+        assertEquals(null, loaded.error)
+    }
+
+    @Test
+    fun `an account with no favourites playlist still loads its other library sections`() = runTest {
+        val http = FakeHttp()
+        http.enqueueResults("""{"USER":{"USER_ID":123456},"checkForm":"csrf"}""")
+        http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
+        val presenter = BrowsePresenter(this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"), io = StandardTestDispatcher(testScheduler))
+        presenter.start()
+        advanceUntilIdle()
+
+        http.enqueueResults(profileAlbums("Discovery"))
+        http.enqueueResults(emptyAlbumsPage())
+        http.enqueueResults(artistsPage())
+        http.enqueueResults(savedArtistsResults)
+        http.enqueueResults(playlistsPage())
+        http.enqueueResults(emptyPlaylistsPage())
+
+        presenter.loadLibraryAll()
+        advanceUntilIdle()
+
+        val loaded = library(presenter.state.value)
+        assertTrue(loaded.tracks.isEmpty())
+        assertEquals("This account has no favourites playlist.", loaded.sectionErrors[LibrarySection.TRACKS])
+        assertEquals("Discovery", loaded.albums.single().title)
+        assertEquals("Daft Punk", loaded.artists.single().name)
+        assertEquals("Mix", loaded.playlists.single().title)
+    }
+
+    @Test
+    fun `a refused library reload keeps the loaded sections and names the failure`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        enqueueLibraryPages(http)
+        presenter.loadLibraryAll()
+        advanceUntilIdle()
+
+        http.enqueueResults(tracksPage())
+        http.enqueueResults("{}", """{"QUOTA_EXCEEDED":1}""")
+        http.enqueueResults(artistsPage())
+        http.enqueueResults(savedArtistsResults)
+        http.enqueueResults(playlistsPage())
+        http.enqueueResults(emptyPlaylistsPage())
+        presenter.loadLibraryAll(force = true)
+        advanceUntilIdle()
+
+        val loaded = library(presenter.state.value)
+        assertEquals("Discovery", loaded.albums.single().title)
+        assertEquals(setOf(LibrarySection.ALBUMS), loaded.sectionErrors.keys)
+    }
+
+    @Test
+    fun `the Library tab inside the freshness window does not refetch`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        enqueueLibraryPages(http)
+        presenter.loadLibraryAll()
+        advanceUntilIdle()
+
+        val calls = http.callCount
+        presenter.loadLibraryAll()
+        advanceUntilIdle()
+
+        assertEquals(calls, http.callCount)
+        val loaded = library(presenter.state.value)
+        assertFalse(loaded.busy)
+        assertEquals("Discovery", loaded.albums.single().title)
+    }
+
+    @Test
+    fun `a forced library reload bypasses the freshness window`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        enqueueLibraryPages(http)
+        presenter.loadLibraryAll()
+        advanceUntilIdle()
+
+        enqueueLibraryPages(http, albums = profileAlbums("Discovery", "Homework"))
+        presenter.loadLibraryAll(force = true)
+        advanceUntilIdle()
+
+        assertEquals(2, library(presenter.state.value).albums.size)
+    }
+
+    @Test
+    fun `back to a library left busy by search loads it instead of spinning`() = runTest {
+        val http = FakeHttp()
+        val presenter = signedInPresenter(http)
+        advanceUntilIdle()
+        enqueueLibraryPages(http)
+
+        presenter.loadLibraryAll()
+        // Search opens over the still-loading library: its job is cancelled and the busy page
+        // is stacked. Back must restart the load, not restore the spinner forever.
+        presenter.showSearch()
+        presenter.back()
+        advanceUntilIdle()
+
+        val loaded = library(presenter.state.value)
+        assertFalse(loaded.busy)
+        assertEquals("Discovery", loaded.albums.single().title)
+    }
+
+    @Test
+    fun `the library is restored from disk when the gateway refuses after a cold start`() = runTest {
+        val file = java.io.File.createTempFile("trosic-library-cache", ".json").also { it.deleteOnExit() }
+        val http = FakeHttp()
+        val first = BrowsePresenter(
+            this, DeezerApi(http, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"),
+            io = StandardTestDispatcher(testScheduler), metadataCache = MetadataCache(file),
+        )
+        http.enqueueResults(userResults)
+        http.enqueueResults(homeResults)
+        http.enqueueResults(savedArtistsResults)
+        first.start()
+        advanceUntilIdle()
+        enqueueLibraryPages(http)
+        first.loadLibraryAll()
+        advanceUntilIdle()
+        assertEquals("Discovery", library(first.state.value).albums.single().title)
+
+        // Cold start over the same file, with the gateway refusing every section: the disk
+        // lists render and each refusal is named, instead of an empty library.
+        val refusing = FakeHttp()
+        val second = BrowsePresenter(
+            this, DeezerApi(refusing, authorizationDispatcher = Dispatchers.Unconfined), FakeSettings("the-arL"),
+            io = StandardTestDispatcher(testScheduler), metadataCache = MetadataCache(file),
+        )
+        refusing.enqueueResults(userResults)
+        refusing.enqueueResults(homeResults)
+        refusing.enqueueResults(savedArtistsResults)
+        second.start()
+        advanceUntilIdle()
+        repeat(4) { refusing.enqueueResults("{}", """{"QUOTA_EXCEEDED":1}""") }
+        second.loadLibraryAll()
+        advanceUntilIdle()
+
+        val restored = library(second.state.value)
+        assertEquals("Loved", restored.tracks.single().title)
+        assertEquals("Discovery", restored.albums.single().title)
+        assertEquals("Daft Punk", restored.artists.single().name)
+        assertEquals("Mix", restored.playlists.single().title)
+        assertEquals(LibrarySection.entries.toSet(), restored.sectionErrors.keys)
+    }
+
     @Test
     fun `a failed detail page is an error on that screen, not a crash`() = runTest {
         val http = FakeHttp()

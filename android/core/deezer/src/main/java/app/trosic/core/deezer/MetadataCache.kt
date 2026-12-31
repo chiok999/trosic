@@ -219,6 +219,20 @@ public class MetadataCache(private val file: File) {
         }
     }
 
+    /**
+     * Replaces the snapshot with [transform] applied to the current one, under the same lock,
+     * so two features saving different parts (home, library) cannot clobber each other with a
+     * stale whole-file write. An unreadable current snapshot transforms from null.
+     */
+    public fun update(transform: (MetadataSnapshot?) -> MetadataSnapshot) = synchronized(lock) {
+        runCatching {
+            val root = if (!file.exists()) null else file.readText().parseJson() as? JsonObject
+            val current = runCatching { root?.let(::readSnapshot) }.getOrNull()
+            file.parentFile?.mkdirs()
+            AtomicFile.write(file, writeSnapshot(transform(current)).toString())
+        }
+    }
+
     /** The size of the cache file in bytes, or 0 when there is none. */
     public fun sizeBytes(): Long = synchronized(lock) {
         if (file.exists()) file.length() else 0L
@@ -232,10 +246,11 @@ public class MetadataCache(private val file: File) {
     // ------------------------------------------------------------------ serialization
 
     private fun readSnapshot(root: JsonObject): MetadataSnapshot {
-        val home = root.optObject("home") ?: return MetadataSnapshot()
-        val sectionsArray = home.optArray("sections") ?: return MetadataSnapshot()
+        // A snapshot with no home block still carries library and favourites worth reading:
+        // returning an empty snapshot here used to throw that data away unread.
+        val sectionsArray = root.optObject("home")?.optArray("sections")
         val homeSections = mutableListOf<CachedHomeSection>()
-        for (element in sectionsArray) {
+        for (element in sectionsArray ?: JsonArray()) {
             val section = element as? JsonObject ?: continue
             val itemsArray = section.optArray("items") ?: JsonArray()
             val cachedItems = mutableListOf<CachedHomeItem>()
