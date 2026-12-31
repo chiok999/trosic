@@ -976,10 +976,14 @@ class DeezerApi(
     }
 
     suspend fun playlist(id: String, nb: Int = 100): Playlist {
-        val results = callGwApi(
+        val answer = callGwApi(
             "deezer.pagePlaylist",
             json("playlist_id" to id, "lang" to locale.language, "nb" to nb, "tags" to true, "start" to 0),
-        ).optObject("results")
+        )
+        // An error envelope used to read as an empty playlist: a refused favourites load looked
+        // exactly like an account with no loved tracks. Refuse loudly; callers keep what they had.
+        if (answer.hasAnyError()) throw DeezerApiException("deezer.pagePlaylist refused")
+        val results = answer.optObject("results")
         return Playlist.fromPrivateJson(
             results?.optObject("DATA") ?: JsonObject(),
             songsJson = results?.optObject("SONGS"),
@@ -1338,14 +1342,10 @@ class DeezerApi(
     // ------------------------------------------------------------------------- library
 
     suspend fun getPlaylists(): List<Playlist> =
-        callGwApi("deezer.pageProfile", json("nb" to 100, "tab" to "playlists", "user_id" to userId))
-            .objects("results", "TAB", "playlists", "data")
-            .map { Playlist.fromPrivateJson(it, library = true) }
+        profileTab("playlists", { it.id }) { Playlist.fromPrivateJson(it, library = true) }
 
     suspend fun getAlbums(): List<Album> =
-        callGwApi("deezer.pageProfile", json("nb" to 50, "tab" to "albums", "user_id" to userId))
-            .objects("results", "TAB", "albums", "data")
-            .map { Album.fromPrivateJson(it, library = true) }
+        profileTab("albums", { it.id }) { Album.fromPrivateJson(it, library = true) }
 
     /**
      * Favorite artists use the same large profile-tab page size as Sonora's `profile_tab`.
@@ -1354,9 +1354,45 @@ class DeezerApi(
      * render every artist the profile tab provides in its response.
      */
     suspend fun getArtists(): List<Artist> =
-        callGwApi("deezer.pageProfile", json("nb" to LIBRARY_PAGE, "tab" to "artists", "user_id" to userId))
-            .objects("results", "TAB", "artists", "data")
-            .map { Artist.fromPrivateJson(it, library = true) }
+        profileTab("artists", { it.id }) { Artist.fromPrivateJson(it, library = true) }
+
+    /**
+     * One whole `deezer.pageProfile` tab, page by page.
+     *
+     * This used to be a single request per tab - 50 albums, 100 playlists - so a larger library
+     * was silently cut off at the cap, and an error envelope read as an empty tab because nobody
+     * looked at the `error` field. The walk advances by the rows actually returned and stops on
+     * an empty page, on a page whose first row repeats the previous page's (a gateway that
+     * ignores `start` would otherwise loop forever), or when a row carries no id to page by.
+     * An error envelope now throws: showing an empty library for a failed request is the
+     * failure this replaces, and callers fall back to what they already had.
+     */
+    private suspend fun <T> profileTab(
+        tab: String,
+        idOf: (T) -> String?,
+        parse: (JsonObject) -> T,
+    ): List<T> {
+        val out = mutableListOf<T>()
+        var start = 0
+        var previousFirstId: String? = null
+        while (true) {
+            val answer = callGwApi(
+                "deezer.pageProfile",
+                json("nb" to LIBRARY_PAGE, "start" to start, "tab" to tab, "user_id" to userId),
+            )
+            if (answer.hasAnyError()) throw DeezerApiException("deezer.pageProfile tab=$tab refused")
+            val page = answer.objects("results", "TAB", tab, "data").map(parse)
+            if (page.isEmpty()) break
+            val firstId = idOf(page.first())
+            if (!firstId.isNullOrEmpty() && firstId == previousFirstId) break
+            previousFirstId = firstId
+            out += page
+            if (page.any { idOf(it).isNullOrEmpty() }) break
+            start += page.size
+            if (out.size > MAX_PROFILE_ITEMS) break
+        }
+        return out
+    }
 
     /** The id of every favourited track, for the heart on a tile. Null when Deezer omits the block. */
     suspend fun getFavoriteTrackIds(): List<String>? {
@@ -1586,6 +1622,7 @@ class DeezerApi(
 
         /** The page size for a library listing; Sonora's `LIBRARY_PAGE` (`client.rs:91`). */
         private const val LIBRARY_PAGE = 2000
+        private const val MAX_PROFILE_ITEMS = 10_000
 
         /** A ceiling on a paged playlist, so a gateway that ignores the offset cannot loop. */
         private const val MAX_PLAYLIST_TRACKS = 100_000

@@ -1206,4 +1206,36 @@ class DeezerApiTest {
         assertTrue(albums.single().library == true)
     }
 
+    @Test
+    fun `a profile tab pages until the gateway runs out`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults, headers = sidCookie)
+        assertTrue(api.authorize())
+        http.enqueueResults("""{"TAB":{"albums":{"data":[{"ALB_ID":"1","ALB_TITLE":"One"},{"ALB_ID":"2","ALB_TITLE":"Two"}]}}}""")
+        http.enqueueResults("""{"TAB":{"albums":{"data":[{"ALB_ID":"3","ALB_TITLE":"Three"}]}}}""")
+        http.enqueueResults("""{"TAB":{"albums":{"data":[]}}}""")
+
+        val albums = api.getAlbums()
+
+        assertEquals(listOf("1", "2", "3"), albums.map { it.id })
+        val pages = http.callsTo("deezer.pageProfile")
+        assertEquals(3, pages.size)
+        assertTrue(pages[1].body.orEmpty().contains("\"start\":2"))
+        assertTrue(pages[2].body.orEmpty().contains("\"start\":3"))
+    }
+
+    @Test
+    fun `a refused profile tab throws instead of reading as an empty library`() = runTest {
+        val http = FakeHttp()
+        val api = api(http)
+        http.enqueueResults(userResults, headers = sidCookie)
+        assertTrue(api.authorize())
+        http.enqueueResults("{}", """{"QUOTA_EXCEEDED":1}""")
+
+        val failure = runCatching { api.getAlbums() }.exceptionOrNull()
+
+        assertTrue(failure is DeezerApiException)
+    }
+
 }

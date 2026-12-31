@@ -1306,6 +1306,9 @@ internal fun TrosicDesignApp(
                                     // "Favourite tracks - 0 tracks" card and no explanation.
                                     busy = current.busy,
                                     error = current.error,
+                                    sectionErrors = current.sectionErrors,
+                                    hasContent = current.tracks.isNotEmpty() || current.albums.isNotEmpty() ||
+                                        current.artists.isNotEmpty() || current.playlists.isNotEmpty(),
                                     items = libraryItems(current),
                                     filter = libraryFilter,
                                     query = libraryQuery,
@@ -2372,6 +2375,8 @@ private fun formatFans(fans: Int): String = java.text.NumberFormat.getIntegerIns
 private fun LibraryDesignScreen(
     busy: Boolean,
     error: String?,
+    sectionErrors: Map<LibrarySection, String> = emptyMap(),
+    hasContent: Boolean = true,
     items: List<DesignLibraryItem>,
     filter: String,
     query: String,
@@ -2399,7 +2404,10 @@ private fun LibraryDesignScreen(
         }
     }
     LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(T.c.ambientTop, T.c.ambientMid, T.c.bg))), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
-        if (busy && items.isEmpty()) item { LoadingInline() }
+        // The built-in shortcut cards are in `items` from the first frame, so "no items" never
+        // happened and a cold load looked exactly like an empty library. Key the indicator on
+        // real content instead: cached sections rendering mid-refresh stay indicator-free.
+        if (busy && !hasContent) item { LoadingInline() }
         item {
             Row(Modifier.fillMaxWidth().padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.lg), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -2416,6 +2424,17 @@ private fun LibraryDesignScreen(
             }
         }
         error?.let { message -> item { DesignErrorBanner(message) } }
+        if (error == null && sectionErrors.isNotEmpty()) {
+            val labels = sectionErrors.keys.map { failedSection ->
+                when (failedSection) {
+                    LibrarySection.TRACKS -> "favourite tracks"
+                    LibrarySection.ALBUMS -> "albums"
+                    LibrarySection.ARTISTS -> "artists"
+                    LibrarySection.PLAYLISTS -> "playlists"
+                }
+            }
+            item { DesignErrorBanner("Couldn't load your ${labels.joinToString(", ")} right now. Tap the Library tab to try again.") }
+        }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.step14, bottom = Spacing.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Row(
