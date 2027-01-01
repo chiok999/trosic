@@ -2828,7 +2828,7 @@ private fun LibraryDesignScreen(
         // the current folder (subfolders get their own rows above the grid), while a search
         // reaches the whole subtree - hiding filed playlists from the top level's own search
         // would make them unfindable from the page that lists everything.
-        val foldersActive = category == "Playlists" && outline.isNotEmpty()
+        val foldersActive = category == "Playlists" && outline.isNotEmpty
         val subtreeIds = if (foldersActive) currentFolderId?.let { outline.playlistIdsIn(it) } else null
         sortedLibraryItems(
             items.filter { item ->
@@ -2885,13 +2885,13 @@ private fun LibraryDesignScreen(
     // The header count on a folder page is what sits directly inside it (the Playlists top
     // level with folders filed counts only the unfiled, which is what its grid shows);
     // everywhere else it stays the section total it always was.
-    val headerCount = if (openSection == "Playlists" && outline.isNotEmpty()) {
+    val headerCount = if (openSection == "Playlists" && outline.isNotEmpty) {
         items.count { it.category == "Playlists" && outline.folderOfPlaylist(it.id.removePrefix("playlist:")) == currentFolderId }
     } else {
         categoryTotal
     }
     // Subfolder doors on the Playlists page, hidden while searching (results are flat).
-    val folderRows = if (openSection == "Playlists" && sectionQuery.isBlank() && outline.isNotEmpty()) {
+    val folderRows = if (openSection == "Playlists" && sectionQuery.isBlank() && outline.isNotEmpty) {
         outline.childFolders(currentFolderId)
     } else {
         emptyList()
