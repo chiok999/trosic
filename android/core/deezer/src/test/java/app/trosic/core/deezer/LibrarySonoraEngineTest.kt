@@ -1,7 +1,6 @@
 package app.trosic.core.deezer
 
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -303,7 +302,6 @@ class LibrarySonoraEngineTest {
         val requests = CopyOnWriteArrayList<HttpRequest>()
         @Volatile var gateEntered = CountDownLatch(1)
         @Volatile var tracksGate: CountDownLatch? = null
-        private val tabCalls = ConcurrentHashMap<String, Int>()
 
         private fun envelope(results: String) =
             HttpResponse(200, """{"results":$results,"error":[]}""", emptyMap())
@@ -323,17 +321,15 @@ class LibrarySonoraEngineTest {
                     )
                 }
                 "deezer.pageProfile" -> {
+                    // The same page every time: the home load also reads the artists tab, so a
+                    // first-call-only fixture would be eaten before the library asks. The walk
+                    // stops on the repeated first row, keeping the rows it already took.
                     val body = request.body.orEmpty()
                     val tab = listOf("albums", "artists", "playlists").first { body.contains("\"$it\"") }
-                    val call = tabCalls.merge(tab, 1) { a, b -> a + b } ?: 1
-                    val data = if (call > 1) {
-                        "[]"
-                    } else {
-                        when (tab) {
-                            "albums" -> """[{"ALB_ID":"302127","ALB_TITLE":"Discovery","ART_NAME":"Daft Punk"}]"""
-                            "artists" -> """[{"ART_ID":"27","ART_NAME":"Daft Punk"}]"""
-                            else -> """[{"PLAYLIST_ID":"900","TITLE":"Mix"}]"""
-                        }
+                    val data = when (tab) {
+                        "albums" -> """[{"ALB_ID":"302127","ALB_TITLE":"Discovery","ART_NAME":"Daft Punk"}]"""
+                        "artists" -> """[{"ART_ID":"27","ART_NAME":"Daft Punk"}]"""
+                        else -> """[{"PLAYLIST_ID":"900","TITLE":"Mix"}]"""
                     }
                     envelope("""{"TAB":{"$tab":{"data":$data}}}""")
                 }
