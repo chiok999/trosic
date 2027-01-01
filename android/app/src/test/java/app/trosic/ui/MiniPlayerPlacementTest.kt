@@ -57,6 +57,21 @@ class MiniPlayerPlacementTest {
     }
 
     @Test
+    fun `home opens at the top instead of restoring last session's scroll`() {
+        // The LazyColumn default state is saveable: after process death it restored the
+        // previous offset, and with the wallet item still empty while history loads that
+        // landed past the auto-scroll cards. Home's state is a plain remember hoisted to
+        // the caller - kept across in-process navigation, fresh (top) on a cold open.
+        assertTrue(sourceFile.readText().contains("val homeListState = remember { LazyListState() }"))
+        assertTrue(sourceFile.readText().contains("listState = homeListState,"))
+        val home = sourceFile.readText()
+            .substringAfter("private fun HomeDesignScreen(")
+            .substringBefore("private fun HomeCategoryGrid(")
+        assertTrue(home.contains("listState: LazyListState = remember { LazyListState() }"))
+        assertTrue(home.contains("state = listState,"))
+    }
+
+    @Test
     fun `the track actions sheet header shows the track artwork`() {
         val overlays = File("src/main/java/app/trosic/ui/DesignOverlays.kt").readText()
         assertTrue(overlays.contains("coverUrl = track.albumArt?.full"))
