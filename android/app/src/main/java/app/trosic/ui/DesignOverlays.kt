@@ -349,7 +349,7 @@ internal fun TrosicTrackActionsContent(
     } else if (downloading) {
         TrackActionRow("dl", "Downloading…") { }
     } else {
-        TrackActionRow("folder", "Download") { onAction(TrackAction.DownloadFile) }
+        TrackActionRow("dl", "Download") { onAction(TrackAction.DownloadFile) }
     }
     TrackActionRow("share", "Share") { onAction(TrackAction.Share) }
     TrackActionRow("user", "Go to artist") { onAction(TrackAction.GoToArtist) }

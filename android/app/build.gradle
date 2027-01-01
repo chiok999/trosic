@@ -478,8 +478,8 @@ android {
         //                   wash backs both search roots (the idle
         //                   placeholder and the results overlay), matching
         //                   its already-glass field and pills.
-        versionCode 194
-        versionName "1.10.143"
+        versionCode 195
+        versionName "1.10.144"
     }
 
     signingConfigs {
@@ -513,10 +513,10 @@ android {
             // still being shaken out.
             //
             // Caveat, stated plainly: shrinking is verified here only to the extent that CI
-            // builds the release APK and the app installs. Whether R8 has stripped something
-            // jaudiotagger reaches by reflection is not knowable without a device, which is
-            // why proguard-rules.pro keeps that library whole rather than trusting R8's reach
-            // analysis.
+            // builds the release APK and the app installs. What R8 may have stripped that
+            // only a device would show is not knowable here - which is why the download
+            // tagger writes ID3/FLAC bytes directly instead of reaching for a library
+            // whose reflective, desktop-JVM internals R8 cannot see whole.
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
@@ -598,10 +598,6 @@ dependencies {
     // Dispatchers.Main for the presenter's scope. media3 and lifecycle both pull coroutines in
     // already; this only pins the Android dispatcher to the same version :core:deezer uses.
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
-    // Tag reading for the library scanner. 2.2.5 was the ceiling only because 3.0.1 ships Java 8
-    // class files; core library desugaring is on (desugar_jdk_libs 2.1.5, minSdk 26), which is
-    // exactly the mechanism that makes them usable here, so the ceiling no longer applies.
-    implementation group: 'net.jthink', name: 'jaudiotagger', version: '3.0.1'
     implementation 'androidx.documentfile:documentfile:1.1.0'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
 
