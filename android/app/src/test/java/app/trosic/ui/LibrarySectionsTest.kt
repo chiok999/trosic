@@ -43,7 +43,7 @@ class LibrarySectionsTest {
     fun `the sort pill is remembered per section`() {
         // Phase D: each category page cycles (and persists) its own sort; the root search
         // pill cycles all three together, labelled by the Albums position.
-        assertTrue(screen.contains("val activeSort = sorts[openSection]"))
+        assertTrue(screen.contains("val activeSort = sorts[openSection.orEmpty()]"))
         assertTrue(screen.contains("onSortSection(openSection.orEmpty())"))
         assertTrue(screen.contains("onSortAll"))
         assertTrue(screens.contains("librarySortStore.save(section, next)"))
