@@ -2932,6 +2932,7 @@ private fun LibrarySortSearchRow(sort: String, query: String, onQuery: (String) 
     }
 }
 
+@Composable
 private fun LibrarySearchField(value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier) {
     // The field is seeded once from `value`, the caller's current filter, so coming back to this
     // screen shows the query that is actually filtering. After that the field owns the text and
