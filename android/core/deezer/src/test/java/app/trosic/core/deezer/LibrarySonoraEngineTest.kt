@@ -118,7 +118,9 @@ class LibrarySonoraEngineTest {
         val cache = MetadataCache(file)
         cache.save(
             MetadataSnapshot(
-                libraryTracks = listOf(CachedTrack(id = "1", title = "Loved")),
+                libraryTracks = listOf(
+                    CachedTrack(id = "1", title = "Loved", artist = null, imageUrl = null, durationSeconds = null),
+                ),
                 librarySavedAt = mapOf("tracks" to 123L, "albums" to 456L),
                 savedAt = 0L,
             ),
