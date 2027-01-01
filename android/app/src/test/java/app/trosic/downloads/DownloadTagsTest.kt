@@ -35,6 +35,13 @@ class DownloadTagsTest {
         quality = 3,
     )
 
+    private fun indexOfByte(bytes: ByteArray, value: Int, from: Int): Int {
+        for (i in from until bytes.size) {
+            if (bytes[i].toInt() == value) return i
+        }
+        return -1
+    }
+
     private fun tempFile(name: String, bytes: ByteArray): File {
         val dir = Files.createTempDirectory("trosic-tags").toFile()
         return File(dir, name).apply { writeBytes(bytes) }
@@ -88,7 +95,7 @@ class DownloadTagsTest {
     // --------------------------------------------------------------------- MP3 readers
 
     private fun parseId3(bytes: ByteArray): Pair<Map<String, ByteArray>, Int> {
-        assertEquals("ID3", bytes.decodeToString(0, 3))
+        assertEquals("ID3", String(bytes, 0, 3, Charsets.UTF_8))
         assertEquals(3, bytes[3].toInt())
         var size = 0L
         for (i in 6..9) size = (size shl 7) or (bytes[i].toLong() and 0x7F)
@@ -96,7 +103,7 @@ class DownloadTagsTest {
         var offset = 10
         val end = 10 + size.toInt()
         while (offset + 10 <= end) {
-            val id = bytes.decodeToString(offset, offset + 4)
+            val id = String(bytes, offset, 4, Charsets.UTF_8)
             val frameSize = ((bytes[offset + 4].toInt() and 0xFF) shl 24) or
                 ((bytes[offset + 5].toInt() and 0xFF) shl 16) or
                 ((bytes[offset + 6].toInt() and 0xFF) shl 8) or
@@ -111,7 +118,7 @@ class DownloadTagsTest {
     private fun textOf(payload: ByteArray): String {
         // Encoding 1: FF FE BOM, then UTF-16LE.
         assertEquals(1, payload[0].toInt())
-        return payload.decodeToString(3, payload.size, Charsets.UTF_16LE)
+        return String(payload, 3, payload.size - 3, Charsets.UTF_16LE)
     }
 
     // -------------------------------------------------------------------- FLAC readers
@@ -119,7 +126,7 @@ class DownloadTagsTest {
     private data class ParsedBlock(val type: Int, val last: Boolean, val payload: ByteArray)
 
     private fun parseFlac(bytes: ByteArray): Pair<List<ParsedBlock>, ByteArray> {
-        assertEquals("fLaC", bytes.decodeToString(0, 4))
+        assertEquals("fLaC", String(bytes, 0, 4, Charsets.UTF_8))
         val blocks = mutableListOf<ParsedBlock>()
         var offset = 4
         while (true) {
@@ -144,7 +151,7 @@ class DownloadTagsTest {
         val entries = mutableMapOf<String, String>()
         repeat(count) {
             val length = le32(offset); offset += 4
-            val entry = payload.decodeToString(offset, offset + length)
+            val entry = String(payload, offset, length, Charsets.UTF_8)
             offset += length
             val split = entry.indexOf('=')
             entries[entry.substring(0, split)] = entry.substring(split + 1)
@@ -176,14 +183,14 @@ class DownloadTagsTest {
 
         val apic = framesById.getValue("APIC")
         assertEquals(0, apic[0].toInt())
-        val mime = apic.decodeToString(1, apic.indexOf(0, 1))
-        assertEquals("image/jpeg", mime)
-        assertEquals(3, apic[apic.indexOf(0, 1) + 1].toInt())
+        val mimeEnd = indexOfByte(apic, 0, 1)
+        assertEquals("image/jpeg", String(apic, 1, mimeEnd - 1, Charsets.US_ASCII))
+        assertEquals(3, apic[mimeEnd + 1].toInt())
         assertArrayEquals(cover, apic.copyOfRange(apic.size - cover.size, apic.size))
 
         // The stale tag is gone and the audio is byte-identical after the new one.
         assertArrayEquals(audio, bytes.copyOfRange(audioStart, bytes.size))
-        assertTrue(bytes.decodeToString(audioStart, audioStart + 4, Charsets.ISO_8859_1) != "ID3")
+        assertTrue(String(bytes, audioStart, 4, Charsets.ISO_8859_1) != "ID3")
     }
 
     @Test
@@ -227,7 +234,7 @@ class DownloadTagsTest {
         val picture = blocks[2].payload
         assertEquals(3, be32(picture, 0))
         val mimeLength = be32(picture, 4)
-        assertEquals("image/jpeg", picture.decodeToString(8, 8 + mimeLength))
+        assertEquals("image/jpeg", String(picture, 8, mimeLength, Charsets.UTF_8))
         val dataLengthAt = 8 + mimeLength + 4 + 16 // type, mime length+bytes, description length, dimensions
         val dataLength = be32(picture, dataLengthAt)
         assertEquals(cover.size, dataLength)
