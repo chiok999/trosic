@@ -249,6 +249,13 @@ internal fun TrosicDesignApp(
     val context = LocalContext.current
     val store = remember(context) { TrosicPreviewStore(context) }
     val playerPageStore = remember(context) { PlayerPageStore(context) }
+    // Home's list state lives here, above the browse-state switch, as a plain remember:
+    // switching tabs or opening a detail within the process keeps the scroll place, but a
+    // cold open starts at the top. The LazyColumn's own default state is saveable, which
+    // restored the previous session's offset after process death - and because the wallet
+    // item is still empty while replay history loads, that offset landed past the
+    // auto-scroll cards every time, hiding them until the listener scrolled up by hand.
+    val homeListState = remember { LazyListState() }
     var playerPagePreferences by remember(playerPageStore) { mutableStateOf(playerPageStore.read()) }
     var previewSettings by remember(store) { mutableStateOf(store.readSettings()) }
     val lyricsPreferences = remember(
@@ -1377,6 +1384,7 @@ internal fun TrosicDesignApp(
                                 )
                             } else when (val current = state) {
                                 is BrowseState.Home -> HomeDesignScreen(
+                                    listState = homeListState,
                                     sections = current.sections,
                                     favoriteArtists = current.favoriteArtists,
                                     onOpenFavoriteArtists = { presenter.showLibrary(LibrarySection.ARTISTS) },
@@ -2291,6 +2299,9 @@ private fun HomeDesignScreen(
     /** A wallet card was tapped: open Replay on that chart. */
     onOpenReplay: (ReplayLanding) -> Unit = {},
     onTrackActions: (Track) -> Unit,
+    // Plain remember, deliberately not the saveable LazyColumn default: see homeListState
+    // at the call site. A cold open must show the wallet cards at the top of the page.
+    listState: LazyListState = remember { LazyListState() },
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // Two cards plus a deliberate sliver of the third, derived from the window instead of fixed
@@ -2325,6 +2336,7 @@ private fun HomeDesignScreen(
     // column capped at 440 on tablets rather than stretched artwork.
     val gutter = if (homeWindowWidth <= 359.dp) HomeSpacing.gutterNarrow else HomeSpacing.gutter
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(T.c.ambientTop, T.c.ambientMid, T.c.bg))),
         horizontalAlignment = Alignment.CenterHorizontally,
         contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom),
