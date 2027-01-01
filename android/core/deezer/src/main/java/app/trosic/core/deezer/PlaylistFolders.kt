@@ -39,6 +39,7 @@ data class PlaylistOutline(
     val filed: Map<String, String> = emptyMap(),
 ) {
     val isEmpty: Boolean get() = folders.isEmpty()
+    val isNotEmpty: Boolean get() = folders.isNotEmpty()
 
     fun folder(id: String?): PlaylistFolder? = id?.let { folders[it] }
 
