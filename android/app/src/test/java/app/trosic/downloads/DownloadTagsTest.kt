@@ -63,7 +63,7 @@ class DownloadTagsTest {
             write(payload)
         }.toByteArray()
         return ByteArrayOutputStream().apply {
-            write(byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), 'T'.code.toByte(), 3, 0, 0))
+            write(byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0, 0))
             write(byteArrayOf(0, 0, 0, frame.size.toByte()))
             write(frame)
         }.toByteArray()
