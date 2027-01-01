@@ -478,8 +478,8 @@ android {
         //                   wash backs both search roots (the idle
         //                   placeholder and the results overlay), matching
         //                   its already-glass field and pills.
-        versionCode 195
-        versionName "1.10.144"
+        versionCode 196
+        versionName "1.10.145"
     }
 
     signingConfigs {

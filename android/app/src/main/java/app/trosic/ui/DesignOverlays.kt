@@ -336,7 +336,7 @@ internal fun TrosicTrackActionsContent(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        TrosicArtTile(title, 46.dp, corner = Radius.small)
+        TrosicArtTile(title, 46.dp, corner = Radius.small, coverUrl = track.albumArt?.full)
         Column(Modifier.weight(1f)) {
             Text(title, style = TrosicType.rowTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(artist, style = TrosicType.rowSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))

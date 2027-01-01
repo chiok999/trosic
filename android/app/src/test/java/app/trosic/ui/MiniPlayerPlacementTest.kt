@@ -43,4 +43,22 @@ class MiniPlayerPlacementTest {
             source.substring(mini, modalSheet).contains("onOpen = { playerOpen = true }"),
         )
     }
+
+    @Test
+    fun `the mini player paints the cover palette gradient behind its content`() {
+        val components = File("src/main/java/app/trosic/ui/DesignComponents.kt").readText()
+        val mini = components
+            .substringAfter("internal fun TrosicMiniPlayer(")
+            .substringBefore("internal fun BoxScope.TrosicFloatingMiniPlayer(")
+        // The same adaptive treatment as the full player's PlayerBackdrop: the cover's
+        // palette stops, perceptually interpolated, under a theme veil for contrast.
+        assertTrue(mini.contains("rememberCoverPalette(coverUrl)"))
+        assertTrue(mini.contains("interpolateArtworkGradient"))
+    }
+
+    @Test
+    fun `the track actions sheet header shows the track artwork`() {
+        val overlays = File("src/main/java/app/trosic/ui/DesignOverlays.kt").readText()
+        assertTrue(overlays.contains("coverUrl = track.albumArt?.full"))
+    }
 }
