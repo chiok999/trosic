@@ -1,6 +1,9 @@
 package app.trosic.ui
 
+import kotlin.math.roundToInt
+
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -60,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
@@ -551,6 +555,14 @@ private fun TabButton(
     }
 }
 
+private fun Rgb.toMiniColor(): Color = Color(r, g, b)
+
+private fun Color.toMiniRgb(): Rgb = Rgb(
+    (red * 255f).roundToInt().coerceIn(0, 255),
+    (green * 255f).roundToInt().coerceIn(0, 255),
+    (blue * 255f).roundToInt().coerceIn(0, 255),
+)
+
 @Composable
 internal fun TrosicMiniPlayer(
     title: String,
@@ -566,12 +578,30 @@ internal fun TrosicMiniPlayer(
     showLike: Boolean = true,
 ) {
     val art = designArt(title)
+    // The adaptive gradient: the full player's treatment on the small card, animated between
+    // tracks the same way PlayerBackdrop animates its stops. The palette is already washed
+    // into the theme background upstream (CoverPaletteCache keys on it), and a theme-bg veil
+    // over the stops keeps handoff §4's rule - text contrast never depends on the artwork
+    // alone. No palette (no cover, or the load failed) leaves the flat §14 fill untouched.
+    val coverPalette = rememberCoverPalette(coverUrl)
+    val paletteStops = coverPalette?.gradientColors?.takeIf { it.isNotEmpty() }
+    val stopTargets = paletteStops?.let { stops ->
+        listOf(
+            stops.first(),
+            stops.getOrElse(1) { stops.first() },
+            stops.getOrElse(2) { stops.last() },
+            stops.last(),
+        )
+    }
+    val miniFallback = T.c.s1
+    val grad0 by animateColorAsState(stopTargets?.get(0)?.toMiniColor() ?: miniFallback, tween(900), label = "Mini player gradient 0")
+    val grad1 by animateColorAsState(stopTargets?.get(1)?.toMiniColor() ?: miniFallback, tween(900), label = "Mini player gradient 1")
+    val grad2 by animateColorAsState(stopTargets?.get(2)?.toMiniColor() ?: miniFallback, tween(900), label = "Mini player gradient 2")
+    val grad3 by animateColorAsState(stopTargets?.get(3)?.toMiniColor() ?: miniFallback, tween(900), label = "Mini player gradient 3")
+    val veil = T.c.bg
 
     // The approved home player (handoff §14): a compact utility surface, 58 dp, a 38 dp cover,
     // three 44 dp controls, and a 2 dp progress hairline inset 10 dp from each side.
-    //
-    // The cover tint is gone. §14 specifies a flat `surface-player` fill, and §4 says not to
-    // make text contrast depend on the artwork underneath - which is exactly what a tint does.
     // The progress colour is the spec's `primary`.
     val animatedProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
@@ -593,6 +623,19 @@ internal fun TrosicMiniPlayer(
             .border(1.dp, T.c.line2, RoundedCornerShape(Radius.player))
             .zIndex(39f),
     ) {
+        if (stopTargets != null) {
+            Canvas(Modifier.matchParentSize()) {
+                val stops = interpolateArtworkGradient(listOf(grad0, grad1, grad2, grad3).map { it.toMiniRgb() })
+                    .map { it.toMiniColor() }
+                drawRect(Brush.verticalGradient(stops))
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to veil.copy(alpha = .20f),
+                        1f to veil.copy(alpha = .46f),
+                    ),
+                )
+            }
+        }
         // The width budget from §14: 354 total (at a 390 page) - 20 padding - 38 cover - 10 gap
         // - 132 for three 44 dp targets = 154 for the title column. `weight(1f)` on the text and
         // nothing on the controls is that budget expressed structurally, so it cannot drift.

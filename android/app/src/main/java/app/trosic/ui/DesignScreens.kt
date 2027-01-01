@@ -1893,7 +1893,7 @@ internal fun TrosicDesignApp(
                     visible = miniPlayerVisible,
                     title = snapshot.nowPlaying.title,
                     artist = snapshot.nowPlaying.subtitle.orEmpty(),
-                    coverUrl = snapshot.nowPlaying.coverUrl,
+                    coverUrl = playerPagePreferences.artworkFor(snapshot.nowPlaying.trackId, snapshot.nowPlaying.coverUrl),
                     progress = if (snapshot.durationMs > 0L) {
                         (if (snapshot.playing) miniPosition else snapshot.positionMs).toFloat() / snapshot.durationMs
                     } else 0f,
