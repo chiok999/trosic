@@ -55,11 +55,13 @@ class LibraryAuditStep4Test {
     }
 
     @Test
-    fun `shortcuts pin above sorted content and the count excludes them`() {
+    fun `the library root is a sections page and the count excludes the shortcut doors`() {
         val screen = libraryScreen()
-        assertTrue(screen.contains("pinned + sorted"))
+        assertTrue(screen.contains("LibrarySectionRow"))
+        assertTrue(screen.contains("openSection"))
         assertTrue(screen.contains("contentCount.toString()"))
         assertFalse(screen.contains("visible.size.toString()"))
+        assertFalse(screen.contains("pinned + sorted"))
     }
 
     @Test
@@ -68,8 +70,8 @@ class LibraryAuditStep4Test {
     }
 
     @Test
-    fun `scroll position is saveable per filter, query and sort`() {
-        assertTrue(libraryScreen().contains("rememberSaveable(filter, query, sort, saver = LazyListState.Saver)"))
+    fun `scroll position is saveable per section, query and sort`() {
+        assertTrue(libraryScreen().contains("rememberSaveable(openSection, query, sectionQuery, sort, saver = LazyListState.Saver)"))
     }
 
     @Test

@@ -173,3 +173,10 @@ Implemented in `BrowsePresenter` / `MetadataCache` / `DesignScreens`, covered by
   (`reloadLibrarySection`). Account switches/sign-out cancel all pending work
   (`forgetPendingLibraryWork`, epoch-guarded).
 - **Phase D** not yet taken: playlist folders and remember-last-sort remain candidates.
+
+- **Sections root (2026-12-27, 193 / 1.10.142).** The Library page stopped dumping every
+  kind into one grid behind filter chips: the root is now Sonora's clean outline —
+  Songs / Albums / Artists / Playlists rows with counts (plus Downloads below), each
+  category opening its own pushed page with scoped search, the same sort cycle,
+  long-press actions and a section-only pull-to-refresh. Root search answers grouped by
+  section. Playlist **folders** (the gateway outline) remain the unbuilt Phase D item.
