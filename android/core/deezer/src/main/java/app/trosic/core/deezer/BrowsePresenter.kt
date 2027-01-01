@@ -6,10 +6,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -21,6 +25,34 @@ private const val SEARCH_DEBOUNCE_MS = 250L
 
 /** How long a loaded library is trusted before the tab refetches: a minute. */
 private const val LIBRARY_FRESH_MS = 60_000L
+
+/**
+ * How long a removal waits before the gateway is asked, so Undo can still take it back
+ * (Sonora's `held_back`: the removal is reported at once and written only once the toast goes,
+ * so an Undo never re-adds the favourite at the top). Public: the toast that carries the Undo
+ * in `:app` must stay up for exactly as long as the presenter is still listening for it.
+ */
+const val REMOVAL_UNDO_WINDOW_MS: Long = 5_000L
+
+/** How long drags may keep coming before a playlist order is written once (Sonora's reorder timer). */
+private const val REORDER_DEBOUNCE_MS = 700L
+
+/**
+ * When a whole-library load settles (Sonora's `logic::library::settle`): the shelf is failed as
+ * a whole only when every fatal part failed. A part that failed beside good rows - fresh or
+ * primed from disk - is a named section error, never a dead page. Pure, so the rule is testable
+ * without a gateway.
+ */
+internal object LibrarySettle {
+    /** The parts whose joint failure fails the shelf (Sonora's streaming `FATAL`). */
+    val FATAL_SECTIONS: List<LibrarySection> =
+        listOf(LibrarySection.TRACKS, LibrarySection.PLAYLISTS, LibrarySection.ALBUMS)
+
+    fun settledError(errors: Map<LibrarySection, String>, hasContent: Boolean): String? {
+        if (hasContent || !FATAL_SECTIONS.all { it in errors }) return null
+        return FATAL_SECTIONS.joinToString(" ") { errors.getValue(it) }
+    }
+}
 
 /**
  * How many of an artist's top tracks the page holds.
@@ -421,6 +453,33 @@ class BrowsePresenter(
     private var favouritesJob: Job? = null
     private var favouritesGeneration = 0
     private val favouritesMutationMutex = Mutex()
+
+    /** One-shot messages for things that happened off-screen (a delayed removal refusing). */
+    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val notices: SharedFlow<String> = _notices.asSharedFlow()
+
+    /**
+     * Removals applied locally whose gateway write is still waiting out the Undo window, by
+     * token. Guarded by [removalLock] because the writes run on the IO dispatcher.
+     */
+    private val removalLock = Any()
+    private val pendingRemovals = mutableMapOf<Long, PendingRemoval>()
+    private var nextRemovalToken = 0L
+
+    /**
+     * Favourite edits made while a load was in flight, replayed onto whatever that load lands
+     * (Sonora's `lay_over`): a stale gateway answer must not un-like the track the listener
+     * just unliked, or resurrect the one they just liked.
+     */
+    private val pendingTrackEdits = mutableMapOf<String, Track?>()
+
+    /** Bumped when the account changes, so work scheduled for the last account never lands on the next. */
+    private var accountEpoch = 0
+
+    /** The reorder waiting out a pause in the listener's drags, and the one being written now. */
+    private var pendingOrder: PendingOrder? = null
+    private var reorderJob: Job? = null
+    private var writingOrderId: String? = null
     private var searchOriginTab = BrowseTab.HOME
     private var searchJob: Job? = null
 
@@ -440,15 +499,46 @@ class BrowsePresenter(
     /** When the library last finished loading from the gateway; drives the freshness window. */
     private var libraryLoadedAtMs: Long = 0L
 
-    private data class SectionResults(
-        val tracks: Result<List<Track>>,
-        val albums: Result<List<Album>>,
-        val artists: Result<List<Artist>>,
-        val playlists: Result<List<Playlist>>,
+    private enum class RemovalKind { UNFAVOURITE_TRACK, UNSAVE_ALBUM, UNSAVE_ARTIST, REMOVE_PLAYLIST }
+
+    /** A removal the listener has seen but the provider has not been asked about yet. */
+    private class PendingRemoval(
+        val token: Long,
+        val kind: RemovalKind,
+        val id: String,
+        val epoch: Int,
+        val track: Track? = null,
+        val trackIndex: Int = -1,
+        val album: Album? = null,
+        val albumIndex: Int = -1,
+        val artist: Artist? = null,
+        val artistIndex: Int = -1,
+        val playlist: Playlist? = null,
+        val playlistIndex: Int = -1,
+    ) {
+        var job: Job? = null
+    }
+
+    /** A playlist order the page shows but the gateway has not been sent yet. */
+    private data class PendingOrder(
+        val playlistId: String,
+        val kind: DetailKind,
+        val seen: List<String>,
+        val wanted: List<String>,
+        val epoch: Int,
     )
 
     private val BrowseState.Library.hasAnyContent: Boolean
         get() = tracks.isNotEmpty() || albums.isNotEmpty() || artists.isNotEmpty() || playlists.isNotEmpty()
+
+    /** The snapshot key a section is filed under (Sonora's `LibraryPart::key`). */
+    private val LibrarySection.diskKey: String
+        get() = when (this) {
+            LibrarySection.TRACKS -> "tracks"
+            LibrarySection.ALBUMS -> "albums"
+            LibrarySection.ARTISTS -> "artists"
+            LibrarySection.PLAYLISTS -> "playlists"
+        }
 
     /** The last search that finished, so returning to the tab does not refetch it. */
     private var lastSearch: BrowseState.Search? = null
@@ -649,6 +739,7 @@ class BrowsePresenter(
         channelCache.clear()
         stack.clear()
         libraryCache.clear()
+        forgetPendingLibraryWork()
         // Same leak class as the profile switch: the in-memory cache went, the disk snapshot
         // stayed - and a different account signing in on this device would render this
         // account's library from it on the first cold visit.
@@ -779,15 +870,15 @@ class BrowsePresenter(
     /**
      * Moves the playlist row at [from] to [to], counted after the move.
      *
-     * The page is reordered at once and the write follows, which is the reference's split
-     * (`move_track`, `crates/state/src/detail.rs:449`): a drag that waited on the gateway would
-     * snap back and forward on every move. [Reorder.OFF] and [Reorder.RULED] do nothing, because
-     * the page only draws handles for [Reorder.ON]; checking again here keeps a caller that
-     * calls anyway from writing an order the listener never saw.
+     * The page is reordered at once; the write waits for a pause in the drags and then goes
+     * once with the final order (Sonora's `PendingOrder` + timer). A drag used to write per
+     * move - a burst of full-order writes for one gesture. [Reorder.OFF] and [Reorder.RULED]
+     * do nothing, because the page only draws handles for [Reorder.ON]; checking again here
+     * keeps a caller that calls anyway from writing an order the listener never saw.
      *
      * The write is the existing [DeezerApi.reorderPlaylist], which re-reads the full order and
-     * refuses when the playlist moved underneath. A refusal reloads the page rather than leaving
-     * the optimistic order on screen as if it had been kept.
+     * refuses when the playlist moved underneath. A refusal reloads the page rather than
+     * leaving the optimistic order on screen as if it had been kept.
      *
      * @return true when the row moved on this page
      */
@@ -803,13 +894,72 @@ class BrowsePresenter(
         val wanted = seen.toMutableList().apply { add(to, removeAt(from)) }
         val moved = tracks.toMutableList().apply { add(to, removeAt(from)) }
         _state.value = detail.copy(tracks = moved)
-        val kept = withContext(io) { api.reorderPlaylist(playlistId, seen, wanted) }
-        if (!kept) {
-            // The playlist changed under the listener, or the write failed. Reloading shows what
-            // the provider actually holds instead of a page that claims an order it does not.
-            runCatching { open(detail.kind, playlistId) }
+        scheduleReorderWrite(playlistId, detail.kind, seen, wanted)
+        return true
+    }
+
+    /** Parks the latest order and restarts the pause timer; earlier moves in the burst coalesce. */
+    private fun scheduleReorderWrite(
+        playlistId: String,
+        kind: DetailKind,
+        seen: List<String>,
+        wanted: List<String>,
+    ) {
+        val previous = pendingOrder
+        pendingOrder = PendingOrder(
+            playlistId = playlistId,
+            kind = kind,
+            // The order the gateway still holds is the one before the burst, not the page
+            // order before this move - the page has been moving optimistically since.
+            seen = previous?.takeIf { it.playlistId == playlistId }?.seen ?: seen,
+            wanted = wanted,
+            epoch = accountEpoch,
+        )
+        reorderJob?.cancel()
+        reorderJob = scope.launch {
+            delay(REORDER_DEBOUNCE_MS)
+            flushPendingOrder()
         }
-        return kept
+    }
+
+    /** Writes the parked order once the drags pause; serialises against a write in flight. */
+    private suspend fun flushPendingOrder() {
+        while (true) {
+            val pending = pendingOrder ?: return
+            if (pending.epoch != accountEpoch) {
+                pendingOrder = null
+                return
+            }
+            if (writingOrderId != null) {
+                delay(300)
+                continue
+            }
+            pendingOrder = null
+            writingOrderId = pending.playlistId
+            val kept = try {
+                withContext(io) { api.reorderPlaylist(pending.playlistId, pending.seen, pending.wanted) }
+            } catch (e: CancellationException) {
+                writingOrderId = null
+                throw e
+            } catch (e: Exception) {
+                false
+            }
+            writingOrderId = null
+            if (!kept) {
+                // The playlist changed under the listener, or the write failed. Reloading
+                // shows what the provider actually holds instead of a page that claims an
+                // order it does not. Moves made during the failed write go with it.
+                pendingOrder = null
+                val showing = _state.value as? BrowseState.Detail
+                if (showing != null && showing.id == pending.playlistId) {
+                    runCatching { open(pending.kind, pending.playlistId) }
+                }
+                return
+            }
+            // Moves made while this write was out are still parked; loop to write them next,
+            // against the order just confirmed (their `seen` was captured from the page,
+            // which already showed the order this write sent).
+        }
     }
 
     suspend fun credits(trackId: String): List<CreditRow> = withContext(io) {
@@ -1192,19 +1342,25 @@ class BrowsePresenter(
                         BrowseState.Library(section = section, playlists = api.getPlaylists())
                 }
                 if (generation != navigationGeneration) return@launch
-                libraryCache[section] = next
+                // Favourite edits made while this section was in flight ride over its answer.
+                val landed = if (section == LibrarySection.TRACKS) {
+                    next.copy(tracks = landedTracks(next.tracks))
+                } else {
+                    next
+                }
+                libraryCache[section] = landed
                 // Keep the whole-library cache current too: whichever door loaded a section,
                 // the Library tab should open on it instead of starting cold.
                 val full = libraryCache[LibrarySection.TRACKS] ?: BrowseState.Library(section = LibrarySection.TRACKS)
                 val merged = when (section) {
-                    LibrarySection.TRACKS -> full.copy(tracks = next.tracks, sectionErrors = full.sectionErrors - section)
-                    LibrarySection.ALBUMS -> full.copy(albums = next.albums, sectionErrors = full.sectionErrors - section)
-                    LibrarySection.ARTISTS -> full.copy(artists = next.artists, sectionErrors = full.sectionErrors - section)
-                    LibrarySection.PLAYLISTS -> full.copy(playlists = next.playlists, sectionErrors = full.sectionErrors - section)
+                    LibrarySection.TRACKS -> full.copy(tracks = landed.tracks, sectionErrors = full.sectionErrors - section)
+                    LibrarySection.ALBUMS -> full.copy(albums = landed.albums, sectionErrors = full.sectionErrors - section)
+                    LibrarySection.ARTISTS -> full.copy(artists = landed.artists, sectionErrors = full.sectionErrors - section)
+                    LibrarySection.PLAYLISTS -> full.copy(playlists = landed.playlists, sectionErrors = full.sectionErrors - section)
                 }
                 libraryCache[LibrarySection.TRACKS] = merged
-                saveLibraryDiskCache(merged)
-                _state.value = next
+                saveLibrarySectionDiskCache(section, merged)
+                _state.value = landed
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1248,7 +1404,11 @@ class BrowsePresenter(
                     BrowseState.Favourites(error = "This account has no favourites playlist.", originTab = originTab)
                 } else {
                     val playlist = api.fullPlaylist(playlistId)
-                    BrowseState.Favourites(tracks = playlist.tracks, totalTracks = playlist.trackCount, originTab = originTab)
+                    BrowseState.Favourites(
+                        tracks = landedTracks(playlist.tracks),
+                        totalTracks = playlist.trackCount,
+                        originTab = originTab,
+                    )
                 }
                 if (generation != favouritesGeneration) return@launch
                 favourites = next
@@ -1264,7 +1424,7 @@ class BrowsePresenter(
                     },
                 )
                 libraryCache[LibrarySection.TRACKS] = merged
-                saveLibraryDiskCache(merged)
+                saveLibrarySectionDiskCache(LibrarySection.TRACKS, merged)
                 _state.value = next
             } catch (e: CancellationException) {
                 throw e
@@ -1331,7 +1491,11 @@ class BrowsePresenter(
         // library lists there (see the home-load writer), so this fallback never fired.
         var previous = libraryCache[LibrarySection.TRACKS]
         if (previous == null || !previous.hasAnyContent) {
-            val disk = withContext(io) { metadataCache?.load() }?.takeIf { !it.isStale }
+            // Library sections never expire by age (Phase B): the snapshot is shed section by
+            // section as fresh rows land, and a section the gateway refuses keeps its primed
+            // rows. The 3-day staleness gate still applies to the home block, whose writer owns
+            // savedAt; applying it here threw away a usable library after three quiet days.
+            val disk = withContext(io) { metadataCache?.load() }
             val diskLibrary = disk?.let {
                 BrowseState.Library(
                     section = LibrarySection.TRACKS,
@@ -1350,35 +1514,153 @@ class BrowsePresenter(
             }
         }
         val known = previous ?: BrowseState.Library(section = LibrarySection.TRACKS)
-        val results = coroutineScope {
-            val tracks = async { sectionResult { favouritesTracks() } }
-            val albums = async { sectionResult { api.getAlbums() } }
-            val artists = async { sectionResult { api.getArtists() } }
-            val playlists = async { sectionResult { api.getPlaylists() } }
-            SectionResults(tracks.await(), albums.await(), artists.await(), playlists.await())
+        // Phase A: each section publishes the moment it lands (Sonora's place/extend), instead
+        // of the page waiting for the slowest of the four. `working` starts from what memory or
+        // the disk prime already showed, so a section that refuses keeps its rows and only
+        // gains a named error; the shelf fails as a whole only when every fatal part failed
+        // with nothing to show (LibrarySettle).
+        val landingMutex = Mutex()
+        var working = known.copy(section = section, busy = true, error = null)
+        if (generation == navigationGeneration) _state.value = working
+
+        suspend fun <T> land(
+            landedSection: LibrarySection,
+            result: Result<List<T>>,
+            place: (BrowseState.Library, List<T>) -> BrowseState.Library,
+        ) {
+            landingMutex.withLock {
+                if (generation != navigationGeneration) return
+                working = result.fold(
+                    onSuccess = { rows ->
+                        place(working, rows).copy(sectionErrors = working.sectionErrors - landedSection)
+                    },
+                    onFailure = {
+                        working.copy(
+                            sectionErrors = working.sectionErrors +
+                                (landedSection to librarySectionError(landedSection)),
+                        )
+                    },
+                )
+                _state.value = working
+                // Keep only on success (Phase B): a landed section is remembered whole; a
+                // refused one leaves the previous snapshot section untouched.
+                if (result.isSuccess) saveLibrarySectionDiskCache(landedSection, working)
+            }
         }
-        if (generation != navigationGeneration) return
-        val errors = mutableMapOf<LibrarySection, String>()
-        fun <T> pick(result: Result<List<T>>, failureSection: LibrarySection, fallback: List<T>): List<T> =
-            result.fold(
-                onSuccess = { it },
-                onFailure = {
-                    errors[failureSection] = librarySectionError(failureSection)
-                    fallback
+
+        coroutineScope {
+            val jobs = listOf(
+                async {
+                    land(LibrarySection.TRACKS, sectionResult { favouritesTracks() }) { lib, rows ->
+                        lib.copy(tracks = landedTracks(rows))
+                    }
+                },
+                async {
+                    land(LibrarySection.ALBUMS, sectionResult { api.getAlbums() }) { lib, rows ->
+                        lib.copy(albums = rows)
+                    }
+                },
+                async {
+                    land(LibrarySection.ARTISTS, sectionResult { api.getArtists() }) { lib, rows ->
+                        lib.copy(artists = rows)
+                    }
+                },
+                async {
+                    land(LibrarySection.PLAYLISTS, sectionResult { api.getPlaylists() }) { lib, rows ->
+                        lib.copy(playlists = rows)
+                    }
                 },
             )
-        val next = BrowseState.Library(
-            section = section,
-            tracks = pick(results.tracks, LibrarySection.TRACKS, known.tracks),
-            albums = pick(results.albums, LibrarySection.ALBUMS, known.albums),
-            artists = pick(results.artists, LibrarySection.ARTISTS, known.artists),
-            playlists = pick(results.playlists, LibrarySection.PLAYLISTS, known.playlists),
-            sectionErrors = errors,
+            jobs.awaitAll()
+        }
+        if (generation != navigationGeneration) return
+        val settled = working.copy(
+            busy = false,
+            error = LibrarySettle.settledError(working.sectionErrors, working.hasAnyContent),
         )
         libraryLoadedAtMs = System.currentTimeMillis()
-        libraryCache[LibrarySection.TRACKS] = next.copy(section = LibrarySection.TRACKS)
-        _state.value = next
-        saveLibraryDiskCache(next)
+        libraryCache[LibrarySection.TRACKS] = settled.copy(section = LibrarySection.TRACKS)
+        _state.value = settled
+    }
+
+    /**
+     * Refetches one library section and merges it in place - the targeted relist Sonora runs
+     * after a change elsewhere (`pending_relist`), instead of reloading all four sections
+     * because one playlist was created, renamed or deleted. The lists already on screen stay
+     * until the fresh answer lands; a refusal names the section and keeps them.
+     */
+    fun reloadLibrarySection(section: LibrarySection) {
+        val generation = navigationGeneration
+        scope.launch {
+            try {
+                val merged = when (section) {
+                    LibrarySection.TRACKS -> {
+                        val id = api.favoritesPlaylistId
+                        if (id.isNullOrEmpty()) throw DeezerApiException("no favourites playlist")
+                        val tracks = landedTracks(api.fullPlaylist(id).tracks)
+                        mergeLibrarySection(section) { it.copy(tracks = tracks) }
+                    }
+                    LibrarySection.ALBUMS -> {
+                        val albums = api.getAlbums()
+                        mergeLibrarySection(section) { it.copy(albums = albums) }
+                    }
+                    LibrarySection.ARTISTS -> {
+                        val artists = api.getArtists()
+                        mergeLibrarySection(section) { it.copy(artists = artists) }
+                    }
+                    LibrarySection.PLAYLISTS -> {
+                        val playlists = api.getPlaylists()
+                        mergeLibrarySection(section) { it.copy(playlists = playlists) }
+                    }
+                }
+                if (generation != navigationGeneration) return@launch
+                saveLibrarySectionDiskCache(section, merged)
+                val current = _state.value as? BrowseState.Library
+                if (current != null) {
+                    _state.value = when (section) {
+                        LibrarySection.TRACKS -> current.copy(
+                            tracks = merged.tracks,
+                            sectionErrors = current.sectionErrors - section,
+                        )
+                        LibrarySection.ALBUMS -> current.copy(
+                            albums = merged.albums,
+                            sectionErrors = current.sectionErrors - section,
+                        )
+                        LibrarySection.ARTISTS -> current.copy(
+                            artists = merged.artists,
+                            sectionErrors = current.sectionErrors - section,
+                        )
+                        LibrarySection.PLAYLISTS -> current.copy(
+                            playlists = merged.playlists,
+                            sectionErrors = current.sectionErrors - section,
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != navigationGeneration) return@launch
+                val current = _state.value as? BrowseState.Library
+                if (current != null) {
+                    _state.value = current.copy(
+                        sectionErrors = current.sectionErrors +
+                            (section to librarySectionError(section)),
+                    )
+                }
+            }
+        }
+    }
+
+    /** Merges one freshly loaded section into the whole-library cache and returns the merge. */
+    private fun mergeLibrarySection(
+        section: LibrarySection,
+        place: (BrowseState.Library) -> BrowseState.Library,
+    ): BrowseState.Library {
+        val full = libraryCache[LibrarySection.TRACKS]
+            ?: BrowseState.Library(section = LibrarySection.TRACKS)
+        val merged = place(full).copy(sectionErrors = full.sectionErrors - section)
+        libraryCache[LibrarySection.TRACKS] = merged
+        return merged
     }
 
     /** A section load that reports failure as a value: one section refusing must not cancel
@@ -1416,6 +1698,27 @@ class BrowsePresenter(
     }
 
     /**
+     * Drops everything scheduled against the account that is going away: pending removal writes
+     * are cancelled (never sent under the next account's session), in-flight favourite edits and
+     * the waiting reorder go with them, and the epoch moves so anything already running checks
+     * ownership before it publishes.
+     */
+    private fun forgetPendingLibraryWork() {
+        accountEpoch++
+        val pending = synchronized(removalLock) {
+            val held = pendingRemovals.values.toList()
+            pendingRemovals.clear()
+            pendingTrackEdits.clear()
+            held
+        }
+        pending.forEach { it.job?.cancel() }
+        reorderJob?.cancel()
+        reorderJob = null
+        pendingOrder = null
+        writingOrderId = null
+    }
+
+    /**
      * Wipes the library lists (and favourite ids) from the disk snapshot, leaving home cached.
      * Used when the account those lists belong to goes away - a family-profile switch or a
      * sign-out - so the next account never renders them from [loadLibrarySections]' restore.
@@ -1431,25 +1734,47 @@ class BrowsePresenter(
                         libraryArtists = emptyList(),
                         libraryPlaylists = emptyList(),
                         favouriteIds = emptyList(),
+                        librarySavedAt = emptyMap(),
                     )
                 }
             }
         }
     }
 
-    /** Persists the library lists into the shared snapshot without disturbing home/favourites. */
-    private fun saveLibraryDiskCache(library: BrowseState.Library) {
+    /**
+     * Keeps one library section into the shared snapshot (Sonora's `keep`): only the section
+     * that just loaded successfully is rewritten, with its own stamp. A section that failed
+     * keeps whatever the last success left on disk - saving the whole merged state used to
+     * re-stamp fallback rows as fresh and let a blip overwrite a good snapshot section by
+     * section. Sections never expire by age; the next successful load sheds them.
+     */
+    private fun saveLibrarySectionDiskCache(section: LibrarySection, library: BrowseState.Library) {
         val cache = metadataCache ?: return
         scope.launch {
             withContext(io) {
                 cache.update { current ->
-                    (current ?: MetadataSnapshot()).copy(
-                        libraryTracks = library.tracks.map { it.toCachedTrack() },
-                        libraryAlbums = library.albums.map { it.toCachedAlbum() },
-                        libraryArtists = library.artists.map { it.toCachedArtist() },
-                        libraryPlaylists = library.playlists.map { it.toCachedPlaylist() },
-                        savedAt = System.currentTimeMillis(),
-                    )
+                    val base = current ?: MetadataSnapshot()
+                    val now = System.currentTimeMillis()
+                    val stamps = base.librarySavedAt.toMutableMap()
+                    stamps[section.diskKey] = now
+                    when (section) {
+                        LibrarySection.TRACKS -> base.copy(
+                            libraryTracks = library.tracks.map { it.toCachedTrack() },
+                            librarySavedAt = stamps,
+                        )
+                        LibrarySection.ALBUMS -> base.copy(
+                            libraryAlbums = library.albums.map { it.toCachedAlbum() },
+                            librarySavedAt = stamps,
+                        )
+                        LibrarySection.ARTISTS -> base.copy(
+                            libraryArtists = library.artists.map { it.toCachedArtist() },
+                            librarySavedAt = stamps,
+                        )
+                        LibrarySection.PLAYLISTS -> base.copy(
+                            libraryPlaylists = library.playlists.map { it.toCachedPlaylist() },
+                            librarySavedAt = stamps,
+                        )
+                    }
                 }
             }
         }
@@ -1493,11 +1818,23 @@ class BrowsePresenter(
         api.getFavoriteTrackIds().orEmpty().toSet()
     }
 
-    /** Add or remove a loved track, then verify against Deezer's refreshed playlist. */
-    fun setFavouriteTrack(trackId: String, favourite: Boolean) {
+    /**
+     * Add or remove a loved track, then verify against Deezer's refreshed playlist.
+     *
+     * The edit is recorded in [pendingTrackEdits] before the write leaves: a library load
+     * already in flight lands with this change laid over it (Sonora's `lay_over`) instead of
+     * the gateway's before picture. An add without the [track] row itself cannot be laid
+     * over - there is nothing to show - so only removals and row-carrying adds record.
+     */
+    fun setFavouriteTrack(trackId: String, favourite: Boolean, track: Track? = null) {
         val playlistId = api.favoritesPlaylistId ?: return
         val current = _state.value as? BrowseState.Favourites
         if (current != null && trackId in current.removingTrackIds) return
+        synchronized(removalLock) {
+            if (!favourite || track != null) {
+                pendingTrackEdits[trackId] = if (favourite) track else null
+            }
+        }
         val generation = favouritesGeneration
         val pending = current?.copy(
             error = null,
@@ -1521,22 +1858,33 @@ class BrowsePresenter(
                     }
                 } ?: return@launch
                 if (generation != favouritesGeneration) return@launch
+                synchronized(removalLock) { pendingTrackEdits.remove(trackId) }
                 val latest = favourites ?: pending
-                val next = BrowseState.Favourites(
-                    tracks = playlist.tracks,
+                val landed = landedTracks(playlist.tracks)
+                val next = (latest ?: BrowseState.Favourites()).copy(
+                    tracks = landed,
                     totalTracks = playlist.trackCount,
+                    busy = false,
+                    error = null,
                     removingTrackIds = latest?.removingTrackIds.orEmpty() - trackId,
                 )
                 favourites = next
-                libraryCache[LibrarySection.TRACKS] = BrowseState.Library(
-                    section = LibrarySection.TRACKS,
-                    tracks = playlist.tracks,
+                val full = libraryCache[LibrarySection.TRACKS]
+                    ?: BrowseState.Library(section = LibrarySection.TRACKS)
+                val merged = full.copy(
+                    tracks = landed,
+                    sectionErrors = full.sectionErrors - LibrarySection.TRACKS,
                 )
+                libraryCache[LibrarySection.TRACKS] = merged
+                saveLibrarySectionDiskCache(LibrarySection.TRACKS, merged)
                 if (_state.value is BrowseState.Favourites) _state.value = next
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (generation != favouritesGeneration) return@launch
+                // The write refused, so the gateway still holds the old truth: the recorded
+                // edit must not keep hiding (or inventing) the row on later landings.
+                synchronized(removalLock) { pendingTrackEdits.remove(trackId) }
                 val latest = favourites ?: pending
                 val restored = latest?.copy(
                     error = describe(e),
@@ -1554,6 +1902,359 @@ class BrowsePresenter(
     fun removeFavouriteTrack(trackId: String) = setFavouriteTrack(trackId, favourite = false)
 
     fun addFavouriteTrack(trackId: String) = setFavouriteTrack(trackId, favourite = true)
+
+    /**
+     * Lays the pending favourite edits over a list a load just read, and drops tracks whose
+     * delayed removal is still waiting out its Undo window. Sonora's `lay_over` plus its
+     * held-back removals: between them, no landing can briefly resurrect a removal or lose a
+     * like the gateway has not caught up with yet.
+     */
+    private fun landedTracks(tracks: List<Track>): List<Track> {
+        val (edits, pendingIds) = synchronized(removalLock) {
+            pendingTrackEdits.toMap() to pendingRemovals.values
+                .filter { it.kind == RemovalKind.UNFAVOURITE_TRACK }
+                .map { it.id }
+                .toSet()
+        }
+        var landed = tracks
+        for ((id, edit) in edits) {
+            landed = if (edit == null) {
+                landed.filter { it.id != id }
+            } else if (landed.any { it.id == id }) {
+                landed.map { if (it.id == id) edit else it }
+            } else {
+                listOf(edit) + landed
+            }
+        }
+        if (pendingIds.isNotEmpty()) landed = landed.filter { it.id !in pendingIds }
+        return landed
+    }
+
+    /**
+     * Takes a favourite track out locally at once and asks the gateway only when the Undo
+     * window closes (Sonora's announced removal). Returns the Undo token, or null when the
+     * track is in neither list this presenter holds - then the caller falls back to the
+     * immediate path, which has to fetch the row anyway.
+     */
+    fun removeFavouriteTrackDelayed(trackId: String, track: Track? = null): Long? {
+        val pending: PendingRemoval
+        synchronized(removalLock) {
+            pendingRemovals.values.firstOrNull {
+                it.kind == RemovalKind.UNFAVOURITE_TRACK && it.id == trackId
+            }?.let { return it.token }
+            val fav = favourites
+            val full = libraryCache[LibrarySection.TRACKS]
+            val favIndex = fav?.tracks?.indexOfFirst { it.id == trackId } ?: -1
+            val libIndex = full?.tracks?.indexOfFirst { it.id == trackId } ?: -1
+            val snapshot = track
+                ?: fav?.tracks?.firstOrNull { it.id == trackId }
+                ?: full?.tracks?.firstOrNull { it.id == trackId }
+                ?: return null
+            val token = ++nextRemovalToken
+            pending = PendingRemoval(
+                token = token,
+                kind = RemovalKind.UNFAVOURITE_TRACK,
+                id = trackId,
+                epoch = accountEpoch,
+                track = snapshot,
+                trackIndex = if (favIndex >= 0) favIndex else libIndex,
+            )
+            pendingRemovals[token] = pending
+            pendingTrackEdits[trackId] = null
+            favouriteIds.remove(trackId)
+            if (fav != null && favIndex >= 0) {
+                val next = fav.copy(
+                    tracks = fav.tracks.filter { it.id != trackId },
+                    totalTracks = fav.totalTracks?.let { (it - 1).coerceAtLeast(0) },
+                )
+                favourites = next
+                if (_state.value is BrowseState.Favourites) _state.value = next
+            }
+            if (full != null && libIndex >= 0) {
+                val merged = full.copy(tracks = full.tracks.filter { it.id != trackId })
+                libraryCache[LibrarySection.TRACKS] = merged
+                (_state.value as? BrowseState.Library)?.let { current ->
+                    _state.value = current.copy(tracks = merged.tracks)
+                }
+            }
+        }
+        scheduleRemovalWrite(pending)
+        return pending.token
+    }
+
+    /** Unsaves an album locally at once; the gateway write waits out the Undo window. */
+    fun unsaveAlbumDelayed(id: String): Long? {
+        val pending: PendingRemoval
+        synchronized(removalLock) {
+            pendingRemovals.values.firstOrNull {
+                it.kind == RemovalKind.UNSAVE_ALBUM && it.id == id
+            }?.let { return it.token }
+            val full = libraryCache[LibrarySection.TRACKS] ?: return null
+            val index = full.albums.indexOfFirst { it.id == id }
+            if (index < 0) return null
+            val token = ++nextRemovalToken
+            pending = PendingRemoval(token, RemovalKind.UNSAVE_ALBUM, id, accountEpoch, album = full.albums[index], albumIndex = index)
+            pendingRemovals[token] = pending
+            val merged = full.copy(albums = full.albums.filter { it.id != id })
+            libraryCache[LibrarySection.TRACKS] = merged
+            (_state.value as? BrowseState.Library)?.let { current ->
+                _state.value = current.copy(albums = merged.albums)
+            }
+        }
+        scheduleRemovalWrite(pending)
+        return pending.token
+    }
+
+    /** Unsaves an artist locally at once; the gateway write waits out the Undo window. */
+    fun unsaveArtistDelayed(id: String): Long? {
+        val pending: PendingRemoval
+        synchronized(removalLock) {
+            pendingRemovals.values.firstOrNull {
+                it.kind == RemovalKind.UNSAVE_ARTIST && it.id == id
+            }?.let { return it.token }
+            val full = libraryCache[LibrarySection.TRACKS] ?: return null
+            val index = full.artists.indexOfFirst { it.id == id }
+            if (index < 0) return null
+            val token = ++nextRemovalToken
+            pending = PendingRemoval(token, RemovalKind.UNSAVE_ARTIST, id, accountEpoch, artist = full.artists[index], artistIndex = index)
+            pendingRemovals[token] = pending
+            val merged = full.copy(artists = full.artists.filter { it.id != id })
+            libraryCache[LibrarySection.TRACKS] = merged
+            (_state.value as? BrowseState.Library)?.let { current ->
+                _state.value = current.copy(artists = merged.artists)
+            }
+        }
+        scheduleRemovalWrite(pending)
+        return pending.token
+    }
+
+    /** Removes a playlist from the library locally at once; the write waits out the Undo window. */
+    fun removePlaylistFromLibraryDelayed(id: String): Long? {
+        val pending: PendingRemoval
+        synchronized(removalLock) {
+            pendingRemovals.values.firstOrNull {
+                it.kind == RemovalKind.REMOVE_PLAYLIST && it.id == id
+            }?.let { return it.token }
+            val full = libraryCache[LibrarySection.TRACKS] ?: return null
+            val index = full.playlists.indexOfFirst { it.id == id }
+            if (index < 0) return null
+            val token = ++nextRemovalToken
+            pending = PendingRemoval(token, RemovalKind.REMOVE_PLAYLIST, id, accountEpoch, playlist = full.playlists[index], playlistIndex = index)
+            pendingRemovals[token] = pending
+            val merged = full.copy(playlists = full.playlists.filter { it.id != id })
+            libraryCache[LibrarySection.TRACKS] = merged
+            (_state.value as? BrowseState.Library)?.let { current ->
+                _state.value = current.copy(playlists = merged.playlists)
+            }
+        }
+        scheduleRemovalWrite(pending)
+        return pending.token
+    }
+
+    /**
+     * Takes a pending removal back before the gateway is asked: the item returns where it was
+     * and the scheduled write is cancelled, so no round trip ever happens for it to undo.
+     * Returns false once the window has closed (or the account changed under it).
+     */
+    fun undoPendingRemoval(token: Long): Boolean {
+        val pending = synchronized(removalLock) { pendingRemovals.remove(token) } ?: return false
+        pending.job?.cancel()
+        restoreRemoval(pending)
+        return true
+    }
+
+    /** Waits out the Undo window, then writes - unless the removal was taken back meanwhile. */
+    private fun scheduleRemovalWrite(pending: PendingRemoval) {
+        pending.job = scope.launch {
+            delay(REMOVAL_UNDO_WINDOW_MS)
+            synchronized(removalLock) {
+                if (pendingRemovals[pending.token] !== pending) return@launch
+                pendingRemovals.remove(pending.token)
+            }
+            if (pending.epoch != accountEpoch) return@launch
+            val kept = try {
+                performRemovalWrite(pending)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                false
+            }
+            if (kept) {
+                onRemovalConfirmed(pending)
+            } else {
+                restoreRemoval(pending)
+                _notices.tryEmit(
+                    if (pending.kind == RemovalKind.UNFAVOURITE_TRACK) {
+                        "Couldn't remove that track. It's back in your favourites."
+                    } else {
+                        "Couldn't remove it. It's back in your library."
+                    },
+                )
+            }
+        }
+    }
+
+    /** Performs a confirmed delayed removal. False means the item goes back where it was. */
+    private suspend fun performRemovalWrite(pending: PendingRemoval): Boolean = when (pending.kind) {
+        RemovalKind.UNFAVOURITE_TRACK -> {
+            val playlistId = api.favoritesPlaylistId
+            if (playlistId.isNullOrEmpty()) {
+                false
+            } else {
+                favouritesMutationMutex.withLock {
+                    api.removeFavorite(pending.id)
+                    val refreshed = api.fullPlaylist(playlistId)
+                    if (refreshed.tracks.any { it.id == pending.id }) {
+                        throw DeezerApiException("Deezer did not confirm that this track was removed.")
+                    }
+                    if (pending.epoch == accountEpoch) {
+                        val landed = landedTracks(refreshed.tracks)
+                        val next = (favourites ?: BrowseState.Favourites()).copy(
+                            tracks = landed,
+                            totalTracks = refreshed.trackCount,
+                            busy = false,
+                            error = null,
+                            removingTrackIds = emptySet(),
+                        )
+                        favourites = next
+                        if (_state.value is BrowseState.Favourites) _state.value = next
+                        val full = libraryCache[LibrarySection.TRACKS]
+                            ?: BrowseState.Library(section = LibrarySection.TRACKS)
+                        val merged = full.copy(
+                            tracks = landed,
+                            sectionErrors = full.sectionErrors - LibrarySection.TRACKS,
+                        )
+                        libraryCache[LibrarySection.TRACKS] = merged
+                        (_state.value as? BrowseState.Library)?.let { current ->
+                            _state.value = current.copy(
+                                tracks = landed,
+                                sectionErrors = current.sectionErrors - LibrarySection.TRACKS,
+                            )
+                        }
+                        saveLibrarySectionDiskCache(LibrarySection.TRACKS, merged)
+                    }
+                    true
+                }
+            }
+        }
+        RemovalKind.UNSAVE_ALBUM -> setAlbumSaved(pending.id, false).also { kept ->
+            if (kept && pending.epoch == accountEpoch) {
+                libraryCache[LibrarySection.TRACKS]?.let {
+                    saveLibrarySectionDiskCache(LibrarySection.ALBUMS, it)
+                }
+            }
+        }
+        RemovalKind.UNSAVE_ARTIST -> setArtistSaved(pending.id, false).also { kept ->
+            if (kept && pending.epoch == accountEpoch) {
+                libraryCache[LibrarySection.TRACKS]?.let {
+                    saveLibrarySectionDiskCache(LibrarySection.ARTISTS, it)
+                }
+            }
+        }
+        RemovalKind.REMOVE_PLAYLIST -> setPlaylistSaved(pending.id, false).also { kept ->
+            if (kept && pending.epoch == accountEpoch) {
+                libraryCache[LibrarySection.TRACKS]?.let {
+                    saveLibrarySectionDiskCache(LibrarySection.PLAYLISTS, it)
+                }
+            }
+        }
+    }
+
+    /** The gateway confirmed: the recorded edit has done its work and can go. */
+    private fun onRemovalConfirmed(pending: PendingRemoval) {
+        if (pending.kind == RemovalKind.UNFAVOURITE_TRACK) {
+            synchronized(removalLock) { pendingTrackEdits.remove(pending.id) }
+        }
+    }
+
+    /** Puts a taken-back (or refused) removal's row back where it came from. */
+    private fun restoreRemoval(pending: PendingRemoval) {
+        synchronized(removalLock) {
+            when (pending.kind) {
+                RemovalKind.UNFAVOURITE_TRACK -> {
+                    val track = pending.track ?: return
+                    pendingTrackEdits[pending.id] = track
+                    favouriteIds.add(pending.id)
+                    favourites?.let { fav ->
+                        if (fav.tracks.none { it.id == pending.id }) {
+                            val index = pending.trackIndex.coerceIn(0, fav.tracks.size)
+                            val restored = fav.copy(
+                                tracks = fav.tracks.toMutableList().apply { add(index, track) },
+                                totalTracks = fav.totalTracks?.plus(1),
+                            )
+                            favourites = restored
+                            if (_state.value is BrowseState.Favourites) _state.value = restored
+                        }
+                    }
+                    libraryCache[LibrarySection.TRACKS]?.let { full ->
+                        if (full.tracks.none { it.id == pending.id }) {
+                            val index = pending.trackIndex.coerceIn(0, full.tracks.size)
+                            val merged = full.copy(
+                                tracks = full.tracks.toMutableList().apply { add(index, track) },
+                            )
+                            libraryCache[LibrarySection.TRACKS] = merged
+                            (_state.value as? BrowseState.Library)?.let { current ->
+                                if (current.tracks.none { it.id == pending.id }) {
+                                    _state.value = current.copy(tracks = merged.tracks)
+                                }
+                            }
+                        }
+                    }
+                }
+                RemovalKind.UNSAVE_ALBUM -> {
+                    val album = pending.album ?: return
+                    libraryCache[LibrarySection.TRACKS]?.let { full ->
+                        if (full.albums.none { it.id == pending.id }) {
+                            val index = pending.albumIndex.coerceIn(0, full.albums.size)
+                            val merged = full.copy(
+                                albums = full.albums.toMutableList().apply { add(index, album) },
+                            )
+                            libraryCache[LibrarySection.TRACKS] = merged
+                            (_state.value as? BrowseState.Library)?.let { current ->
+                                if (current.albums.none { it.id == pending.id }) {
+                                    _state.value = current.copy(albums = merged.albums)
+                                }
+                            }
+                        }
+                    }
+                }
+                RemovalKind.UNSAVE_ARTIST -> {
+                    val artist = pending.artist ?: return
+                    libraryCache[LibrarySection.TRACKS]?.let { full ->
+                        if (full.artists.none { it.id == pending.id }) {
+                            val index = pending.artistIndex.coerceIn(0, full.artists.size)
+                            val merged = full.copy(
+                                artists = full.artists.toMutableList().apply { add(index, artist) },
+                            )
+                            libraryCache[LibrarySection.TRACKS] = merged
+                            (_state.value as? BrowseState.Library)?.let { current ->
+                                if (current.artists.none { it.id == pending.id }) {
+                                    _state.value = current.copy(artists = merged.artists)
+                                }
+                            }
+                        }
+                    }
+                }
+                RemovalKind.REMOVE_PLAYLIST -> {
+                    val playlist = pending.playlist ?: return
+                    libraryCache[LibrarySection.TRACKS]?.let { full ->
+                        if (full.playlists.none { it.id == pending.id }) {
+                            val index = pending.playlistIndex.coerceIn(0, full.playlists.size)
+                            val merged = full.copy(
+                                playlists = full.playlists.toMutableList().apply { add(index, playlist) },
+                            )
+                            libraryCache[LibrarySection.TRACKS] = merged
+                            (_state.value as? BrowseState.Library)?.let { current ->
+                                if (current.playlists.none { it.id == pending.id }) {
+                                    _state.value = current.copy(playlists = merged.playlists)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     fun refresh() {
         scope.launch { loadHome() }
@@ -2122,6 +2823,9 @@ class BrowsePresenter(
                     libraryAlbums = knownLibrary?.albums?.map { it.toCachedAlbum() } ?: savedLibrary?.libraryAlbums.orEmpty(),
                     libraryArtists = knownLibrary?.artists?.map { it.toCachedArtist() } ?: savedLibrary?.libraryArtists.orEmpty(),
                     libraryPlaylists = knownLibrary?.playlists?.map { it.toCachedPlaylist() } ?: savedLibrary?.libraryPlaylists.orEmpty(),
+                    // The library sections keep their own keep-stamps (Phase B); this writer
+                    // only carries their rows through, it must not reset when each was kept.
+                    librarySavedAt = savedLibrary?.librarySavedAt.orEmpty(),
                     favouriteIds = favouriteIds.toList(),
                     // Without this the field keeps its default 0, `isStale` compares now against
                     // the epoch, and every read is "stale" - so the instant-on cache this whole
@@ -2164,7 +2868,8 @@ class BrowsePresenter(
         metadataCache?.let { cache ->
             scope.launch {
                 val snapshot = withContext(io) { cache.load() } ?: return@launch
-                if (snapshot.isStale) return@launch
+                // No staleness gate for library sections (Phase B): age never expires them;
+                // the in-flight load sheds this copy when its own rows land.
                 // A refresh that already landed wins over the disk copy arriving late.
                 if (generation != navigationGeneration) return@launch
                 when (section) {
@@ -2271,6 +2976,7 @@ class BrowsePresenter(
         // member's data until their own Library visit does.
         libraryCache.clear()
         libraryLoadedAtMs = 0L
+        forgetPendingLibraryWork()
         clearLibraryDiskCache()
         loadHome()
         null

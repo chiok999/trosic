@@ -59,7 +59,7 @@ class LibraryAuditStep5Test {
     fun `creating a playlist asks for a name first`() {
         assertFalse(screens.contains("createPlaylist(\"New playlist\")"))
         assertTrue(screens.contains("AccountPlaylistNameDialog"))
-        assertTrue(screens.contains("loadLibraryAll(LibrarySection.PLAYLISTS, force = true)"))
+        assertTrue(screens.contains("presenter.reloadLibrarySection(LibrarySection.PLAYLISTS)"))
     }
 
     @Test

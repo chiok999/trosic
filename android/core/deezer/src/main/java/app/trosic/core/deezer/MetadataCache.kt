@@ -32,6 +32,13 @@ public data class MetadataSnapshot(
     public val favouriteIds: List<String> = emptyList(),
     /** When the snapshot was written. Older than [METADATA_CACHE_MAX_AGE_MS] is stale. */
     public val savedAt: Long = 0L,
+    /**
+     * When each library section ("tracks" / "albums" / "artists" / "playlists") was last kept
+     * whole. Sonora's snapshot discipline (`archive/snapshot.rs`): a section's stamp moves only
+     * when that section loaded successfully, and sections never expire by age - a primed section
+     * is shed only when its own fresh rows arrive. The home block keeps using [savedAt]/[isStale].
+     */
+    public val librarySavedAt: Map<String, Long> = emptyMap(),
 ) {
     public val isStale: Boolean get() = System.currentTimeMillis() - savedAt > METADATA_CACHE_MAX_AGE_MS
 }
@@ -290,6 +297,13 @@ public class MetadataCache(private val file: File) {
 
         val savedAt = optLong(root, "savedAt") ?: 0L
 
+        val libraryAt = mutableMapOf<String, Long>()
+        library?.optObject("at")?.let { at ->
+            for (key in listOf("tracks", "albums", "artists", "playlists")) {
+                optLong(at, key)?.let { libraryAt[key] = it }
+            }
+        }
+
         return MetadataSnapshot(
             homeSections = homeSections,
             libraryTracks = libraryTracks,
@@ -298,6 +312,7 @@ public class MetadataCache(private val file: File) {
             libraryPlaylists = libraryPlaylists,
             favouriteIds = favourites,
             savedAt = savedAt,
+            librarySavedAt = libraryAt,
         )
     }
 
@@ -383,6 +398,9 @@ public class MetadataCache(private val file: File) {
         library.add("albums", writeAlbums(snapshot.libraryAlbums))
         library.add("artists", writeArtists(snapshot.libraryArtists))
         library.add("playlists", writePlaylists(snapshot.libraryPlaylists))
+        val at = JsonObject()
+        for ((key, stamp) in snapshot.librarySavedAt) at.addProperty(key, stamp)
+        library.add("at", at)
         root.add("library", library)
 
         val fav = JsonArray()
