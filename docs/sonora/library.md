@@ -180,3 +180,16 @@ Implemented in `BrowsePresenter` / `MetadataCache` / `DesignScreens`, covered by
   category opening its own pushed page with scoped search, the same sort cycle,
   long-press actions and a section-only pull-to-refresh. Root search answers grouped by
   section. Playlist **folders** (the gateway outline) remain the unbuilt Phase D item.
+
+- **Phase D (2026-12-27, 194 / 1.10.143) — playlist folders + remembered sorts.** Deezer lists no
+  folders (Sonora's Deezer client has no outline either), so folders are local grouping state:
+  `PlaylistOutline`/`PlaylistFolderStore` in core (Sonora's `logic::outline` semantics —
+  dissolve leaves contents to the parent, a folder never files into itself, forgotten
+  playlists leave their folder) persisted as one atomic JSON file in filesDir, owned by the
+  presenter, pruned whenever a gateway playlist list lands and forgotten when a removal is
+  confirmed or an owned playlist deleted. The Playlists page shows subfolder rows over the
+  directly-filed playlists (search still reaches the whole subtree), long-press menus file,
+  rename, move and dissolve folders, and the + offers New playlist / New folder. Sorts are
+  remembered per section (`LibrarySortStore`, default A–Z kept); the root-search pill cycles
+  all three together. The outline survives sign-out by design - it organises this device,
+  keyed by playlist id, and account switches only change which filings render.

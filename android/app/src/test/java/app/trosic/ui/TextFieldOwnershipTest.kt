@@ -53,9 +53,9 @@ class TextFieldOwnershipTest {
         // seeding cannot overwrite typing - that takes re-creation or a write-back, both pinned
         // elsewhere in this file. The two search fields seed from the caller's current query so
         // a recreated field (reopen, rotation) shows the text that is actually filtering instead
-        // of an empty box over stale results. The playlist rename editor seeds the same way,
-        // once, from the title it was opened with - an editor that opens empty would force a
-        // retype of the whole name. Any further seeded field is a new outside input to an
+        // of an empty box over stale results. The playlist and folder rename editors seed the
+        // same way, once, from the title or name they were opened with - an editor that opens
+        // empty would force a retype of the whole name. Any further seeded field is a new outside input to an
         // editor and has to argue its way in here, with the count below.
         val pattern = Regex("""rememberTextFieldState\s*\(([^)]*)\)""")
         val seeded = mutableListOf<String>()
@@ -70,10 +70,10 @@ class TextFieldOwnershipTest {
         }
 
         assertTrue(
-            "expected exactly the two search fields and the playlist rename editor seeded " +
-                "once via initialText, found $seeded. Create fields empty, or seed only via " +
-                "initialText at creation.",
-            seeded.size == 3 && seeded.all { it.contains("initialText =") },
+            "expected exactly the two search fields and the playlist and folder rename " +
+                "editors seeded once via initialText, found $seeded. Create fields empty, or " +
+                "seed only via initialText at creation.",
+            seeded.size == 4 && seeded.all { it.contains("initialText =") },
         )
     }
 

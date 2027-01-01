@@ -70,8 +70,8 @@ class LibraryAuditStep4Test {
     }
 
     @Test
-    fun `scroll position is saveable per section, query and sort`() {
-        assertTrue(libraryScreen().contains("rememberSaveable(openSection, query, sectionQuery, sort, saver = LazyListState.Saver)"))
+    fun `scroll position is saveable per section, query, sort and folder`() {
+        assertTrue(libraryScreen().contains("rememberSaveable(openSection, query, sectionQuery, activeSort, currentFolderId ?: \"\", saver = LazyListState.Saver)"))
     }
 
     @Test

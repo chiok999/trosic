@@ -32,11 +32,35 @@ class LibrarySectionsTest {
     @Test
     fun `a category page is pushed with its own search, sort and back`() {
         assertTrue(screen.contains("BackHandler(enabled = openSection != null)"))
-        assertTrue(screen.contains("LibrarySortSearchRow(sort, sectionQuery"))
+        assertTrue(screen.contains("LibrarySortSearchRow(activeSort, sectionQuery"))
         assertTrue(screen.contains("categoryItems"))
         // Pull-to-refresh inside a category refetches only that section.
         assertTrue(screen.contains("onRefreshSection(sectionLibrarySection)"))
         assertTrue(screens.contains("onRefreshSection = presenter::reloadLibrarySection"))
+    }
+
+    @Test
+    fun `the sort pill is remembered per section`() {
+        // Phase D: each category page cycles (and persists) its own sort; the root search
+        // pill cycles all three together, labelled by the Albums position.
+        assertTrue(screen.contains("val activeSort = sorts[openSection]"))
+        assertTrue(screen.contains("onSortSection(openSection.orEmpty())"))
+        assertTrue(screen.contains("onSortAll"))
+        assertTrue(screens.contains("librarySortStore.save(section, next)"))
+        assertTrue(screens.contains("LibrarySortStore.SECTIONS.associateWith(librarySortStore::sortFor)"))
+    }
+
+    @Test
+    fun `playlists file into local folders inside their page`() {
+        // Phase D: folders are rows on the Playlists page, reached by a stack the back
+        // handling pops before it leaves the section; the presenter owns the outline.
+        assertTrue(screen.contains("outline.childFolders(currentFolderId)"))
+        assertTrue(screen.contains("folderStack = folderStack + folder.id"))
+        assertTrue(screen.contains("onCreateFolder"))
+        assertTrue(screens.contains("onFolderLongPress = { folderMenuId = it }"))
+        assertTrue(screens.contains("presenter.filePlaylist(playlistId, folderId)"))
+        assertTrue(screens.contains("presenter.createPlaylistFolder(name, createFolderParentId)"))
+        assertTrue(screens.contains("presenter.dissolvePlaylistFolder(folder.id)"))
     }
 
     @Test
