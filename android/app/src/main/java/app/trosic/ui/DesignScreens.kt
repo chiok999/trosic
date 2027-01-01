@@ -117,6 +117,7 @@ import app.trosic.core.deezer.HomePageSection
 import app.trosic.core.deezer.ImageDetails
 import app.trosic.core.deezer.LibrarySection
 import app.trosic.core.deezer.Playlist
+import app.trosic.core.deezer.REMOVAL_UNDO_WINDOW_MS
 import app.trosic.core.deezer.ReleaseFilter
 import app.trosic.core.deezer.ReleaseKind
 import app.trosic.core.deezer.SearchSection
@@ -348,6 +349,8 @@ internal fun TrosicDesignApp(
     }
     var toastText by remember { mutableStateOf("") }
     var toastSerial by remember { mutableIntStateOf(0) }
+    var toastActionLabel by remember { mutableStateOf<String?>(null) }
+    var toastAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var resolvingPublicTrack by remember { mutableStateOf<String?>(null) }
     var publicTrackError by remember { mutableStateOf<String?>(null) }
     var playlistSaved by remember { mutableStateOf(false) }
@@ -360,6 +363,16 @@ internal fun TrosicDesignApp(
 
     fun toast(message: String) {
         toastText = message
+        toastActionLabel = null
+        toastAction = null
+        toastSerial++
+    }
+
+    /** A toast whose Undo the presenter is still listening for (a delayed removal). */
+    fun toastWithUndo(message: String, undo: () -> Unit) {
+        toastText = message
+        toastActionLabel = "Undo"
+        toastAction = undo
         toastSerial++
     }
 
@@ -589,9 +602,21 @@ internal fun TrosicDesignApp(
     LaunchedEffect(toastSerial) {
         if (toastText.isNotBlank()) {
             val serial = toastSerial
-            delay(2100)
-            if (serial == toastSerial) toastText = ""
+            // An Undo toast stays for the presenter's whole window: the tap has to be able to
+            // beat the write, not race a shorter fade.
+            delay(if (toastAction != null) REMOVAL_UNDO_WINDOW_MS else 2100)
+            if (serial == toastSerial) {
+                toastText = ""
+                toastActionLabel = null
+                toastAction = null
+            }
         }
+    }
+
+    // Things the presenter finished off-screen (a delayed removal the gateway refused, whose
+    // row has already come back) arrive here as plain toasts.
+    LaunchedEffect(Unit) {
+        presenter.notices.collect { toast(it) }
     }
 
     LaunchedEffect(snapshot.error) {
@@ -672,17 +697,33 @@ internal fun TrosicDesignApp(
         }
     }
 
-    fun setFavourite(trackId: String, favourite: Boolean) {
+    fun setFavourite(trackId: String, favourite: Boolean, track: Track? = null) {
         val updated = if (favourite) likedIds + trackId else likedIds - trackId
         likedIds = updated
         store.writeFavourites(updated)
-        presenter.setFavouriteTrack(trackId, favourite)
+        if (favourite) {
+            presenter.setFavouriteTrack(trackId, true, track)
+        } else {
+            // Unliking is undoable (the presenter's announced removal): the row goes now, the
+            // gateway write waits out the toast, and Undo brings the row and the liked id back.
+            val token = presenter.removeFavouriteTrackDelayed(trackId, track)
+            if (token != null) {
+                toastWithUndo("Removed from favourites") {
+                    if (presenter.undoPendingRemoval(token)) {
+                        likedIds = likedIds + trackId
+                        store.writeFavourites(likedIds)
+                    }
+                }
+            } else {
+                presenter.setFavouriteTrack(trackId, false)
+            }
+        }
         runHaptic()
     }
 
     fun toggleFavourite(track: Track) {
         val id = track.id ?: return
-        setFavourite(id, id !in likedIds)
+        setFavourite(id, id !in likedIds, track)
     }
 
     fun toggleLocalFavourite(uri: String) {
@@ -984,12 +1025,26 @@ internal fun TrosicDesignApp(
     }
 
     fun removeLibraryGridItem(item: DesignLibraryItem) {
+        val bareId = item.id.substringAfter(":", "")
+        // Removal from the grid goes through the presenter's delayed write: the card leaves
+        // now, the gateway is asked when the Undo toast expires, and Undo puts the card back.
+        val token = when {
+            item.id.startsWith("album:") -> presenter.unsaveAlbumDelayed(bareId)
+            item.id.startsWith("artist:") -> presenter.unsaveArtistDelayed(bareId)
+            item.id.startsWith("playlist:") -> presenter.removePlaylistFromLibraryDelayed(bareId)
+            else -> null
+        }
+        if (token != null) {
+            toastWithUndo("Removed from your library") { presenter.undoPendingRemoval(token) }
+            return
+        }
+        // Not among the loaded lists (should not happen from this grid): the immediate path,
+        // then a playlists-only reload rather than all four sections.
         val section = when {
             item.id.startsWith("album:") -> LibrarySection.ALBUMS
             item.id.startsWith("artist:") -> LibrarySection.ARTISTS
             else -> LibrarySection.PLAYLISTS
         }
-        val bareId = item.id.substringAfter(":", "")
         scope.launch {
             val removed = when {
                 item.id.startsWith("album:") -> presenter.setAlbumSaved(bareId, false)
@@ -998,7 +1053,7 @@ internal fun TrosicDesignApp(
             }
             if (removed) {
                 toast("Removed from your library")
-                presenter.loadLibraryAll(section, force = true)
+                presenter.reloadLibrarySection(section)
             } else {
                 toast("Could not remove it")
             }
@@ -1379,10 +1434,10 @@ internal fun TrosicDesignApp(
                                     },
                                     // The + asks for a name first (item 4): one tap used to write a
                                     // literal "New playlist" to the real account, and repeated taps
-                                    // stacked duplicates. Confirming reloads every section from the
-                                    // gateway (showLibrary would rebuild a single-section state and
-                                    // strand the others empty) lands on Playlists, so the new
-                                    // playlist is there when the sheet closes.
+                                    // stacked duplicates. Confirming refetches just the playlists
+                                    // section (a whole-library reload for one new row was the page
+                                    // dumping every section again), so the new playlist is there
+                                    // when the sheet closes.
                                     onCreate = { playlistNamePrompt = true },
                                     onItem = ::openLibraryItem,
                                     likedCount = likedIds.size,
@@ -1400,7 +1455,7 @@ internal fun TrosicDesignApp(
                                                     val created = presenter.createPlaylist(name)
                                                     if (created != null) {
                                                         toast("Playlist created")
-                                                        presenter.loadLibraryAll(LibrarySection.PLAYLISTS, force = true)
+                                                        presenter.reloadLibrarySection(LibrarySection.PLAYLISTS)
                                                     } else {
                                                         toast("Could not create the playlist")
                                                     }
@@ -1444,7 +1499,7 @@ internal fun TrosicDesignApp(
                                                     val renamed = presenter.renamePlaylist(target.id.removePrefix("playlist:"), name)
                                                     if (renamed) {
                                                         toast("Playlist renamed")
-                                                        presenter.loadLibraryAll(LibrarySection.PLAYLISTS, force = true)
+                                                        presenter.reloadLibrarySection(LibrarySection.PLAYLISTS)
                                                     } else {
                                                         toast("Could not rename the playlist")
                                                     }
@@ -1465,7 +1520,7 @@ internal fun TrosicDesignApp(
                                                         val deleted = presenter.deleteOwnPlaylist(target.id.removePrefix("playlist:"))
                                                         if (deleted) {
                                                             toast("Playlist deleted")
-                                                            presenter.loadLibraryAll(LibrarySection.PLAYLISTS, force = true)
+                                                            presenter.reloadLibrarySection(LibrarySection.PLAYLISTS)
                                                         } else {
                                                             toast("Could not delete the playlist")
                                                         }
@@ -1920,7 +1975,13 @@ internal fun TrosicDesignApp(
                         onBack = { amllLyricsOpen = false },
                     )
                 }
-                if (!settingsPage && !amllLyricsOpen) TrosicToast(toastText, safeBottom, toastText.isNotBlank())
+                if (!settingsPage && !amllLyricsOpen) TrosicToast(
+                    toastText,
+                    safeBottom,
+                    toastText.isNotBlank(),
+                    actionLabel = toastActionLabel,
+                    onAction = toastAction,
+                )
             }
         }
         val replayStoryForScreen = replayStory

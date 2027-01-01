@@ -1218,7 +1218,13 @@ internal fun TrosicGenreTile(genre: DesignGenre, small: Boolean = false, onClick
 }
 
 @Composable
-internal fun BoxScope.TrosicToast(message: String, safeBottom: Dp, visible: Boolean) {
+internal fun BoxScope.TrosicToast(
+    message: String,
+    safeBottom: Dp,
+    visible: Boolean,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
     val alpha by animateFloatAsState(
         if (visible) 1f else 0f,
         animationSpec = tween(designMotionDuration(200)),
@@ -1248,7 +1254,19 @@ internal fun BoxScope.TrosicToast(message: String, safeBottom: Dp, visible: Bool
                     .background(T.c.t1)
                     .padding(horizontal = Spacing.step18, vertical = Spacing.step10),
             ) {
-                Text(message, style = TrosicType.toast, color = T.c.bg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(message, style = TrosicType.toast, color = T.c.bg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (actionLabel != null && onAction != null) {
+                        Text(
+                            actionLabel,
+                            style = TrosicType.toast,
+                            color = T.c.brand,
+                            modifier = Modifier
+                                .clickable { onAction() }
+                                .padding(start = Spacing.md),
+                        )
+                    }
+                }
             }
         }
     }
