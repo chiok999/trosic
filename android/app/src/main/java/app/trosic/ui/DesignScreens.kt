@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -296,7 +297,6 @@ internal fun TrosicDesignApp(
         }
     }
     var loadedLikedIds by remember { mutableStateOf(false) }
-    var libraryFilter by remember { mutableStateOf("All") }
     var libraryQuery by remember { mutableStateOf("") }
     // The sort cycle itself lives at the Library call site below; orders are defined in
     // LibraryDesignScreen, where the data each one needs is visible.
@@ -1420,10 +1420,8 @@ internal fun TrosicDesignApp(
                                     hasContent = current.tracks.isNotEmpty() || current.albums.isNotEmpty() ||
                                         current.artists.isNotEmpty() || current.playlists.isNotEmpty(),
                                     items = remember(current, downloadedIds.size) { libraryItems(current, downloadedIds.size) },
-                                    filter = libraryFilter,
                                     query = libraryQuery,
                                     sort = librarySort,
-                                    onFilter = { libraryFilter = it },
                                     onQuery = { libraryQuery = it },
                                     onSort = {
                                         librarySort = when (librarySort) {
@@ -1444,6 +1442,7 @@ internal fun TrosicDesignApp(
                                     tracks = current.tracks,
                                     onPlayTrack = { track -> playTrackList(listOf(track), false) },
                                     onRefresh = { presenter.loadLibraryAll(current.section, force = true) },
+                                    onRefreshSection = presenter::reloadLibrarySection,
                                     onItemLongPress = { libraryMenuItem = it },
                                 )
                                     if (playlistNamePrompt) {
@@ -2587,10 +2586,8 @@ private fun LibraryDesignScreen(
     sectionErrors: Map<LibrarySection, String> = emptyMap(),
     hasContent: Boolean = true,
     items: List<DesignLibraryItem>,
-    filter: String,
     query: String,
     sort: String,
-    onFilter: (String) -> Unit,
     onQuery: (String) -> Unit,
     onSort: () -> Unit,
     onCreate: (() -> Unit)?,
@@ -2599,35 +2596,84 @@ private fun LibraryDesignScreen(
     tracks: List<Track> = emptyList(),
     onPlayTrack: (Track) -> Unit = {},
     onRefresh: () -> Unit = {},
+    onRefreshSection: (LibrarySection) -> Unit = {},
     onItemLongPress: (DesignLibraryItem) -> Unit = {},
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    // Memoised: this runs per keystroke, and filtering + sorting a full library every time is
-    // the jank. The shortcuts stay pinned above the sorted content - putting "On this device"
-    // and "Favourite tracks" through A-Z moved the doors around inside the room. Search matches
-    // title and creator only: the note carries fan counts and release years, so searching
-    // "fans" or "20" used to match metadata nobody typed. Sorting goes through a Collator so
-    // accented titles file under their base letter ("Édith" with the E's, not after Zaz).
-    // "Recently added" sorts on DATE_FAVORITE, which saved albums, artists and playlists all
-    // carry now; entries without a date keep their library order at the end of it.
-    val visible = remember(items, filter, query, sort) {
-        val needle = query.trim()
-        val filtered = items.filter { item ->
-            (filter == "All" || item.category == filter) &&
-                (needle.isEmpty() || item.title.contains(needle, ignoreCase = true) || item.creator.contains(needle, ignoreCase = true))
-        }
-        val pinned = filtered.filter { it.kind == DesignLibraryItem.Kind.PEACH || it.kind == DesignLibraryItem.Kind.FAVOURITE }
-        val content = filtered.filter { it.kind != DesignLibraryItem.Kind.PEACH && it.kind != DesignLibraryItem.Kind.FAVOURITE }
-        val collator = java.text.Collator.getInstance(java.util.Locale.getDefault())
-        val sorted = when (sort) {
-            "A–Z" -> content.sortedWith { left, right -> collator.compare(left.title, right.title) }
-            "Z–A" -> content.sortedWith { left, right -> collator.compare(right.title, left.title) }
-            "Recently added" -> content.sortedByDescending { it.favoriteDate ?: "" }
-            else -> content
-        }
-        pinned + sorted
+    // The Library is a sections page, not one mixed grid (Sonora's sidebar outline): the root
+    // lists the categories with their counts, each category opens its own page, and the root
+    // search answers grouped by section. Dumping every kind into the root grid behind filter
+    // chips was the old shape; the chips are gone because the sections say it instead.
+    // Search matches title and creator only: the note carries fan counts and release years, so
+    // searching "fans" or "20" used to match metadata nobody typed. Sorting goes through a
+    // Collator so accented titles file under their base letter ("Édith" with the E's, not after
+    // Zaz). "Recently added" sorts on DATE_FAVORITE, which saved albums, artists and playlists
+    // all carry now; entries without a date keep their library order at the end of it.
+    var openSection by rememberSaveable { mutableStateOf<String?>(null) }
+    var sectionQuery by remember { mutableStateOf("") }
+    var sectionRefreshing by remember { mutableStateOf(false) }
+    BackHandler(enabled = openSection != null) {
+        openSection = null
+        sectionQuery = ""
     }
-    val contentCount = visible.count { it.kind != DesignLibraryItem.Kind.PEACH && it.kind != DesignLibraryItem.Kind.FAVOURITE }
+    LaunchedEffect(items) { sectionRefreshing = false }
+
+    val categories = listOf("Albums", "Artists", "Playlists")
+    fun sectionIcon(category: String): String = when (category) {
+        "Albums" -> "disc"
+        "Artists" -> "mic"
+        else -> "list"
+    }
+    fun sectionCountLabel(category: String, count: Int): String = when (category) {
+        "Albums" -> if (count == 1) "1 album" else "$count albums"
+        "Artists" -> if (count == 1) "1 artist" else "$count artists"
+        else -> if (count == 1) "1 playlist" else "$count playlists"
+    }
+    val collator = remember { java.text.Collator.getInstance(java.util.Locale.getDefault()) }
+    fun sortedLibraryItems(content: List<DesignLibraryItem>): List<DesignLibraryItem> = when (sort) {
+        "A–Z" -> content.sortedWith { left, right -> collator.compare(left.title, right.title) }
+        "Z–A" -> content.sortedWith { left, right -> collator.compare(right.title, left.title) }
+        "Recently added" -> content.sortedByDescending { it.favoriteDate ?: "" }
+        else -> content
+    }
+    // The header count is the library's own size: category content only, never the shortcut
+    // doors (Downloads, Favourite tracks) that share the page.
+    val contentCount = items.count {
+        it.kind != DesignLibraryItem.Kind.PEACH && it.kind != DesignLibraryItem.Kind.FAVOURITE
+    }
+    val downloadsItem = items.firstOrNull { it.kind == DesignLibraryItem.Kind.PEACH }
+    val favouriteItem = items.firstOrNull { it.kind == DesignLibraryItem.Kind.FAVOURITE }
+    val sectionLibrarySection = when (openSection) {
+        "Albums" -> LibrarySection.ALBUMS
+        "Artists" -> LibrarySection.ARTISTS
+        else -> LibrarySection.PLAYLISTS
+    }
+    val categoryTotal = items.count { it.category == openSection }
+    val categoryItems = remember(items, openSection, sectionQuery, sort) {
+        val category = openSection ?: return@remember emptyList()
+        val needle = sectionQuery.trim()
+        sortedLibraryItems(
+            items.filter { item ->
+                item.category == category &&
+                    (needle.isEmpty() || item.title.contains(needle, ignoreCase = true) || item.creator.contains(needle, ignoreCase = true))
+            },
+        )
+    }
+    val searchGroups = remember(items, query, sort) {
+        if (query.isBlank()) {
+            emptyList()
+        } else {
+            val needle = query.trim()
+            categories.map { category ->
+                category to sortedLibraryItems(
+                    items.filter { item ->
+                        item.category == category &&
+                            (item.title.contains(needle, ignoreCase = true) || item.creator.contains(needle, ignoreCase = true))
+                    },
+                )
+            }.filter { it.second.isNotEmpty() }
+        }
+    }
     // Songs the query matches, from the favourites list the tab already loads. The box says
     // "Search your library"; until now favourite tracks were loaded only to be counted, so a
     // song could not be searched at all.
@@ -2640,125 +2686,249 @@ private fun LibraryDesignScreen(
         }
     }
     // Keyed by the view inputs: opening a detail saves the scroll under these keys, Back
-    // restores it, and changing filter/query/sort starts a fresh list at the top instead of
+    // restores it, and changing section/query/sort starts a fresh list at the top instead of
     // landing halfway down a different result set.
-    val listState = rememberSaveable(filter, query, sort, saver = LazyListState.Saver) { LazyListState() }
-    // Pull to refresh forces a reload of all four sections; the error banners' Retry button
-    // below is the same call for when the failure is on screen instead of under the finger.
-    // A cold load with nothing cached shows LoadingInline instead, so the indicator only
-    // counts as "refreshing" once there is content worth refreshing.
-    PullToRefreshBox(isRefreshing = busy && hasContent, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
-    LazyColumn(state = listState, modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(T.c.ambientTop, T.c.ambientMid, T.c.bg))), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
-        // The built-in shortcut cards are in `items` from the first frame, so "no items" never
-        // happened and a cold load looked exactly like an empty library. Key the indicator on
-        // real content instead: cached sections rendering mid-refresh stay indicator-free.
-        if (busy && !hasContent) item { LoadingInline() }
-        item {
-            Row(Modifier.fillMaxWidth().padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.lg), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    // The tab loads LibrarySection.TRACKS; its content is the favourites list, so
-                    // calling the page "Playlists" described something it has never shown.
-                    Text("Library", style = TrosicType.pageTitle, color = T.c.t1)
-                    Text(contentCount.toString(), style = TrosicType.libraryCount, color = T.c.t3, modifier = Modifier.padding(start = Spacing.sm))
+    val listState = rememberSaveable(openSection, query, sectionQuery, sort, saver = LazyListState.Saver) { LazyListState() }
+
+    // The two-column card grid, shared by a category page and by each group of a root search.
+    fun LazyListScope.libraryGrid(list: List<DesignLibraryItem>) {
+        itemsIndexed(list.chunked(2), key = { _, row -> row.joinToString(",") { it.id } }) { rowIndex, row ->
+            Row(Modifier.fillMaxWidth().padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.step14), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                // The second argument is a palette *seed*, not a position: TrosicCard adds it
+                // to the title's own hash to pick a colour. It used to be `items.indexOf(item)`,
+                // which is an O(n) scan per card - O(n^2) per frame - and it shifted every
+                // card's colour whenever the search above filtered an earlier one out. The row
+                // the card is already in gives a stable value for free.
+                row.forEachIndexed { column, item ->
+                    LibraryCard(
+                        item,
+                        rowIndex * 2 + column,
+                        likedCount,
+                        Modifier.weight(1f),
+                        // Long-press opens the item's menu; the two shortcut tiles have
+                        // nothing to rename or remove, so they long-press to nothing.
+                        onLongPress = if (
+                            item.id.startsWith("album:") || item.id.startsWith("artist:") || item.id.startsWith("playlist:")
+                        ) ({ onItemLongPress(item) }) else null,
+                    ) { onItem(item) }
                 }
-                if (onCreate != null) {
-                    Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, onCreate), contentAlignment = Alignment.Center) {
-                        TrosicIcon("plus", size = 20.dp, tint = T.c.t1, contentDescription = "New playlist")
-                    }
-                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
+            Spacer(Modifier.height(Spacing.lg))
         }
-        error?.let { message -> item { DesignErrorBanner(message, onRetry = onRefresh) } }
-        if (error == null && sectionErrors.isNotEmpty()) {
-            val labels = sectionErrors.keys.map { failedSection ->
-                when (failedSection) {
-                    LibrarySection.TRACKS -> "favourite tracks"
-                    LibrarySection.ALBUMS -> "albums"
-                    LibrarySection.ARTISTS -> "artists"
-                    LibrarySection.PLAYLISTS -> "playlists"
-                }
-            }
-            item { DesignErrorBanner("Couldn't load your ${labels.joinToString(", ")} right now.", onRetry = onRefresh) }
-        }
-        item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.step14, bottom = Spacing.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Row(
-                    Modifier.heightIn(min = 38.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.glassFill).border(1.dp, T.c.glassHairline, RoundedCornerShape(Radius.full)).semantics { contentDescription = "Sort order: $sort" }.pressScale(.96f, onSort).padding(horizontal = Spacing.step10, vertical = Spacing.step6),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.step6),
-                ) {
-                    TrosicIcon(when (sort) { "Z–A" -> "down"; "Recently added" -> "clock"; else -> "arrow-up" }, size = 13.dp, tint = T.c.t2)
-                    Text(sort, style = TrosicType.sortButton, color = T.c.t2, maxLines = 1)
-                }
-                LibrarySearchField(query, onQuery, Modifier.weight(1f))
-            }
-        }
-        item {
-            LazyRow(contentPadding = PaddingValues(start = Spacing.xl, end = Spacing.xl, top = Spacing.xs, bottom = 0.dp), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                // The real sections, in a fixed order, that can match something. The shortcuts
-                // carry an empty category and live only under "All" - they are doors, not content,
-                // so they get no chip. (They were filed as "On device"/"Personal" next to albums
-                // labelled "Added" and artists "Other", which described nothing a user would tap.)
-                val present = items.map { it.category }.filter { it.isNotEmpty() }.distinct()
-                val chipLabels = listOf("All") +
-                    listOf("Albums", "Artists", "Playlists").filter { it in present } +
-                    present.filterNot { it == "Albums" || it == "Artists" || it == "Playlists" }
-                itemsIndexed(chipLabels, key = { _, label -> label }) { _, label ->
-                    TrosicChip(label, selected = label == filter) { onFilter(label) }
-                }
-            }
-        }
-        if (matchingTracks.isNotEmpty()) {
-            item {
-                Text(
-                    "Songs",
-                    Modifier.padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.lg, bottom = Spacing.sm),
-                    style = TrosicType.sectionTitle,
-                    color = T.c.t1,
-                )
-            }
-            itemsIndexed(matchingTracks, key = { index, track -> track.id ?: "track-$index" }) { _, track ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { onPlayTrack(track) }.padding(horizontal = Spacing.xl, vertical = Spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(track.title.orEmpty(), style = TrosicType.rowTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(track.artists.mapNotNull { it.name }.joinToString(", "), style = TrosicType.rowSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    TrosicIcon("play", size = 18.dp, tint = T.c.t3)
-                }
-            }
-        }
-        if (visible.isEmpty() && matchingTracks.isEmpty()) {
-            item { Text("Nothing here yet.", style = TrosicType.emptyText, color = T.c.t3, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.xxl, vertical = Spacing.step48)) }
-        } else {
-            itemsIndexed(visible.chunked(2), key = { _, row -> row.joinToString(",") { it.id } }) { rowIndex, row ->
-                Row(Modifier.fillMaxWidth().padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.step14), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                    // The second argument is a palette *seed*, not a position: TrosicCard adds it
-                    // to the title's own hash to pick a colour. It used to be `items.indexOf(item)`,
-                    // which is an O(n) scan per card - O(n^2) per frame - and it shifted every
-                    // card's colour whenever the search above filtered an earlier one out. The row
-                    // the card is already in gives a stable value for free.
-                    row.forEachIndexed { column, item ->
-                        LibraryCard(
-                            item,
-                            rowIndex * 2 + column,
-                            likedCount,
-                            Modifier.weight(1f),
-                            // Long-press opens the item's menu; the two shortcut tiles have
-                            // nothing to rename or remove, so they long-press to nothing.
-                            onLongPress = if (
-                                item.id.startsWith("album:") || item.id.startsWith("artist:") || item.id.startsWith("playlist:")
-                            ) ({ onItemLongPress(item) }) else null,
-                        ) { onItem(item) }
-                    }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(Spacing.lg))
+    }
+
+    val createButton: @Composable () -> Unit = {
+        if (onCreate != null) {
+            Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, onCreate), contentAlignment = Alignment.Center) {
+                TrosicIcon("plus", size = 20.dp, tint = T.c.t1, contentDescription = "New playlist")
             }
         }
     }
+
+    // Pull to refresh at the root forces a reload of all four sections; inside a category it
+    // refetches only that section. A cold load with nothing cached shows LoadingInline
+    // instead, so the indicator only counts as "refreshing" once there is content worth it.
+    PullToRefreshBox(
+        isRefreshing = if (openSection == null) busy && hasContent else sectionRefreshing,
+        onRefresh = {
+            if (openSection == null) {
+                onRefresh()
+            } else {
+                sectionRefreshing = true
+                onRefreshSection(sectionLibrarySection)
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) {
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(T.c.ambientTop, T.c.ambientMid, T.c.bg))), contentPadding = PaddingValues(bottom = LocalBottomInset.current + safeBottom)) {
+        if (openSection == null) {
+            // The built-in shortcut cards are in `items` from the first frame, so "no items"
+            // never happened and a cold load looked exactly like an empty library. Key the
+            // indicator on real content instead: cached sections rendering mid-refresh stay
+            // indicator-free.
+            if (busy && !hasContent) item { LoadingInline() }
+            item {
+                Row(Modifier.fillMaxWidth().padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.lg), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        // The tab loads LibrarySection.TRACKS; its content is the favourites
+                        // list, so calling the page "Playlists" described something it has
+                        // never shown.
+                        Text("Library", style = TrosicType.pageTitle, color = T.c.t1)
+                        Text(contentCount.toString(), style = TrosicType.libraryCount, color = T.c.t3, modifier = Modifier.padding(start = Spacing.sm))
+                    }
+                    createButton()
+                }
+            }
+            error?.let { message -> item { DesignErrorBanner(message, onRetry = onRefresh) } }
+            if (error == null && sectionErrors.isNotEmpty()) {
+                val labels = sectionErrors.keys.map { failedSection ->
+                    when (failedSection) {
+                        LibrarySection.TRACKS -> "favourite tracks"
+                        LibrarySection.ALBUMS -> "albums"
+                        LibrarySection.ARTISTS -> "artists"
+                        LibrarySection.PLAYLISTS -> "playlists"
+                    }
+                }
+                item { DesignErrorBanner("Couldn't load your ${labels.joinToString(", ")} right now.", onRetry = onRefresh) }
+            }
+            if (query.isBlank()) {
+                item {
+                    LibrarySearchField(
+                        query,
+                        onQuery,
+                        Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.sm),
+                    )
+                }
+                // Songs is the favourite-tracks door, kept first like Sonora's outline; it
+                // opens the Favourites page the old card opened.
+                favouriteItem?.let { fav ->
+                    item {
+                        LibrarySectionRow("heart", "Songs", fav.note) { onItem(fav) }
+                    }
+                }
+                categories.forEach { category ->
+                    item {
+                        LibrarySectionRow(
+                            sectionIcon(category),
+                            category,
+                            sectionCountLabel(category, items.count { it.category == category }),
+                        ) {
+                            openSection = category
+                            sectionQuery = ""
+                        }
+                    }
+                }
+                downloadsItem?.let { downloads ->
+                    item {
+                        LibrarySectionRow("music", downloads.title, downloads.note) { onItem(downloads) }
+                    }
+                }
+                item { Spacer(Modifier.height(Spacing.md)) }
+            } else {
+                item { LibrarySortSearchRow(sort, query, onQuery, onSort) }
+                if (matchingTracks.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Songs",
+                            Modifier.padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.lg, bottom = Spacing.sm),
+                            style = TrosicType.sectionTitle,
+                            color = T.c.t1,
+                        )
+                    }
+                    itemsIndexed(matchingTracks, key = { index, track -> track.id ?: "track-$index" }) { _, track ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onPlayTrack(track) }.padding(horizontal = Spacing.xl, vertical = Spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(track.title.orEmpty(), style = TrosicType.rowTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(track.artists.mapNotNull { it.name }.joinToString(", "), style = TrosicType.rowSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            TrosicIcon("play", size = 18.dp, tint = T.c.t3)
+                        }
+                    }
+                }
+                searchGroups.forEach { (category, group) ->
+                    item {
+                        Text(
+                            category,
+                            Modifier.padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.lg, bottom = Spacing.sm),
+                            style = TrosicType.sectionTitle,
+                            color = T.c.t1,
+                        )
+                    }
+                    libraryGrid(group)
+                }
+                if (matchingTracks.isEmpty() && searchGroups.isEmpty()) {
+                    item { Text("Nothing here yet.", style = TrosicType.emptyText, color = T.c.t3, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.xxl, vertical = Spacing.step48)) }
+                }
+            }
+        } else {
+            item {
+                Row(Modifier.fillMaxWidth().padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.lg), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .pressScale(.92f, {
+                                openSection = null
+                                sectionQuery = ""
+                            })
+                            .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        TrosicIcon("back", size = 20.dp, tint = T.c.t1, contentDescription = "Back to Library sections")
+                    }
+                    Row(Modifier.weight(1f).padding(start = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                        Text(openSection.orEmpty(), style = TrosicType.pageTitle, color = T.c.t1)
+                        Text(categoryTotal.toString(), style = TrosicType.libraryCount, color = T.c.t3, modifier = Modifier.padding(start = Spacing.sm))
+                    }
+                    if (openSection == "Playlists") createButton()
+                }
+            }
+            sectionErrors[sectionLibrarySection]?.let { message ->
+                item { DesignErrorBanner(message, onRetry = { onRefreshSection(sectionLibrarySection) }) }
+            }
+            item { LibrarySortSearchRow(sort, sectionQuery, { sectionQuery = it }, onSort) }
+            if (categoryItems.isEmpty()) {
+                if (busy && categoryTotal == 0) {
+                    item { LoadingInline() }
+                } else {
+                    item { Text("Nothing here yet.", style = TrosicType.emptyText, color = T.c.t3, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.xxl, vertical = Spacing.step48)) }
+                }
+            } else {
+                libraryGrid(categoryItems)
+            }
+        }
+    }
+    }
+}
+
+/** One clean category door on the Library sections page: icon tile, name, count, chevron. */
+@Composable
+private fun LibrarySectionRow(icon: String, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.xl, vertical = Spacing.xs)
+            .clip(RoundedCornerShape(Radius.control))
+            .pressScale(.98f, onClick)
+            .padding(horizontal = Spacing.md, vertical = Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(Radius.control))
+                .background(T.c.glassFill),
+            contentAlignment = Alignment.Center,
+        ) {
+            TrosicIcon(icon, size = 20.dp, tint = T.c.t1)
+        }
+        Spacer(Modifier.width(Spacing.md))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = TrosicType.rowTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotEmpty()) {
+                Text(subtitle, style = TrosicType.rowSub, color = T.c.t3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        TrosicIcon("right", size = 16.dp, tint = T.c.t3)
+    }
+}
+
+/** The sort pill beside the search field, as it was in the old mixed grid's toolbar. */
+@Composable
+private fun LibrarySortSearchRow(sort: String, query: String, onQuery: (String) -> Unit, onSort: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.step14, bottom = Spacing.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Row(
+            Modifier.heightIn(min = 38.dp).clip(RoundedCornerShape(Radius.full)).background(T.c.glassFill).border(1.dp, T.c.glassHairline, RoundedCornerShape(Radius.full)).semantics { contentDescription = "Sort order: $sort" }.pressScale(.96f, onSort).padding(horizontal = Spacing.step10, vertical = Spacing.step6),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.step6),
+        ) {
+            TrosicIcon(when (sort) { "Z–A" -> "down"; "Recently added" -> "clock"; else -> "arrow-up" }, size = 13.dp, tint = T.c.t2)
+            Text(sort, style = TrosicType.sortButton, color = T.c.t2, maxLines = 1)
+        }
+        LibrarySearchField(query, onQuery, Modifier.weight(1f))
     }
 }
 
