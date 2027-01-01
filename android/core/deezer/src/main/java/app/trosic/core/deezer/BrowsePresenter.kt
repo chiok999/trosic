@@ -395,6 +395,8 @@ class BrowsePresenter(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     /** Optional on-disk metadata cache for instant-on-launch. Null in tests and when unused. */
     private val metadataCache: MetadataCache? = null,
+    /** Local playlist-folder grouping (Phase D). Null in tests and when unused. */
+    private val folderStore: PlaylistFolderStore? = null,
     /** A Local Music selection blocks every catalog path without changing the saved account. */
     private val musicNetworkAllowed: () -> Boolean = { true },
 ) {
@@ -457,6 +459,35 @@ class BrowsePresenter(
     /** One-shot messages for things that happened off-screen (a delayed removal refusing). */
     private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val notices: SharedFlow<String> = _notices.asSharedFlow()
+
+    /**
+     * Local playlist folders (Phase D): how the library's playlists are filed, held apart
+     * from the shelf itself because Deezer has no server folders to read - see
+     * [PlaylistOutline]. Loaded once from [folderStore] at construction; every edit applies
+     * to the in-memory outline first and persists behind it, so the page never waits on the
+     * disk. Deliberately not epoch-guarded like the pending removals: folders organise this
+     * device, and an account switch changes which filings render, not what they mean.
+     */
+    private val outlineLock = Any()
+    private val _playlistOutline = MutableStateFlow(PlaylistOutline.EMPTY)
+    val playlistOutline: StateFlow<PlaylistOutline> = _playlistOutline.asStateFlow()
+
+    init {
+        val store = folderStore
+        if (store != null) {
+            scope.launch {
+                val loaded = store.load()
+                // Publish only into a still-empty outline: an edit made in the moments
+                // before the file read landed already moved it on, and the disk copy
+                // must not overwrite the edit (its own save writes behind it).
+                synchronized(outlineLock) {
+                    if (_playlistOutline.value == PlaylistOutline.EMPTY) {
+                        _playlistOutline.value = loaded
+                    }
+                }
+            }
+        }
+    }
 
     /**
      * Removals applied locally whose gateway write is still waiting out the Undo window, by
@@ -1566,8 +1597,12 @@ class BrowsePresenter(
                     }
                 },
                 async {
-                    land(LibrarySection.PLAYLISTS, sectionResult { api.getPlaylists() }) { lib, rows ->
+                    val result = sectionResult { api.getPlaylists() }
+                    land(LibrarySection.PLAYLISTS, result) { lib, rows ->
                         lib.copy(playlists = rows)
+                    }
+                    if (generation == navigationGeneration) {
+                        result.onSuccess { rows -> pruneOutlineTo(rows.mapNotNull { it.id }) }
                     }
                 },
             )
@@ -1614,6 +1649,9 @@ class BrowsePresenter(
                     }
                 }
                 if (generation != navigationGeneration) return@launch
+                if (section == LibrarySection.PLAYLISTS) {
+                    pruneOutlineTo(merged.playlists.mapNotNull { it.id })
+                }
                 saveLibrarySectionDiskCache(section, merged)
                 val current = _state.value as? BrowseState.Library
                 if (current != null) {
@@ -2063,6 +2101,66 @@ class BrowsePresenter(
         return true
     }
 
+    // ------------------------------------------------------------------ playlist folders
+
+    /**
+     * Creates a local folder (Phase D) and files nothing into it: a new folder starts empty,
+     * and the playlist the listener meant to file follows through the picker. Returns the
+     * folder id, or null for a blank name - the dialog already refuses those, this is the
+     * belt to its braces. Folder ids are device-local UUIDs: they name this device's
+     * grouping, never leave it, and cannot collide with a Deezer id.
+     */
+    fun createPlaylistFolder(name: String, parentId: String? = null): String? {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return null
+        val id = java.util.UUID.randomUUID().toString()
+        updateOutline { it.addFolder(id, trimmed, parentId) }
+        return id
+    }
+
+    fun renamePlaylistFolder(id: String, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        updateOutline { it.renameFolder(id, trimmed) }
+    }
+
+    /**
+     * Deletes a folder the way Sonora dissolves one: what it held - playlists and subfolders
+     * alike - moves up to the folder around it, never deleted with it.
+     */
+    fun dissolvePlaylistFolder(id: String) = updateOutline { it.dissolveFolder(id) }
+
+    /** Files a playlist into a folder (null = the top level). Local only; the gateway is never told. */
+    fun filePlaylist(playlistId: String, folderId: String?) = updateOutline { it.placePlaylist(playlistId, folderId) }
+
+    /** Moves a folder under a new parent (null = the top level), never into itself or a folder inside it. */
+    fun movePlaylistFolder(id: String, parentId: String?) = updateOutline { it.placeFolder(id, parentId) }
+
+    private fun updateOutline(transform: (PlaylistOutline) -> PlaylistOutline) {
+        val changed = synchronized(outlineLock) {
+            val next = transform(_playlistOutline.value)
+            if (next == _playlistOutline.value) return
+            _playlistOutline.value = next
+            next
+        }
+        val store = folderStore ?: return
+        scope.launch { store.save(changed) }
+    }
+
+    private fun forgetPlaylistFromOutline(playlistId: String) =
+        updateOutline { it.forgetPlaylist(playlistId) }
+
+    /**
+     * The last step of a playlists answer that came from the gateway: filings for playlists
+     * it no longer lists are dropped, so a playlist removed on another client stops being
+     * carried in the file forever. Only gateway answers prune - a refused load (or the disk
+     * prime) proves nothing about what the library holds.
+     */
+    private fun pruneOutlineTo(playlistIds: Collection<String>) {
+        val ids = playlistIds.toSet()
+        updateOutline { it.pruneMissing(ids) }
+    }
+
     /** Waits out the Undo window, then writes - unless the removal was taken back meanwhile. */
     private fun scheduleRemovalWrite(pending: PendingRemoval) {
         pending.job = scope.launch {
@@ -2164,6 +2262,10 @@ class BrowsePresenter(
     private fun onRemovalConfirmed(pending: PendingRemoval) {
         if (pending.kind == RemovalKind.UNFAVOURITE_TRACK) {
             synchronized(removalLock) { pendingTrackEdits.remove(pending.id) }
+        } else if (pending.kind == RemovalKind.REMOVE_PLAYLIST) {
+            // The playlist really left the library: its folder filing goes with it. (An Undo
+            // or a refused write restores the row instead, and never reaches here.)
+            forgetPlaylistFromOutline(pending.id)
         }
     }
 
@@ -2368,6 +2470,7 @@ class BrowsePresenter(
      */
     suspend fun deleteOwnPlaylist(id: String): Boolean = runCatching {
         api.deletePlaylist(id)
+        forgetPlaylistFromOutline(id)
         true
     }.getOrDefault(false)
 

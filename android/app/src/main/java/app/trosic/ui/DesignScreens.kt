@@ -118,6 +118,8 @@ import app.trosic.core.deezer.HomePageSection
 import app.trosic.core.deezer.ImageDetails
 import app.trosic.core.deezer.LibrarySection
 import app.trosic.core.deezer.Playlist
+import app.trosic.core.deezer.PlaylistFolder
+import app.trosic.core.deezer.PlaylistOutline
 import app.trosic.core.deezer.REMOVAL_UNDO_WINDOW_MS
 import app.trosic.core.deezer.ReleaseFilter
 import app.trosic.core.deezer.ReleaseKind
@@ -239,6 +241,7 @@ internal fun TrosicDesignApp(
     onDownloadQuality: (Int) -> Unit,
 ) {
     val state by presenter.state.collectAsStateWithLifecycle()
+    val playlistOutline by presenter.playlistOutline.collectAsStateWithLifecycle()
     val downloadedIds by DownloadRegistry.downloadedIds.collectAsStateWithLifecycle()
     val activeDownloads by DownloadHub.active.collectAsStateWithLifecycle()
     // Mode playback fetches its own Flow config, so it needs a scope that outlives a tap.
@@ -299,9 +302,28 @@ internal fun TrosicDesignApp(
     var loadedLikedIds by remember { mutableStateOf(false) }
     var libraryQuery by remember { mutableStateOf("") }
     // The sort cycle itself lives at the Library call site below; orders are defined in
-    // LibraryDesignScreen, where the data each one needs is visible.
-    var librarySort by remember { mutableStateOf("A–Z") }
+    // LibraryDesignScreen, where the data each one needs is visible. Phase D: the position
+    // is remembered per section on disk (LibrarySortStore), so Albums keeps its order while
+    // Playlists is cycled; the root search's pill cycles all three together again.
+    val librarySortStore = remember(context) { LibrarySortStore(context) }
+    var librarySorts by remember(librarySortStore) {
+        mutableStateOf(LibrarySortStore.SECTIONS.associateWith(librarySortStore::sortFor))
+    }
+    fun cycleLibrarySort(current: String): String = when (current) {
+        "A–Z" -> "Z–A"
+        "Z–A" -> "Recently added"
+        else -> "A–Z"
+    }
     var playlistNamePrompt by remember { mutableStateOf(false) }
+    // Playlist folders (Phase D): which folder's menu/dialogs are open. The Playlists page
+    // reports folder ids; the dialogs themselves live here beside the playlist ones.
+    var createFolderPrompt by remember { mutableStateOf(false) }
+    var createFolderParentId by remember { mutableStateOf<String?>(null) }
+    var folderMenuId by remember { mutableStateOf<String?>(null) }
+    var renameFolderId by remember { mutableStateOf<String?>(null) }
+    var deleteFolderId by remember { mutableStateOf<String?>(null) }
+    var movePlaylistItem by remember { mutableStateOf<DesignLibraryItem?>(null) }
+    var moveFolderId by remember { mutableStateOf<String?>(null) }
     var libraryMenuItem by remember { mutableStateOf<DesignLibraryItem?>(null) }
     var renamePlaylistItem by remember { mutableStateOf<DesignLibraryItem?>(null) }
     var deletePlaylistItem by remember { mutableStateOf<DesignLibraryItem?>(null) }
@@ -1421,14 +1443,17 @@ internal fun TrosicDesignApp(
                                         current.artists.isNotEmpty() || current.playlists.isNotEmpty(),
                                     items = remember(current, downloadedIds.size) { libraryItems(current, downloadedIds.size) },
                                     query = libraryQuery,
-                                    sort = librarySort,
+                                    sorts = librarySorts,
                                     onQuery = { libraryQuery = it },
-                                    onSort = {
-                                        librarySort = when (librarySort) {
-                                            "A–Z" -> "Z–A"
-                                            "Z–A" -> "Recently added"
-                                            else -> "A–Z"
-                                        }
+                                    onSortSection = { section ->
+                                        val next = cycleLibrarySort(librarySorts[section] ?: "A–Z")
+                                        librarySorts = librarySorts + (section to next)
+                                        librarySortStore.save(section, next)
+                                    },
+                                    onSortAll = {
+                                        val next = cycleLibrarySort(librarySorts["Albums"] ?: "A–Z")
+                                        librarySorts = LibrarySortStore.SECTIONS.associateWith { next }
+                                        LibrarySortStore.SECTIONS.forEach { librarySortStore.save(it, next) }
                                     },
                                     // The + asks for a name first (item 4): one tap used to write a
                                     // literal "New playlist" to the real account, and repeated taps
@@ -1436,7 +1461,13 @@ internal fun TrosicDesignApp(
                                     // section (a whole-library reload for one new row was the page
                                     // dumping every section again), so the new playlist is there
                                     // when the sheet closes.
-                                    onCreate = { playlistNamePrompt = true },
+                                    onCreatePlaylist = { playlistNamePrompt = true },
+                                    onCreateFolder = { parentId ->
+                                        createFolderParentId = parentId
+                                        createFolderPrompt = true
+                                    },
+                                    outline = playlistOutline,
+                                    onFolderLongPress = { folderMenuId = it },
                                     onItem = ::openLibraryItem,
                                     likedCount = likedIds.size,
                                     tracks = current.tracks,
@@ -1485,6 +1516,12 @@ internal fun TrosicDesignApp(
                                                     removeLibraryGridItem(menuTarget)
                                                 }
                                             }
+                                            if (menuTarget.id.startsWith("playlist:") && playlistOutline.isNotEmpty) {
+                                                SheetActionRow("folder", "Move to folder…", "") {
+                                                    libraryMenuItem = null
+                                                    movePlaylistItem = menuTarget
+                                                }
+                                            }
                                         }
                                     }
                                     if (renamePlaylistItem != null) {
@@ -1528,6 +1565,107 @@ internal fun TrosicDesignApp(
                                             },
                                             dismissButton = {
                                                 TextButton(onClick = { deletePlaylistItem = null }) { Text("Cancel") }
+                                            },
+                                        )
+                                    }
+                                    // Playlist folders (Phase D): the folder long-press menu, its rename and
+                                    // delete dialogs, the create-folder dialog and the filing picker. The
+                                    // Playlists page only reports folder ids; the presenter owns the outline.
+                                    val folderMenu = folderMenuId?.let { playlistOutline.folders[it] }
+                                    if (folderMenu != null) {
+                                        TrosicBottomSheet(visible = true, title = folderMenu.name, onDismiss = { folderMenuId = null }) {
+                                            SheetActionRow("folder", "Rename folder", "") {
+                                                folderMenuId = null
+                                                renameFolderId = folderMenu.id
+                                            }
+                                            SheetActionRow("folder", "Move to folder…", "") {
+                                                folderMenuId = null
+                                                moveFolderId = folderMenu.id
+                                            }
+                                            SheetActionRow("close", "Delete folder", "") {
+                                                folderMenuId = null
+                                                deleteFolderId = folderMenu.id
+                                            }
+                                        }
+                                    }
+                                    val renamingFolderId = renameFolderId
+                                    if (renamingFolderId != null) {
+                                        playlistOutline.folders[renamingFolderId]?.let { folder ->
+                                            AccountFolderRenameDialog(
+                                                currentName = folder.name,
+                                                onDismiss = { renameFolderId = null },
+                                                onRename = { name ->
+                                                    renameFolderId = null
+                                                    presenter.renamePlaylistFolder(folder.id, name)
+                                                },
+                                            )
+                                        }
+                                    }
+                                    val deletingFolderId = deleteFolderId
+                                    if (deletingFolderId != null) {
+                                        playlistOutline.folders[deletingFolderId]?.let { folder ->
+                                            val parentName = folder.parentId?.let { playlistOutline.folders[it]?.name }
+                                            AlertDialog(
+                                                onDismissRequest = { deleteFolderId = null },
+                                                title = { Text("Delete folder?") },
+                                                text = {
+                                                    Text(
+                                                        if (parentName != null) {
+                                                            "\"${folder.name}\" will be deleted. Its playlists and folders move into \"$parentName\"."
+                                                        } else {
+                                                            "\"${folder.name}\" will be deleted. Its playlists and folders move to the top level."
+                                                        },
+                                                    )
+                                                },
+                                                confirmButton = {
+                                                    TextButton(onClick = {
+                                                        deleteFolderId = null
+                                                        presenter.dissolvePlaylistFolder(folder.id)
+                                                        toast("Folder deleted")
+                                                    }) { Text("Delete", color = T.c.danger) }
+                                                },
+                                                dismissButton = {
+                                                    TextButton(onClick = { deleteFolderId = null }) { Text("Cancel") }
+                                                },
+                                            )
+                                        }
+                                    }
+                                    if (createFolderPrompt) {
+                                        AccountFolderCreateDialog(
+                                            parentName = createFolderParentId?.let { playlistOutline.folders[it]?.name },
+                                            onDismiss = { createFolderPrompt = false },
+                                            onCreate = { name ->
+                                                createFolderPrompt = false
+                                                presenter.createPlaylistFolder(name, createFolderParentId)
+                                                toast("Folder created")
+                                            },
+                                        )
+                                    }
+                                    val movePlaylist = movePlaylistItem
+                                    if (movePlaylist != null) {
+                                        val playlistId = movePlaylist.id.removePrefix("playlist:")
+                                        FolderPickerDialog(
+                                            title = "Move to folder",
+                                            outline = playlistOutline,
+                                            currentFolderId = playlistOutline.folderOfPlaylist(playlistId),
+                                            onDismiss = { movePlaylistItem = null },
+                                            onPick = { folderId ->
+                                                presenter.filePlaylist(playlistId, folderId)
+                                                movePlaylistItem = null
+                                            },
+                                        )
+                                    }
+                                    val movingFolder = moveFolderId?.let { playlistOutline.folders[it] }
+                                    if (movingFolder != null) {
+                                        FolderPickerDialog(
+                                            title = "Move folder",
+                                            outline = playlistOutline,
+                                            currentFolderId = movingFolder.parentId,
+                                            excludedFolderIds = playlistOutline.subtreeFolderIds(movingFolder.id),
+                                            onDismiss = { moveFolderId = null },
+                                            onPick = { parentId ->
+                                                presenter.movePlaylistFolder(movingFolder.id, parentId)
+                                                moveFolderId = null
                                             },
                                         )
                                     }
@@ -2587,10 +2725,12 @@ private fun LibraryDesignScreen(
     hasContent: Boolean = true,
     items: List<DesignLibraryItem>,
     query: String,
-    sort: String,
+    sorts: Map<String, String>,
     onQuery: (String) -> Unit,
-    onSort: () -> Unit,
-    onCreate: (() -> Unit)?,
+    onSortSection: (String) -> Unit,
+    onSortAll: () -> Unit,
+    onCreatePlaylist: (() -> Unit)?,
+    onCreateFolder: ((String?) -> Unit)? = null,
     onItem: (DesignLibraryItem) -> Unit,
     likedCount: Int,
     tracks: List<Track> = emptyList(),
@@ -2598,6 +2738,8 @@ private fun LibraryDesignScreen(
     onRefresh: () -> Unit = {},
     onRefreshSection: (LibrarySection) -> Unit = {},
     onItemLongPress: (DesignLibraryItem) -> Unit = {},
+    outline: PlaylistOutline = PlaylistOutline.EMPTY,
+    onFolderLongPress: (String) -> Unit = {},
 ) {
     val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // The Library is a sections page, not one mixed grid (Sonora's sidebar outline): the root
@@ -2612,10 +2754,20 @@ private fun LibraryDesignScreen(
     var openSection by rememberSaveable { mutableStateOf<String?>(null) }
     var sectionQuery by remember { mutableStateOf("") }
     var sectionRefreshing by remember { mutableStateOf(false) }
-    BackHandler(enabled = openSection != null) {
-        openSection = null
+    // Playlist folders (Phase D): the subfolder path inside the Playlists page, outermost
+    // first; empty is the Playlists top level. Leaving the section resets it, so coming
+    // back to Playlists lands at its top rather than three folders deep.
+    var folderStack by remember { mutableStateOf<List<String>>(emptyList()) }
+    fun goBack() {
+        if (openSection == "Playlists" && folderStack.isNotEmpty()) {
+            folderStack = folderStack.dropLast(1)
+        } else {
+            openSection = null
+            folderStack = emptyList()
+        }
         sectionQuery = ""
     }
+    BackHandler(enabled = openSection != null) { goBack() }
     LaunchedEffect(items) { sectionRefreshing = false }
 
     val categories = listOf("Albums", "Artists", "Playlists")
@@ -2630,7 +2782,7 @@ private fun LibraryDesignScreen(
         else -> if (count == 1) "1 playlist" else "$count playlists"
     }
     val collator = remember { java.text.Collator.getInstance(java.util.Locale.getDefault()) }
-    fun sortedLibraryItems(content: List<DesignLibraryItem>): List<DesignLibraryItem> = when (sort) {
+    fun sortedLibraryItems(content: List<DesignLibraryItem>, sortValue: String): List<DesignLibraryItem> = when (sortValue) {
         "A–Z" -> content.sortedWith { left, right -> collator.compare(left.title, right.title) }
         "Z–A" -> content.sortedWith { left, right -> collator.compare(right.title, left.title) }
         "Recently added" -> content.sortedByDescending { it.favoriteDate ?: "" }
@@ -2649,17 +2801,56 @@ private fun LibraryDesignScreen(
         else -> LibrarySection.PLAYLISTS
     }
     val categoryTotal = items.count { it.category == openSection }
-    val categoryItems = remember(items, openSection, sectionQuery, sort) {
+    // Phase D: the sort is remembered per section (the caller owns the map and the disk
+    // copy beside it); a category page reads its own section's, the root search sorts each
+    // group by its own.
+    val activeSort = sorts[openSection.orEmpty()] ?: "A–Z"
+    // The folder the Playlists page is inside, or null at its top level. A stack entry whose
+    // folder no longer exists reads as the top level rather than a dead page.
+    val currentFolderId = if (openSection == "Playlists") {
+        folderStack.lastOrNull()?.takeIf { outline.folders.containsKey(it) }
+    } else {
+        null
+    }
+    fun folderSubtitle(folder: PlaylistFolder): String {
+        val playlistCount = items.count {
+            it.category == "Playlists" && outline.folderOfPlaylist(it.id.removePrefix("playlist:")) == folder.id
+        }
+        val subCount = outline.childFolders(folder.id).size
+        val parts = mutableListOf(sectionCountLabel("Playlists", playlistCount))
+        if (subCount > 0) parts += if (subCount == 1) "1 folder" else "$subCount folders"
+        return parts.joinToString(" · ")
+    }
+    val categoryItems = remember(items, openSection, sectionQuery, activeSort, outline, currentFolderId) {
         val category = openSection ?: return@remember emptyList()
         val needle = sectionQuery.trim()
+        // With folders filed, an unsearched Playlists page shows only what sits directly in
+        // the current folder (subfolders get their own rows above the grid), while a search
+        // reaches the whole subtree - hiding filed playlists from the top level's own search
+        // would make them unfindable from the page that lists everything.
+        val foldersActive = category == "Playlists" && outline.isNotEmpty
+        val subtreeIds = if (foldersActive) currentFolderId?.let { outline.playlistIdsIn(it) } else null
         sortedLibraryItems(
             items.filter { item ->
-                item.category == category &&
-                    (needle.isEmpty() || item.title.contains(needle, ignoreCase = true) || item.creator.contains(needle, ignoreCase = true))
+                if (item.category != category) {
+                    false
+                } else if (!foldersActive) {
+                    needle.isEmpty() || item.title.contains(needle, ignoreCase = true) || item.creator.contains(needle, ignoreCase = true)
+                } else {
+                    val playlistId = item.id.removePrefix("playlist:")
+                    val inScope = if (needle.isEmpty()) {
+                        outline.folderOfPlaylist(playlistId) == currentFolderId
+                    } else {
+                        subtreeIds == null || playlistId in subtreeIds
+                    }
+                    inScope &&
+                        (needle.isEmpty() || item.title.contains(needle, ignoreCase = true) || item.creator.contains(needle, ignoreCase = true))
+                }
             },
+            activeSort,
         )
     }
-    val searchGroups = remember(items, query, sort) {
+    val searchGroups = remember(items, query, sorts) {
         if (query.isBlank()) {
             emptyList()
         } else {
@@ -2670,6 +2861,7 @@ private fun LibraryDesignScreen(
                         item.category == category &&
                             (item.title.contains(needle, ignoreCase = true) || item.creator.contains(needle, ignoreCase = true))
                     },
+                    sorts[category] ?: "A–Z",
                 )
             }.filter { it.second.isNotEmpty() }
         }
@@ -2688,7 +2880,22 @@ private fun LibraryDesignScreen(
     // Keyed by the view inputs: opening a detail saves the scroll under these keys, Back
     // restores it, and changing section/query/sort starts a fresh list at the top instead of
     // landing halfway down a different result set.
-    val listState = rememberSaveable(openSection, query, sectionQuery, sort, saver = LazyListState.Saver) { LazyListState() }
+    val listState = rememberSaveable(openSection, query, sectionQuery, activeSort, currentFolderId ?: "", saver = LazyListState.Saver) { LazyListState() }
+
+    // The header count on a folder page is what sits directly inside it (the Playlists top
+    // level with folders filed counts only the unfiled, which is what its grid shows);
+    // everywhere else it stays the section total it always was.
+    val headerCount = if (openSection == "Playlists" && outline.isNotEmpty) {
+        items.count { it.category == "Playlists" && outline.folderOfPlaylist(it.id.removePrefix("playlist:")) == currentFolderId }
+    } else {
+        categoryTotal
+    }
+    // Subfolder doors on the Playlists page, hidden while searching (results are flat).
+    val folderRows = if (openSection == "Playlists" && sectionQuery.isBlank() && outline.isNotEmpty) {
+        outline.childFolders(currentFolderId)
+    } else {
+        emptyList()
+    }
 
     // The two-column card grid, shared by a category page and by each group of a root search.
     fun LazyListScope.libraryGrid(list: List<DesignLibraryItem>) {
@@ -2718,10 +2925,24 @@ private fun LibraryDesignScreen(
         }
     }
 
+    // The + asks what is being created (Phase D): with both doors wired it offers the
+    // choice instead of silently writing a playlist; with one, it is that door directly.
+    var createChooserOpen by remember { mutableStateOf(false) }
     val createButton: @Composable () -> Unit = {
-        if (onCreate != null) {
-            Box(Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, onCreate), contentAlignment = Alignment.Center) {
-                TrosicIcon("plus", size = 20.dp, tint = T.c.t1, contentDescription = "New playlist")
+        if (onCreatePlaylist != null || onCreateFolder != null) {
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).pressScale(.92f, {
+                    if (onCreatePlaylist != null && onCreateFolder != null) {
+                        createChooserOpen = true
+                    } else if (onCreatePlaylist != null) {
+                        onCreatePlaylist()
+                    } else {
+                        onCreateFolder?.invoke(currentFolderId)
+                    }
+                }),
+                contentAlignment = Alignment.Center,
+            ) {
+                TrosicIcon("plus", size = 20.dp, tint = T.c.t1, contentDescription = "New playlist or folder")
             }
         }
     }
@@ -2796,6 +3017,7 @@ private fun LibraryDesignScreen(
                         ) {
                             openSection = category
                             sectionQuery = ""
+                            folderStack = emptyList()
                         }
                     }
                 }
@@ -2806,7 +3028,7 @@ private fun LibraryDesignScreen(
                 }
                 item { Spacer(Modifier.height(Spacing.md)) }
             } else {
-                item { LibrarySortSearchRow(sort, query, onQuery, onSort) }
+                item { LibrarySortSearchRow(sorts["Albums"] ?: "A–Z", query, onQuery, onSortAll) }
                 if (matchingTracks.isNotEmpty()) {
                     item {
                         Text(
@@ -2850,18 +3072,19 @@ private fun LibraryDesignScreen(
                     Box(
                         Modifier
                             .clip(CircleShape)
-                            .pressScale(.92f, {
-                                openSection = null
-                                sectionQuery = ""
-                            })
+                            .pressScale(.92f, { goBack() })
                             .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
                         contentAlignment = Alignment.Center,
                     ) {
                         TrosicIcon("back", size = 20.dp, tint = T.c.t1, contentDescription = "Back to Library sections")
                     }
                     Row(Modifier.weight(1f).padding(start = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                        Text(openSection.orEmpty(), style = TrosicType.pageTitle, color = T.c.t1)
-                        Text(categoryTotal.toString(), style = TrosicType.libraryCount, color = T.c.t3, modifier = Modifier.padding(start = Spacing.sm))
+                        Text(
+                            if (currentFolderId != null) outline.folders[currentFolderId]?.name ?: "Playlists" else openSection.orEmpty(),
+                            style = TrosicType.pageTitle,
+                            color = T.c.t1,
+                        )
+                        Text(headerCount.toString(), style = TrosicType.libraryCount, color = T.c.t3, modifier = Modifier.padding(start = Spacing.sm))
                     }
                     if (openSection == "Playlists") createButton()
                 }
@@ -2869,11 +3092,18 @@ private fun LibraryDesignScreen(
             sectionErrors[sectionLibrarySection]?.let { message ->
                 item { DesignErrorBanner(message, onRetry = { onRefreshSection(sectionLibrarySection) }) }
             }
-            item { LibrarySortSearchRow(sort, sectionQuery, { sectionQuery = it }, onSort) }
+            item { LibrarySortSearchRow(activeSort, sectionQuery, { sectionQuery = it }, { onSortSection(openSection.orEmpty()) }) }
+            folderRows.forEach { folder ->
+                item(key = "folder:${folder.id}") {
+                    LibrarySectionRow("folder", folder.name, folderSubtitle(folder), onLongPress = { onFolderLongPress(folder.id) }) {
+                        folderStack = folderStack + folder.id
+                    }
+                }
+            }
             if (categoryItems.isEmpty()) {
                 if (busy && categoryTotal == 0) {
                     item { LoadingInline() }
-                } else {
+                } else if (folderRows.isEmpty()) {
                     item { Text("Nothing here yet.", style = TrosicType.emptyText, color = T.c.t3, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.xxl, vertical = Spacing.step48)) }
                 }
             } else {
@@ -2882,17 +3112,50 @@ private fun LibraryDesignScreen(
         }
     }
     }
+    if (createChooserOpen) {
+        AlertDialog(
+            onDismissRequest = { createChooserOpen = false },
+            title = { Text("Create") },
+            text = {
+                Column {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).pressScale(.98f, {
+                            createChooserOpen = false
+                            onCreatePlaylist?.invoke()
+                        }).padding(horizontal = Spacing.sm, vertical = Spacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TrosicIcon("list", size = 20.dp, tint = T.c.t1)
+                        Text("New playlist", Modifier.padding(start = Spacing.md), style = TrosicType.rowTitle, color = T.c.t1)
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).pressScale(.98f, {
+                            createChooserOpen = false
+                            onCreateFolder?.invoke(currentFolderId)
+                        }).padding(horizontal = Spacing.sm, vertical = Spacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TrosicIcon("folder", size = 20.dp, tint = T.c.t1)
+                        Text("New folder", Modifier.padding(start = Spacing.md), style = TrosicType.rowTitle, color = T.c.t1)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { createChooserOpen = false }) { Text("Cancel") } },
+        )
+    }
+
 }
 
 /** One clean category door on the Library sections page: icon tile, name, count, chevron. */
 @Composable
-private fun LibrarySectionRow(icon: String, title: String, subtitle: String, onClick: () -> Unit) {
+private fun LibrarySectionRow(icon: String, title: String, subtitle: String, onLongPress: (() -> Unit)? = null, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = Spacing.xl, vertical = Spacing.xs)
             .clip(RoundedCornerShape(Radius.control))
-            .pressScale(.98f, onClick)
+            .pressScale(.98f, onClick, onLongClick = onLongPress)
             .padding(horizontal = Spacing.md, vertical = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -3027,6 +3290,113 @@ private fun AccountPlaylistRenameDialog(currentTitle: String, onDismiss: () -> U
         confirmButton = {
             TextButton(onClick = { onRename(name.text.toString()) }, enabled = canRename) { Text("Rename") }
         },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+
+@Composable
+private fun AccountFolderCreateDialog(parentName: String?, onDismiss: () -> Unit, onCreate: (String) -> Unit) {
+    // Mirrors the playlist-name dialog (Step 5): the field starts empty and Create enables
+    // once there is a name, so an accidental tap can never file an unnamed folder.
+    val name = rememberTextFieldState()
+    val canCreate = name.text.toString().isNotBlank()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New folder") },
+        text = {
+            Column {
+                if (parentName != null) {
+                    Text("Inside \"$parentName\"", color = T.c.t3, style = TrosicType.rowSub, modifier = Modifier.padding(bottom = Spacing.step10))
+                }
+                Box(Modifier.fillMaxWidth().padding(vertical = Spacing.step10)) {
+                    if (name.text.isEmpty()) Text("Folder name", color = T.c.t3, style = TrosicType.searchHint)
+                    BasicTextField(
+                        state = name,
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        modifier = Modifier.fillMaxWidth(),
+                        textStyle = TrosicType.searchBody.copy(color = T.c.t1),
+                        cursorBrush = SolidColor(T.c.brand),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onCreate(name.text.toString()) }, enabled = canCreate) { Text("Create") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun AccountFolderRenameDialog(currentName: String, onDismiss: () -> Unit, onRename: (String) -> Unit) {
+    // Seeded once, at creation, from the name it was opened with - the same sanctioned shape
+    // as the playlist rename editor (TextFieldOwnershipTest allows it as the fourth).
+    val name = rememberTextFieldState(initialText = currentName)
+    val trimmed = name.text.toString().trim()
+    val canRename = trimmed.isNotEmpty() && trimmed != currentName.trim()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename folder") },
+        text = {
+            Box(Modifier.fillMaxWidth().padding(vertical = Spacing.step10)) {
+                BasicTextField(
+                    state = name,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = TrosicType.searchBody.copy(color = T.c.t1),
+                    cursorBrush = SolidColor(T.c.brand),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onRename(name.text.toString()) }, enabled = canRename) { Text("Rename") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun FolderPickerDialog(
+    title: String,
+    outline: PlaylistOutline,
+    currentFolderId: String?,
+    excludedFolderIds: Set<String> = emptySet(),
+    onDismiss: () -> Unit,
+    onPick: (String?) -> Unit,
+) {
+    // The filing picker (Phase D): the top level first, then every folder that can take the
+    // target, labelled by its path so a nested folder does not read as a second top-level
+    // one. Moving a folder excludes its own subtree - those rows would file it inside itself.
+    val rows = remember(outline, excludedFolderIds) {
+        val listed = mutableListOf<Pair<String?, String>>()
+        listed += null to "Top level"
+        for (folder in outline.orderedFolders()) {
+            if (folder.id !in excludedFolderIds) {
+                listed += folder.id to outline.path(folder.id).joinToString(" / ") { it.name }
+            }
+        }
+        listed
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+                items(rows, key = { row -> row.first ?: "top-level" }) { row ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.control)).pressScale(.98f, { onPick(row.first) }).padding(horizontal = Spacing.sm, vertical = Spacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(row.second, Modifier.weight(1f), style = TrosicType.rowTitle, color = T.c.t1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (row.first == currentFolderId) {
+                            TrosicIcon("check", size = 18.dp, tint = T.c.t1)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

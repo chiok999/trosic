@@ -44,6 +44,7 @@ import app.trosic.core.deezer.DeezerApi
 import app.trosic.core.deezer.DeezerLinkType
 import app.trosic.core.deezer.METADATA_CACHE_FILE_NAME
 import app.trosic.core.deezer.MetadataCache
+import app.trosic.core.deezer.PlaylistFolderStore
 import app.trosic.core.deezer.MusicMode
 import app.trosic.core.deezer.SettingsFile
 import app.trosic.core.deezer.SettingsTheme
@@ -199,6 +200,10 @@ class MainActivity : ComponentActivity() {
             // Metadata cache for instant-on-launch: home, library and favourites render from
             // disk while the network refreshes in the background.
             metadataCache = MetadataCache(File(cacheDir, METADATA_CACHE_FILE_NAME)),
+            // Playlist folders are local grouping state (Phase D): filesDir, not cacheDir,
+            // so a cache clear never unfiles the library, and one small JSON document the
+            // folder store rewrites atomically on every edit.
+            folderStore = PlaylistFolderStore(File(filesDir, "playlist-folders.json")),
             musicNetworkAllowed = { settings.musicMode.allowsDeezerMusicNetwork },
         )
     }
