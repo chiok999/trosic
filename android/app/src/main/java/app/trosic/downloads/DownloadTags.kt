@@ -87,7 +87,7 @@ internal object DownloadTags {
         val header = ByteArray(10)
         raf.seek(0)
         raf.readFully(header)
-        if (header[0] != 'I'.code.toByte() || header[1] != 'D'.code.toByte() || header[2] != 'T'.code.toByte()) {
+        if (header[0] != 'I'.code.toByte() || header[1] != 'D'.code.toByte() || header[2] != '3'.code.toByte()) {
             return 0L
         }
         val size = synchsafe(header, 6)
@@ -107,7 +107,7 @@ internal object DownloadTags {
         val body = frames.toByteArray()
         if (body.isEmpty()) return null
         val tag = ByteArrayOutputStream(body.size + 10)
-        tag.write(byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), 'T'.code.toByte(), 3, 0, 0))
+        tag.write(byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0, 0))
         tag.write(synchsafeBytes(body.size))
         tag.write(body)
         return tag.toByteArray()
@@ -271,7 +271,7 @@ internal object DownloadTags {
             magic[2] == 'a'.code.toByte() && magic[3] == 'C'.code.toByte()
 
     private fun isMp3(magic: ByteArray): Boolean =
-        (magic[0] == 'I'.code.toByte() && magic[1] == 'D'.code.toByte() && magic[2] == 'T'.code.toByte()) ||
+        (magic[0] == 'I'.code.toByte() && magic[1] == 'D'.code.toByte() && magic[2] == '3'.code.toByte()) ||
             (magic[0] == 0xFF.toByte() && (magic[1].toInt() and 0xE0) == 0xE0)
 
     private fun coverMime(cover: ByteArray): String =
